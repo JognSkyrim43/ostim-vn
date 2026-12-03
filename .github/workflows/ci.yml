@@ -1,16 +1,29 @@
-# Build the DLL and run the checks on every push and pull request (Windows: the DLL needs MSVC).
+# The checks and the secret scan on every push to main (fast). The DLL build (slow: vcpkg and MSVC) runs on pull
+# requests and on a manual run (Actions, ci, Run workflow); the release workflow builds the DLL itself.
 # CommonLibSSE-NG comes from the pinned submodule extern/commonlibsse-ng; the other C++ libraries from vcpkg in manifest
 # mode (dll/vcpkg.json, builtin-baseline pinned), with vcpkg itself checked out at that baseline commit.
 name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      dll:
+        description: Build the DLL
+        type: boolean
+        default: true
   workflow_call:
+    inputs:
+      dll:
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
   dll:
+    if: github.event_name == 'pull_request' || (github.event_name != 'push' && inputs.dll)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4

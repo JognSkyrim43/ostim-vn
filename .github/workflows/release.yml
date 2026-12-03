@@ -1,14 +1,16 @@
-# On a tag vX.Y.Z: run CI, build the release archives with tools/release.ps1 and attach them to a GitHub release
-# (draft, so the notes can be checked first). Nexus uploads stay manual.
+# Run by hand only (Actions, release, Run workflow, on main): the checks, then the release archives from
+# tools/release.ps1 in a draft GitHub release v<VERSION> (the tag is made when the draft is published). It stops if
+# v<VERSION> is already published: bump VERSION first. Nexus uploads stay manual.
 name: release
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
+    with:
+      dll: false          # the release job below builds it
   release:
     needs: ci
     runs-on: windows-2022
@@ -16,11 +18,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Tag matches VERSION
+      - name: Version
+        id: ver
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
-          if ("${{ github.ref_name }}" -ne "v$v") { throw "tag ${{ github.ref_name }} but VERSION is $v" }
+          $draft = gh release view "v$v" --json isDraft --jq .isDraft 2>$null
+          if ($draft -eq "false") { throw "v$v is already published: bump VERSION for a new release" }
+          "v=$v" >> $env:GITHUB_OUTPUT
+          $global:LASTEXITCODE = 0   # gh exits 1 when there is no release yet, the usual case
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
@@ -49,6 +57,8 @@ jobs:
         run: ./tools/release.ps1 -BuildDir out/build -PythonEmbed out/python-embed.zip
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
           draft: true
           files: |
             release/OStimVN-*

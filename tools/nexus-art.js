@@ -86,6 +86,12 @@ const wordmark = (size) => `<div style="display:flex;align-items:center;gap:${si
 render("logo", `<div style="width:1400px;height:420px;display:flex;align-items:center;justify-content:center">${wordmark(150)}</div>`,
   1400, 420, path.join(out, "logo.png"), 2);
 
+// the "Create your own story" button (links to docs/make-a-mod-with-an-agent.md): 360x64, transparent corners
+render("button-create-story", `<div style="width:360px;height:64px;display:flex;align-items:center;justify-content:center;
+  background:${NAVY};border:2px solid #f3ecf7;border-radius:10px">
+  <div class="t" style="font-size:28px;text-shadow:none">Create your own story</div></div>`,
+  360, 64, path.join(out, "create-story-button.png"), 1);
+
 // captions and captioned screenshots
 if (shotsDir) {
   for (const f of fs.readdirSync(shotsDir).filter((f) => /\.(jpe?g|png)$/i.test(f))) {
