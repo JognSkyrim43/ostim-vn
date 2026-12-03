@@ -1,0 +1,88 @@
+/* Languages for the dialogue (docs/schema.md, "Languages").
+   Any text in a script pack and data/lines.js (a line's `text`, a choice's `text`, a script's `title`) is either a
+   plain string (English) or a map of language code -> text: { en: "Come here.", ru: "Иди сюда." }.
+   Which language shows: the player's pick in Settings, or "auto": the game's language (the DLL reports Skyrim's
+   sLanguage), else the browser's, else English. A text without that language falls back to English, then to the first
+   language it has; each miss is logged once, so a translator can find the gaps in OStimVN.log.
+   The few words the page itself puts into lines ({partners} joins names with "and"; a missing name reads "you",
+   "them") come from WORDS below. Only the dialogue is translated; the page's own controls stay English. */
+(function () {
+  "use strict";
+  /** a language's own name, for the picker (unknown codes show as the code) */
+  const NAMES = { en: "English", ru: "Русский", uk: "Українська", de: "Deutsch", fr: "Français", es: "Español",
+    it: "Italiano", pl: "Polski", pt: "Português", cs: "Čeština", tr: "Türkçe", ja: "日本語", zh: "中文", ko: "한국어" };
+  /** Skyrim's sLanguage:General -> code */
+  const GAME = { ENGLISH: "en", RUSSIAN: "ru", GERMAN: "de", FRENCH: "fr", SPANISH: "es", ITALIAN: "it", POLISH: "pl",
+    JAPANESE: "ja", CHINESE: "zh", CZECH: "cs", PORTUGUESE: "pt", TURKISH: "tr", KOREAN: "ko", UKRAINIAN: "uk" };
+  const WORDS = {
+    en: { and: "and", you: "you", You: "You", them: "them" },
+    ru: { and: "и", you: "ты", You: "Ты", them: "они" },
+    de: { and: "und", you: "du", You: "Du", them: "sie" },
+    fr: { and: "et", you: "toi", You: "Toi", them: "eux" },
+    es: { and: "y", you: "tú", You: "Tú", them: "ellos" },
+    pl: { and: "i", you: "ty", You: "Ty", them: "oni" },
+    zh: { and: "和", you: "你", You: "你", them: "他们", sep: "、", space: "" },
+  };
+
+  let picked = "auto", game = "", known = null;
+  // dev: index.html?lang=<code> forces a language (the Settings pick is not changed)
+  // (the studio's Play mode changes it with I18n.force)
+  let forced = (() => { try { return new URLSearchParams(location.search).get("lang") || ""; } catch (e) { return ""; } })();
+  const missed = new Set();
+
+  /** every language the data has text in (English always) */
+  function languages() {
+    if (known) return known;
+    const codes = new Set(["en"]);
+    const walk = (v) => {
+      if (!v || typeof v !== "object") return;
+      if (Array.isArray(v)) { v.forEach(walk); return; }
+      ["text", "title"].forEach((k) => { if (v[k] && typeof v[k] === "object") Object.keys(v[k]).forEach((c) => codes.add(c)); });
+      Object.keys(v).forEach((k) => { if (k !== "text" && k !== "title") walk(v[k]); });
+    };
+    walk(window.OSV_SCRIPTS); walk(window.OSV_LINES);
+    known = Array.from(codes).map((code) => ({ code, name: NAMES[code] || code }));
+    return known;
+  }
+  const has = (c) => languages().some((l) => l.code === c);
+
+  /** the language in use */
+  function lang() {
+    if (forced) return forced;
+    if (picked !== "auto" && picked) return picked;
+    if (game && has(game)) return game;
+    const nav = String((navigator && navigator.language) || "").slice(0, 2).toLowerCase();
+    return has(nav) ? nav : "en";
+  }
+
+  /** a text in the language in use (see the top of this file) */
+  function text(t) {
+    if (t == null) return "";
+    if (typeof t !== "object") return String(t);
+    const L = lang();
+    if (t[L] != null) return String(t[L]);
+    const fallback = t.en != null ? t.en : t[Object.keys(t)[0]];
+    const key = L + ":" + fallback;
+    if (!missed.has(key) && window.Bridge) { missed.add(key); Bridge.log("i18n: no '" + L + "' text for: " + String(fallback).slice(0, 80)); }
+    return fallback == null ? "" : String(fallback);
+  }
+  function word(k) { const w = WORDS[lang()] || WORDS.en; return w[k] != null ? w[k] : WORDS.en[k]; }
+  /** "A, B and C" in the language in use */
+  function list(names) {
+    const n = names.filter(Boolean), sp = word("space") == null ? " " : word("space");
+    return n.length <= 1 ? (n[0] || "") : n.slice(0, -1).join(word("sep") || ", ") + sp + word("and") + sp + n[n.length - 1];
+  }
+
+  /** "auto" or a code (Settings) */
+  function set(code) { picked = code || "auto"; }
+  /** the game's sLanguage (state.lang from the DLL) */
+  function setGame(s) { game = GAME[String(s || "").toUpperCase()] || ""; }
+
+  /** the scripts changed (loaded from the DLL): list the languages again */
+  function reset() { known = null; }
+
+  /** dev: force a language over the Settings pick ("" lets the pick apply again) */
+  function force(code) { forced = code || ""; }
+
+  window.I18n = { text, word, list, lang, reset, languages, set, setGame, force, get picked() { return picked; } };
+})();

@@ -1,0 +1,362 @@
+{
+  "jenassa-showcase": {
+    "title": "Jenassa: Coin and Company",
+    "trigger": [
+      "manual",
+      "quest"
+    ],
+    "pairing": "FF",
+    "cast": {
+      "jenassa": {
+        "id": "Skyrim.esm|0B9982"
+      }
+    },
+    "setup": {
+      "positions": [
+        "player",
+        "jenassa"
+      ],
+      "furniture": false,
+      "undress": false,
+      "auto": false,
+      "postDialogue": false
+    },
+    "start": "hire",
+    "beats": {
+      "hire": {
+        "scene": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "The Drunken Huntsman. Pine smoke, wet fur and venison. The Dunmer by the hearth has watched you since the door opened."
+          },
+          {
+            "who": "jenassa",
+            "text": "You have the look of someone who walks into caves on purpose."
+          },
+          {
+            "who": "jenassa",
+            "text": "Jenassa. If you need a blade, mine is sharp, quiet, and five hundred septims.",
+            "emotion": "happy"
+          },
+          {
+            "who": "player",
+            "text": "Five hundred. For one sword."
+          },
+          {
+            "who": "jenassa",
+            "text": "For one sword that comes back. The cheap ones tend not to."
+          }
+        ],
+        "prompt": "What do you say?",
+        "choices": [
+          {
+            "text": "Pay her price",
+            "next": "paid",
+            "sets": {
+              "jenassa.deal": 1
+            }
+          },
+          {
+            "text": "Haggle",
+            "next": "haggle",
+            "sets": {
+              "jenassa.deal": 2,
+              "jenassa.trust": "+1"
+            }
+          },
+          {
+            "text": "Ask why she sells her sword",
+            "next": "past",
+            "sets": {
+              "jenassa.deal": 3,
+              "jenassa.trust": "+1"
+            }
+          }
+        ],
+        "test": 2
+      },
+      "paid": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "No haggling? Either you're rich or you're reckless.",
+            "emotion": "surprised"
+          },
+          {
+            "who": "player",
+            "text": "I'm the Dragonborn. It's usually both."
+          },
+          {
+            "who": "jenassa",
+            "text": "Then we'll get along. Reckless pays well.",
+            "emotion": "happy"
+          }
+        ],
+        "next": "table"
+      },
+      "haggle": {
+        "say": [
+          {
+            "who": "player",
+            "text": "Three hundred, and you keep whatever the bandits were carrying."
+          },
+          {
+            "who": "jenassa",
+            "text": "Three hundred. In this weather?",
+            "emotion": "angry"
+          },
+          {
+            "who": "jenassa",
+            "text": "Four, and I keep their boots. Bandits have terrible taste in everything but boots."
+          },
+          {
+            "who": "player",
+            "text": "Done."
+          },
+          {
+            "who": "jenassa",
+            "text": "You've got teeth, Dragonborn. Good. Save them for the bandits.",
+            "emotion": "happy"
+          }
+        ],
+        "next": "table"
+      },
+      "past": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Why does anyone? I left Morrowind with ash in my lungs and nothing in my purse.",
+            "emotion": "sad"
+          },
+          {
+            "who": "jenassa",
+            "text": "A few years in Riften taught me which guards look away. Then I decided I'd rather be the one they watch."
+          },
+          {
+            "who": "player",
+            "text": "And now?"
+          },
+          {
+            "who": "jenassa",
+            "text": "Now I'm telling a stranger my life story. You're better at this than you look.",
+            "emotion": "shy"
+          }
+        ],
+        "next": "table"
+      },
+      "table": {
+        "scene": "OARE_Standing",
+        "fallback": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "Hours pass. The bard runs out of songs and starts on the ones nobody asked for."
+          },
+          {
+            "who": "jenassa",
+            "text": "So. The Dragonborn hires a Dunmer in a hunters' tavern. Of all the blades in Whiterun, why mine?"
+          }
+        ],
+        "prompt": "Why her?",
+        "choices": [
+          {
+            "text": "You look like trouble. I like trouble.",
+            "next": "flirt",
+            "sets": {
+              "jenassa.trust": "+1"
+            }
+          },
+          {
+            "text": "You're the best. I asked around.",
+            "next": "honest",
+            "sets": {
+              "jenassa.trust": "+1"
+            }
+          },
+          {
+            "text": "You were the cheapest.",
+            "next": "cheap",
+            "sets": {
+              "jenassa.trust": "-1"
+            }
+          }
+        ],
+        "test": 1
+      },
+      "flirt": {
+        "scene": "OARE_StandingHandHolding",
+        "fallback": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Trouble. Hm.",
+            "emotion": "surprised"
+          },
+          {
+            "who": "jenassa",
+            "text": "Most people say that like a warning. You say it like an invitation.",
+            "emotion": "shy"
+          },
+          {
+            "who": "player",
+            "text": "Maybe it is one."
+          }
+        ],
+        "next": "night"
+      },
+      "honest": {
+        "scene": "OARE_StandingTwoHandsHolding",
+        "fallback": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "You asked around. About me.",
+            "emotion": "happy"
+          },
+          {
+            "who": "jenassa",
+            "text": "And what did they say? Don't spare my feelings. I keep very few of them."
+          },
+          {
+            "who": "player",
+            "text": "That you've never left a client behind."
+          },
+          {
+            "who": "jenassa",
+            "text": "That one's true. Don't spread it. It's bad for the mystery.",
+            "emotion": "shy"
+          }
+        ],
+        "next": "night"
+      },
+      "cheap": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "The cheapest. I'll have that carved on my tomb.",
+            "emotion": "angry"
+          },
+          {
+            "who": "jenassa",
+            "text": "Fine. Cheap blades still cut. Just don't expect me to laugh at your jokes."
+          }
+        ],
+        "next": "night"
+      },
+      "night": {
+        "scene": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "The fire burns low. Upstairs, someone snores loud enough to wake a draugr."
+          },
+          {
+            "who": "jenassa",
+            "text": "It's late, Dragonborn. Either you have a room here, or you're about to ask for one."
+          }
+        ],
+        "prompt": "Before the night ends…",
+        "choices": [
+          {
+            "text": "Kiss her",
+            "next": "kiss",
+            "sets": {
+              "jenassa.kissed": 1,
+              "jenassa.trust": "+1"
+            }
+          },
+          {
+            "text": "Take her hand",
+            "next": "hand"
+          },
+          {
+            "text": "Say good night",
+            "next": "goodnight"
+          }
+        ],
+        "test": 0
+      },
+      "kiss": {
+        "scene": "OARE_StandingKiss",
+        "fallback": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "For a moment the whole tavern seems to hold its breath."
+          },
+          {
+            "who": "jenassa",
+            "text": "Well. That wasn't in the contract.",
+            "emotion": "surprised"
+          },
+          {
+            "who": "player",
+            "text": "Should I add a clause?",
+            "emotion": "aroused"
+          }
+        ],
+        "next": "clause"
+      },
+      "clause": {
+        "scene": "OARE_StandingEmbraceKiss",
+        "fallback": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Add several. I read contracts very slowly.",
+            "emotion": "aroused"
+          }
+        ],
+        "next": "dawn"
+      },
+      "hand": {
+        "scene": "OARE_StandingHandHolding",
+        "fallback": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Your hands are warm. Mine are always cold. Dunmer blood, or bad habits. Nobody's ever sure which.",
+            "emotion": "shy"
+          },
+          {
+            "who": "player",
+            "text": "Then I'll keep them warm."
+          },
+          {
+            "who": "jenassa",
+            "text": "Careful. I might hold you to that."
+          }
+        ],
+        "next": "dawn"
+      },
+      "goodnight": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Good night, then. I'll be here at dawn, sharpened and sober. Mostly sober."
+          }
+        ],
+        "next": "dawn"
+      },
+      "dawn": {
+        "scene": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Dawn, Dragonborn. Don't make me come looking for you.",
+            "emotion": "default"
+          },
+          {
+            "who": "narrator",
+            "text": "Whatever the contract says, you suspect it will be renegotiated."
+          }
+        ],
+        "end": true
+      }
+    },
+    "sets": {
+      "jenassa.ch1": 1
+    }
+  }
+}

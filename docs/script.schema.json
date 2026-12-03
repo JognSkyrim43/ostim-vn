@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ostim-vn.local/script.schema.json",
+  "title": "OStim VN script pack file",
+  "description": "A file in Data/OStimVN/scripts/<pack>/ (not pack.json): a map of script id to script. See docs/reference.md (every field) and docs/errors.md. tools/check-scripts.js checks what a schema can't (reachability, end paths, placeholders).",
+  "type": "object",
+  "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" },
+  "additionalProperties": { "$ref": "#/$defs/script" },
+  "$defs": {
+    "text": {
+      "description": "English text, or a map of language code to text.",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "object", "propertyNames": { "pattern": "^[a-z]{2}$" }, "additionalProperties": { "type": "string" }, "minProperties": 1 }
+      ]
+    },
+    "formRef": { "type": "string", "pattern": "^[^|]+\\.(esm|esp|esl)\\|[0-9A-Fa-f]{1,8}$" },
+    "characterId": { "type": "string", "pattern": "^(player|[^|]+\\.(esm|esp|esl)\\|[0-9A-Fa-f]{6})$" },
+    "compare": {
+      "description": "A comparison: \">=20\", \"<3\", \"==1\", \"!=0\", or a bare number (==).",
+      "oneOf": [{ "type": "number" }, { "type": "string", "pattern": "^\\s*(>=|<=|==|!=|>|<)?\\s*-?[0-9.]+\\s*$" }]
+    },
+    "sets": {
+      "type": "object",
+      "additionalProperties": { "oneOf": [{ "type": "integer" }, { "type": "string", "pattern": "^[+-][0-9]+$" }] }
+    },
+    "line": {
+      "type": "object",
+      "required": ["who", "text"],
+      "properties": {
+        "who": { "type": "string", "description": "player, partner, partner2..., narrator, or a cast role" },
+        "text": { "$ref": "#/$defs/text" },
+        "emotion": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "choice": {
+      "type": "object",
+      "required": ["text", "next"],
+      "properties": {
+        "text": { "$ref": "#/$defs/text" },
+        "next": { "type": "string" },
+        "sets": { "$ref": "#/$defs/sets" }
+      },
+      "additionalProperties": false
+    },
+    "beat": {
+      "type": "object",
+      "required": ["say"],
+      "properties": {
+        "scene": { "type": "string", "description": "the OStim scene id; optional (the scene stays where it is)" },
+        "fallback": {
+          "description": "scene(s) to play instead when `scene` is not installed (its animation pack is missing), first installed one wins; use base OStim scenes",
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          ]
+        },
+        "speed": { "type": "integer", "minimum": 0 },
+        "say": { "type": "array", "items": { "$ref": "#/$defs/line" } },
+        "next": { "type": "string" },
+        "choices": { "type": "array", "items": { "$ref": "#/$defs/choice" }, "minItems": 1 },
+        "prompt": { "$ref": "#/$defs/text" },
+        "end": { "const": true },
+        "sets": { "$ref": "#/$defs/sets" },
+        "test": { "type": "integer", "minimum": 0 },
+        "hold": { "type": "number", "minimum": 0 }
+      },
+      "oneOf": [
+        { "required": ["next"], "not": { "anyOf": [{ "required": ["choices"] }, { "required": ["end"] }] } },
+        { "required": ["choices"], "not": { "anyOf": [{ "required": ["next"] }, { "required": ["end"] }] } },
+        { "required": ["end"], "not": { "anyOf": [{ "required": ["next"] }, { "required": ["choices"] }] } }
+      ],
+      "additionalProperties": false
+    },
+    "script": {
+      "type": "object",
+      "required": ["start", "beats"],
+      "anyOf": [{ "required": ["title"] }, { "required": ["versionOf"] }],
+      "properties": {
+        "title": { "$ref": "#/$defs/text", "description": "a version (versionOf) takes its main script's title unless it sets one" },
+        "pairing": {
+          "description": "who the script is written for, in any order (the DLL seats it in the slot order of the story's first scene). Letters (people only): M, F or * (any), e.g. \"MF\"; one letter is a solo story. Or a list of slots, for creatures: [{ \"sex\": \"F\" }, { \"type\": \"troll\" }]. 1 to 8 slots. Without it: any sexes, as many actors as the start scene has (docs/reference.md section 7)",
+          "oneOf": [
+            { "type": "string", "pattern": "^[MF*]+$" },
+            { "type": "array", "minItems": 1, "items": {
+              "type": "object", "additionalProperties": false,
+              "properties": {
+                "type": { "type": "string", "pattern": "^[a-z0-9_ -]{1,64}$", "description": "OStim's actor type for the slot, lower case (\"npc\" for people, the default; creature packs add types such as \"troll\")" },
+                "sex": { "enum": ["M", "F", "*"], "description": "M, F or * (any). Default * for creatures; required for a person (npc) slot" }
+              },
+              "anyOf": [{ "required": ["sex"] }, { "required": ["type"], "properties": { "type": { "not": { "const": "npc" } } } }]
+            } }
+          ]
+        },
+        "versionOf": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "the id of the main script of the story (same pack, not itself a version). The version takes the main script's title, trigger, priority, cast, requires, setup and sets unless it sets them (docs/reference.md section 6)" },
+        "start": { "type": "string" },
+        "trigger": {
+          "description": "how the script starts; default manual (docs/reference.md section 5). test: only OSVTest / OSVCall",
+          "oneOf": [
+            { "enum": ["scene", "manual", "quest", "test"] },
+            { "type": "array", "items": { "enum": ["scene", "manual", "quest", "test"] }, "minItems": 1 }
+          ]
+        },
+        "priority": { "type": "number" },
+        "cast": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_-]*$" },
+          "additionalProperties": {
+            "type": "object",
+            "properties": { "id": { "$ref": "#/$defs/characterId" }, "optional": { "type": "boolean" } },
+            "additionalProperties": false
+          }
+        },
+        "setup": {
+          "type": "object",
+          "properties": {
+            "positions": { "type": "array", "items": { "type": "string" } },
+            "dominant": { "type": "array", "items": { "type": "string" } },
+            "furniture": {
+              "oneOf": [
+                { "const": false },
+                {
+                  "type": "object",
+                  "required": ["type"],
+                  "properties": { "type": { "type": "string" }, "radius": { "type": "number", "exclusiveMinimum": 0 }, "required": { "type": "boolean" } },
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "undress": { "type": "boolean" },
+            "auto": { "type": "boolean" },
+            "postDialogue": { "type": "boolean" }
+          },
+          "additionalProperties": false
+        },
+        "requires": {
+          "type": "object",
+          "properties": {
+            "quest": { "type": "object", "propertyNames": { "$ref": "#/$defs/formRef" }, "additionalProperties": { "$ref": "#/$defs/compare" } },
+            "global": { "type": "object", "propertyNames": { "$ref": "#/$defs/formRef" }, "additionalProperties": { "$ref": "#/$defs/compare" } },
+            "follower": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] },
+            "rank": { "type": "object", "additionalProperties": { "$ref": "#/$defs/compare" } },
+            "item": { "type": "object", "propertyNames": { "$ref": "#/$defs/formRef" }, "additionalProperties": { "type": "integer", "minimum": 1 } },
+            "hour": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 24 }, "minItems": 2, "maxItems": 2 },
+            "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/compare" } },
+            "condition": { "$ref": "#/$defs/formRef" },
+            "nearby": { "type": "object", "additionalProperties": { "type": "number", "exclusiveMinimum": 0 } },
+            "furniture": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "beats": { "type": "object", "additionalProperties": { "$ref": "#/$defs/beat" }, "minProperties": 1 },
+        "sets": { "$ref": "#/$defs/sets" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

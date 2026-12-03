@@ -1,0 +1,299 @@
+# Script reference
+
+Every field of a script pack, one table per object. This file is the canonical home of the script format. The
+formal schema is `docs/script.schema.json`; the checker is `view/dev/studio/js/check-core.js` (run it with
+`node tools/check-scripts.js`). Where the schema, the checker and the DLL differ, this file says which one wins in
+game. Words in **bold** are defined in the glossary in `docs/README.md`.
+
+- New to this? Start with `docs/writing-stories.md`.
+- Rules in one page: `docs/rules.md`. Every checker message: `docs/errors.md`.
+- When a script plays, the Papyrus API, events and reason keys: `docs/api.md`.
+
+## 1. Files and folders
+
+```
+<Your mod>/                                   the MO2 mod folder
+  OStimVN/scripts/<pack id>/                  one script pack
+    pack.json                                 the pack's name (section 2)
+    <any name>.json                           a pack file: { "<script id>": script, ... } (section 3)
+  OStimVN/portraits/<pack id>/                optional portrait pack (docs/packs.md)
+  Scripts/*.pex, Scripts/Source/*.psc         optional Papyrus
+  <YourMod>.esp                               optional plugin
+```
+
+- In game the folder is `Data/OStimVN/scripts/<pack id>/`. The DLL reads it once when the game starts, and again
+  when the player clicks **Reload stories** in the MCM (`OStimVN.ReloadStories()`).
+- The pack id is the folder name. The DLL loads packs in folder-name order, and the files of a pack in file-name
+  order (`dll/src/Scripts.cpp`, `Load`).
+- Every `*.json` file in the folder except `pack.json` is a pack file. A file that is not valid JSON is skipped
+  and logged (`scripts: <file> does not load: ...`). A UTF-8 BOM is fine.
+- A script id is global across all packs. If two packs define the same id, the later pack (by folder name) wins and
+  the log says `scripts: '<id>' in pack <b> replaces the one in pack <a>`.
+
+## 2. `pack.json` (script pack)
+
+| Field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `name` | string | none | `"My Lydia Story"` | Shown in the Studio. The checker warns `no name` without it. The DLL does not read it |
+| `author` | string | none | `"You"` | Informational |
+| `version` | string | none | `"1.0.0"` | Informational |
+| `description` | string | none | `"Three chapters with Lydia."` | Informational |
+| `api` | integer ≥ 1 | `1` | `1` | The lowest OStim VN API version the pack needs (`docs/api.md` section 1). A pack that needs a newer one is left out (the log and the MCM say so). The checker errors on a value that is not a whole number ≥ 1 |
+| `id` | string | the folder name | `"my-lydia-story"` | Only `tools/check-scripts.js` reads it (for the "same pack" rule of versions). The DLL always uses the folder name. Leave it out |
+
+## 3. Pack file
+
+A JSON object. Each key is a **script id**, each value a script (section 4).
+
+| Key | Rule |
+|---|---|
+| script id | Lower-case letters, digits and `-`, starting with a letter or digit (`^[a-z0-9][a-z0-9-]*$`, the schema's pattern). Prefix it with your mod: `mylydia-ch1`. The checker does not test the pattern; the schema does. Unique across every installed pack |
+
+```json
+{
+  "mylydia-ch1": { "title": "Chapter 1", "start": "a", "beats": { "a": { "say": [], "end": true } } },
+  "mylydia-ch2": { "title": "Chapter 2", "start": "a", "beats": { "a": { "say": [], "end": true } } }
+}
+```
+
+## 4. Script
+
+A **main script** has a `title`. A **version** has `versionOf` (section 6) and may leave the title out.
+
+| Field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `title` | text (section 12) | none (warning `no title`) | `"A walk with Lydia"` | Shown as "Story: <title>" while it plays and on the Play button. Required unless the script is a version |
+| `start` | string | required | `"meet"` | The id of the first beat. It must exist. A start beat without a `scene` starts the thread in the story's first scene (the first beat, in file order, with an installed scene) |
+| `beats` | object: beat id → beat | required, at least one | `{ "meet": { ... } }` | Section 9. Beat ids are any string; use lower-case words |
+| `trigger` | `"manual"`, `"quest"`, `"scene"`, `"test"`, or a list of them | `"manual"` | `["manual", "quest"]` | How the story starts. Section 5 |
+| `priority` | number | `0` | `10` | Higher first: the order of Play buttons, and which `"scene"` story wins a start scene |
+| `pairing` | letters or a list of slots | none (any actors) | `"MF"` | Who the script is for. Section 7 |
+| `versionOf` | script id | none | `"mylydia-ch1"` | Makes this script a version of that main script. Section 6 |
+| `cast` | object: role → role entry | `{}` | `{ "lydia": { "id": "Skyrim.esm|0A2C8E" } }` | Named people in the story. Section 8 |
+| `setup` | object | `{}` | `{ "positions": ["player", "lydia"] }` | How `StartScript` builds the OStim scene. Section 10 |
+| `requires` | object | `{}` | `{ "follower": "lydia" }` | Game state the story needs. Section 11 |
+| `sets` | flags object | none | `{ "mylydia.ch1": 1 }` | Flags changed when the story reaches an `end` beat and the player clicks Next. Not applied when the scene ends first. Section 13 |
+
+Any other field: the checker warns `unknown field '<name>'`. The DLL adds `pack` (the pack id) to every script it
+loads; do not write it yourself.
+
+## 5. `trigger`
+
+OStim VN acts only on OStim scenes started through its API (`StartScript`, `StartScriptWith`,
+`StartScriptNearby`, `Start`, `OSVTest`, `OSVCall`), unless the player sets `Show = all` in `OStimVN.ini`
+(`docs/api.md` section 3). Inside such a scene:
+
+| Value | The story plays when |
+|---|---|
+| `"manual"` (default) | The scene has no story yet: the overlay shows a **Play** button for every manual story that can play with the scene's actors, highest `priority` first. A mod can also start it by id |
+| `"quest"` | A mod starts it by id (`OStimVN.StartScriptWith("<id>", actor)`). Never offered as a Play button |
+| `"scene"` | A scene OStim VN owns with no story yet (`OStimVN.Start(builder, "")`, or any player scene with `Show = all`) starts in this story's start scene, and the story can play with the actors. Of several, the highest `priority` wins. Needs a `scene` on the start beat |
+| `"test"` | Dev tests only. Only `OSVTest` and `OSVCall` start it. `CheckScript` from a mod returns `"test"` |
+
+A list combines them: `["manual", "quest"]` is offered as a Play button and can be started by a mod. Every value
+also allows a start by id; only `"test"`-only scripts refuse it.
+
+## 6. Versions (`versionOf`)
+
+A **story** is a main script plus its **versions**. Every member is a whole script with its own `start` and
+`beats`. The story id is the main script's id.
+
+| Rule | Detail |
+|---|---|
+| Target | `versionOf` names a main script: it exists, is not the script itself, is not a version, and is in the same pack. Otherwise the version is off (reason `invalid`) |
+| Inherited fields | A version takes the main script's `title`, `trigger`, `priority`, `cast`, `requires`, `setup` and `sets` unless it sets them itself (`kInherited` in `Scripts.cpp`). It never inherits `start`, `beats` or `pairing` |
+| Choice | Anything that takes the story id (Play, `StartScript`, `CheckScript`, `OSVCall`) tries the main script first, then the versions in file order, and plays the first that fits the actors. `docs/api.md` section 3, "Pairing versions", has the full rule |
+| Own id | A version's own id plays only that version |
+| Distinct pairings | No two members may have the same pairing (checker error). A member with no pairing, or a wider pairing, placed before another one hides it (checker warning `never plays`) |
+| Flags | Flags are global (section 13). The last choice (`GetLastChoice`) is stored per story |
+
+## 7. `pairing`
+
+Who the script is for. Two forms.
+
+**Letters** (people only): one letter per actor, `M`, `F` or `*` (any sex). `"MF"`, `"FF"`, `"MM"`, `"MFF"`,
+`"F*"`. One letter (`"M"`, `"F"`, `"*"`) is a solo story: the player alone (`docs/api.md`, "Solo stories").
+
+**A list of slots** (needed for creatures):
+
+| Slot field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `type` | string, lower case | `"npc"` | `"werewolf"` | OStim's actor type for the slot. People are `"npc"`. Creature packs add types. `GET /api/actor-types` lists the installed ones |
+| `sex` | `"M"`, `"F"` or `"*"` | `"*"` for a creature slot; required for an `npc` slot | `"F"` | The sex the slot takes |
+
+```json
+"pairing": [ { "sex": "F" }, { "type": "werewolf", "sex": "M" } ]
+```
+
+`"MF"` is short for `[ { "sex": "M" }, { "sex": "F" } ]`.
+
+| Rule | Detail |
+|---|---|
+| Count | 1 to 8 slots. A longer pairing is a checker error, and the DLL turns it off (`invalid`) |
+| Order | The order does not matter. `"FM"` and `"MF"` are the same people. The DLL **seats** the pairing in the slot order of the story's first scene (the start beat's scene, else the first beat with an installed scene) |
+| Scenes | Every beat's `scene` and every `fallback` must have as many actors as the pairing, the same actor type in each slot, and a fitting sex where the scene's slot names one, in the seated order. A scene with the same people in other slots is an error: OStim keeps each actor in their slot for the whole scene |
+| No pairing | The script takes any sexes. The actor count must equal the start scene's actor count (reason `actors` otherwise). Beats are not checked against sexes |
+| Sexes | Counted the way OStim fills slots. `docs/api.md` section 3, "Sexes, as OStim counts them" |
+
+## 8. `cast`
+
+Named roles. Keys are role names; values are role entries.
+
+| Role entry field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `id` | character id | none | `"Skyrim.esm|0A2C8E"` | The role is that character. Without `id`, the role is "any other actor" |
+| `optional` | boolean | `false` | `true` | The story can play without this role's actor |
+
+| Rule | Detail |
+|---|---|
+| Role names | Start with a letter; then letters, digits, `_` or `-`. Use lower case (`lydia`); the schema allows only lower case. Not `partner`, `partner2`, `narrator` |
+| Character id | `"<plugin>|<local form id, 6 hex digits>"` of the base NPC record, or `"player"`. Write the plugin name exactly as the file is named; the hex digits may be in any case (`Skyrim.esm|0A2C8E`), the DLL compares them case-insensitively. `docs/resources.md` "Finding a character id" |
+| Binding | When the story starts, roles with an `id` take the actor with that id. Then roles without an `id` take the remaining actors that are not the player, in the order the actors were given (the `StartScript` call's). The binding is made once and kept for the whole thread, even when the actors are reordered for the scene's slots. A thread OStim VN did not start binds in OStim's order. A missing non-optional role: the story does not play (reason `cast`) |
+| Role `player` | A role named `player`, or with `"id": "player"`, is the player |
+| Count | The player plus every non-optional role must fit the pairing (checker: `the cast needs N actors`) |
+| Optional roles | Don't give lines or `{placeholders}` to an optional role. When the actor is absent, its line shows with no name and `{role}` shows as written |
+
+## 9. Beat
+
+| Field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `scene` | OStim scene id | none | `"OStim2PStandingHugMF"` | The Director moves OStim there before the lines show: OStim's own move when one lands there, else a jump. No `scene`: the OStim scene stays as it is |
+| `fallback` | scene id, or a list | none | `"OStim2PStandingHandHoldingLowMF"` | Used when `scene` is not installed. The first installed one wins. Needs `scene`. Use base OStim scenes |
+| `say` | list of lines (section 9a) | required | `[ { "who": "player", "text": "Hello." } ]` | The lines, in order. An empty list is allowed (warning `no lines`) |
+| `next` | beat id | none | `"walk"` | After the last line, Next goes there |
+| `choices` | list of choices (section 9b), at least 1 | none | see below | After the last line, the choices show |
+| `prompt` | text | `"What do you do?"` | `"What do you say?"` | The line over the choices |
+| `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops |
+| `speed` | integer ≥ 0 | none | `1` | OStim's speed when the beat shows |
+| `sets` | flags object | none | `{ "lydia.met": 1 }` | Applied when the beat shows going forward |
+| `test` | integer ≥ 0 | `0` | `1` | Dev tests (`OSVTest`, `?test=`): the choice index to take. Must be a valid index |
+| `hold` | number ≥ 0 | `3` | `2` | Dev tests: seconds to wait after the last line |
+
+A beat has exactly one of `next`, `choices` or `end`. Every beat must be reachable from `start`, and from every beat
+some path must reach an `end` beat. Loops are allowed when they have a way out.
+
+### 9a. Line (`say[]`)
+
+| Field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `who` | string | required | `"lydia"` | `player`, `narrator`, `partner` (the first actor who is not the player), `partner2`, `partner3`… (the next ones, in OStim's order), or a cast role. Narrator lines are italic and show no name |
+| `text` | text | required | `"You wanted a word, {player}?"` | Section 12 |
+| `emotion` | string | none | `"happy"` | The speaker's portrait shows that image from this line on, until a later line changes it. `"default"` switches back. A missing image falls back to `default` (`docs/packs.md`) |
+
+### 9b. Choice (`choices[]`)
+
+| Field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `text` | text | required | `"Hug {lydia}"` | The button. Placeholders work. A few words; at most about six choices (warning above six) |
+| `next` | beat id | required | `"hug"` | Where the choice goes |
+| `sets` | flags object | none | `{ "lydia.trust": "+1" }` | Applied when the player picks it |
+
+Choices are hidden while OStim's auto mode runs.
+
+## 10. `setup`
+
+Used by `StartScript`, `StartScriptWith` and `StartScriptNearby` (`dll/papyrus/OStimVN.psc`). `Start` with your own
+`OThreadBuilder` ignores it.
+
+| Field | Type | Default | Example | Behaviour |
+|---|---|---|---|---|
+| `positions` | list of role names (or `player`) | none | `["player", "lydia"]` | A preference for OStim's slot order. The seated pairing and the first scene's slots come first; then `dominant`; then `positions`; then the given order. OStim must accept the order (its own start check) |
+| `dominant` | list of role names (or `player`) | none | `["player"]` | These actors are dominant (`OThreadBuilder.SetDominantActors`); the others are submissive. They sit in the first scene's dominant slots: the slots its scene file tags `dominant`, else slot 1. When no fitting order allows it, the log says so and the best order is used. A beat whose scene has other dominant slots is a checker warning (the role becomes dominant there) |
+| `furniture` | `false`, or an object | unset = `false` | `{ "type": "bed", "radius": 1500, "required": true }` | `false` or unset: no furniture, and OStim asks no "use bed?" question. An object: the nearest furniture of that OStim type within `radius` |
+| `furniture.type` | string | required | `"chair"` | Any OStim furniture type (`bed`, `chair`, `bench`, `table`, ...) |
+| `furniture.radius` | number > 0 | `1500` | `2000` | Search radius in game units |
+| `furniture.required` | boolean | `false` | `true` | `true`: `CheckScript` returns `no-<type>` when none is near |
+| `undress` | boolean | OStim's setting | `false` | `false`: no undressing. `true`: undress |
+| `auto` | boolean | OStim's setting | `false` | `false`: OStim's auto mode off |
+| `postDialogue` | boolean | OStim's setting | `false` | `false`: no OStim post-scene dialogue |
+
+Every beat's scene must fit the furniture: a bed scene needs `furniture` with a bed type; standing scenes also play
+on a bed; a chair scene needs a chair. The checker warns about mismatches.
+
+## 11. `requires`
+
+All listed requirements must pass. The first one that fails is the reason key `CheckScript` returns.
+
+| Key | Type | Example | Passes when | Reason key |
+|---|---|---|---|---|
+| `quest` | form → comparison | `{ "MyStory.esp|000D62": ">=20" }` | the quest's current stage compares true | `quest` |
+| `global` | form → comparison | `{ "MyStory.esp|000D63": ">=2" }` | the global's value compares true | `global` |
+| `follower` | role, or list of roles | `"lydia"` | each role's actor is a follower (player teammate, or in `CurrentFollowerFaction`) | `not-follower` |
+| `rank` | role → comparison | `{ "lydia": ">=3" }` | the role's relationship rank with the player compares true (lover 4 … archnemesis -4) | `rank` |
+| `item` | form → whole number ≥ 1 | `{ "MyStory.esp|000D70": 1 }` | the player carries at least that many | `item` |
+| `hour` | `[from, to]`, numbers 0–24 | `[18, 4]` | the game hour is in `[from, to)`; `[18, 4]` wraps past midnight | `hour` |
+| `flags` | flag → comparison | `{ "lydia.ch1": 1 }` | the flag compares true (a missing flag is 0) | `flags` |
+| `condition` | form of a perk | `"MyStory.esp|000D80"` | the perk's conditions pass (subject: the first non-player cast actor by role name; target: the player) | `condition` |
+| `nearby` | role → radius | `{ "aela": 2000 }` | the role's actor is within that many units of the player | `nearby` |
+| `furniture` | furniture type | `"bed"` | that furniture is near. Checked only by Papyrus `CheckScript`. Also set `setup.furniture` | `no-<type>` |
+
+- A form is `"<plugin>|<local form id>"`. Write 6 hex digits (`MyStory.esp|000D62`): the checker requires 6.
+- A comparison is a string `">=20"`, `"<=3"`, `">5"`, `"<5"`, `"==1"`, `"!=0"`, or a bare whole number (means
+  `==`). Use whole numbers: the checker refuses decimals.
+
+## 12. Text
+
+A text is an English string, or a map of two-letter lower-case language codes to strings.
+
+```json
+"text": "Your hands are cold."
+"text": { "en": "Your hands are cold.", "de": "Deine Hände sind kalt." }
+```
+
+- Always include `en`. A missing language shows the English text (else the first language). Each miss is logged
+  once (`i18n: no 'de' text for: ...`).
+- Placeholders, filled in when the line shows:
+
+| Placeholder | Becomes |
+|---|---|
+| `{player}` | the player's name ("you" when unknown) |
+| `{partner}` | the first actor who is not the player |
+| `{partner2}`, `{partner3}`… | the next actors, in OStim's order |
+| `{partners}` | all of them, joined with the language's "and" ("Lydia and Aela") |
+| `{<role>}` | the actor bound to that cast role (`{lydia}`) |
+
+  Any other `{word}` is a checker error. `{partner}` in a solo story reads "them" (warning). Keep placeholders
+  unchanged in every language.
+- Language behaviour in the overlay (picker, Auto, fonts, long lines): `docs/schema.md`, "Languages" and "Long text".
+
+## 13. Flags (`sets`)
+
+Flags are whole numbers saved in the SKSE co-save. There is one set of flags for the whole game: any script and
+any Papyrus script can read any flag by its name. Prefix flag names with your mod: `mylydia.trust`.
+
+| Value in `sets` | Effect | Example |
+|---|---|---|
+| a whole number | sets the flag | `{ "lydia.met": 1 }` |
+| `"+N"` | adds N | `{ "lydia.trust": "+1" }` |
+| `"-N"` | subtracts N | `{ "lydia.trust": "-1" }` |
+
+- Where: on a choice (when picked), on a beat (when it shows going forward), on the script (at a completed end).
+- Back undoes the flags the step it leaves changed. Picking the same choice again changes the flag once, not twice.
+- Read them with `requires.flags`, `OStimVN.GetFlag("name")`, or `OSVCall flag <name>`.
+- A missing flag is 0. Loading an older save restores that save's flags.
+
+## 14. How a story plays
+
+1. The story starts at `start`. The Director moves OStim to the beat's `scene` (OStim's own move when one exists,
+   else a jump), then shows the lines.
+2. Next shows the next line. Past the last line: `next` goes to that beat; `choices` shows the buttons; `end`
+   ends the story and stops the OStim scene.
+3. Back shows the previous line. Before the first line it returns to the previous beat, and OStim goes back to that
+   beat's scene.
+4. Each step sends a ModEvent (`OSV_Beat`, `OSV_Choice`, `OSV_Back`, `OSV_ScriptEnd`; `docs/api.md` section 7).
+5. When a move does not arrive within 20 seconds, or OStim refuses a jump (wrong actor count, slot types or
+   furniture), the story stops with "The scene could not move on" and the log says why (`director: ...`).
+
+## 15. Where the checker, schema and DLL differ
+
+| Topic | Schema | Checker | DLL (what happens in game) |
+|---|---|---|---|
+| Script id pattern | `^[a-z0-9][a-z0-9-]*$` | not checked | any string |
+| Role name | lower case only | upper case allowed | any string |
+| Form id digits | 1–8 hex | exactly 6 hex | any hex |
+| Character id hex case | any case | any case | any case |
+| Comparison | decimals allowed | whole numbers only | decimals allowed |
+| Pairing length | any | 1 to 8 (error) | 1 to 8 (else `invalid`) |
+| Duplicate pairing in a story | n/a | error | the first one wins (log warning) |
+
+Write what passes all three: lower-case ids and roles, 6 upper-case hex digits, whole numbers, at most 8 slots.

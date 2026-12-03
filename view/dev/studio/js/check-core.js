@@ -1,0 +1,692 @@
+/* The OStim VN script checker, shared by tools/check-scripts.js (node: require) and the Studio (browser: CheckCore).
+   CheckCore.check(scripts, { isBase(sceneId) -> bool, lines, scenes, packOf(scriptId) -> pack }) ->
+   `scenes` (optional): { sceneId: { actors: [{ intendedSex }], destination } } (Store.state.scenes, or base OStim's scene
+   files in check-scripts.js). With it, the actor count and slot sexes of every beat's scene are checked against the
+   script's `pairing` (docs/versions.md section 2), and transition scenes are refused as a beat's scene.
+     { items: [{ level: "error"|"warn", where, msg, scriptId, beatId }], errors, warnings, texts: [{ where, t }], langs: Set }
+   `scripts` is { scriptId: script }; `lines` is the trigger lines object (window.OSV_LINES), optional.
+   `typo(sceneId)` (optional): for an id that looks like base OStim's ("OStim...") but is not a base scene, the closest
+   base ids (an array, maybe empty); null when the id is fine or unknown. Such a beat scene or fallback gets a "typo?"
+   warning instead of "from an animation pack". */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.CheckCore = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+  const WHO = /^(player|partner\d*|narrator)$/;
+  const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
+  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "pairing", "versionOf"];
+  // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
+  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets"];
+  const TRIGGERS = ["scene", "manual", "quest", "test"];
+  // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
+  const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
+  const PAIRING = /^[MF*]+$/;
+  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "sets", "test", "hold"];
+  const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture"];
+  const CMP = /^(>=|<=|==|!=|>|<)?\s*-?\d+$/;
+  const KNOWN = /^(player|partners|partner\d*)$/;
+  const TRIGGER_KINDS = ["start", "node", "faster", "slower", "auto", "climax", "end"];
+
+  // ---- pairings (docs/versions.md sections 2 and 3): "MF" (npc slots, one letter each) or [{ type?, sex? }, ...]
+  const SEXES = ["M", "F", "*"];
+  const TYPE_RE = /^[a-z0-9_ -]{1,64}$/;
+  /** a pairing as slots [{ type, sex }] (type lower case, default "npc"; sex M, F or *), or null when it is not valid.
+      undefined / null -> null too: use pairingError() to tell "none" from "broken" */
+  function pairingSlots(p) {
+    if (typeof p === "string") return PAIRING.test(p) && p.length <= 8 ? [...p].map((c) => ({ type: "npc", sex: c })) : null;
+    if (!Array.isArray(p) || !p.length || p.length > 8) return null;   // OStim threads take 8 actors at most (the DLL's limit)
+    const out = [];
+    for (const x of p) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+      const type = x.type == null ? "npc" : typeof x.type === "string" ? x.type.toLowerCase() : null;
+      if (!type || !TYPE_RE.test(type)) return null;
+      const sex = x.sex == null ? (type === "npc" ? null : "*") : SEXES.includes(x.sex) ? x.sex : null;
+      if (!sex) return null;
+      out.push({ type, sex });
+    }
+    return out;
+  }
+  /** why a pairing is not valid, or "" (also "" when there is none) */
+  function pairingError(p) {
+    if (p == null || pairingSlots(p)) return "";
+    if ((typeof p === "string" || Array.isArray(p)) && p.length > 8) return `has ${p.length} slots; OStim VN takes 1 to 8 (in game the script is off: "invalid")`;
+    if (typeof p === "string") return `'${p}' is not a pairing: one letter per OStim slot, M, F or * (e.g. "MF", "FF", "MFF"), or a list of slots`;
+    if (!Array.isArray(p) || !p.length) return "must be letters like \"MF\" or a list of slots [{ \"sex\": \"F\" }, { \"type\": \"troll\" }]";
+    for (const [i, x] of p.entries()) {
+      if (!x || typeof x !== "object" || Array.isArray(x)) return `slot ${i} must be { type, sex }`;
+      if (x.type != null && !(typeof x.type === "string" && TYPE_RE.test(x.type.toLowerCase()))) return `slot ${i}: type ${JSON.stringify(x.type)} is not an OStim actor type name`;
+      if (x.sex != null && !SEXES.includes(x.sex)) return `slot ${i}: sex ${JSON.stringify(x.sex)} is not "M", "F" or "*"`;
+      if (x.sex == null && (x.type == null || String(x.type).toLowerCase() === "npc")) return `slot ${i}: a person slot needs "sex" ("M", "F" or "*")`;
+    }
+    return "not a pairing";
+  }
+  /** the pairing to store for these slots: letters when every slot is a person, else the list form */
+  function pairingValue(slots) {
+    if (!slots || !slots.length) return undefined;
+    if (slots.every((x) => (x.type || "npc") === "npc")) return slots.map((x) => x.sex || "*").join("");
+    return slots.map((x) => { const t = (x.type || "npc").toLowerCase(), o = {}; if (t !== "npc") o.type = t; if (t === "npc" || (x.sex && x.sex !== "*")) o.sex = x.sex || "*"; return o; });
+  }
+  /** one key per distinct pairing ("" for none), to compare two versions */
+  const pairingKey = (p) => { const sl = pairingSlots(p); return sl ? sl.map((x) => x.type + ":" + x.sex).join(",") : p == null ? "" : "?" + JSON.stringify(p); };
+  /** a scene's slots: [{ type, sex, dom, req }] from its actors (type default "npc"; intendedSex male/female, else "*";
+      dom: a dominant slot, tagged "dominant", else slot 1; req: the slot's OStim actor requirements from the scene file,
+      lower case, when the scene data has them) */
+  function sceneSlots(sc) {
+    const acts = (sc && sc.actors) || [], tagged = acts.some((a) => a && a.dominant);
+    return acts.map((a, i) => {
+      const x = String((a && a.intendedSex) || "").toLowerCase();
+      const o = { type: a && typeof a.type === "string" && a.type ? a.type.toLowerCase() : "npc", sex: x === "male" ? "M" : x === "female" ? "F" : "*",
+        dom: tagged ? !!(a && a.dominant) : i === 0 };
+      if (a && Array.isArray(a.requirements) && a.requirements.length) o.req = a.requirements.filter((r) => typeof r === "string").map((r) => r.toLowerCase());
+      return o;
+    });
+  }
+  /** a scene in scene data by id, as OStim looks ids up: the exact id, else any letter case. -> [the data's own id, data]
+      or null. (OStim finds "ostim2pstandingapartmf" but reports its own spelling; the page compares ids exactly.) */
+  const lowIndex = typeof WeakMap === "function" ? new WeakMap() : null;
+  function findScene(sceneData, id) {
+    if (!sceneData || typeof id !== "string" || !id) return null;
+    if (Object.prototype.hasOwnProperty.call(sceneData, id)) return [id, sceneData[id]];
+    const keys = Object.keys(sceneData);
+    let ix = lowIndex && lowIndex.get(sceneData);
+    if (!ix || ix.n !== keys.length) {
+      ix = { n: keys.length, map: new Map() };
+      for (const k of keys) if (!ix.map.has(k.toLowerCase())) ix.map.set(k.toLowerCase(), k);
+      if (lowIndex) lowIndex.set(sceneData, ix);
+    }
+    const k = ix.map.get(id.toLowerCase());
+    return k ? [k, sceneData[k]] : null;
+  }
+  const dataOf = (sceneData, id) => { const f = findScene(sceneData, id); return f ? f[1] : null; };
+
+  // ---- actor order (the DLL's Choose / Evaluate, dll/src/Scripts.cpp): one rule for every new thread
+  /** permutations of 0..n-1 in lexicographic order, the identity first; n > 8: the identity only (the DLL's cap) */
+  function* indexPerms(n) {
+    const a = Array.from({ length: n }, (_, i) => i);
+    yield a.slice();
+    if (n > 8) return;
+    for (;;) {
+      let i = n - 2;
+      while (i >= 0 && a[i] >= a[i + 1]) i--;
+      if (i < 0) return;
+      let j = n - 1;
+      while (a[j] <= a[i]) j--;
+      [a[i], a[j]] = [a[j], a[i]];
+      for (let l = i + 1, r = n - 1; l < r; l++, r--) [a[l], a[r]] = [a[r], a[l]];
+      yield a.slice();
+    }
+  }
+  const castOf = (s) => (s && s.cast && typeof s.cast === "object" && !Array.isArray(s.cast) ? s.cast : {});
+  /** the cast roles of a script that are not the player, in cast (file) order */
+  const castRoles = (s) => { const c = castOf(s); return Object.keys(c).filter((r) => r !== "player" && !(c[r] && c[r].id === "player")); };
+  /** the actors in the order a mod passes them (StartScript: the player first, then the others): the player, then the
+      cast roles in cast order. Role names. */
+  const givenRoles = (s) => ["player"].concat(castRoles(s));
+  /** the actors of a script in slot order before any pairing or dom seating, as the Studio shows them (setup.positions'
+      roles first: the player or cast roles, each once; then the given order's others). Role names; one per actor. */
+  function positionedRoles(s) {
+    const given = givenRoles(s), pos = [];
+    const p = s && s.setup && Array.isArray(s.setup.positions) ? s.setup.positions : [];
+    for (const r of p) if (typeof r === "string" && given.includes(r) && !pos.includes(r)) pos.push(r);
+    return pos.concat(given.filter((r) => !pos.includes(r)));
+  }
+  /** the cast bound to actors, as the DLL's Bind does it, once, on the order the actors are given in (so `positions`
+      and `dominant` name actors, whatever slot they end up in): "player" (or id "player") is the player; a role with a
+      character id takes the first actor with that id; the other roles, in cast order, take the actors left that are
+      not the player, in the given order. actors: [{ player, id }]. -> { ok, roles: { role: actor index, -1 when the
+      player is not among them }, detail } */
+  function bindCast(s, actors) {
+    const cast = castOf(s), roles = {}, used = new Set(), keys = Object.keys(cast);
+    const pi = actors.findIndex((a) => a && a.player);
+    const idOf = (c) => (c && typeof c === "object" && typeof c.id === "string" ? c.id : "");
+    for (const r of keys) if (r === "player" || idOf(cast[r]) === "player") roles[r] = pi;
+    for (const r of keys) {
+      const c = cast[r], id = idOf(c);
+      if (r in roles || !id) continue;
+      const i = actors.findIndex((a, k) => a && !a.player && !used.has(k) && typeof a.id === "string" && a.id.toLowerCase() === id.toLowerCase());   // any letter case, as the DLL
+      if (i < 0) { if (c && c.optional) continue; return { ok: false, roles, detail: `role '${r}' is the character ${id}, and no actor in the scene is` }; }
+      used.add(i); roles[r] = i;
+    }
+    for (const r of keys) {
+      const c = cast[r];
+      if (r in roles || idOf(c)) continue;
+      const i = actors.findIndex((a, k) => a && !a.player && !used.has(k));
+      if (i < 0) { if (c && typeof c === "object" && c.optional) continue; return { ok: false, roles, detail: `role '${r}' needs one more actor in the scene` }; }
+      used.add(i); roles[r] = i;
+    }
+    return { ok: true, roles, detail: "" };
+  }
+  /** does an actor { type, sex } take a slot { type, sex }, as the DLL's Fits: the same type; then the sex: "*" (or an
+      unknown actor sex) fits both; "B" (a female OStim lets take male slots, futa) fits M and F when `loose`, else F */
+  function actorFits(slot, a, loose) {
+    if (((slot && slot.type) || "npc") !== ((a && a.type) || "npc")) return false;
+    const p = (slot && slot.sex) || "*", x = (a && a.sex) || "*";
+    if (p === "*" || x === "*") return true;
+    return x === "B" ? !!loose || p === "F" : p === x;
+  }
+  /** OStim VN's actor order for a new thread (dll/src/Scripts.cpp Arrange), shared by the Studio's play mode and
+      tests/test-seating.js. Of the orders of `actors` (permutations of the given order; more than 8 actors keep it),
+      the ones that fit the pairing (seated: CheckCore.seatedSlots) and the start scene's slots (type, and sex while
+      OStim's "intended sex only" is on; off, a sex fit is only preferred; a running scene: its count only), the first by:
+        1. setup.dominant's actors on the start scene's dominant slots (and the others off them): most matches,
+        2. setup.positions kept: most of its actors in their slot,
+        3. the given order (the first permutation).
+      The cast is bound once, on the given order (bindCast); the roles stay with their actors.
+      actors: [{ player, id, type, sex }] in the given order (sex "M", "F", "B" or "*"/"" for unknown).
+      o: { pairing: slots or null, start: the start scene's slots ([{ type, sex, dom }]) or null, newThread (default
+      true; false: the order as given, as in a running scene), loose, sexOnly (default true) }.
+      -> { order: [actor index per slot], roles: { role: actor index }, dom, kept } or { why, detail } (why: "cast",
+      "actors", "sexes") */
+  function seatOrder(s, actors, o) {
+    o = o || {};
+    const n = actors.length, p = o.pairing || null, st = o.start && o.start.length ? o.start : null;
+    const sexOnly = o.sexOnly !== false, newThread = o.newThread !== false;
+    const b = bindCast(s, actors);
+    if (!b.ok) return { why: "cast", detail: b.detail };
+    if (p && p.length !== n) return { why: "actors", detail: `the pairing has ${p.length} slots; there are ${n} actors` };
+    if (!p && st && st.length !== n) return { why: "actors", detail: `the start scene is for ${st.length} actor${st.length > 1 ? "s" : ""}; there are ${n}` };
+    const setup = (s && s.setup) || {};
+    const idx = (r) => (r === "player" ? actors.findIndex((a) => a && a.player) : r in b.roles ? b.roles[r] : -1);
+    const doms = new Set((Array.isArray(setup.dominant) ? setup.dominant : []).map(idx).filter((i) => i >= 0));
+    const pinned = [];
+    for (const r of Array.isArray(setup.positions) ? setup.positions : []) { const i = idx(r); if (i >= 0 && !pinned.includes(i)) pinned.push(i); }
+    const ds = doms.size && st && st.length === n ? st.map((x) => !!x.dom) : null;
+    let best = null;
+    const perms = newThread ? indexPerms(n) : [actors.map((_, i) => i)];
+    let rank = 0;
+    for (const ord of perms) {
+      const r = rank++;
+      if (p && !ord.every((ai, k) => actorFits(p[k], actors[ai], o.loose))) continue;
+      let sexFit = 1;
+      if (st && st.length === n && newThread) {
+        if (!ord.every((ai, k) => ((st[k] && st[k].type) || "npc") === ((actors[ai] && actors[ai].type) || "npc"))) continue;
+        sexFit = ord.every((ai, k) => actorFits(st[k], actors[ai], o.loose)) ? 1 : 0;
+        if (!sexFit && sexOnly) continue;
+      }
+      const dom = ds ? ord.reduce((c, ai, k) => c + (doms.has(ai) === ds[k] ? 1 : 0), 0) : 0;
+      const kept = pinned.reduce((c, ai, k) => c + (ord[k] === ai ? 1 : 0), 0);
+      const key = [sexFit, dom, kept, -r];
+      const better = () => { for (let i = 0; i < key.length; i++) if (key[i] !== best.key[i]) return key[i] > best.key[i]; return false; };
+      if (!best || better()) best = { key, ord, dom, kept };
+    }
+    if (!best) return { why: "sexes", detail: "no order of the actors fits " + (p ? "the pairing" + (st ? " and the start scene's slots" : "") : "the start scene's slots") };
+    return { order: best.ord, roles: b.roles, dom: best.dom, kept: best.kept };
+  }
+  const sexFits = (a, b) => a === "*" || b === "*" || !a || !b || a === b;
+  /** does slot `want` (a pairing's) take slot / actor `have` ({ type, sex }): same type, sexes fit ("*" fits both) */
+  const slotFits = (want, have) => (want.type || "npc") === ((have && have.type) || "npc") && sexFits(want.sex, have && have.sex);
+  /** does a pairing (any form) fit slots or actors [{ type, sex }] slot by slot */
+  function fitsSlots(p, have) { const sl = pairingSlots(p); return !!sl && sl.length === have.length && sl.every((x, i) => slotFits(x, have[i])); }
+  /** do the slots `want` (a pairing's, or a scene's) go into a scene's slots `have` in some order, each taking every
+      actor `want` allows: the same type, and the scene's sex is "*" or the same ("*" in `want` needs "*" there) */
+  function strictFitAnyOrder(want, have) {
+    if (!want || !have || want.length !== have.length) return false;
+    const fits = (w, h) => (w.type || "npc") === ((h && h.type) || "npc") && (((h && h.sex) || "*") === "*" || h.sex === (w.sex || "*"));
+    for (const ix of indexPerms(want.length)) if (ix.every((wi, k) => fits(want[wi], have[k]))) return true;
+    return false;
+  }
+  const permute = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => permute(a.slice(0, i).concat(a.slice(i + 1))).map((r) => [x].concat(r))));
+  /** a pairing says who is in the story, in any order. OStim fills a scene's slots in order and keeps each actor in
+      its slot, so the DLL seats the pairing in the slot order of a scene: the pairing's slots in the order that fits
+      `have` slot by slot (as is when it already fits), or null when no order does */
+  /** `beats` (optional): the story's beats, each a list of its scenes' slots (scene and fallbacks with data). Of the
+      orders that fit `have`, the one that fits every beat is taken, else the one that fits the most (a beat fits when
+      all its scenes do); a tie keeps the pairing's own order, then the first permutation. As the DLL's Seat. */
+  function seatSlots(p, have, beats) {
+    const sl = pairingSlots(p);
+    if (!sl || !have || sl.length !== have.length) return null;
+    const fit = (o, h) => o.length === h.length && o.every((x, i) => slotFits(x, h[i]));
+    let best = null, bs = -1;
+    for (const ix of indexPerms(sl.length)) {
+      const o = ix.map((i) => sl[i]);
+      if (!fit(o, have)) continue;
+      const k = Array.isArray(beats) ? beats.filter((b) => (b || []).every((h) => fit(o, h))).length : 0;
+      if (k > bs) { best = o; bs = k; }
+      if (!Array.isArray(beats) || bs === beats.length) break;
+    }
+    return best;
+  }
+  /** does a pairing fit a scene's slots in some order (the same people) */
+  const fitsAnyOrder = (p, have) => !!seatSlots(p, have);
+  /** a beat's scenes, as the DLL's beatScenes: the one it misses (`sceneMissing`, set where a stand-in plays) or its
+      scene, then its fallbacks */
+  const beatScenes = (b) => (b && typeof b === "object" ? [b.sceneMissing != null ? b.sceneMissing : b.scene].concat(b.fallback == null ? [] : [].concat(b.fallback)).filter((x) => typeof x === "string" && x) : []);
+  /** the story's first scene with known data, as the DLL picks it: the start beat's scene (or a fallback), else the
+      first beat's in file order. `skipBeat` leaves one beat out (the one being edited). -> [id, data, beat id] or null.
+      (File order: the Studio sees beats in object order, where whole-number ids come first; the checker warns.) */
+  function firstScene(s, sceneData, skipBeat) {
+    const beats = (s && s.beats) || {};
+    const look = (bid) => {
+      if (bid === skipBeat || !beats[bid]) return null;
+      for (const x of beatScenes(beats[bid])) { const f = findScene(sceneData, x); if (f && sceneSlots(f[1]).length) return [f[0], f[1], bid]; }
+      return null;
+    };
+    return look(s && s.start) || Object.keys(beats).reduce((hit, bid) => hit || look(bid), null);
+  }
+  /** the scene a story's thread starts in (the DLL's StartScene; Papyrus StartScript sets it): the start beat's scene;
+      when it has none, the scene of the beat that holds the first scene (firstScene), else the first beat's in file
+      order that has one. "" when no beat has a scene. */
+  function startScene(s, sceneData) {
+    const beats = (s && s.beats) || {}, sc = (b) => (b && typeof b === "object" && typeof b.scene === "string" ? b.scene : "");
+    if (sc(beats[s && s.start])) return sc(beats[s.start]);
+    const f = firstScene(s, sceneData);
+    if (f && sc(beats[f[2]])) return sc(beats[f[2]]);
+    for (const b of Object.values(beats)) if (sc(b)) return sc(b);
+    return "";
+  }
+  /** every beat's scenes' slots (scenes with data), for seatSlots; `skipBeat` left out */
+  function beatSlots(s, sceneData, skipBeat) {
+    return Object.keys((s && s.beats) || {}).filter((b) => b !== skipBeat)
+      .map((b) => beatScenes(s.beats[b]).map((x) => sceneSlots(dataOf(sceneData, x))).filter((h) => h.length));
+  }
+  /** a script's pairing (its own or its main script's) seated in its first scene's slot order, as the DLL does at load
+      (of the orders that fit the first scene, the one that fits every beat, else the most): slots, or the pairing as
+      written when no scene is known or none fits; null without a pairing */
+  function seatedSlots(all, s0, sceneData, skipBeat) {
+    const s = effective(all, s0), sl = pairingSlots(s && s.pairing);
+    if (!sl) return null;
+    const f = firstScene(s, sceneData, skipBeat);
+    return (f && seatSlots(sl, sceneSlots(f[1]), beatSlots(s, sceneData, skipBeat))) || sl;
+  }
+  /** does pairing a take every actor set that b takes (so b never plays after a). a == null takes all */
+  function coversP(a, b) {
+    if (a == null) return true;
+    const A = pairingSlots(a), B = pairingSlots(b);
+    // a pairing is who, in any order (the DLL seats it per scene): some order of a takes b slot by slot
+    const takes = (o) => o.every((x, i) => x.type === B[i].type && (x.sex === "*" || x.sex === B[i].sex));
+    return !!A && !!B && A.length === B.length && (A.length > 6 ? takes(A) : permute(A).some(takes));
+  }
+
+  // ---- pairings in words ("Man + Woman", "Woman + Troll", "Any pair"), for the Studio
+  const TYPE_WORDS = { atronachflame: "Flame atronach", atronachfrost: "Frost atronach", atronachstorm: "Storm atronach", dragonpriest: "Dragon priest",
+    icewraith: "Ice wraith", wispmother: "Wispmother", sabrecat: "Sabre cat", slaughterfish: "Slaughterfish" };
+  /** a readable name for an OStim actor type: "npc" -> "Person"; "SpiderGiant" -> "Spider (giant)" (the first word is
+      a type of its own), "VampireLord" -> "Vampire lord". `spelled` (optional): { lower: "FileSpelling" } from
+      /api/actor-types, so a lower-case type gets its words back */
+  function typeName(t, spelled) {
+    const low = String(t || "npc").toLowerCase();
+    if (low === "npc") return "Person";
+    if (TYPE_WORDS[low]) return TYPE_WORDS[low];
+    const raw = (spelled && spelled[low]) || String(t);
+    const words = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().split(/\s+/);
+    if (words.length > 1 && spelled && spelled[words[0].toLowerCase()]) return words[0] + " (" + words.slice(1).join(" ").toLowerCase() + ")";
+    return words.map((w, i) => (i ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(" ");
+  }
+  /** one slot in words: "Man", "Woman", "Anyone", "Troll", "Troll, female" */
+  function slotName(x, spelled) {
+    const t = (x && x.type) || "npc", sx = (x && x.sex) || "*";
+    if (t === "npc") return sx === "M" ? "Man" : sx === "F" ? "Woman" : "Anyone";
+    return typeName(t, spelled) + (sx === "M" ? ", male" : sx === "F" ? ", female" : "");
+  }
+  const COUNT_WORDS = ["", "Alone (any sex)", "Any pair", "Any three", "Any four", "Any five"];
+  /** a pairing in words: none -> "Any pair"; "**" -> "Any pair"; "MF" -> "Man + Woman"; [{sex:F},{type:troll}] -> "Woman + Troll";
+      one slot (a solo story: the player alone) -> "Man alone", "Woman alone", "Alone (any sex)" */
+  function pairingName(p, spelled) {
+    if (p == null) return "Any pair";
+    const sl = pairingSlots(p);
+    if (!sl) return "Broken pairing";
+    if (sl.every((x) => x.type === "npc" && x.sex === "*")) return COUNT_WORDS[sl.length] || `Any ${sl.length} people`;
+    // "Man" alone reads like one slot of a pair; "alone" says the story has one actor
+    if (sl.length === 1) return slotName(sl[0], spelled) + " alone";
+    return sl.map((x) => slotName(x, spelled)).join(" + ");
+  }
+
+  /** the slots of a scene as pairing letters: "M", "F" or "*" (any / unknown) */
+  function slotsOf(sc) { return ((sc && sc.actors) || []).map((a) => { const x = String((a && a.intendedSex) || "").toLowerCase(); return x === "male" ? "M" : x === "female" ? "F" : "*"; }); }
+  /** does a pairing fit the actors' sexes slot by slot ("*" fits both) */
+  const fits = (pairing, sexes) => pairing.length === sexes.length && [...pairing].every((c, i) => c === "*" || sexes[i] === "*" || c === sexes[i]);
+  /** does pairing a take every actor set that b takes (so b never plays after a) */
+  const covers = (a, b) => a == null || (a.length === b.length && [...a].every((c, i) => c === "*" || c === b[i]));
+  /** edit distance (Levenshtein), case-insensitive; stops early past `max` */
+  function distance(a, b, max) {
+    a = String(a).toLowerCase(); b = String(b).toLowerCase();
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const row = [i]; let lo = i;
+      for (let j = 1; j <= b.length; j++) { row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); if (row[j] < lo) lo = row[j]; }
+      if (lo > max) return max + 1;
+      prev = row;
+    }
+    return prev[b.length];
+  }
+  /** the ids of `known` closest to `id`: at most n, within an edit distance that grows with the id's length, and no more
+      than one edit worse than the best */
+  function nearest(id, known, n) {
+    const max = Math.max(3, Math.floor(String(id).length / 5)), out = [];
+    for (const k of known) { const d = distance(id, k, max); if (d <= max) out.push([d, k]); }
+    out.sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : 1));
+    return out.filter((x) => x[0] <= out[0][0] + 1).slice(0, n || 3).map((x) => x[1]);   // the best, and one edit worse
+  }
+  /** a version with the main script's fields filled in (docs/versions.md) */
+  function effective(scripts, s) {
+    const main = s && typeof s.versionOf === "string" ? scripts[s.versionOf] : null;
+    if (!main || typeof main !== "object") return s;
+    const out = Object.assign({}, s);
+    for (const k of INHERITED) if (out[k] === undefined && main[k] !== undefined) out[k] = main[k];
+    return out;
+  }
+  /** the story groups: main id -> [main id, version ids...] in file (object) order */
+  function groups(scripts) {
+    const g = {};
+    for (const [id, s] of Object.entries(scripts)) if (s && typeof s === "object" && s.versionOf == null) g[id] = [id];
+    for (const [id, s] of Object.entries(scripts)) if (s && typeof s === "object" && typeof s.versionOf === "string" && g[s.versionOf]) g[s.versionOf].push(id);
+    return g;
+  }
+
+  function check(scripts, opts) {
+    opts = opts || {};
+    const isBase = opts.isBase || ((id) => /^OStim/i.test(id));
+    const sceneData = opts.scenes || null;
+    const packOf = opts.packOf || (() => "");
+    const all = scripts;
+    const items = [], langs = new Set(["en"]), texts = [];
+    let errors = 0, warnings = 0, roleNames = new Set(), cur = { scriptId: "", beatId: "" };
+    // how many actors besides the player the script's scenes have (its pairing, else its start scene); null = unknown
+    // (trigger lines, no scene data). A solo story (the player alone) has 0: no partner speaks or is named in it
+    let others = null;
+    const err = (where, msg) => { errors++; items.push({ level: "error", where, msg, scriptId: cur.scriptId, beatId: cur.beatId }); };
+    const warn = (where, msg) => { warnings++; items.push({ level: "warn", where, msg, scriptId: cur.scriptId, beatId: cur.beatId }); };
+    const isKnown = (n) => KNOWN.test(n) || roleNames.has(n);
+    // base OStim's scenes' slots (no transitions), once per check: for "could a base fallback fit this version at all?"
+    let baseList = null;
+    const baseSlots = () => baseList || (baseList = Object.keys(sceneData || {}).filter((k) => isBase(k) && !sceneData[k].destination)
+      .map((k) => sceneSlots(sceneData[k])).filter((sl) => sl.length));
+
+    // partner, partner2...: the 1st, 2nd... actor that is not the player; partners: all of them. 0 for none
+    const partnerIndex = (n) => { const m = /^partner(\d*)$/.exec(n || ""); return m ? (m[1] ? +m[1] : 1) : n === "partners" ? 1 : 0; };
+    const nobody = () => (others === 0 ? "the story is for the player alone" : `the story has ${others} actor${others > 1 ? "s" : ""} besides the player`);
+    function checkPlaceholders(where, s) {
+      for (const m of String(s).matchAll(/\{([^}]*)\}/g)) {
+        if (!isKnown(m[1])) err(where, `unknown placeholder {${m[1]}}`);
+        else if (others != null && partnerIndex(m[1]) > others) warn(where, `{${m[1]}}: ${nobody()}, so it reads "them"`);
+      }
+    }
+    function checkText(where, t, required) {
+      if (t == null || t === "") { if (required) err(where, "no text"); return; }
+      if (typeof t === "object") {
+        if (Array.isArray(t)) return err(where, "text is a list; use a string or { en: ..., de: ... }");
+        if (t.en == null) warn(where, "no English (en) text: the fallback is then the first language");
+        Object.keys(t).forEach((c) => { if (!/^[a-z]{2}$/.test(c)) warn(where, `language code '${c}' is not two lower-case letters`); langs.add(c); });
+        Object.values(t).forEach((v) => checkPlaceholders(where, v));
+      } else checkPlaceholders(where, t);
+      texts.push({ where, t });
+    }
+    function checkLine(where, l) {
+      if (!l || typeof l !== "object") return err(where, "a line must be { who, text }");
+      if (!WHO.test(l.who || "") && !roleNames.has(l.who)) err(where, `who '${l.who}' is not player, partner, partner2..., narrator, or a cast role`);
+      else if (others != null && partnerIndex(l.who) > others) err(where, `who '${l.who}': ${nobody()}: the line would show with no name. Give it to ${others ? "someone in the scene" : "the player or the narrator"}`);
+      if (l.emotion != null && typeof l.emotion !== "string") err(where, "emotion must be a string");
+      checkText(where, l.text, true);
+    }
+    function checkSets(where, sets) {
+      if (sets == null) return;
+      if (typeof sets !== "object" || Array.isArray(sets)) return err(where, "sets must be { flag: value }");
+      for (const [k, v] of Object.entries(sets))
+        if (!(Number.isInteger(v) || /^[+-]\d+$/.test(String(v)))) err(where, `sets '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`);
+    }
+    function checkScriptFields(W, s) {
+      roleNames = new Set(Object.keys(s.cast || {}));
+      for (const [r, c] of Object.entries(s.cast || {})) {
+        if (!ROLE.test(r) || WHO.test(r) && r !== "player") err(W + " cast", `role '${r}': use a name like "lydia" (not partner, narrator)`);
+        if (c && c.id != null && !CHAR_ID.test(c.id)) err(W + " cast", `role '${r}': id '${c.id}' is not "player" or "<plugin>|<6 hex>"`);
+      }
+      const st = s.setup || {};
+      (st.positions || []).forEach((r) => { if (!roleNames.has(r) && !WHO.test(r)) err(W + " setup", `positions: '${r}' is not a cast role`); });
+      (st.dominant || []).forEach((r) => { if (!roleNames.has(r) && !WHO.test(r)) err(W + " setup", `dominant: '${r}' is not a cast role`); });
+      if (st.furniture != null && st.furniture !== false && !(typeof st.furniture === "object" && typeof st.furniture.type === "string"))
+        err(W + " setup", `furniture must be false or { type: "bed", radius, required }`);
+      const rq = s.requires || {};
+      for (const k of Object.keys(rq)) if (!REQUIRE_KEYS.includes(k)) err(W + " requires", `unknown requirement '${k}' (${REQUIRE_KEYS.join(", ")})`);
+      for (const k of ["quest", "global"]) for (const [f, c] of Object.entries(rq[k] || {})) {
+        if (!FORM.test(f)) err(W + " requires." + k, `'${f}' is not "<plugin>|<6 hex>"`);
+        if (!CMP.test(String(c))) err(W + " requires." + k, `'${c}' is not a comparison like ">=20"`);
+      }
+      for (const [r, c] of Object.entries(rq.rank || {})) { if (!roleNames.has(r)) err(W + " requires.rank", `'${r}' is not a cast role`); if (!CMP.test(String(c))) err(W + " requires.rank", `'${c}' is not a comparison`); }
+      for (const [f, n] of Object.entries(rq.item || {})) { if (!FORM.test(f)) err(W + " requires.item", `'${f}' is not "<plugin>|<6 hex>"`); if (!Number.isInteger(n)) err(W + " requires.item", "the count must be a whole number"); }
+      for (const [r, d] of Object.entries(rq.nearby || {})) { if (!roleNames.has(r)) err(W + " requires.nearby", `'${r}' is not a cast role`); if (typeof d !== "number") err(W + " requires.nearby", "the radius must be a number"); }
+      if (rq.follower != null && ![].concat(rq.follower).every((r) => roleNames.has(r))) err(W + " requires.follower", "names a role that is not in the cast");
+      if (rq.hour != null && !(Array.isArray(rq.hour) && rq.hour.length === 2 && rq.hour.every((x) => typeof x === "number" && x >= 0 && x <= 24))) err(W + " requires.hour", "use two numbers 0-24 [from, to], e.g. [18, 4]");
+      for (const [k, c] of Object.entries(rq.flags || {})) if (!CMP.test(String(c))) err(W + " requires.flags", `'${k}': '${c}' is not a comparison`);
+      if (rq.condition != null && !FORM.test(rq.condition)) err(W + " requires.condition", "use \"<plugin>|<6 hex>\" of a perk with conditions");
+      if (rq.furniture != null && !(st.furniture && st.furniture.type === rq.furniture)) warn(W + " requires.furniture", "also set setup.furniture to that type");
+      const tr = [].concat(s.trigger == null ? ["manual"] : s.trigger);
+      tr.forEach((t) => { if (!TRIGGERS.includes(t)) err(W + " trigger", `'${t}' is not ${TRIGGERS.join(", ")}`); });
+      if (s.priority != null && typeof s.priority !== "number") err(W, "priority must be a number");
+      checkSets(W + " sets", s.sets);
+      return tr;
+    }
+
+    const starts = {};
+    for (const [id, s0] of Object.entries(scripts)) {
+      cur = { scriptId: id, beatId: "" };
+      others = null;
+      const W = `script '${id}'`;
+      if (!s0 || typeof s0 !== "object" || Array.isArray(s0)) { err(W, "is not an object { title, start, beats }"); continue; }
+      for (const k of Object.keys(s0)) if (!SCRIPT_KEYS.includes(k)) warn(W, `unknown field '${k}' (a typo? ${SCRIPT_KEYS.join(", ")})`);
+      // "osvdev-" ids belong to OStim VN's own dev tests (scripts/ostimvn, tests/packs/ostimvn-dev); a story mod's id
+      // there could clash with them. Pack unknown (the Studio in a browser): only a script that is not test-only
+      if (/^osvdev-/i.test(id)) {
+        const pk = packOf(id), testOnly = [].concat(s0.trigger == null ? ["manual"] : s0.trigger).every((t) => t === "test");
+        if (pk ? !DEV_PACKS.includes(pk) : !testOnly) err(W, `ids that start with 'osvdev-' are reserved for OStim VN's dev tests: rename it with your mod's own prefix, e.g. 'mymod-${id.slice(7)}'`);
+      }
+      // versions (docs/versions.md section 2)
+      const isVersion = s0.versionOf != null;
+      if (isVersion) {
+        const m = all[s0.versionOf];
+        if (typeof s0.versionOf !== "string") err(W + " versionOf", "must be the id of the main script");
+        else if (s0.versionOf === id) err(W + " versionOf", "names the script itself");
+        else if (!m || typeof m !== "object") err(W + " versionOf", `'${s0.versionOf}' is not a script`);
+        else {
+          if (m.versionOf != null) err(W + " versionOf", `'${s0.versionOf}' is itself a version of '${m.versionOf}': name the main script`);
+          if (packOf(id) !== packOf(s0.versionOf)) err(W + " versionOf", `'${s0.versionOf}' is in another pack (${packOf(s0.versionOf)}): versions live in the main script's pack`);
+        }
+      }
+      if (pairingError(s0.pairing)) err(W + " pairing", pairingError(s0.pairing));
+      const s = effective(all, s0);
+      const beats = s.beats || {};
+      const triggers = checkScriptFields(W, s);
+      if (!s.title) warn(W, "no title"); else if (!isVersion || s0.title != null) checkText(W + " title", s.title, false);
+      if (!beats[s.start]) { err(W, `start beat '${s.start}' does not exist`); continue; }
+      const sc = beats[s.start].scene;
+      if (triggers.includes("scene") && !sc) err(W, `trigger "scene" needs a scene on the start beat '${s.start}': it is how the script is matched`);
+      if (triggers.includes("scene") && sc && !isVersion) (starts[sc] = starts[sc] || []).push({ id, gated: !!s.requires || Object.values(s.cast || {}).some((c) => c && c.id), priority: s.priority || 0 });
+      // the pairing as the DLL seats it: in the slot order of the story's first scene (any order fits that one)
+      const pslots = seatedSlots(all, s0, sceneData), pairing = pslots ? pairingName(s.pairing) : null;
+      const first = pslots ? firstScene(s, sceneData) : null;
+      if (pslots) {
+        const roles = Object.entries(s.cast || {}).filter(([r, c]) => r !== "player" && !(c && c.id === "player"));
+        const need = 1 + roles.filter(([, c]) => !(c && c.optional)).length;
+        if (need > pslots.length) err(W + " pairing", `the cast needs ${need} actors (the player and ${need - 1} role${need > 2 ? "s" : ""}); the pairing '${pairing}' has ${pslots.length}`);
+        const pos = (s.setup && s.setup.positions) || [];
+        if (pos.length > pslots.length) err(W + " setup", `positions names ${pos.length} actors; the pairing '${pairing}' has ${pslots.length}`);
+      }
+      // the scenes against the pairing, or (no pairing) against the start scene's actor count
+      // the scene the thread starts in (the start beat's; without one, the first scene: B)
+      const startId = startScene(s, sceneData), startData = startId ? dataOf(sceneData, startId) : null;
+      const count = pslots ? pslots.length : startData && (startData.actors || []).length ? startData.actors.length : 0;
+      others = count ? count - 1 : null;
+      // no pairing: the start scene says how many actors a thread takes (the DLL refuses others: "actors"); a cast
+      // bigger than that never binds (a solo scene with a cast role, say)
+      if (!pslots && count) {
+        const need = 1 + Object.entries(s.cast || {}).filter(([r, c]) => r !== "player" && !(c && c.id === "player") && !(c && c.optional)).length;
+        if (need > count) err(W + " cast", `the cast needs ${need} actors (the player and ${need - 1} role${need > 2 ? "s" : ""}); the start scene '${startId}' has ${count}`);
+      }
+      // (a manual story with no character in the cast is offered with any partner: that is a story for any partner, not
+      // a fault, so the checker says nothing about it)
+      // can a base OStim scene take exactly the people of this version (its pairing, or its start scene's slots), in any
+      // order? When none can (a dog, "a woman and anyone"), "add a base OStim fallback" can't be followed: not said
+      const want = pslots || (startData ? sceneSlots(startData) : null);
+      const baseCanFit = !want || !sceneData || baseSlots().some((sl) => strictFitAnyOrder(want, sl));
+      // the scene's furniture against the story's (setup.furniture); unknown scene data is not checked
+      const sfur = s.setup ? s.setup.furniture : undefined;
+      // setup.dominant: the DLL seats those actors on the first scene's dominant slots; a scene whose dominant slots are
+      // other ones (72 installed scenes tag two or more) makes someone else dominant there (P)
+      const domRoles = s.setup && Array.isArray(s.setup.dominant) ? s.setup.dominant.filter((r) => typeof r === "string") : [];
+      const domFirst = domRoles.length ? firstScene(s, sceneData) : null;
+      const domAt = (sl) => sl.map((x, i) => (x.dom ? i : -1)).filter((i) => i >= 0);
+      const slotList = (ix) => { const w = ix.map((i) => String(i + 1)); return w.length > 1 ? w.slice(0, -1).join(", ") + " and " + w[w.length - 1] : w[0] || "none"; };
+      function domDrift(B, sid, sl) {
+        if (!domFirst) return;
+        const f = sceneSlots(domFirst[1]);
+        if (f.length !== sl.length) return;
+        const a = domAt(f), b = domAt(sl);
+        if (a.join() === b.join()) return;
+        const subs = ["player"].concat(Object.keys(s.cast || {}).filter((r) => r !== "player" && !(s.cast[r] && s.cast[r].id === "player"))).filter((r) => !domRoles.includes(r));
+        const gained = b.filter((i) => !a.includes(i)), lost = a.filter((i) => !b.includes(i));
+        const who = gained.length ? (subs.length === 1 && gained.length === 1 ? subs[0] : gained.map((i) => "the actor in slot " + (i + 1)).join(" and ")) + " becomes dominant here"
+          : (domRoles.length === 1 && lost.length === 1 ? domRoles[0] : lost.map((i) => "the actor in slot " + (i + 1)).join(" and ")) + " is not dominant here";
+        warn(B, `scene '${sid}''s dominant slot${b.length === 1 ? " is" : "s are"} ${slotList(b)}; the first scene's ${a.length === 1 ? "is" : "are"} ${slotList(a)}: ${who}`);
+      }
+      function furnitureFit(B, sid, what) {
+        const d = dataOf(sceneData, sid);
+        if (!d || !("furniture" in d)) return;
+        const m = furnitureMismatch(sfur, d.furniture);
+        if (m) warn(B, `${what} '${sid}' ${m}`);
+      }
+      function sceneFit(B, sid, what) {
+        furnitureFit(B, sid, what);
+        const hit = findScene(sceneData, sid), d = hit && hit[1];
+        if (!d) return;
+        // OStim finds an id in any letter case but reports its own spelling: the page would wait for the other one
+        if (hit[0] !== sid) warn(B, `scene id case: use '${hit[0]}' (${what} '${sid}')`);
+        if (d.destination) err(B, `${what} '${sid}' is a transition (OStim moves on by itself${typeof d.destination === "string" && !/^\(/.test(d.destination) ? " to " + d.destination : ""}): use the scene it leads to`);
+        const sl = sceneSlots(d);
+        if (!sl.length) return;
+        if (count && sl.length !== count) {
+          err(B, `${what} '${sid}' has ${sl.length} actor${sl.length > 1 ? "s" : ""}; ` + (pslots ? `the pairing '${pairing}' needs ${count}` : `the start scene has ${count}`) + ": OStim can't move a thread to it");
+          return;
+        }
+        domDrift(B, sid, sl);
+        if (!pslots) return;
+        const bad = sl.map((x, i) => (slotFits(pslots[i], x) ? -1 : i)).filter((i) => i >= 0);
+        if (bad.length && seatSlots(pslots, sl) && first) err(B, `${what} '${sid}' puts the people in other slots than the story's first scene '${first[0]}' (this one has ${sl.map((x) => slotName(x)).join(" + ")} in its slots, that one ${pslots.map((x) => slotName(x)).join(" + ")}). OStim keeps each actor in their slot for the whole scene: pick a scene with the same slot order`);
+        else if (bad.length) err(B, `${what} '${sid}' is for ${sl.map((x) => slotName(x)).join(" + ")}; the pairing '${pairing}' is for ${pslots.map((x) => slotName(x)).join(" + ")}`);
+        const loose = sl.map((x, i) => (x.sex !== "*" && pslots[i].sex === "*" && slotFits(pslots[i], x) ? i : -1)).filter((i) => i >= 0);
+        if (loose.length) warn(B, `${what} '${sid}' wants ${loose.map((i) => (sl[i].sex === "M" ? "a male" : "a female") + " actor in slot " + (i + 1)).join(", ")}; the pairing allows any sex there`);
+      }
+      const edges = {};
+      for (const [bid, b] of Object.entries(beats)) {
+        cur.beatId = bid;
+        const B = `${W} beat '${bid}'`;
+        // JavaScript lists whole-number keys first, so the Studio's "first beat" and beat order differ from the file's (M)
+        if (/^(0|[1-9]\d{0,8})$/.test(bid)) warn(B, `beat id '${bid}' is a whole number: the Studio lists such ids first, the game keeps the file order, so they can disagree on the first beat. Use a name like 'b${bid}'`);
+        // a beat without a scene leaves the OStim scene where it is (dialogue only)
+        const kinds = ["next", "choices", "end"].filter((k) => b[k] != null && b[k] !== false);
+        if (kinds.length !== 1) err(B, kinds.length ? `has ${kinds.join(" and ")}; use exactly one of next / choices / end` : "has none of next / choices / end: it would stall");
+        edges[bid] = [];
+        for (const k of Object.keys(b)) if (!BEAT_KEYS.includes(k)) warn(B, `unknown field '${k}' (a typo? ${BEAT_KEYS.join(", ")})`);
+        if (b.prompt != null) checkText(`${B} prompt`, b.prompt, true);
+        if (b.scene) sceneFit(B, b.scene, "scene");
+        if (b.fallback != null) [].concat(b.fallback).forEach((x) => typeof x === "string" && x && sceneFit(B, x, "fallback"));
+        // an id that looks like base OStim's but is not one of its scenes: most likely a typo (C2)
+        const typoOf = (sid) => (typeof sid === "string" && sid && opts.typo ? opts.typo(sid) : null);
+        const typoMsg = (what, sid, near) => `${what} '${sid}' looks like a base OStim id but base OStim has no such scene: a typo?` +
+          (near.length ? ` Closest: ${near.join(", ")}.` : "") + " In game the script is off (\"scenes\") unless an animation pack has it";
+        const sceneTypo = b.scene ? typoOf(b.scene) : null;
+        if (sceneTypo) warn(B, typoMsg("scene", b.scene, sceneTypo));
+        if (b.fallback != null) {
+          const fb = [].concat(b.fallback);
+          if (!b.scene) err(B, "has a fallback but no scene");
+          if (!fb.length || fb.some((x) => typeof x !== "string" || !x)) err(B, "fallback must be a scene id or a list of scene ids");
+          else {
+            const typos = fb.map((x) => [x, typoOf(x)]).filter(([, t]) => t);
+            typos.forEach(([x, t]) => warn(B, typoMsg("fallback", x, t)));
+            if (!typos.length && !fb.some(isBase) && baseCanFit) warn(B, `no fallback is a base OStim scene (${fb.join(", ")}): without those packs the script is off`);
+          }
+        } else if (b.scene && !sceneTypo && !isBase(b.scene) && baseCanFit) {
+          warn(B, `scene '${b.scene}' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack`);
+        }
+        if (b.next != null) { if (!beats[b.next]) err(B, `next '${b.next}' does not exist`); else edges[bid].push(b.next); }
+        if (b.choices != null) {
+          if (!Array.isArray(b.choices) || !b.choices.length) err(B, "choices must be a non-empty list");
+          else b.choices.forEach((c, i) => {
+            checkText(`${B} choice ${i}`, c.text, true);
+            checkSets(`${B} choice ${i} sets`, c.sets);
+            if (!beats[c.next]) err(`${B} choice ${i}`, `next '${c.next}' does not exist`); else edges[bid].push(c.next);
+          });
+          if (b.choices.length > 6) warn(B, `${b.choices.length} choices; more than about six is hard to read`);
+          if (b.test != null && !(b.test >= 0 && b.test < b.choices.length)) err(B, `test ${b.test} is not a choice index`);
+        }
+        (b.say || []).forEach((l, i) => checkLine(`${B} line ${i}`, l));
+        // every line by an optional role: with nobody in that role the beat shows no line (the page leaves them out)
+        const opt = (w) => !!(w && s.cast && s.cast[w] && typeof s.cast[w] === "object" && s.cast[w].optional);
+        if (Array.isArray(b.say) && b.say.length && b.say.every((l) => l && opt(l.who)))
+          warn(B, `every line is by an optional role (${[...new Set(b.say.map((l) => l.who))].join(", ")}): without that actor the beat shows no line`);
+        checkSets(`${B} sets`, b.sets);
+        if (!(b.say || []).length) warn(B, "no lines");
+      }
+      cur.beatId = "";
+      // reachable from the start
+      const seen = new Set([s.start]), todo = [s.start];
+      while (todo.length) for (const n of edges[todo.pop()] || []) if (!seen.has(n)) { seen.add(n); todo.push(n); }
+      Object.keys(beats).filter((b) => !seen.has(b)).forEach((b) => { cur.beatId = b; warn(W, `beat '${b}' is never reached from the start`); });
+      cur.beatId = "";
+      // every beat can reach an end
+      const ends = new Set(Object.keys(beats).filter((b) => beats[b].end));
+      let grew = true;
+      while (grew) { grew = false; for (const b of Object.keys(beats)) if (!ends.has(b) && (edges[b] || []).some((n) => ends.has(n))) { ends.add(b); grew = true; } }
+      Object.keys(beats).filter((b) => seen.has(b) && !ends.has(b)).forEach((b) => { cur.beatId = b; err(W, `from beat '${b}' no path reaches an end`); });
+    }
+    // version groups: no two members with the same pairing; a member that takes every pairing a later one takes hides it
+    for (const [main, ids] of Object.entries(groups(scripts))) {
+      if (ids.length < 2) continue;
+      for (let i = 1; i < ids.length; i++) {
+        cur = { scriptId: ids[i], beatId: "" };
+        const pi = effective(all, scripts[ids[i]]).pairing;
+        for (let j = 0; j < i; j++) {
+          const pj = effective(all, scripts[ids[j]]).pairing;
+          if (pairingKey(pi) === pairingKey(pj)) { err(`script '${ids[i]}' pairing`, `'${ids[j]}' of the same story is for the same actors (${pairingName(pi)})`); break; }
+          if (pairingSlots(pi) && coversP(pj, pi)) { warn(`script '${ids[i]}' pairing`, `never plays: '${ids[j]}' comes first in the story '${main}' and takes ${pj != null ? "every '" + pairingName(pi) + "' it takes" : "any actors (it is for any pair)"}`); break; }
+        }
+      }
+    }
+    // scripts that start by scene: two in the same scene need a cast, requires or priority to tell them apart
+    cur = { scriptId: "", beatId: "" };
+    for (const [scene, list] of Object.entries(starts)) if (list.length > 1 && list.filter((x) => !x.gated).length > 1) {
+      cur.scriptId = list[0].id;
+      warn(`start scene ${scene}`, `shared by ${list.map((x) => x.id).join(", ")} with no cast or requires: the one with the highest priority plays`);
+    }
+    cur = { scriptId: "", beatId: "" };
+    roleNames = new Set(); others = null;
+    for (const [kind, beats] of Object.entries((opts.lines && opts.lines.triggers) || {})) {
+      if (!TRIGGER_KINDS.includes(kind)) warn(`lines '${kind}'`, `not a trigger kind (${TRIGGER_KINDS.join(", ")})`);
+      (beats || []).forEach((b, i) => (Array.isArray(b) ? b : [b]).forEach((l, j) => checkLine(`lines '${kind}' beat ${i} line ${j}`, l)));
+    }
+    return { items, errors, warnings, texts, langs };
+  }
+
+  // OStim's furniture types (SKSE/Plugins/OStim/furniture types/*.json, "supertype"), as installed in this list: a
+  // thread on furniture T can play a scene for S when T is S or a sub-type of S (OStim FurnitureType::isChildOf).
+  // "bed" is a child of "none", so standing scenes also play on a bed; a chair has no parent.
+  const FURN_SUPER = { bed: "none", bedroll: "bed", singlebed: "bed", doublebed: "bed", bench: "chair",
+    alchemytable: "table", enchantingtable: "table", tableleanmarker: "table", tableleanmarkerbbls: "tableleanmarker",
+    wardrobe: "wall", wardrobethick: "wardrobe", wardrobethin: "wardrobe" };
+  /** OStim's isChildOf: type t (""/null = "none") is `of` or one of its sub-types */
+  function furnitureChildOf(t, of) {
+    t = String(t || "none").toLowerCase(); of = String(of || "none").toLowerCase();
+    for (let i = 0; i < 16 && t; i++) { if (t === of) return true; t = FURN_SUPER[t]; }
+    return false;
+  }
+  // kept for callers: a scene on df counts as "want" furniture (a "doublebed" scene is a "bed" scene)
+  function furnitureIs(df, want) { return !!want && furnitureChildOf(df, want); }
+  /** a story's setup.furniture against a scene's furniture ("" / null = none): "" when they fit, else why not
+      (false = no furniture, { type } = that furniture, unset = OStim decides: always fits) */
+  function furnitureMismatch(storyF, sceneF) {
+    if (storyF === undefined || storyF === null) return "";
+    const df = typeof sceneF === "string" && sceneF ? sceneF.toLowerCase() : "";
+    const want = storyF && typeof storyF === "object" && typeof storyF.type === "string" ? storyF.type.toLowerCase() : "";
+    if (storyF === false || !want) return df ? `is on a ${df}, but the story uses no furniture` : "";
+    if (furnitureChildOf(want, df)) {
+      // a standing scene on a bed plays (bed is a child of none); without one near, a non-required story runs without
+      return "";
+    }
+    if (furnitureChildOf(df, want)) return "";   // a "doublebed" scene in a "bed" story: plays when the bed found is one
+    if (!df) return `has no furniture, but the story uses a ${want}` + (storyF.required ? "" : " when one is near");
+    return `is on a ${df}, but the story uses a ${want}`;
+  }
+  return { furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
+    findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
+    typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
+});

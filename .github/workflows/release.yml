@@ -1,0 +1,55 @@
+# On a tag vX.Y.Z: run CI, build the release archives with tools/release.ps1 and attach them to a GitHub release
+# (draft, so the notes can be checked first). Nexus uploads stay manual.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: ci
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Tag matches VERSION
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          if ("${{ github.ref_name }}" -ne "v$v") { throw "tag ${{ github.ref_name }} but VERSION is $v" }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ee12231b20c95013c6638d845d04c91559a1d1ff
+          vcpkgJsonGlob: dll/vcpkg.json
+      - name: Build the DLL
+        run: |
+          cmake -S dll -B out/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSV_VCPKG_ROOT="${{ github.workspace }}/vcpkg"
+          cmake --build out/build --target OStimVN
+      - name: Build osv-anim
+        working-directory: tools/osv-anim
+        shell: pwsh
+        run: |
+          # no build-machine paths in the exe (cargo registry, rustup, the crate folder): the privacy check would fail
+          $ch = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $rh = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE ".rustup" }
+          $env:RUSTFLAGS = "--remap-path-prefix=$ch=cargo --remap-path-prefix=$rh=rustup --remap-path-prefix=$PWD=osv-anim"
+          cargo build --release --locked
+      - name: Embeddable Python for the Studio
+        shell: pwsh
+        run: Invoke-WebRequest https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip -OutFile out/python-embed.zip
+      - name: Release archives
+        shell: pwsh
+        run: ./tools/release.ps1 -BuildDir out/build -PythonEmbed out/python-embed.zip
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          files: |
+            release/OStimVN-*
+            release/SHA256SUMS.txt

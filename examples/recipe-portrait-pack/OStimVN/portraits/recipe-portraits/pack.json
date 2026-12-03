@@ -1,0 +1,11 @@
+{
+  "name": "Recipe portraits",
+  "author": "OStim VN examples",
+  "version": "1.0.0",
+  "description": "docs/recipes.md, recipe 9: one character (Lydia) with a default image. Add happy.png, shy.png ... next to it.",
+  "facing": "left",
+  "scale": 1.0,
+  "characters": {
+    "Skyrim.esm|0A2C8E": { "folder": "lydia", "name": "Lydia" }
+  }
+}

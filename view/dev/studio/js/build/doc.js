@@ -1,0 +1,413 @@
+/* Build mode: the script as a document. A header card (title, settings), then the beats in story order: each with its
+   scene, its dialogue as rows, and how it ends (continues, choices, or the end). Edits go into the Store's live objects.
+   BuildDoc(el, ctx) -> { render(), renderBeat(id), problems(items), scrollTo(beatId, focus), firstUntranslated() } */
+(function () {
+  "use strict";
+  const { h, clear, textIn, putText } = BuildUtil;
+  const BASE_WHO = ["player", "partner", "partner2", "narrator"];
+  const WHO_LABEL = { player: "Player", partner: "Partner", partner2: "Partner 2", partner3: "Partner 3", narrator: "Narrator" };
+  const EMOTIONS = ["default", "happy", "sad", "shy", "surprised", "angry", "aroused", "pleasure", "flustered", "pout", "tired", "thinking", "laugh"];
+
+  window.BuildDoc = function (el, ctx) {
+    let settingsOpen = false;
+    const lang = () => Store.state.lang;
+    const script = () => Store.script();
+
+    // ------------------------------------------------------------ text fields
+    // a text field for owner[key] in the current language; when that is not English the English source shows above it
+    function textField(owner, key, o) {
+      o = o || {};
+      const L = lang(), multi = o.multi !== false;
+      const src = L !== "en" ? textIn(owner[key], "en") : "";
+      const inp = h(multi ? "textarea" : "input", { class: "t " + (o.cls || ""), rows: multi ? 1 : null, value: textIn(owner[key], L), lang: L, spellcheck: true,
+        placeholder: L !== "en" && src ? "Not translated" : o.ph || "", "aria-label": o.label || key,
+        "data-key": o.key || "" });
+      const mark = () => wrap.classList.toggle("untr", L !== "en" && !!src && !inp.value);
+      inp.addEventListener("input", () => {
+        // a newline typed with Shift+Enter (or pasted) stays in the text; Enter alone adds the next line row
+        putText(owner, key, L, multi ? inp.value.replace(/\r\n?/g, "\n") : inp.value, { optional: o.optional });
+        if (multi) grow(inp);
+        mark(); ctx.changed(o.texty !== false);
+      });
+      const wrap = h("div", { class: "tf" + (o.wrapCls ? " " + o.wrapCls : "") },
+        o.lead ? h("span", { class: "lead", text: o.lead }) : null,
+        L !== "en" && (src || !o.optional) ? h("div", { class: "src", lang: "en", text: src || "No English text" }) : null, inp);
+      mark();
+      wrap.input = inp;
+      return wrap;
+    }
+    function grow(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; }
+    function growAll(root) { root.querySelectorAll("textarea.t").forEach(grow); }
+
+    // ------------------------------------------------------------ speakers
+    function speakers(s, beat, cur) {
+      const roles = Object.keys(s.cast || {});
+      const list = ["player"].concat(roles.filter((r) => r !== "player"), ["partner", "partner2", "narrator"]);
+      (Array.isArray(beat.say) ? beat.say : []).forEach((l) => l && l.who && !list.includes(l.who) && list.push(l.who));
+      if (cur && !list.includes(cur)) list.push(cur);
+      return list;
+    }
+    function whoClass(s, who) {
+      if (who === "player") return "w-player";
+      if (who === "narrator") return "w-narr";
+      const others = Object.keys(s.cast || {}).filter((r) => r !== "player").concat(["partner", "partner2", "partner3"]);
+      const i = others.indexOf(who);
+      return "w-" + (i < 0 ? 4 : i % 4);
+    }
+    const whoLabel = (w) => WHO_LABEL[w] || w;
+
+    // ------------------------------------------------------------ beat pickers
+    function beatSelect(s, value, onpick, selfId) {
+      const order = BuildUtil.storyOrder(s).order;
+      const sel = h("select", { class: "bsel", "aria-label": "Beat" },
+        !value || s.beats[value] ? null : h("option", { value, text: value + " (missing)", selected: true }),
+        order.map((id) => h("option", { value: id, selected: id === value, text: id + (id === selfId ? " (this beat)" : "") + (s.beats[id].scene ? "  (" + BuildUtil.sceneName(s.beats[id].scene) + ")" : "") })),
+        h("option", { value: "\u0000new", text: "New beat…" }));
+      sel.onchange = () => {
+        if (sel.value === "\u0000new") { const id = ctx.newBeat(selfId); onpick(id); ctx.structural(id); return; }
+        onpick(sel.value); ctx.structural();
+      };
+      return sel;
+    }
+
+    // ------------------------------------------------------------ scene chip
+    function sceneChip(s, bid, b) {
+      const prev = BuildUtil.prevScene(s, bid);
+      const tags = [];
+      let name;
+      if (b.scene) {
+        const sc = Store.state.scenes[b.scene];
+        name = BuildUtil.sceneName(b.scene);
+        if (!sc) tags.push(h("span", { class: "tag bad", text: "not in the scene list" }));
+        else if (sc.preview) tags.push(h("span", { class: "tag ok", text: "has preview" }));
+        else tags.push(h("span", { class: "tag", text: "no preview" }));
+        const slots = BuildUtil.slotTag(b.scene);
+        if (slots) {
+          const pairing = BuildUtil.pairingOf(s), fit = BuildUtil.sceneFits(b.scene, s);
+          tags.push(h("span", { class: "tag" + (fit === false ? " bad" : ""), title: fit === false ? `Doesn't fit who this is for (${BuildUtil.pairingName(pairing)})` : "Who the scene is for, slot by slot", text: slots }));
+        }
+        const df = BuildUtil.sceneFurniture(b.scene), mis = sc ? CheckCore.furnitureMismatch(BuildUtil.storyFurniture(s), df) : "";
+        if (df || mis) tags.push(h("span", { class: "tag furn" + (mis ? " bad" : ""), title: mis ? "This scene " + mis : "The scene is on furniture",
+          text: (df ? "on a " + BuildUtil.furnitureName(df) : "no furniture") + (mis ? ": doesn't fit the place" : "") }));
+        const r = BuildUtil.reach(prev && prev.scene, b.scene);
+        if (r.label && r.kind !== "same") tags.push(h("span", { class: "tag r-" + r.kind, title: r.tip || "", text: r.label }));
+        if (b.fallback != null) { const n = [].concat(b.fallback).length; tags.push(h("span", { class: "tag", title: [].concat(b.fallback).join("\n"), text: n + " stand-in" + (n > 1 ? "s" : "") })); }
+      } else name = prev ? "Stays in " + BuildUtil.sceneName(prev.scene) : "No scene";
+      if (b.speed != null) tags.push(h("span", { class: "tag", text: "speed " + b.speed }));
+      const own = !!b.scene;
+      const btn = h("button", { class: "chip" + (own ? "" : " none"), title: (b.scene || "No scene of its own: the OStim scene stays where it is") + "\nClick to pick the scene for this beat",
+        "aria-haspopup": "dialog", "data-key": bid + ":scene" },
+        h("span", { class: "chip-k", text: "Scene" }), own || prev ? h("span", { class: "chip-n", text: name }) : null, tags,
+        h("span", { class: "chip-act", text: own ? "Change" : "Pick a scene" }));
+      btn.onclick = () => BuildScenePick.open(btn, { script: s, beatId: bid, beat: b, changed: () => ctx.changed(), done: () => ctx.structural() });
+      return btn;
+    }
+
+    // ------------------------------------------------------------ dialogue rows
+    function linesBlock(s, bid, b) {
+      if (!Array.isArray(b.say)) b.say = b.say == null ? [] : b.say;
+      const box = h("div", { class: "lines", "data-beat": bid });
+      const relayout = (focusI, caret) => ctx.rerenderBeat(bid, focusI == null ? null : bid + ":line:" + focusI, caret);
+      function nextWho(i) {
+        // the conversation goes back and forth: the last other speaker before this line (not the narrator)
+        const cur = b.say[i];
+        for (let j = i - 1; j >= 0 && cur; j--) { const w = b.say[j] && b.say[j].who; if (w && w !== cur.who && w !== "narrator") return w; }
+        if (cur && cur.who !== "player") return "player";
+        const other = b.say.find((l) => l && l.who !== "player");
+        return other ? other.who : Object.keys(s.cast || {}).find((r) => r !== "player") || "partner";
+      }
+      function insertAfter(i) { b.say.splice(i + 1, 0, { who: nextWho(i), text: "" }); ctx.changed(); relayout(i + 1); }
+      function move(i, d) { const j = i + d; if (j < 0 || j >= b.say.length) return; b.say.splice(j, 0, b.say.splice(i, 1)[0]); ctx.changed(); relayout(j); }
+      b.say.forEach((line, i) => {
+        if (!line || typeof line !== "object") { box.append(h("div", { class: "ln bad", text: "Line " + (i + 1) + " is not { who, text }: fix it in Import text." })); return; }
+        const who = h("select", { class: "who " + whoClass(s, line.who), "aria-label": "Speaker of line " + (i + 1) },
+          speakers(s, b, line.who).map((w) => h("option", { value: w, text: whoLabel(w), selected: w === line.who })));
+        who.onchange = () => { line.who = who.value; who.className = "who " + whoClass(s, line.who); ctx.changed(); };
+        const tf = textField(line, "text", { key: bid + ":line:" + i, label: "Line " + (i + 1), ph: i === 0 && b.say.length === 1 ? "What is said" : "", cls: line.who === "narrator" ? "narr" : "" });
+        const ta = tf.input;
+        ta.addEventListener("keydown", (e) => {
+          const atStart = ta.selectionStart === 0 && ta.selectionEnd === 0, atEnd = ta.selectionStart === ta.value.length;
+          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); insertAfter(i); }
+          else if (e.key === "Backspace" && ta.value === "" && atStart && !otherLangs(line.text)) { e.preventDefault(); b.say.splice(i, 1); ctx.changed(); relayout(i > 0 ? i - 1 : b.say.length ? 0 : null, "end"); }
+          else if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); move(i, e.key === "ArrowUp" ? -1 : 1); }
+          else if (e.key === "ArrowUp" && atStart && i > 0) { e.preventDefault(); ctx.focusKey(bid + ":line:" + (i - 1), "end"); }
+          else if (e.key === "ArrowDown" && atEnd && i < b.say.length - 1) { e.preventDefault(); ctx.focusKey(bid + ":line:" + (i + 1), "start"); }
+        });
+        const emo = h("input", { class: "emo" + (line.emotion ? " set" : ""), placeholder: "Emotion", list: "bl-emotions", value: line.emotion || "", "aria-label": "Emotion of line " + (i + 1),
+          title: "The speaker's portrait shows this emotion from this line on" });
+        emo.oninput = () => { if (emo.value.trim()) line.emotion = emo.value.trim(); else delete line.emotion; emo.classList.toggle("set", !!emo.value); ctx.changed(); };
+        const grip = h("span", { class: "grip", draggable: true, title: "Drag to reorder (or Alt+Up / Alt+Down)", "aria-hidden": "true" });
+        const row = h("div", { class: "ln", "data-i": i }, grip, who, tf, emo,
+          h("button", { class: "x", text: "×", title: "Remove this line", "aria-label": "Remove line " + (i + 1), tabIndex: -1, onclick: () => { b.say.splice(i, 1); ctx.changed(); relayout(); } }));
+        grip.addEventListener("dragstart", (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-osv-line", bid + ":" + i); e.dataTransfer.setDragImage(row, 20, 16); row.classList.add("dragging"); });
+        grip.addEventListener("dragend", () => row.classList.remove("dragging"));
+        row.addEventListener("dragover", (e) => {
+          if (![...e.dataTransfer.types].includes("text/x-osv-line")) return;
+          e.preventDefault(); const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+          row.classList.toggle("drop-before", !after); row.classList.toggle("drop-after", after);
+        });
+        row.addEventListener("dragleave", () => row.classList.remove("drop-before", "drop-after"));
+        row.addEventListener("drop", (e) => {
+          const d = e.dataTransfer.getData("text/x-osv-line"); row.classList.remove("drop-before", "drop-after");
+          if (!d) return; e.preventDefault();
+          const [fb, fi] = [d.slice(0, d.lastIndexOf(":")), Number(d.slice(d.lastIndexOf(":") + 1))];
+          if (fb !== bid) return;
+          const r = row.getBoundingClientRect(); let to = i + (e.clientY > r.top + r.height / 2 ? 1 : 0);
+          if (fi < to) to--;
+          if (to === fi) return;
+          b.say.splice(to, 0, b.say.splice(fi, 1)[0]); ctx.changed(); relayout(to);
+        });
+        box.append(row);
+      });
+      if (!b.say.length) box.append(h("p", { class: "empty-lines", text: "No lines yet. Add what is said, or paste a whole story with Pack menu > Import text." }));
+      box.append(h("button", { class: "addbtn add-line", text: "Add line", title: "Pressing Enter in a line also adds the next one", onclick: () => insertAfter(b.say.length - 1) }));
+      return box;
+    }
+    const otherLangs = (t) => BuildUtil.isObj(t) && Object.keys(t).some((k) => k !== lang() && t[k]);
+
+    // ------------------------------------------------------------ how the beat ends
+    function endingBlock(s, bid, b) {
+      const mode = b.choices != null ? "choices" : b.end != null && b.end !== false ? "end" : b.next != null ? "next" : "none";
+      const others = Object.keys(s.beats).filter((x) => x !== bid);
+      function setMode(m) {
+        if (m === mode) return;
+        const keepTarget = b.next || (Array.isArray(b.choices) && b.choices[0] && b.choices[0].next) || "";
+        delete b.next; delete b.choices; delete b.end;
+        if (m === "end") b.end = true;
+        else {
+          const target = keepTarget && s.beats[keepTarget] ? keepTarget : others[0] || ctx.newBeat(bid);
+          if (m === "next") b.next = target; else b.choices = [{ text: "", next: target }];
+        }
+        ctx.structural(null, m === "choices" ? bid + ":choice:0" : null);
+      }
+      const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "After beat " + bid },
+        [["next", "Go on to"], ["choices", "Player chooses"], ["end", "Story ends"]].map(([m, t]) =>
+          h("button", { role: "radio", "aria-checked": String(mode === m), class: mode === m ? "on" : "", text: t, onclick: () => setMode(m) })));
+      const body = h("div", { class: "end-body" });
+      if (mode === "none") body.append(h("span", { class: "bad", text: "Pick how this beat ends, or the story stalls here." }));
+      if (mode === "next") body.append(beatSelect(s, b.next, (v) => { b.next = v; ctx.changed(); }, bid));
+      if (mode === "end") body.append(h("button", { class: "addbtn", text: "Add the next beat", title: "A new beat after this one; the story goes on to it",
+        onclick: () => { const id = ctx.addAfter(bid); ctx.structural(id); } }));
+      const wrap = h("div", { class: "ending" }, h("div", { class: "end-head" }, h("span", { class: "end-lbl", text: "After this beat" }), seg, body));
+      if (mode === "choices") {
+        if (!Array.isArray(b.choices)) b.choices = [];
+        wrap.append(textField(b, "prompt", { key: bid + ":prompt", label: "Question over the choices", lead: "Question", ph: "What do you do?", multi: false, optional: true, wrapCls: "prompt" }));
+        const list = h("ol", { class: "choices" });
+        b.choices.forEach((c, i) => {
+          if (!c || typeof c !== "object") return;
+          const tf = textField(c, "text", { key: bid + ":choice:" + i, label: "Choice " + (i + 1), ph: "What the player picks", multi: false });
+          tf.input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addChoice(i + 1); } });
+          const nSets = c.sets ? Object.keys(c.sets).length : 0;
+          const setsBox = h("details", { class: "ch-sets", open: false },
+            h("summary", { title: "OStim VN flags this choice changes", text: nSets ? "flags " + nSets : "flags" }),
+            BuildUtil.mapEditor({ get: () => c.sets, make: () => (c.sets = {}), drop: () => delete c.sets, sets: true, keyPh: "flag", valPh: "+1", addLabel: "Add flag",
+              fresh: (o) => { let n = 1; while (("flag" + n) in o) n++; return ["flag" + n, "+1"]; }, onChange: () => ctx.changed() }));
+          list.append(h("li", { class: "ch", "data-i": i },
+            tf, h("span", { class: "dim go", text: "goes to" }), beatSelect(s, c.next, (v) => { c.next = v; ctx.changed(); }, bid), setsBox,
+            h("button", { class: "x", text: "↑", title: "Move up", "aria-label": "Move choice up", disabled: i === 0, tabIndex: -1, onclick: () => { b.choices.splice(i - 1, 0, b.choices.splice(i, 1)[0]); ctx.structural(); } }),
+            h("button", { class: "x", text: "×", title: "Remove choice", "aria-label": "Remove choice " + (i + 1), tabIndex: -1, onclick: () => {
+              b.choices.splice(i, 1); if (!b.choices.length) { delete b.choices; b.end = true; } ctx.structural();
+            } })));
+        });
+        function addChoice(at) { b.choices.splice(at, 0, { text: "", next: others[0] || bid }); ctx.structural(null, bid + ":choice:" + at); }
+        wrap.append(list, h("button", { class: "addbtn", text: "Add choice", onclick: () => addChoice(b.choices.length) }));
+      }
+      return wrap;
+    }
+
+    // ------------------------------------------------------------ beat options (flags, dev test)
+    function optionsBlock(b) {
+      const n = (b.sets ? Object.keys(b.sets).length : 0) + (b.test != null ? 1 : 0) + (b.hold != null ? 1 : 0);
+      const num = (k, step, label) => h("label", { class: "set-row" }, h("span", { class: "set-lbl", text: label }),
+        h("input", { type: "number", min: 0, step, class: "num", value: b[k] == null ? "" : b[k], oninput: (e) => { if (e.target.value === "") delete b[k]; else b[k] = Number(e.target.value); ctx.changed(); } }));
+      return h("details", { class: "bopts" }, h("summary", { text: n ? `Flags and dev-test options (${n})` : "Flags and dev-test options" }),
+        h("div", { class: "set-lbl", text: "Flags this beat changes" }),
+        BuildUtil.mapEditor({ get: () => b.sets, make: () => (b.sets = {}), drop: () => delete b.sets, sets: true, keyPh: "flag", valPh: "+1", addLabel: "Add flag",
+          fresh: (o) => { let k = 1; while (("flag" + k) in o) k++; return ["flag" + k, "+1"]; }, onChange: () => ctx.changed() }),
+        h("div", { class: "set-lbl", text: "Dev tests (OSVTest) only" }),
+        b.choices ? num("test", 1, "Choice to take (0 = first)") : null, num("hold", 0.5, "Seconds to wait"));
+    }
+
+    // ------------------------------------------------------------ beat
+    function beatSection(s, bid) {
+      const b = s.beats[bid];
+      const sec = h("section", { class: "beat" + (bid === Store.state.beatId ? " sel" : ""), id: "beat-" + bid, "data-beat": bid });
+      if (!b || typeof b !== "object") { sec.append(h("p", { class: "bad", text: `Beat '${bid}' is not an object: fix it in Import text.` })); return sec; }
+      const idIn = h("input", { class: "bid", value: bid, "aria-label": "Beat name", title: "Beat name (used by Continues and choices)", size: Math.max(4, bid.length),
+        "data-key": bid + ":id" });
+      idIn.oninput = () => { idIn.size = Math.max(4, idIn.value.length); };
+      idIn.onchange = () => { const to = idIn.value.trim(), e = ctx.renameBeat(bid, to); if (e) { idIn.value = bid; idIn.size = Math.max(4, bid.length); BuildUtil.fieldError(idIn, `Not renamed to '${to}': ${e}`); } };
+      idIn.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); idIn.blur(); } if (e.key === "Escape") { idIn.value = bid; idIn.blur(); } };
+      const only = Object.keys(s.beats).length < 2;
+      const menu = h("details", { class: "bmenu" }, h("summary", { "aria-label": "More actions for beat " + bid }, "More ", h("span", { class: "caret", "aria-hidden": "true", text: "▾" })),
+        h("div", { class: "menu" },
+          h("button", { text: "Make this the start", disabled: s.start === bid, title: s.start === bid ? "This beat is the start" : "", onclick: () => { menu.open = false; s.start = bid; ctx.structural(); } }),
+          h("button", { text: "Add a beat after this one", onclick: () => { menu.open = false; const id = ctx.addAfter(bid); ctx.structural(id); } }),
+          h("button", { class: "danger", text: "Delete beat", disabled: only, title: only ? "A story needs at least one beat" : "", onclick: () => { menu.open = false; ctx.deleteBeat(bid, menu.querySelector("summary")); } })));
+      sec.append(
+        h("div", { class: "bh" }, h("label", { class: "bid-wrap", title: "The beat's name: other beats and choices go to it by this name" }, h("span", { class: "bid-k", text: "Beat" }), idIn), s.start === bid ? h("span", { class: "start", title: "The story starts with this beat", text: "Start" }) : null, sceneChip(s, bid, b),
+          h("span", { class: "grow" }),
+          h("button", { class: "play", text: "Play from here", title: "Play mode, from this beat (unsaved edits included)", onclick: () => Store.play(Store.state.scriptId, bid) }), menu),
+        h("div", { class: "bprobs" }),
+        linesBlock(s, bid, b), endingBlock(s, bid, b), optionsBlock(b));
+      sec.addEventListener("focusin", () => ctx.selectBeat(bid));
+      sec.addEventListener("pointerdown", () => ctx.selectBeat(bid));
+      return sec;
+    }
+
+    // ------------------------------------------------------------ header card
+    function headCard(s) {
+      const id = Store.state.scriptId;
+      const L = lang();
+      if (s.versionOf != null) return versionCard(s, id);
+      const title = textField(s, "title", { key: "title", label: "Story title", ph: "Story title", multi: false, wrapCls: "title" });
+      title.input.addEventListener("input", () => ctx.titleChanged());
+      const idIn = idField(id);
+      const chips = BuildSettings.summary(s).map(([k, v]) => h("span", { class: "sum" }, h("span", { class: "dim", text: k + " " }), v));
+      const toggle = h("button", { class: "set-toggle", "aria-expanded": String(settingsOpen), text: settingsOpen ? "Hide settings" : "Settings",
+        onclick: () => { settingsOpen = !settingsOpen; ctx.refreshHead(); } });
+      const card = h("header", { class: "card" + (settingsOpen ? " open" : "") }, title,
+        forRow(s, "This story is for", h("span", { class: "grow" }),
+          h("button", { text: "Duplicate", title: "A copy as a new story", onclick: ctx.dupScript }), h("button", { class: "danger", text: "Delete story", onclick: (e) => ctx.delScript(e.currentTarget) })),
+        placeRow(s),
+        h("div", { class: "sums" }, chips, toggle),
+        h("div", { class: "sprobs" }),
+        settingsOpen ? idRow(id, idIn) : null,
+        settingsOpen ? BuildSettings.form(s, { changed: () => ctx.changed(), refresh: () => ctx.refreshHead(), refreshHead: () => ctx.refreshHead(), editPairing: () => ctx.editPairing() }) : null);
+      if (L !== "en") card.classList.add("xl");
+      return card;
+    }
+
+    // "Place:": where the story happens (setup.furniture), a dropdown of the furniture types the scenes use
+    function placeRow(s) {
+      const f = s.setup ? s.setup.furniture : undefined;
+      const types = BuildUtil.furnitureTypes();
+      const cur = f === false ? "none" : f && typeof f === "object" ? String(f.type || "").toLowerCase() : "";
+      if (cur && cur !== "none" && !types.includes(cur)) types.push(cur);
+      const put = (v) => { s.setup = s.setup || {}; if (v === undefined) delete s.setup.furniture; else s.setup.furniture = v; if (!Object.keys(s.setup).length) delete s.setup; ctx.structural(); };
+      const sel = h("select", { class: "place-sel", "aria-label": "Place: furniture the story uses" },
+        h("option", { value: "", text: "OStim decides" }), h("option", { value: "none", text: "No furniture (standing, on the ground)" }),
+        h("optgroup", { label: "On furniture, if one is near" }, types.map((t) => h("option", { value: t, text: "A " + BuildUtil.furnitureName(t) }))),
+        h("option", { value: "__other", text: "Other furniture type…" }));
+      sel.value = cur;
+      const other = h("input", { class: "place-other", placeholder: "OStim furniture type, e.g. bench", hidden: true, spellcheck: false, "aria-label": "Furniture type" });
+      sel.onchange = () => {
+        if (sel.value === "__other") { other.hidden = false; other.focus(); return; }
+        if (sel.value === "") put(undefined); else if (sel.value === "none") put(false);
+        else put(Object.assign({}, f && typeof f === "object" ? f : {}, { type: sel.value }));
+      };
+      other.onchange = () => { const t = other.value.trim().toLowerCase().replace(/[^a-z0-9_]/g, ""); if (t) put(Object.assign({}, f && typeof f === "object" ? f : {}, { type: t })); };
+      const req = f && typeof f === "object" ? h("label", { class: "chk", title: "Without one near, the story doesn't start (checked: required). Unchecked: it starts without furniture." },
+        h("input", { type: "checkbox", checked: !!f.required, onchange: (e) => { if (e.target.checked) f.required = true; else delete f.required; ctx.structural(); } }), "Only start if one is near") : null;
+      const help = f === undefined ? "OStim picks furniture by its own settings." : f === false ? "The scenes play without furniture." : "OStim looks for one near the actors" + (f.radius ? ` (${f.radius} units)` : "") + ".";
+      return h("div", { class: "for place" }, h("span", { class: "dim", text: "Place:" }), sel, other, req, h("span", { class: "dim", text: help }));
+    }
+    // Settings: the story id (what mods and the console start it by) and its file
+    function idRow(id, idIn) {
+      return h("div", { class: "set-row idrow" }, h("span", { class: "set-lbl", text: "Story id" }), idIn,
+        h("span", { class: "dim", text: "Mods and the console start the story by this id. Saved in " + Store.fileOf(id) + "." }));
+    }
+    // the script id, renamed on Enter or blur; a bad id shows why under the field
+    function idField(id) {
+      const idIn = h("input", { class: "sid", value: id, "aria-label": "Story id", title: "Story id: lower-case letters, digits and dashes. Other mods start the story by it.", size: Math.max(6, id.length) });
+      idIn.onchange = () => { const to = idIn.value.trim(), e = ctx.renameScript(id, to); if (e) { idIn.value = id; BuildUtil.fieldError(idIn, `Not renamed to '${to}': ${e}`); } };
+      idIn.onkeydown = (e) => { if (e.key === "Enter") idIn.blur(); };
+      return idIn;
+    }
+    // "This story is for: [Man + Woman ▾]": opens the who panel (js/build/versions.js) for this script
+    function forRow(s, label, ...extra) {
+      const p = CheckCore.effective(Store.scripts(), s).pairing;
+      return h("div", { class: "for" }, h("span", { class: "dim", text: label + ":" }),
+        h("button", { class: "for-btn", title: "Change who this is for", onclick: () => ctx.editPairing() }, BuildUtil.pairingName(p), h("span", { class: "caret", "aria-hidden": "true", text: " ▾" })),
+        p == null ? h("span", { class: "dim", text: "OStim VN plays it with anyone in the scene." }) : null, ...extra);
+    }
+
+    // a version (docs/versions.md): its own pairing, beats and lines; title, cast, when, only if, setup and flags come
+    // from the main script unless the version sets them (in Import text or the JSON)
+    function versionCard(s, id) {
+      const all = Store.scripts(), main = all[s.versionOf], eff = CheckCore.effective(all, s);
+      const own = CheckCore.INHERITED.filter((k) => s[k] !== undefined);
+      const chips = BuildSettings.summary(eff).map(([k, v]) => h("span", { class: "sum" }, h("span", { class: "dim", text: k + " " }), v));
+      return h("header", { class: "card version" },
+        h("div", { class: "title vtitle" }, h("button", { class: "link", text: BuildUtil.titleOf(main, lang()) || s.versionOf, title: "Open the main story", onclick: () => Store.select(s.versionOf) }),
+          h("span", { class: "dim", text: ": the " + BuildUtil.pairingName(eff.pairing) + " version" })),
+        h("div", { class: "for place" }, h("span", { class: "dim", text: "Place:" }), h("span", { class: "place-ro", text: BuildUtil.placeName(BuildUtil.storyFurniture(s)) }), h("span", { class: "dim", text: "(from the main story)" })),
+        forRow(s, "This version is for", h("span", { class: "grow" }),
+          h("button", { text: "Duplicate", title: "A copy as a story of its own", onclick: ctx.dupScript }), h("button", { class: "danger", text: "Delete version", onclick: (e) => ctx.delScript(e.currentTarget) })),
+        h("div", { class: "meta" }, h("span", { class: "dim", text: "Version id" }), idField(id), h("span", { class: "dim", text: "in " + Store.fileOf(id) })),
+        h("div", { class: "sums" }, chips),
+        h("p", { class: "help", text: own.length ? `Sets its own ${own.join(", ")}; the rest comes from the main story.` : "Its beats and lines are its own. The title, cast, when it plays, only if, scene setup and flags come from the main story: change them there." }),
+        h("div", { class: "sprobs" }));
+    }
+
+    // ------------------------------------------------------------ whole document
+    function render() {
+      const keep = el.scrollTop;
+      clear(el);
+      const s = script();
+      if (!s) {
+        el.append(h("div", { class: "empty" }, h("p", { text: Store.state.pack ? "This pack has no stories yet. A story is dialogue that plays over OStim scenes, beat by beat. Start one, or paste a whole story as text." : "Pick a pack in the top bar, or make one with Pack menu > New pack." }),
+          Store.state.pack ? [h("button", { class: "primary big", text: "New story", onclick: () => ctx.newScript() }), " ", h("button", { class: "big", text: "Import text", onclick: () => BuildText.openImport() })] : null));
+        return;
+      }
+      if (!s.beats || typeof s.beats !== "object") s.beats = {};
+      const so = BuildUtil.storyOrder(s);
+      const doc = h("div", { class: "doc" }, headCard(s),
+        h("p", { class: "beat-help" }, h("strong", { text: "Beats. " }), "A beat is one moment of the story: a scene and the lines said in it. When its lines are done, the story goes on to the next beat, lets the player choose, or ends."));
+      so.order.forEach((id, n) => {
+        if (n === so.order.length - so.lost.length) doc.append(h("h2", { class: "lost", text: "Not reached from the start" }));
+        doc.append(beatSection(s, id));
+      });
+      doc.append(h("div", { class: "doc-end" }, h("button", { class: "addbtn", text: "Add a beat at the end", title: "A new beat after the last one; the beat that ended the story goes on to it", onclick: () => { const id = ctx.addAtEnd(); ctx.structural(id); } })));
+      el.append(doc);
+      if (!document.getElementById("bl-emotions")) document.body.append(h("datalist", { id: "bl-emotions" }, EMOTIONS.map((e) => h("option", { value: e }))));
+      growAll(el);
+      el.scrollTop = keep;
+    }
+    function renderBeat(bid) {
+      const old = el.querySelector(`section.beat[data-beat="${CSS.escape(bid)}"]`), s = script();
+      if (!old || !s || !s.beats[bid]) return render();
+      const sec = beatSection(s, bid); old.replaceWith(sec); growAll(sec);
+    }
+    function renderHead() {
+      const old = el.querySelector("header.card"), s = script();
+      if (!old || !s) return render();
+      const c = headCard(s); old.replaceWith(c);
+    }
+
+    // ------------------------------------------------------------ problems inline
+    function problems(items) {
+      el.querySelectorAll(".bprobs, .sprobs").forEach((p) => clear(p));
+      el.querySelectorAll(".p-error, .p-warn").forEach((n) => n.classList.remove("p-error", "p-warn"));
+      const sid = Store.state.scriptId;
+      for (const it of items) {
+        if (it.scriptId !== sid) continue;
+        const cls = it.level === "error" ? "p-error" : "p-warn";
+        let where = String(it.where).replace(/^script '[^']*'\s*/, "").replace(/^beat '[^']*'\s*/, "");
+        let target = null;
+        const sec = it.beatId ? el.querySelector(`section.beat[data-beat="${CSS.escape(it.beatId)}"]`) : null;
+        const m = where.match(/^(line|choice) (\d+)/);
+        if (sec && m) {
+          target = sec.querySelector(m[1] === "line" ? `.lines .ln[data-i="${m[2]}"]` : `.choices .ch[data-i="${m[2]}"]`);
+          where = where.replace(/^(line|choice) (\d+)/, (_, k, n) => (k === "line" ? "Line " : "Choice ") + (Number(n) + 1));
+        }
+        if (target) target.classList.add(cls);
+        const box = sec ? sec.querySelector(".bprobs") : el.querySelector(".sprobs");
+        if (!box || (sec && it.msg === "no lines" && sec.querySelector(".empty-lines"))) continue;   // the empty beat says it already
+        box.append(h("div", { class: "prob " + cls, onclick: target ? () => { const f = target.querySelector("textarea, input"); if (f) f.focus(); } : null },
+          h("span", { class: "lv", text: it.level === "error" ? "Error" : "Warning" }), h("span", { text: (where ? where + (/^is /.test(it.msg) ? " " : ": ") : "") + it.msg })));
+        (sec || el.querySelector("header.card")).classList.add(cls);
+      }
+    }
+
+    function scrollTo(bid, focus) {
+      const sec = el.querySelector(`section.beat[data-beat="${CSS.escape(bid)}"]`);
+      if (!sec) return;
+      el.scrollTo({ top: sec.offsetTop - 56, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      if (focus) { const t = sec.querySelector(".lines textarea"), f = t || sec.querySelector("input.bid"); f.focus({ preventScroll: true }); if (!t) f.select(); }
+    }
+    function firstUntranslated() { return el.querySelector(".tf.untr textarea, .tf.untr input"); }
+
+    return { render, renderBeat, renderHead, problems, scrollTo, firstUntranslated, growAll: () => growAll(el) };
+  };
+})();

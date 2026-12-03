@@ -1,0 +1,1396 @@
+// Script packs (docs/schema.md, docs/api.md): Data/OStimVN/scripts/<pack>/pack.json + *.json, each file a map
+// { "<script id>": script }. Loaded at kDataLoaded; a later pack (by folder name) wins a duplicate id.
+// Also: binding a script's cast to actors, its `requires` (game state), its `setup` (OStim positions), the flags
+// saved with the game (SKSE co-save) and the ModEvents mods listen to.
+#include "OSV.h"
+
+namespace OSV::Scripts
+{
+	namespace
+	{
+		std::mutex                  g_lock;           // g_state, g_flags, g_choices
+		bool                        g_resolved = false;   // fallback scenes applied (ResolveLocked)
+		bool                        g_canResolve = false; // a game has loaded: OStim's scenes are all known
+		bool                        g_pairWaitLogged = false;
+		std::map<std::string, std::int32_t> g_flags;
+		std::map<std::string, std::string>  g_choices;   // script id -> its last choice "beat:index"
+
+		constexpr std::uint32_t kUid = 'OSVN';
+		constexpr std::uint32_t kFlags = 'FLAG';
+		constexpr std::uint32_t kChoices = 'CHOI';
+		constexpr std::uint32_t kVersion = 1;
+
+		std::filesystem::path Root() { return GameRelative("Data/OStimVN/scripts"); }
+
+		std::string Lower(std::string a_s)
+		{
+			std::ranges::transform(a_s, a_s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return a_s;
+		}
+
+		// "Skyrim.esm|0A2C8E" -> the form
+		RE::TESForm* FormOf(const std::string& a_ref)
+		{
+			const auto bar = a_ref.find('|');
+			if (bar == std::string::npos) return nullptr;
+			const auto dh = RE::TESDataHandler::GetSingleton();
+			if (!dh) return nullptr;
+			try {
+				const auto id = static_cast<RE::FormID>(std::stoul(a_ref.substr(bar + 1), nullptr, 16));
+				return dh->LookupForm(id, a_ref.substr(0, bar));
+			} catch (...) {
+				return nullptr;
+			}
+		}
+
+		// ">=20", "<3", "5" (==): does a_value pass?
+		bool Compare(double a_value, const json& a_cond)
+		{
+			std::string s = a_cond.is_string() ? a_cond.get<std::string>() : a_cond.dump();
+			std::erase_if(s, [](char c) { return std::isspace(static_cast<unsigned char>(c)); });
+			std::string op = "==";
+			for (const char* o : { ">=", "<=", "==", "!=", ">", "<" }) {
+				if (s.rfind(o, 0) == 0) {
+					op = o;
+					s = s.substr(std::strlen(o));
+					break;
+				}
+			}
+			double v = 0;
+			try { v = std::stod(s); } catch (...) { return false; }
+			if (op == ">=") return a_value >= v;
+			if (op == "<=") return a_value <= v;
+			if (op == ">") return a_value > v;
+			if (op == "<") return a_value < v;
+			if (op == "!=") return a_value != v;
+			return a_value == v;
+		}
+
+		// RelationshipRank as Papyrus counts it: Lover 4 ... Acquaintance 0 ... Archnemesis -4
+		int RankOf(RE::Actor* a_a, RE::Actor* a_b)
+		{
+			const auto n1 = a_a ? a_a->GetActorBase() : nullptr;
+			const auto n2 = a_b ? a_b->GetActorBase() : nullptr;
+			if (!n1 || !n2) return 0;
+			const auto rel = RE::BGSRelationship::GetRelationship(n1, n2);
+			if (!rel) return 0;
+			return 4 - static_cast<int>(rel->level.underlying());
+		}
+
+		bool IsFollower(RE::Actor* a_actor)
+		{
+			if (!a_actor) return false;
+			if (a_actor->IsPlayerTeammate()) return true;
+			const auto faction = RE::TESForm::LookupByID<RE::TESFaction>(0x0005C84E);   // CurrentFollowerFaction
+			return faction && a_actor->GetFactionRank(faction, false) >= 0;
+		}
+
+		int ItemCount(RE::TESBoundObject* a_item)
+		{
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			if (!pc || !a_item) return 0;
+			const auto counts = pc->GetInventoryCounts([a_item](RE::TESBoundObject& o) { return &o == a_item; });
+			const auto it = counts.find(a_item);
+			return it == counts.end() ? 0 : it->second;
+		}
+
+		// character ids compare in any letter case (the checker's 6-hex rule): "Skyrim.esm|0a2c8e" is "Skyrim.esm|0A2C8E"
+		bool SameIdNoCase(const std::string& a_a, const std::string& a_b) { return a_a.size() == a_b.size() && Lower(a_a) == Lower(a_b); }
+
+		RE::Actor* NearbyById(const std::string& a_id, float a_radius)
+		{
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			const auto pl = RE::ProcessLists::GetSingleton();
+			if (!pc || !pl) return nullptr;
+			if (a_id == "player") return pc;
+			for (auto& h : pl->highActorHandles) {
+				const auto a = h.get().get();
+				if (a && !a->IsDead() && SameIdNoCase(Characters::IdOf(a), a_id) && a->GetPosition().GetDistance(pc->GetPosition()) <= a_radius) return a;
+			}
+			return nullptr;
+		}
+
+		void Save(SKSE::SerializationInterface* a_intfc)
+		{
+			std::scoped_lock l(g_lock);
+			auto write = [a_intfc](const std::string& s) {
+				const auto n = static_cast<std::uint32_t>(s.size());
+				a_intfc->WriteRecordData(&n, sizeof(n));
+				a_intfc->WriteRecordData(s.data(), n);
+			};
+			if (a_intfc->OpenRecord(kFlags, kVersion)) {
+				const auto n = static_cast<std::uint32_t>(g_flags.size());
+				a_intfc->WriteRecordData(&n, sizeof(n));
+				for (const auto& [k, v] : g_flags) {
+					write(k);
+					a_intfc->WriteRecordData(&v, sizeof(v));
+				}
+			}
+			if (a_intfc->OpenRecord(kChoices, kVersion)) {
+				const auto n = static_cast<std::uint32_t>(g_choices.size());
+				a_intfc->WriteRecordData(&n, sizeof(n));
+				for (const auto& [k, v] : g_choices) {
+					write(k);
+					write(v);
+				}
+			}
+		}
+
+		void Load(SKSE::SerializationInterface* a_intfc)
+		{
+			std::scoped_lock l(g_lock);
+			g_flags.clear();
+			g_choices.clear();
+			auto read = [a_intfc](std::string& s) {
+				std::uint32_t n = 0;
+				if (a_intfc->ReadRecordData(&n, sizeof(n)) != sizeof(n) || n > 4096) return false;
+				s.resize(n);
+				return n == 0 || a_intfc->ReadRecordData(s.data(), n) == n;
+			};
+			std::uint32_t type = 0, version = 0, length = 0;
+			while (a_intfc->GetNextRecordInfo(type, version, length)) {
+				std::uint32_t n = 0;
+				if (a_intfc->ReadRecordData(&n, sizeof(n)) != sizeof(n)) continue;
+				for (std::uint32_t i = 0; i < n; ++i) {
+					std::string k, v;
+					std::int32_t iv = 0;
+					if (!read(k)) break;
+					if (type == kFlags) {
+						if (a_intfc->ReadRecordData(&iv, sizeof(iv)) != sizeof(iv)) break;
+						g_flags[k] = iv;
+					} else if (type == kChoices) {
+						if (!read(v)) break;
+						g_choices[k] = v;
+					}
+				}
+			}
+			logger::info("save loaded: {} flags, {} last choices", g_flags.size(), g_choices.size());
+		}
+
+		void Revert(SKSE::SerializationInterface*)
+		{
+			std::scoped_lock l(g_lock);
+			g_flags.clear();
+			g_choices.clear();
+		}
+	}
+
+	namespace
+	{
+		// One OStim slot of a `pairing` (docs/versions.md sections 2 and 3): the actor type (lower case, "npc" for people)
+		// and the sex, 'M', 'F' or '*' (any).
+		struct Slot
+		{
+			std::string type = "npc";
+			char        sex = '*';
+			// a scene slot: "dom" when it is a dominant slot (tagged "dominant" in the scene file, else slot 1: OStim
+			// sorts dominant actors first); setup.dominant's actors are seated there. Unused on pairing slots.
+			std::string role;
+		};
+		using Slots = std::vector<Slot>;
+
+		// A loaded set of packs: the scripts (versions with their inherited fields filled in), the stories (main id ->
+		// its scripts, main first, then file order), version -> main, and the scripts that are off (id -> reason key).
+		// nlohmann::json keeps object keys sorted, so the file order of beats and cast roles is kept apart (from the
+		// ordered parse): "the first beat" and the cast's binding order are the file's, as in the Studio.
+		struct Loaded
+		{
+			json                                            all = json::object();
+			std::map<std::string, std::vector<std::string>> groups;
+			std::map<std::string, std::string>              versionOf;
+			std::map<std::string, std::string>              off;
+			std::map<std::string, std::vector<std::string>> beatOrder;   // script -> its beat ids in file order
+			std::map<std::string, std::vector<std::string>> castOrder;   // script -> its cast roles in file order (a version without a cast: its main's)
+			bool                                            pairsChecked = false;   // the scene-file pass ran (PairLocked)
+			std::map<std::string, std::string>              firstBeat;    // script -> the beat that holds its first scene (PairLocked)
+			std::map<std::string, std::string>              firstScene;   // script -> its first scene with a scene file
+			std::map<std::string, Slots>                    firstSlots;   // script -> that scene's slots (type, sex, dom)
+			std::map<std::string, std::vector<bool>>        domSlots;     // script -> its first scene's dominant slots
+			std::vector<std::string>                        newerApi;     // packs left out: pack.json "api" > kApiVersion
+		};
+		std::shared_ptr<const Loaded> g_state = std::make_shared<const Loaded>();
+		std::atomic<std::int64_t>     g_testUntil{ 0 };   // steady-clock ms: OSVCall may start `trigger: test` scripts until then
+
+		std::mutex                  g_pickLock;
+		std::map<std::string, Pick> g_lastPicks;   // version -> the last Choose for a new thread that picked it (OrderActors)
+
+		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets" };
+
+		// a string field, "" when missing or not a string
+		std::string StrOf(const json& a_j, const char* a_key)
+		{
+			if (!a_j.is_object()) return {};
+			const auto it = a_j.find(a_key);
+			return it != a_j.end() && it->is_string() ? it->get<std::string>() : std::string();
+		}
+		double NumOf(const json& a_j, const char* a_key, double a_default)
+		{
+			if (!a_j.is_object()) return a_default;
+			const auto it = a_j.find(a_key);
+			return it != a_j.end() && it->is_number() ? it->get<double>() : a_default;
+		}
+
+		// `pairing`: a string of M / F / * letters (npc slots), or a list of { type, sex }: type defaults to "npc"; sex
+		// defaults to "*" for creature slots and is required for npc slots. 1 to 8 slots. "" or the error
+		std::string ParsePairing(const json& a_p, Slots& a_out)
+		{
+			a_out.clear();
+			if (a_p.is_string()) {
+				const auto s = a_p.get<std::string>();
+				if (s.empty() || s.size() > 8 || !std::ranges::all_of(s, [](char c) { return c == 'M' || c == 'F' || c == '*'; }))
+					return "is not 1 to 8 M, F and * letters (\"MF\", \"FF\", \"F*\")";
+				for (const char c : s) a_out.push_back({ "npc", c });
+				return {};
+			}
+			if (!a_p.is_array()) return "is neither letters (\"MF\") nor a list of slots ([{\"sex\":\"F\"},{\"type\":\"troll\"}])";
+			if (a_p.empty() || a_p.size() > 8) return "needs 1 to 8 slots";
+			for (std::size_t i = 0; i < a_p.size(); ++i) {
+				const auto& e = a_p[i];
+				const auto  at = "slot " + std::to_string(i + 1) + " ";
+				if (!e.is_object()) return at + "is not an object";
+				Slot slot;
+				if (e.contains("type")) {
+					if (!e["type"].is_string() || e["type"].get<std::string>().empty()) return at + "type is not a non-empty string";
+					slot.type = Lower(e["type"].get<std::string>());
+				}
+				if (e.contains("sex")) {
+					const auto sex = e["sex"].is_string() ? e["sex"].get<std::string>() : std::string();
+					if (sex != "M" && sex != "F" && sex != "*") return at + "sex is not \"M\", \"F\" or \"*\"";
+					slot.sex = sex[0];
+				} else if (slot.type == "npc") {
+					return at + "is a person (npc) slot without a sex (\"M\", \"F\" or \"*\")";
+				}
+				a_out.push_back(std::move(slot));
+			}
+			return {};
+		}
+
+		// the script's pairing slots; empty when it has none (or an invalid one: that script is off anyway)
+		Slots PairingOf(const json& a_sc)
+		{
+			Slots out;
+			if (!a_sc.is_object() || !a_sc.contains("pairing") || !ParsePairing(a_sc["pairing"], out).empty()) out.clear();
+			return out;
+		}
+
+		json PairingJson(const Slots& a_slots)
+		{
+			json out = json::array();
+			for (const auto& s : a_slots) out.push_back({ { "type", s.type }, { "sex", std::string(1, s.sex) } });
+			return out;
+		}
+
+		// a pairing slot takes a scene slot when the types are equal and the sexes don't clash
+		bool SlotsFit(const Slots& a_pairing, const Slots& a_scene)
+		{
+			if (a_pairing.size() != a_scene.size()) return false;
+			for (std::size_t i = 0; i < a_scene.size(); ++i)
+				if (a_scene[i].type != a_pairing[i].type || !(a_pairing[i].sex == '*' || a_scene[i].sex == '*' || a_pairing[i].sex == a_scene[i].sex)) return false;
+			return true;
+		}
+
+		bool SameSlots(const Slots& a_a, const Slots& a_b)
+		{
+			return a_a.size() == a_b.size() && std::ranges::equal(a_a, a_b, [](const Slot& x, const Slot& y) { return x.type == y.type && x.sex == y.sex; });
+		}
+
+		// A pairing says who is in the story, in any order; OStim fills a scene's slots in order and keeps each actor in its
+		// slot. So the pairing is seated in the order of the story's first scene. Of the orders that fit it, the one that
+		// fits every beat (a_beats: each beat's scenes' slots; a beat fits when all of them do), else the most beats; a tie
+		// keeps the pairing's own order, then the first permutation (CheckCore.seatSlots). Empty when no order fits.
+		Slots Seat(const Slots& a_pairing, const Slots& a_scene, const std::vector<std::vector<const Slots*>>& a_beats)
+		{
+			if (a_pairing.size() != a_scene.size() || a_pairing.empty()) return {};
+			std::vector<std::size_t> idx(a_pairing.size());
+			std::iota(idx.begin(), idx.end(), std::size_t{ 0 });
+			Slots     best;
+			long long bestN = -1;
+			do {
+				Slots q;
+				for (const auto i : idx) q.push_back(a_pairing[i]);
+				if (!SlotsFit(q, a_scene)) continue;
+				const auto n = std::ranges::count_if(a_beats, [&](const std::vector<const Slots*>& b) { return std::ranges::all_of(b, [&](const Slots* s) { return SlotsFit(q, *s); }); });
+				if (n > bestN) {
+					best = std::move(q);
+					bestN = n;
+				}
+				if (bestN == static_cast<long long>(a_beats.size())) break;
+			} while (a_pairing.size() <= 8 && std::next_permutation(idx.begin(), idx.end()));
+			return best;
+		}
+
+		// for logs and the duplicate check: "MF" when every slot is npc, else "F, troll" (a creature slot's sex only when set)
+		std::string SlotsText(const Slots& a_slots)
+		{
+			const bool people = std::ranges::all_of(a_slots, [](const Slot& s) { return s.type == "npc"; });
+			std::string out;
+			for (const auto& s : a_slots) {
+				if (people) {
+					out += s.sex;
+					continue;
+				}
+				if (!out.empty()) out += ", ";
+				out += s.type == "npc" ? std::string(1, s.sex) : (s.sex == '*' ? s.type : s.type + " " + s.sex);
+			}
+			return out;
+		}
+
+		// a pairing whatever its order (who is in it): the duplicate-pairing check ("MF" and "FM" are the same people)
+		std::string WhoText(Slots a_slots)
+		{
+			std::ranges::sort(a_slots, [](const Slot& a, const Slot& b) { return a.type != b.type ? a.type < b.type : a.sex < b.sex; });
+			return SlotsText(a_slots);
+		}
+
+		// The types the DLL reads, checked once at load: a wrong type would throw (nlohmann) where the script is read. ""
+		// or what is wrong.
+		std::string BadType(const json& a_sc)
+		{
+			const auto strList = [](const json& j) { return j.is_array() && std::ranges::all_of(j, [](const json& x) { return x.is_string(); }); };
+			const auto cmp = [](const json& j) { return j.is_string() || j.is_number(); };
+			const auto objOf = [](const json& j, const auto& ok) { return j.is_object() && std::ranges::all_of(j.items(), [&](const auto& kv) { return ok(kv.value()); }); };
+			if (a_sc.contains("start") && !a_sc["start"].is_string()) return "start is not a beat id (a string)";
+			if (a_sc.contains("title") && !(a_sc["title"].is_string() || a_sc["title"].is_object())) return "title is not a text";
+			if (!a_sc.contains("beats") || !a_sc["beats"].is_object()) return "beats is not an object { beat id: beat }";
+			for (const auto& [b, beat] : a_sc["beats"].items()) {
+				const auto at = "beat " + b + ": ";
+				if (!beat.is_object()) return at + "is not an object";
+				if (beat.contains("scene") && !beat["scene"].is_string()) return at + "scene is not a scene id";
+				if (beat.contains("fallback") && !(beat["fallback"].is_string() || strList(beat["fallback"]))) return at + "fallback is not a scene id or a list of them";
+				if (beat.contains("next") && !beat["next"].is_string()) return at + "next is not a beat id";
+				if (beat.contains("speed") && !beat["speed"].is_number()) return at + "speed is not a number";
+				if (beat.contains("choices") && !(beat["choices"].is_array() && std::ranges::all_of(beat["choices"], [](const json& c) { return c.is_object() && (!c.contains("next") || c["next"].is_string()); })))
+					return at + "choices is not a list of { text, next }";
+				if (beat.contains("say") && !beat["say"].is_array()) return at + "say is not a list of lines";
+				if (beat.contains("sets") && !beat["sets"].is_object()) return at + "sets is not an object";
+			}
+			if (a_sc.contains("priority") && !a_sc["priority"].is_number()) return "priority is not a number";
+			if (a_sc.contains("trigger") && !(a_sc["trigger"].is_string() || strList(a_sc["trigger"]))) return "trigger is not a string or a list of strings";
+			if (a_sc.contains("sets") && !a_sc["sets"].is_object()) return "sets is not an object";
+			if (a_sc.contains("cast")) {
+				if (!a_sc["cast"].is_object()) return "cast is not an object { role: { id, optional } }";
+				for (const auto& [r, c] : a_sc["cast"].items()) {
+					if (!c.is_object()) return "cast." + r + " is not an object";
+					if (c.contains("id") && !c["id"].is_string()) return "cast." + r + ".id is not a string";
+					if (c.contains("optional") && !c["optional"].is_boolean()) return "cast." + r + ".optional is not true / false";
+				}
+			}
+			if (a_sc.contains("requires")) {
+				const auto& rq = a_sc["requires"];
+				if (!rq.is_object()) return "requires is not an object";
+				for (const auto k : { "quest", "global", "rank", "flags" })
+					if (rq.contains(k) && !objOf(rq[k], cmp)) return std::string("requires.") + k + " is not an object of comparisons";
+				if (rq.contains("item") && !objOf(rq["item"], [](const json& j) { return j.is_number_integer(); })) return "requires.item is not an object of whole numbers";
+				if (rq.contains("nearby") && !objOf(rq["nearby"], [](const json& j) { return j.is_number() || j.is_null(); })) return "requires.nearby is not an object of distances";
+				if (rq.contains("follower") && !(rq["follower"].is_string() || strList(rq["follower"]))) return "requires.follower is not a role or a list of roles";
+				if (rq.contains("hour") && !(rq["hour"].is_array() && rq["hour"].size() == 2 && rq["hour"][0].is_number() && rq["hour"][1].is_number())) return "requires.hour is not [from, to]";
+				for (const auto k : { "condition", "furniture" })
+					if (rq.contains(k) && !rq[k].is_string()) return std::string("requires.") + k + " is not a string";
+			}
+			if (a_sc.contains("setup")) {
+				const auto& su = a_sc["setup"];
+				if (!su.is_object()) return "setup is not an object";
+				for (const auto k : { "positions", "dominant" })
+					if (su.contains(k) && !strList(su[k])) return std::string("setup.") + k + " is not a list of roles";
+				for (const auto k : { "undress", "auto", "postDialogue" })
+					if (su.contains(k) && !su[k].is_boolean()) return std::string("setup.") + k + " is not true / false";
+				if (su.contains("furniture")) {
+					const auto& f = su["furniture"];
+					if (!(f.is_boolean() || f.is_string() || f.is_null() || f.is_object())) return "setup.furniture is not false or { type, radius, required }";
+					if (f.is_object() && ((f.contains("type") && !f["type"].is_string()) || (f.contains("radius") && !f["radius"].is_number()) ||
+											 (f.contains("required") && !f["required"].is_boolean())))
+						return "setup.furniture: type is a string, radius a number, required true / false";
+				}
+			}
+			return {};
+		}
+	}
+
+	void Load()
+	{
+		auto st = std::make_shared<Loaded>();
+		auto& all = st->all;
+		std::map<std::string, std::size_t> order;   // file order of every script id (packs by folder name, files by name)
+		std::size_t n = 0;
+		std::error_code ec;
+		std::vector<std::filesystem::path> packs;
+		if (std::filesystem::is_directory(Root(), ec)) {
+			for (const auto& d : std::filesystem::directory_iterator(Root(), ec))
+				if (d.is_directory(ec) && std::filesystem::exists(d.path() / "pack.json", ec)) packs.push_back(d.path());
+		}
+		std::ranges::sort(packs);
+		std::size_t files = 0;
+		for (const auto& p : packs) {
+			const auto pack = p.filename().string();
+			// pack.json "api": the lowest API version the pack needs (missing = 1). A newer one: the pack is left out
+			try {
+				std::ifstream in(p / "pack.json", std::ios::binary);
+				const auto    meta = json::parse(in);
+				if (meta.is_object() && meta.contains("api")) {
+					const auto& api = meta["api"];
+					if (!api.is_number_integer() || api.get<std::int64_t>() < 1)
+						logger::warn("scripts: pack {}: pack.json \"api\" {} is not a whole number >= 1; ignored", pack, api.dump());
+					else if (api.get<std::int64_t>() > kApiVersion) {
+						logger::warn("scripts: pack {} needs API {}, this OStim VN has API {}: the pack is left out (update OStim VN)", pack,
+							api.get<std::int64_t>(), kApiVersion);
+						st->newerApi.push_back(pack);
+						continue;
+					}
+				}
+			} catch (const std::exception& e) {
+				logger::warn("scripts: pack {}: pack.json does not load ({}); the pack loads anyway", pack, e.what());
+			}
+			std::vector<std::filesystem::path> list;
+			for (const auto& f : std::filesystem::directory_iterator(p, ec))
+				if (f.is_regular_file(ec) && f.path().extension() == ".json" && f.path().filename() != "pack.json") list.push_back(f.path());
+			std::ranges::sort(list);
+			for (const auto& f : list) {
+				try {
+					std::ifstream in(f, std::ios::binary);
+					const auto    data = nlohmann::ordered_json::parse(in);   // file order: a story's versions, beats and cast come in it
+					for (auto& [id, sc] : data.items()) {
+						if (!sc.is_object()) continue;
+						if (all.contains(id)) logger::warn("scripts: '{}' in pack {} replaces the one in pack {}", id, pack, all[id].value("pack", "?"));
+						auto copy = json::parse(sc.dump());
+						copy["pack"] = pack;
+						all[id] = std::move(copy);
+						order[id] = n++;
+						auto& beats = st->beatOrder[id];
+						beats.clear();
+						if (sc.contains("beats") && sc["beats"].is_object())
+							for (auto& [b, v] : sc["beats"].items()) beats.push_back(b);
+						auto& cast = st->castOrder[id];
+						cast.clear();
+						if (sc.contains("cast") && sc["cast"].is_object())
+							for (auto& [r, v] : sc["cast"].items()) cast.push_back(r);
+					}
+					++files;
+				} catch (const std::exception& e) {
+					logger::error("scripts: {} does not load: {}", f.string(), e.what());
+				}
+			}
+		}
+
+		// pairing versions (docs/versions.md): a version names its story's main script and inherits its fields
+		std::vector<std::string> versions;
+		for (auto& [id, sc] : all.items()) {
+			Slots tmp;
+			if (const auto err = sc.contains("pairing") ? ParsePairing(sc["pairing"], tmp) : std::string(); !err.empty()) {
+				logger::error("scripts: '{}' (pack {}): pairing {} {}: the script is off", id, StrOf(sc, "pack"), sc["pairing"].dump(), err);
+				st->off[id] = "invalid";
+			}
+			if (!sc.contains("versionOf")) continue;
+			const auto main = StrOf(sc, "versionOf");
+			std::string bad;
+			if (main.empty() || !all.contains(main)) bad = "names no script";
+			else if (main == id) bad = "names itself";
+			else if (all[main].contains("versionOf")) bad = "names a version, not a main script";
+			else if (StrOf(all[main], "pack") != StrOf(sc, "pack")) bad = "names a script of another pack";
+			if (!bad.empty()) {
+				logger::error("scripts: '{}' (pack {}): versionOf '{}' {}: the version is off", id, StrOf(sc, "pack"), main, bad);
+				st->off[id] = "invalid";
+				continue;
+			}
+			if (!sc.contains("cast")) st->castOrder[id] = st->castOrder[main];
+			for (const auto k : kInherited)
+				if (!sc.contains(k) && all[main].contains(k)) sc[k] = all[main][k];
+			st->versionOf[id] = main;
+			versions.push_back(id);
+		}
+		// the types the DLL reads: a wrong one turns the script off here, not into an exception mid-scene
+		for (auto& [id, sc] : all.items()) {
+			if (st->off.contains(id)) continue;
+			if (const auto why = BadType(sc); !why.empty()) {
+				logger::error("scripts: '{}' (pack {}): {}: the script is off", id, StrOf(sc, "pack"), why);
+				st->off[id] = "invalid";
+			}
+		}
+		for (auto& [id, sc] : all.items())
+			if (!sc.contains("versionOf")) st->groups[id] = { id };
+		std::ranges::sort(versions, [&](const std::string& a, const std::string& b) { return order[a] < order[b]; });
+		for (const auto& v : versions) st->groups[st->versionOf[v]].push_back(v);
+		for (const auto& [main, list] : st->groups) {
+			std::map<std::string, std::string> seen;
+			for (const auto& v : list) {
+				const auto p = PairingOf(all[v]);
+				if (p.empty()) continue;
+				const auto key = WhoText(p);   // in any order: "MF" and "FM" are the same people
+				if (seen.contains(key)) logger::warn("scripts: story '{}': '{}' and '{}' have the same pairing {} (in any order); the first one always wins", main, seen[key], v, SlotsText(p));
+				else seen[key] = v;
+			}
+		}
+		logger::info("scripts: {} scripts ({} stories, {} versions) from {} files in {} packs (API {}{})", all.size(), st->groups.size(), versions.size(), files,
+			packs.size() - st->newerApi.size(), kApiVersion, st->newerApi.empty() ? std::string() : ", " + std::to_string(st->newerApi.size()) + " left out: need a newer API");
+		std::scoped_lock l(g_lock);
+		g_state = std::move(st);
+		g_resolved = false;
+		g_pairWaitLogged = false;
+		std::scoped_lock pl(g_pickLock);
+		g_lastPicks.clear();
+	}
+
+	namespace
+	{
+		// a script's beat ids in file order (the ordered parse); the sorted keys for a script without that record
+		std::vector<std::string> BeatIds(const Loaded& a_st, const std::string& a_id, const json& a_sc)
+		{
+			if (const auto it = a_st.beatOrder.find(a_id); it != a_st.beatOrder.end() && !it->second.empty()) return it->second;
+			std::vector<std::string> out;
+			if (a_sc.is_object() && a_sc.contains("beats") && a_sc["beats"].is_object())
+				for (const auto& [b, v] : a_sc["beats"].items()) out.push_back(b);
+			return out;
+		}
+
+		// a script's cast roles in file order
+		std::vector<std::string> CastIds(const Loaded& a_st, const std::string& a_id, const json& a_sc)
+		{
+			std::vector<std::string> out;
+			const auto it = a_st.castOrder.find(a_id);
+			if (a_sc.is_object() && a_sc.contains("cast") && a_sc["cast"].is_object()) {
+				if (it != a_st.castOrder.end())
+					for (const auto& r : it->second)
+						if (a_sc["cast"].contains(r)) out.push_back(r);
+				for (const auto& [r, v] : a_sc["cast"].items())
+					if (std::ranges::find(out, r) == out.end()) out.push_back(r);
+			}
+			return out;
+		}
+
+		// A beat's scene from an animation pack that is not installed: take the first installed `fallback` instead and
+		// keep the original id as `sceneMissing` (the page warns). Done once, as soon as OStim's scenes can be asked.
+		// Without any installed choice the beat keeps its scene and Check says "scenes". Every installed id is written as
+		// OStim spells it (OStim finds an id in any case but reports its own spelling; the page compares the two).
+		void PairLocked();
+
+		void ResolveLocked()
+		{
+			if (g_resolved) return PairLocked();
+			if (!g_canResolve || !Scene::Available()) return;
+			g_resolved = true;
+			auto st = std::make_shared<Loaded>(*g_state);
+			auto& all = st->all;
+			std::size_t swapped = 0, off = 0, respelled = 0;
+			const auto spell = [&](json& a_v) {
+				if (!a_v.is_string()) return;
+				const auto s = Scene::SceneSpelling(a_v.get<std::string>());
+				if (!s.empty() && s != a_v.get<std::string>()) {
+					a_v = s;
+					++respelled;
+				}
+			};
+			for (auto& [id, sc] : all.items()) {
+				if (!sc.is_object() || !sc.contains("beats") || !sc["beats"].is_object()) continue;
+				bool scriptOff = false;
+				for (auto& [b, beat] : sc["beats"].items()) {
+					if (!beat.is_object()) continue;
+					if (beat.contains("scene")) spell(beat["scene"]);
+					if (beat.contains("fallback") && beat["fallback"].is_array())
+						for (auto& f : beat["fallback"]) spell(f);
+					else if (beat.contains("fallback")) spell(beat["fallback"]);
+					const auto scene = StrOf(beat, "scene");
+					if (scene.empty() || Scene::SceneExists(scene)) continue;
+					std::vector<std::string> alts;
+					if (beat.contains("fallback") && beat["fallback"].is_string()) alts.push_back(beat["fallback"].get<std::string>());
+					else if (beat.contains("fallback") && beat["fallback"].is_array())
+						for (const auto& f : beat["fallback"]) if (f.is_string()) alts.push_back(f.get<std::string>());
+					const auto it = std::find_if(alts.begin(), alts.end(), [](const std::string& s) { return Scene::SceneExists(s); });
+					if (it != alts.end()) {
+						logger::warn("script {} (pack {}): beat {}: scene {} is not installed, using the fallback {}", id, StrOf(sc, "pack"), b, scene, *it);
+						beat["sceneMissing"] = scene;
+						beat["scene"] = *it;
+						++swapped;
+					} else {
+						logger::warn("script {} (pack {}): beat {}: scene {} is not installed and has no installed fallback: the script is off", id, StrOf(sc, "pack"), b, scene);
+						scriptOff = true;
+					}
+				}
+				if (scriptOff) ++off;
+			}
+			if (swapped || off) logger::warn("scripts: {} beats use a fallback scene, {} scripts are off (their animation packs are missing)", swapped, off);
+			if (respelled) logger::warn("scripts: {} scene ids were written in another letter case than OStim's: now OStim's", respelled);
+			g_state = std::move(st);
+			PairLocked();
+		}
+
+		// Once OStim's scene files are read (Scenes::Preload, a background thread; never on the game thread): every story's
+		// first scene (its start beat's scene or fallback with a scene file, else the first beat's in file order) and its
+		// slots and dominant slots (the actor order at a start uses them), and the versions with a `pairing`: seated in
+		// that scene's slot order (Seat), then every beat's scene and fallback must have that many actors and take that
+		// sex in each slot (the scene files' intendedSex, read the way OStim reads it: "male" / "female", any case,
+		// anything else takes any sex). A version that doesn't is off ("scenes"). Until the files are read, versions with
+		// a pairing are "pending"; CheckPairings runs this when they are in.
+		void PairLocked()
+		{
+			if (!g_resolved || g_state->pairsChecked) return;
+			if (!Scenes::Ready()) {
+				if (!g_pairWaitLogged) logger::info("scripts: the scene check waits for OStim's scene files (being read); versions with a pairing are 'pending' until then");
+				g_pairWaitLogged = true;
+				return;
+			}
+			auto st = std::make_shared<Loaded>(*g_state);
+			auto& all = st->all;
+			st->pairsChecked = true;
+			std::map<std::string, Slots> slots;   // lower-case scene id -> its slots: type, sex M, F or * (any)
+			for (const auto& s : Scenes::All()) {
+				Slots list;
+				bool  tagged = false;
+				for (const auto& a : s.value("actors", json::array()))
+					tagged = tagged || (a.is_object() && a.value("dominant", false));
+				for (const auto& a : s.value("actors", json::array())) {
+					const auto sex = Lower(StrOf(a, "intendedSex"));
+					const auto type = a.is_object() && a.contains("type") && a["type"].is_string() ? a["type"].get<std::string>() : std::string("npc");
+					const bool dom = tagged ? (a.is_object() && a.value("dominant", false)) : list.empty();
+					list.push_back({ type, sex == "male" ? 'M' : sex == "female" ? 'F' : '*', dom ? "dom" : "" });
+				}
+				slots[Lower(StrOf(s, "id"))] = std::move(list);
+			}
+			const auto slotsOf = [&](const std::string& a_scene) -> const Slots* { const auto it = slots.find(Lower(a_scene)); return it == slots.end() ? nullptr : &it->second; };
+			// a type no actor-properties file gives: no actor can ever fit it (a typo, or the creature pack is missing)
+			std::set<std::string> known;
+			for (const auto& t : Scenes::ActorTypes())
+				if (t.is_string()) known.insert(t.get<std::string>());
+			std::size_t pairOff = 0, seated = 0;
+			// a beat's scenes: its scene (or the one it misses) and its fallbacks
+			const auto beatScenes = [](const json& beat) {
+				std::vector<std::string> list;
+				if (!beat.is_object()) return list;
+				if (beat.contains("sceneMissing") && beat["sceneMissing"].is_string()) list.push_back(beat["sceneMissing"].get<std::string>());
+				else if (beat.contains("scene") && beat["scene"].is_string()) list.push_back(beat["scene"].get<std::string>());
+				if (beat.contains("fallback") && beat["fallback"].is_string()) list.push_back(beat["fallback"].get<std::string>());
+				else if (beat.contains("fallback") && beat["fallback"].is_array())
+					for (const auto& f : beat["fallback"]) if (f.is_string()) list.push_back(f.get<std::string>());
+				return list;
+			};
+			for (auto& [id, sc] : all.items()) {
+				if (!sc.is_object() || !sc.contains("beats") || !sc["beats"].is_object()) continue;
+				if (const auto o = st->off.find(id); o != st->off.end() && o->second == "invalid") continue;
+				const auto ids = BeatIds(*st, id, sc);
+				// the story's first scene: the start beat's, else the first beat's (file order) that has a scene file
+				const Slots* first = nullptr;
+				{
+					const auto look = [&](const std::string& b) {
+						if (first || !sc["beats"].contains(b)) return;
+						for (const auto& scene : beatScenes(sc["beats"][b]))
+							if (const auto s = slotsOf(scene); s && !s->empty()) {
+								first = s;
+								st->firstBeat[id] = b;
+								st->firstScene[id] = scene;
+								return;
+							}
+					};
+					look(StrOf(sc, "start"));
+					for (const auto& b : ids) look(b);
+				}
+				if (first) {
+					st->firstSlots[id] = *first;
+					auto& dom = st->domSlots[id];
+					for (const auto& x : *first) dom.push_back(x.role == "dom");
+				}
+				auto p = PairingOf(sc);
+				if (p.empty() || st->off.contains(id)) continue;
+				if (first) {
+					std::vector<std::vector<const Slots*>> beats;
+					for (const auto& b : ids) {
+						auto& list = beats.emplace_back();
+						for (const auto& scene : beatScenes(sc["beats"][b]))
+							if (const auto s = slotsOf(scene); s && !s->empty()) list.push_back(s);
+					}
+					if (auto q = Seat(p, *first, beats); !q.empty() && !SameSlots(q, p)) {
+						logger::info("script {}: pairing {} seated as {} (the slot order of scene {})", id, SlotsText(p), SlotsText(q), st->firstScene[id]);
+						sc["pairing"] = PairingJson(q);
+						p = std::move(q);
+						++seated;
+					}
+				}
+				for (const auto& slot : p)
+					if (!known.contains(slot.type))
+						logger::warn("script {} (pack {}): pairing type '{}' is no installed actor-properties file's type: no actor fits it", id, StrOf(sc, "pack"), slot.type);
+				std::string why;
+				for (const auto& b : ids) {
+					for (const auto& scene : beatScenes(sc["beats"][b])) {
+						const auto s = slotsOf(scene);
+						if (!s) continue;   // no scene file (not installed): the installed check handles it
+						if (SlotsFit(p, *s)) continue;
+						why = "beat " + b + ": scene " + scene + " has " + std::to_string(s->size()) + " actors (" + SlotsText(*s) + "), the story's actors sit as " + SlotsText(p) +
+						      (!Seat(p, *s, {}).empty() ? " (the same people in other slots: OStim keeps each actor in their slot for the whole scene)" : "");
+						break;
+					}
+					if (!why.empty()) break;
+				}
+				if (why.empty()) continue;
+				logger::warn("script {} (pack {}): {}: the version is off", id, StrOf(sc, "pack"), why);
+				st->off[id] = "scenes";
+				++pairOff;
+			}
+			if (seated) logger::info("scripts: {} pairings seated in their first scene's slot order", seated);
+			if (pairOff) logger::warn("scripts: {} versions are off (a beat's scene does not fit their pairing)", pairOff);
+			logger::info("scripts: scene check done ({} first scenes, {} versions off)", st->firstSlots.size(), pairOff);
+			g_state = std::move(st);
+		}
+
+		std::shared_ptr<const Loaded> State()
+		{
+			std::scoped_lock l(g_lock);
+			ResolveLocked();
+			return g_state;
+		}
+
+		// the scene the thread starts in: the start beat's; without one, the beat that holds the first scene (PairLocked),
+		// else the first beat in file order with a scene
+		std::string StartSceneOf(const Loaded& a_st, const std::string& a_id)
+		{
+			if (!a_st.all.contains(a_id)) return {};
+			const auto& sc = a_st.all[a_id];
+			if (!sc.is_object() || !sc.contains("beats") || !sc["beats"].is_object()) return {};
+			const auto& beats = sc["beats"];
+			const auto  sceneOf = [&](const std::string& b) { return beats.contains(b) ? StrOf(beats[b], "scene") : std::string(); };
+			if (auto s = sceneOf(StrOf(sc, "start")); !s.empty()) return s;
+			if (const auto it = a_st.firstBeat.find(a_id); it != a_st.firstBeat.end())
+				if (auto s = sceneOf(it->second); !s.empty()) return s;
+			for (const auto& b : BeatIds(a_st, a_id, sc))
+				if (auto s = sceneOf(b); !s.empty()) return s;
+			return {};
+		}
+	}
+
+	bool ResolveFallbacks()
+	{
+		std::scoped_lock l(g_lock);
+		const bool was = g_resolved;
+		g_canResolve = true;
+		ResolveLocked();
+		return g_resolved && !was;
+	}
+
+	bool CheckPairings()
+	{
+		std::scoped_lock l(g_lock);
+		const bool was = g_state->pairsChecked;
+		PairLocked();
+		return g_state->pairsChecked && !was;
+	}
+
+	bool HasPairings()
+	{
+		const auto st = State();
+		for (auto& [id, sc] : st->all.items())
+			if (!PairingOf(sc).empty()) return true;
+		return false;
+	}
+
+	json All() { return State()->all; }
+
+	std::vector<std::string> NewerApiPacks() { return State()->newerApi; }
+
+	json Get(const std::string& a_id)
+	{
+		const auto st = State();
+		return st->all.contains(a_id) ? st->all[a_id] : json();
+	}
+
+	std::string Story(const std::string& a_id)
+	{
+		const auto st = State();
+		const auto it = st->versionOf.find(a_id);
+		return it == st->versionOf.end() ? a_id : it->second;
+	}
+
+	std::vector<std::string> Versions(const std::string& a_id)
+	{
+		const auto st = State();
+		const auto v = st->versionOf.find(a_id);
+		const auto it = st->groups.find(v == st->versionOf.end() ? a_id : v->second);
+		return it == st->groups.end() ? std::vector<std::string>{} : it->second;
+	}
+
+	std::string StartScene(const std::string& a_id)
+	{
+		try {
+			return StartSceneOf(*State(), a_id);
+		} catch (const std::exception& e) {
+			logger::error("script {}: start scene: {}", a_id, e.what());
+			return {};
+		}
+	}
+
+	std::vector<std::string> Triggers(const json& a_script)
+	{
+		if (!a_script.is_object() || !a_script.contains("trigger")) return { "manual" };
+		if (a_script["trigger"].is_string()) return { a_script["trigger"].get<std::string>() };
+		std::vector<std::string> out;
+		if (a_script["trigger"].is_array())
+			for (const auto& t : a_script["trigger"])
+				if (t.is_string()) out.push_back(t.get<std::string>());
+		return out;
+	}
+
+	bool TestOnly(const json& a_script)
+	{
+		const auto t = Triggers(a_script);
+		return !t.empty() && std::ranges::all_of(t, [](const std::string& s) { return s == "test"; });
+	}
+
+	namespace
+	{
+		std::int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+		// The cast bound to the actors, once, on the order they are given in (so `positions` and `dominant` name actors,
+		// whatever slot they end up in; CheckCore.bindCast): "player" (or id "player") is the player; a role with a
+		// character id takes the first actor with that id (any letter case); the other roles, in cast (file) order, take
+		// the actors left that are not the player, in the given order. False when a role that is not optional finds none.
+		bool BindIn(const std::vector<std::string>& a_order, const json& a_sc, const std::vector<RE::Actor*>& a_actors, std::map<std::string, RE::Actor*>& a_out)
+		{
+			a_out.clear();
+			if (!a_sc.is_object() || !a_sc.contains("cast") || !a_sc["cast"].is_object()) return true;
+			const auto  pc = RE::PlayerCharacter::GetSingleton();
+			const auto& cast = a_sc["cast"];
+			std::vector<std::pair<RE::Actor*, std::string>> others;   // with their character ids, once
+			for (const auto a : a_actors)
+				if (a && a != pc) others.emplace_back(a, Characters::IdOf(a));
+			std::set<RE::Actor*> used;
+			const auto optional = [](const json& c) { return c.is_object() && c.contains("optional") && c["optional"].is_boolean() && c["optional"].get<bool>(); };
+			for (const auto& role : a_order) {
+				const auto& c = cast[role];
+				const auto  id = StrOf(c, "id");
+				if (role == "player" || id == "player") {
+					a_out[role] = pc;
+					continue;
+				}
+				if (id.empty()) continue;
+				const auto it = std::ranges::find_if(others, [&](const auto& o) { return !used.contains(o.first) && SameIdNoCase(o.second, id); });
+				if (it == others.end()) {
+					if (optional(c)) continue;
+					return false;
+				}
+				used.insert(it->first);
+				a_out[role] = it->first;
+			}
+			for (const auto& role : a_order) {
+				const auto& c = cast[role];
+				if (a_out.contains(role) || !StrOf(c, "id").empty()) continue;
+				const auto it = std::ranges::find_if(others, [&](const auto& o) { return !used.contains(o.first); });
+				if (it == others.end()) {
+					if (optional(c)) continue;
+					return false;
+				}
+				used.insert(it->first);
+				a_out[role] = it->first;
+			}
+			return true;
+		}
+	}
+
+	void AllowTest() { g_testUntil = NowMs() + 10000; }
+	bool TestAllowed() { return NowMs() < g_testUntil.load(); }
+
+	bool Bind(const json& a_script, const std::vector<RE::Actor*>& a_actors, std::map<std::string, RE::Actor*>& a_out)
+	{
+		std::vector<std::string> order;
+		if (a_script.is_object() && a_script.contains("cast") && a_script["cast"].is_object())
+			for (const auto& [r, v] : a_script["cast"].items()) order.push_back(r);
+		return BindIn(order, a_script, a_actors, a_out);
+	}
+
+	namespace
+	{
+		// the script's `requires` (all but furniture, which OStimVN.CheckScript checks in Papyrus): "" or the key
+		std::string RequiresWhy(const json& sc, std::map<std::string, RE::Actor*>& roles)
+		{
+			if (!sc.contains("requires") || !sc["requires"].is_object()) return {};
+			const auto& rq = sc["requires"];
+			const auto  pc = RE::PlayerCharacter::GetSingleton();
+			auto role = [&](const std::string& r) -> RE::Actor* { return roles.contains(r) ? roles[r] : nullptr; };
+
+			if (rq.contains("quest")) {
+				for (auto& [ref, cond] : rq["quest"].items()) {
+					const auto q = FormOf(ref) ? FormOf(ref)->As<RE::TESQuest>() : nullptr;
+					if (!q || !Compare(q->GetCurrentStageID(), cond)) return "quest";
+				}
+			}
+			if (rq.contains("global")) {
+				for (auto& [ref, cond] : rq["global"].items()) {
+					const auto g = FormOf(ref) ? FormOf(ref)->As<RE::TESGlobal>() : nullptr;
+					if (!g || !Compare(g->value, cond)) return "global";
+				}
+			}
+			if (rq.contains("follower")) {
+				const auto list = rq["follower"].is_array() ? rq["follower"] : json::array({ rq["follower"] });
+				for (const auto& r : list)
+					if (!r.is_string() || !IsFollower(role(r.get<std::string>()))) return "not-follower";
+			}
+			if (rq.contains("rank")) {
+				for (auto& [r, cond] : rq["rank"].items())
+					if (!role(r) || !Compare(RankOf(role(r), pc), cond)) return "rank";
+			}
+			if (rq.contains("item")) {
+				for (auto& [ref, n] : rq["item"].items()) {
+					const auto f = FormOf(ref);
+					const auto b = f ? f->As<RE::TESBoundObject>() : nullptr;
+					if (!b || !n.is_number() || ItemCount(b) < n.get<int>()) return "item";
+				}
+			}
+			if (rq.contains("hour") && rq["hour"].is_array() && rq["hour"].size() == 2 && rq["hour"][0].is_number() && rq["hour"][1].is_number()) {
+				const auto cal = RE::Calendar::GetSingleton();
+				const float h = cal ? cal->GetHour() : 12.0f;
+				const float from = rq["hour"][0].get<float>(), to = rq["hour"][1].get<float>();
+				const bool  in = from <= to ? (h >= from && h < to) : (h >= from || h < to);   // [18, 4] wraps midnight
+				if (!in) return "hour";
+			}
+			if (rq.contains("flags")) {
+				for (auto& [k, cond] : rq["flags"].items())
+					if (!Compare(GetFlag(k), cond)) return "flags";
+			}
+			if (rq.contains("nearby")) {
+				const auto cast = sc.contains("cast") && sc["cast"].is_object() ? sc["cast"] : json::object();
+				for (auto& [r, dist] : rq["nearby"].items()) {
+					const auto radius = dist.is_number() ? dist.get<float>() : 2000.0f;
+					if (const auto a = role(r)) {
+						if (pc && a->GetPosition().GetDistance(pc->GetPosition()) > radius) return "nearby";
+					} else {
+						const auto id = cast.contains(r) ? StrOf(cast[r], "id") : std::string();
+						if (id.empty() || !NearbyById(id, radius)) return "nearby";
+					}
+				}
+			}
+			if (rq.contains("condition") && rq["condition"].is_string()) {
+				const auto f = FormOf(rq["condition"].get<std::string>());
+				const auto perk = f ? f->As<RE::BGSPerk>() : nullptr;
+				RE::Actor* subject = nullptr;
+				for (auto& [r, a] : roles)
+					if (a && a != pc) { subject = a; break; }
+				if (!perk || !perk->perkConditions.IsTrue(subject ? subject : pc, pc)) return "condition";
+			}
+			return {};
+		}
+
+		// an actor as OStim matches it to a slot: its type (Scenes::ActorType) and its sex (Scene::SlotSex: M, F or B)
+		struct Who
+		{
+			std::string type;
+			char        sex = 'M';
+		};
+		using WhoMap = std::map<RE::Actor*, Who>;
+
+		WhoMap WhoOf(const std::vector<RE::Actor*>& a_actors)
+		{
+			WhoMap out;
+			for (const auto a : a_actors)
+				if (a && !out.contains(a)) out[a] = { Scenes::ActorType(a), Scene::SlotSex(a) };
+			return out;
+		}
+
+		// Does each actor fit its slot (a pairing's or a scene's)? The type must be equal (OStim: condition.type ==
+		// other.type); then the sex, as OStim fills slots: 'B' (a female OStim lets take male slots, "futa uses male
+		// role") fits M and F when a_loose, else only F (her game sex), so a version written for the game sexes is preferred.
+		bool Fits(const Slots& a_slots, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, bool a_loose)
+		{
+			if (a_slots.size() != a_actors.size()) return false;
+			for (std::size_t i = 0; i < a_actors.size(); ++i) {
+				const auto it = a_who.find(a_actors[i]);
+				if (it == a_who.end() || it->second.type != a_slots[i].type) return false;
+				const auto p = a_slots[i].sex;
+				if (p == '*') continue;
+				const auto s = it->second.sex;
+				if (s == 'B' ? !(a_loose || p == 'F') : p != s) return false;
+			}
+			return true;
+		}
+
+		bool TypesFit(const Slots& a_slots, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who)
+		{
+			if (a_slots.size() != a_actors.size()) return false;
+			for (std::size_t i = 0; i < a_actors.size(); ++i) {
+				const auto it = a_who.find(a_actors[i]);
+				if (it == a_who.end() || it->second.type != a_slots[i].type) return false;
+			}
+			return true;
+		}
+
+		using RoleMap = std::map<std::string, RE::Actor*>;
+
+		RE::Actor* RoleActor(const std::string& a_name, const RoleMap& a_roles)
+		{
+			if (a_name == "player") return RE::PlayerCharacter::GetSingleton();
+			const auto it = a_roles.find(a_name);
+			return it == a_roles.end() ? nullptr : it->second;
+		}
+
+		struct Arranged
+		{
+			std::vector<RE::Actor*> actors;
+			std::string             why;
+		};
+
+		// The actor order for a new thread, one rule for every story (CheckCore.seatOrder, tools/test-seating.js). Of the
+		// permutations of the given order (index permutations from the identity; more than 8 actors keep the given
+		// order), those that fit the pairing and the start scene's slots (types; sexes while OStim's "intended sex only"
+		// is on, else a sex fit is only preferred), ranked by:
+		//   1. setup.dominant's actors on the first scene's dominant slots, the others off them (most matches),
+		//   2. setup.positions kept (most of its actors in their slot),
+		//   3. the given order (the first permutation).
+		// Then OStim itself is asked, best first, whether the order fulfils the start scene (Scene::FulfilsStart: its
+		// actor requirements too); OStim would drop the start scene otherwise. "requirements" when it accepts none.
+		Arranged Arrange(const Loaded& a_st, const std::string& a_id, const json& a_sc, const RoleMap& a_roles, const std::vector<RE::Actor*>& a_actors,
+			const Slots& a_pairing, const Slots* a_first, const std::string& a_start, const WhoMap& a_who, bool a_loose)
+		{
+			const auto n = a_actors.size();
+			const auto setup = a_sc.contains("setup") && a_sc["setup"].is_object() ? a_sc["setup"] : json::object();
+			std::set<RE::Actor*>    doms;
+			std::vector<RE::Actor*> pinned;
+			if (setup.contains("dominant") && setup["dominant"].is_array())
+				for (const auto& r : setup["dominant"])
+					if (const auto a = r.is_string() ? RoleActor(r.get<std::string>(), a_roles) : nullptr; a && std::ranges::find(a_actors, a) != a_actors.end()) doms.insert(a);
+			if (setup.contains("positions") && setup["positions"].is_array())
+				for (const auto& r : setup["positions"])
+					if (const auto a = r.is_string() ? RoleActor(r.get<std::string>(), a_roles) : nullptr;
+						a && std::ranges::find(a_actors, a) != a_actors.end() && std::ranges::find(pinned, a) == pinned.end())
+						pinned.push_back(a);
+			const auto  ds = a_st.domSlots.find(a_id);
+			const auto* dom = !doms.empty() && ds != a_st.domSlots.end() && ds->second.size() == n ? &ds->second : nullptr;
+			const bool  sexOnly = Scene::IntendedSexOnly();
+			const bool  scene = a_first && a_first->size() == n;
+
+			struct Cand
+			{
+				std::vector<RE::Actor*> actors;
+				int                     sexFit, dom, kept;
+				std::size_t             rank;
+			};
+			std::vector<Cand>        cands;
+			std::vector<std::size_t> idx(n);
+			std::iota(idx.begin(), idx.end(), std::size_t{ 0 });
+			std::size_t rank = 0;
+			do {
+				const auto r = rank++;
+				std::vector<RE::Actor*> t;
+				for (const auto i : idx) t.push_back(a_actors[i]);
+				if (!a_pairing.empty() && !Fits(a_pairing, t, a_who, a_loose)) continue;
+				int sexFit = 1;
+				if (scene) {
+					if (!TypesFit(*a_first, t, a_who)) continue;
+					sexFit = Fits(*a_first, t, a_who, a_loose) ? 1 : 0;
+					if (!sexFit && sexOnly) continue;
+				}
+				int d = 0, k = 0;
+				if (dom)
+					for (std::size_t i = 0; i < n; ++i) d += doms.contains(t[i]) == (*dom)[i];
+				for (std::size_t i = 0; i < pinned.size() && i < n; ++i) k += t[i] == pinned[i];
+				cands.push_back({ std::move(t), sexFit, d, k, r });
+			} while (n <= 8 && std::next_permutation(idx.begin(), idx.end()));
+			if (cands.empty()) return { {}, "sexes" };
+			std::ranges::sort(cands, [](const Cand& a, const Cand& b) {
+				if (a.sexFit != b.sexFit) return a.sexFit > b.sexFit;
+				if (a.dom != b.dom) return a.dom > b.dom;
+				if (a.kept != b.kept) return a.kept > b.kept;
+				return a.rank < b.rank;
+			});
+			for (const auto& c : cands) {
+				const auto ok = Scene::FulfilsStart(c.actors, a_start);
+				if (!ok || *ok) {
+					if (dom && static_cast<std::size_t>(c.dom) < n)
+						logger::info("script {}: {} of {} actors sit in a slot that matches their dom / sub (no order that fits allows more)", a_id, c.dom, n);
+					return { c.actors, "" };
+				}
+			}
+			logger::warn("script {}: OStim says no order of these actors fulfils the start scene {} (its actor requirements): it would drop it", a_id, a_start);
+			return { {}, "requirements" };
+		}
+
+		struct Eval
+		{
+			std::string             why;
+			int                     stage = -1;   // how far the version got: cast 0, actors 1, sexes 2, the rest 3, ok 4
+			std::vector<RE::Actor*> actors;
+			RoleMap                 roles;
+		};
+
+		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, bool a_newThread, bool a_loose,
+			const RoleMap* a_given)
+		{
+			if (!a_st.all.contains(a_id)) return { "unknown-script", 0, {}, {} };
+			const auto& sc = a_st.all[a_id];
+			const auto  off = a_st.off.find(a_id);
+			if (off != a_st.off.end() && off->second == "invalid") return { "invalid", 3, {}, {} };
+			RoleMap roles;
+			// a binding made before (StartScript's, for the same actors): kept, so each role keeps its actor
+			const bool given = a_given && std::ranges::all_of(*a_given, [&](const auto& kv) { return kv.second && std::ranges::find(a_actors, kv.second) != a_actors.end(); });
+			if (given) roles = *a_given;
+			else if (!BindIn(CastIds(a_st, a_id, sc), sc, a_actors, roles)) return { "cast", 0, {}, {} };
+			const auto p = PairingOf(sc);
+			const auto fs = a_st.firstSlots.find(a_id);
+			const Slots* first = fs == a_st.firstSlots.end() ? nullptr : &fs->second;
+			const auto start = StartSceneOf(a_st, a_id);
+			if (!p.empty() && a_actors.size() != p.size()) return { "actors", 1, {}, {} };
+			if (p.empty()) {
+				// no pairing: the start scene's actor count is the story's (a solo scene: the player alone). OStim can't start
+				// or move a thread with another count, so it isn't offered there either (Offers, Play)
+				std::size_t want = first ? first->size() : 0;
+				if (!want)
+					if (const auto types = Scenes::SlotTypes(start)) want = types->size();
+				if (want && want != a_actors.size()) return { "actors", 1, {}, {} };
+			}
+			auto ordered = a_actors;
+			if (a_newThread) {
+				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose);
+				if (!ar.why.empty()) return { ar.why, 2, {}, {} };
+				ordered = std::move(ar.actors);
+			} else if (!p.empty() && !Fits(p, ordered, a_who, a_loose)) {
+				return { "sexes", 2, {}, {} };   // a running scene: OStim's slot order
+			}
+			if (off != a_st.off.end()) return { off->second, 3, {}, {} };
+			// the pairing slot check has not run yet (the scene files are still being read): not playable yet
+			if (!p.empty() && !a_st.pairsChecked) return { "pending", 3, {}, {} };
+			// a new thread can't take an actor that is already in an OStim thread (OStim would refuse the start)
+			if (a_newThread)
+				for (const auto a : a_actors)
+					if (Scene::InAnyThread(a)) return { "busy", 3, {}, {} };
+			// every beat's scene (or its fallback, ResolveLocked) must be installed: a script built on another mod's animations
+			// with no installed fallback stays off without that mod
+			for (const auto& [b, beat] : sc["beats"].items()) {
+				const auto scene = StrOf(beat, "scene");
+				if (!scene.empty() && !Scene::SceneExists(scene)) return { "scenes", 3, {}, {} };
+			}
+			if (auto why = RequiresWhy(sc, roles); !why.empty()) return { why, 3, {}, {} };
+			return { "", 4, std::move(ordered), std::move(roles) };
+		}
+
+		bool SameActors(const std::vector<RE::Actor*>& a_a, const std::vector<RE::Actor*>& a_b)
+		{
+			return a_a.size() == a_b.size() && std::ranges::all_of(a_a, [&](RE::Actor* x) { return std::ranges::find(a_b, x) != a_b.end(); });
+		}
+	}
+
+	Pick Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread, const std::map<std::string, RE::Actor*>* a_roles,
+		const std::set<std::string>* a_except)
+	{
+		try {
+			const auto st = State();
+			if (!st->all.contains(a_id)) return { "", {}, "unknown-script", {} };
+			std::vector<std::string> cands;
+			if (st->all[a_id].contains("versionOf")) cands = { a_id };   // a version asked by its own id: only that one
+			else if (const auto g = st->groups.find(a_id); g != st->groups.end()) cands = g->second;
+			else cands = { a_id };
+			if (a_except) std::erase_if(cands, [&](const std::string& c) { return a_except->contains(c); });
+			Eval       best;
+			const auto who = WhoOf(a_actors);   // types and sexes, once (perk conditions per actor)
+			// each version in file order, tried in full (every order of the actors, for a new thread) before the next. First
+			// with the game sexes; then, when an actor may take either sex's slot in OStim (futa), with that too.
+			const bool both = std::ranges::any_of(who, [](const auto& w) { return w.second.sex == 'B'; });
+			for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
+				for (const auto& c : cands) {
+					auto e = Evaluate(*st, c, a_actors, who, a_newThread, loose == 1, a_roles);
+					if (e.why.empty()) {
+						Pick pick{ c, std::move(e.actors), "", std::move(e.roles) };
+						if (a_newThread) {
+							std::scoped_lock l(g_pickLock);
+							g_lastPicks[c] = pick;
+						}
+						return pick;
+					}
+					if (e.stage > best.stage) best = std::move(e);
+				}
+			}
+			return { "", {}, best.why.empty() ? std::string("unknown-script") : best.why, {} };
+		} catch (const std::exception& e) {
+			logger::error("script {}: {} (a field of an unexpected type?): it can't play", a_id, e.what());
+			return { "", {}, "invalid", {} };
+		}
+	}
+
+	std::optional<Pick> LastPick(const std::string& a_version)
+	{
+		std::scoped_lock l(g_pickLock);
+		const auto it = g_lastPicks.find(a_version);
+		return it == g_lastPicks.end() ? std::nullopt : std::optional<Pick>(it->second);
+	}
+
+	std::map<std::string, RE::Actor*> Roles(const std::string& a_id, const std::vector<RE::Actor*>& a_actors)
+	{
+		std::map<std::string, RE::Actor*> out;
+		try {
+			const auto st = State();
+			if (st->all.contains(a_id)) BindIn(CastIds(*st, a_id, st->all[a_id]), st->all[a_id], a_actors, out);
+		} catch (const std::exception& e) {
+			logger::error("script {}: binding the cast: {}", a_id, e.what());
+		}
+		return out;
+	}
+
+	std::string Check(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread)
+	{
+		return Choose(a_id, a_actors, a_newThread).why;
+	}
+
+	std::string CheckVersion(const std::string& a_versionId, const std::vector<RE::Actor*>& a_actors)
+	{
+		try {
+			return Evaluate(*State(), a_versionId, a_actors, WhoOf(a_actors), false, true, nullptr).why;   // OStim has seated them: its sex rule
+		} catch (const std::exception& e) {
+			logger::error("script {}: {}", a_versionId, e.what());
+			return "invalid";
+		}
+	}
+
+	// the story versions with trigger "scene" whose start scene this is: per story the first version (file order) that
+	// fits these actors AND starts here; of those, the one with the highest priority
+	Pick AutoFor(const std::string& a_sceneId, const std::vector<RE::Actor*>& a_actors)
+	{
+		try {
+			const auto st = State();
+			const auto who = WhoOf(a_actors);
+			const bool both = std::ranges::any_of(who, [](const auto& w) { return w.second.sex == 'B'; });
+			Pick       best;
+			double     bestPriority = -1e9;
+			for (const auto& [main, list] : st->groups) {
+				for (const auto& v : list) {
+					const auto t = Triggers(st->all[v]);
+					if (std::ranges::find(t, "scene") == t.end() || Lower(StartSceneOf(*st, v)) != Lower(a_sceneId)) continue;
+					Eval e;
+					for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
+						e = Evaluate(*st, v, a_actors, who, false, loose == 1, nullptr);
+						if (e.why.empty()) break;
+					}
+					if (!e.why.empty()) continue;
+					if (const auto pr = NumOf(st->all[v], "priority", 0.0); pr > bestPriority) {
+						bestPriority = pr;
+						best = { v, std::move(e.actors), "", std::move(e.roles) };
+					}
+					break;   // this story's first version that fits and starts here
+				}
+			}
+			return best;
+		} catch (const std::exception& e) {
+			logger::error("scene {}: picking a story: {}", a_sceneId, e.what());
+			return {};
+		}
+	}
+
+	json Offers(const std::vector<RE::Actor*>& a_actors)
+	{
+		json out = json::array();
+		try {
+			const auto st = State();
+			std::vector<std::pair<double, json>> list;
+			for (const auto& [main, versions] : st->groups) {
+				const auto& sc = st->all[main];
+				const auto  t = Triggers(sc);
+				if (std::ranges::find(t, "manual") == t.end() || !Check(main, a_actors).empty()) continue;
+				list.push_back({ NumOf(sc, "priority", 0.0), json{ { "id", main }, { "title", sc.contains("title") ? sc["title"] : json(main) } } });
+			}
+			std::ranges::stable_sort(list, [](const auto& a, const auto& b) { return a.first > b.first; });
+			for (auto& [p, o] : list) out.push_back(std::move(o));
+		} catch (const std::exception& e) {
+			logger::error("offers: {}", e.what());
+		}
+		return out;
+	}
+
+	std::vector<RE::Actor*> Order(const std::string& a_id, const std::vector<RE::Actor*>& a_actors)
+	{
+		return Choose(a_id, a_actors, true).actors;
+	}
+
+	std::vector<RE::Actor*> Dominant(const std::string& a_id, const std::vector<RE::Actor*>& a_actors)
+	{
+		std::vector<RE::Actor*> out;
+		try {
+			const auto sc = Get(a_id);
+			if (!sc.is_object() || !sc.contains("setup") || !sc["setup"].is_object()) return out;
+			const auto& setup = sc["setup"];
+			if (!setup.contains("dominant") || !setup["dominant"].is_array()) return out;
+			// the binding the order was made with (OrderActors, the same actors), so the dominant roles are the same actors
+			std::map<std::string, RE::Actor*> roles;
+			if (const auto last = LastPick(a_id); last && SameActors(last->actors, a_actors)) roles = last->roles;
+			else roles = Roles(a_id, a_actors);
+			for (const auto& r : setup["dominant"])
+				if (const auto a = r.is_string() ? RoleActor(r.get<std::string>(), roles) : nullptr; a && std::ranges::find(out, a) == out.end()) out.push_back(a);
+		} catch (const std::exception& e) {
+			logger::error("script {}: setup.dominant: {}", a_id, e.what());
+		}
+		return out;
+	}
+
+	json Setup(const std::string& a_id)
+	{
+		const auto sc = Get(a_id);
+		return sc.is_object() && sc.contains("setup") && sc["setup"].is_object() ? sc["setup"] : json::object();
+	}
+
+	std::vector<RE::Actor*> NearbyCharacters(const std::vector<std::string>& a_ids, float a_radius)
+	{
+		std::vector<RE::Actor*> out;
+		for (const auto& id : a_ids)
+			if (const auto a = NearbyById(id, a_radius)) out.push_back(a);
+		return out;
+	}
+
+	std::int32_t GetFlag(const std::string& a_key)
+	{
+		std::scoped_lock l(g_lock);
+		const auto it = g_flags.find(a_key);
+		return it == g_flags.end() ? 0 : it->second;
+	}
+
+	void SetFlag(const std::string& a_key, std::int32_t a_value)
+	{
+		std::scoped_lock l(g_lock);
+		g_flags[a_key] = a_value;
+	}
+
+	json ApplySets(const json& a_sets)
+	{
+		json before = json::object();
+		if (!a_sets.is_object()) return before;
+		for (auto& [k, v] : a_sets.items()) {
+			std::int32_t value = 0;
+			if (v.is_number_integer()) value = v.get<std::int32_t>();
+			else if (v.is_string()) {
+				const auto s = v.get<std::string>();
+				try {
+					const auto n = std::stoi(s);
+					value = (!s.empty() && (s[0] == '+' || s[0] == '-')) ? GetFlag(k) + n : n;   // "+1" / "-1" add
+				} catch (...) {
+					continue;
+				}
+			} else continue;
+			if (!before.contains(k)) before[k] = GetFlag(k);
+			SetFlag(k, value);
+			logger::info("flag {} = {}", k, value);
+		}
+		return before;
+	}
+
+	std::string LastChoice(const std::string& a_script)
+	{
+		const auto story = Story(a_script);
+		std::scoped_lock l(g_lock);
+		const auto it = g_choices.find(story);
+		return it == g_choices.end() ? std::string() : it->second;
+	}
+
+	void SetLastChoice(const std::string& a_script, const std::string& a_choice)
+	{
+		const auto story = Story(a_script);
+		std::scoped_lock l(g_lock);
+		g_choices[story] = a_choice;
+	}
+
+	void SendEvent(const std::string& a_name, const std::string& a_str, float a_num)
+	{
+		const auto src = SKSE::GetModCallbackEventSource();
+		if (!src) return;
+		SKSE::ModCallbackEvent ev{ RE::BSFixedString(a_name), RE::BSFixedString(a_str), a_num, nullptr };
+		src->SendEvent(&ev);
+		logger::info("ModEvent {} ({}, {})", a_name, a_str, a_num);
+	}
+
+	void RegisterSerialization()
+	{
+		const auto s = SKSE::GetSerializationInterface();
+		if (!s) return;
+		s->SetUniqueID(kUid);
+		s->SetSaveCallback(Save);
+		s->SetLoadCallback(Load);
+		s->SetRevertCallback(Revert);
+	}
+}

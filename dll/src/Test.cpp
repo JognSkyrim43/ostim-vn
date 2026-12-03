@@ -1,0 +1,311 @@
+// Dev tests: managed OStim scenes for development (see README "Test scene").
+//
+// The console command `OSVTest` (it takes over the unused dev command TestSeenData / tsd) starts the test scene between
+// the player and a partner: the actor selected in the console, or Lydia when none is. The scene starts through OStim's
+// Papyrus OThreadBuilder, because only the builder can set the thread flags a managed test needs: no furniture, no
+// undressing, no auto mode, no post-scene dialogue. Once the thread runs, Scene::State() carries `test`, and the page
+// plays that script (scripts/ostimvn/osvdev-basic.json, a script pack) with timed reading and ends the scene itself.
+// OSVTest exists only with `[Dev] Commands = 1` in OStimVN.ini (off in the player file; tools/stage.ps1 turns it on for
+// dev installs). Without it TestSeenData stays the vanilla command. OSVCall is always there (documented for modders).
+#include "OSV.h"
+
+namespace OSV::Test
+{
+	namespace
+	{
+		using Var = RE::BSScript::Variable;
+		using Then = std::function<void(const Var&)>;
+
+		constexpr RE::FormID kLydiaRef = 0x000A2C94;   // Skyrim.esm, Lydia's placed reference
+		constexpr const char* kCommand = "OSVTest";
+		constexpr const char* kShort = "osvtest";
+		constexpr const char* kTakeOver = "TestSeenData";   // vanilla dev command, unused in play
+
+		// the test script (a script pack loaded by Scripts.cpp); it starts in its first beat's scene
+		struct Def
+		{
+			const char* name;
+			bool        mixed;   // the scenes have a male and a female slot (base OStim "MF" scenes)
+		};
+		constexpr Def kTests[] = {
+			{ "osvdev-basic", true },
+		};
+
+		class Callback : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			explicit Callback(Then a_then) :
+				_then(std::move(a_then)) {}
+			void operator()(Var a_result) override
+			{
+				// the VM calls back from its own update; continue on the game thread's task queue
+				SKSE::GetTaskInterface()->AddTask([then = _then, r = a_result]() { then(r); });
+			}
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+		private:
+			Then _then;
+		};
+
+		template <class... Args>
+		bool Builder(const char* a_fn, Then a_then, Args&&... a_args)
+		{
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			if (!vm) return false;
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new Callback(std::move(a_then)) };
+			const auto args = RE::MakeFunctionArguments(std::forward<Args>(a_args)...);
+			return vm->DispatchStaticCall("OThreadBuilder", a_fn, args, cb);
+		}
+
+		void Say(const std::string& a_msg)
+		{
+			logger::info("test: {}", a_msg);
+			if (const auto con = RE::ConsoleLog::GetSingleton()) con->Print("OSVTest: %s", a_msg.c_str());
+		}
+
+		void Fail(const std::string& a_name, const std::string& a_why)
+		{
+			Scene::SetPendingTest({});
+			Say(a_name + " did not start: " + a_why);
+		}
+
+		// Create -> SetStartingAnimation -> SetMetadataCSV -> NoFurniture -> NoUndressing -> NoAutoMode -> NoPostDialogue -> Start.
+		// Each call waits for the one before (each is its own Papyrus stack, so their order is not otherwise kept).
+		void Chain(std::string a_name, std::int32_t a_builder, std::vector<std::string> a_flags, std::string a_start)
+		{
+			if (!a_flags.empty()) {
+				const auto fn = a_flags.front();
+				a_flags.erase(a_flags.begin());
+				const bool ok = Builder(fn.c_str(), [a_name, a_builder, a_flags, a_start](const Var&) { Chain(a_name, a_builder, a_flags, a_start); },
+					std::int32_t{ a_builder });
+				if (!ok) Fail(a_name, "OThreadBuilder." + fn + " could not be called");
+				return;
+			}
+			const bool ok = Builder("Start", [a_name](const Var& r) {
+				const auto thread = r.IsInt() ? r.GetSInt() : -1;
+				if (thread < 0) return Fail(a_name, "OStim refused to start the thread");
+				Say(a_name + " started (thread " + std::to_string(thread) + ")");
+			},
+				std::int32_t{ a_builder });
+			if (!ok) Fail(a_name, "OThreadBuilder.Start could not be called");
+		}
+
+		void Launch(std::string name, std::string start, RE::ActorHandle a_partner, std::vector<RE::Actor*> actors, int a_try);
+
+		void Start(const Def& a_def, RE::Actor* a_partner)
+		{
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const std::string name = a_def.name;
+			if (!player) return Fail(name, "no player");
+			if (!a_partner || a_partner->IsDead()) return Fail(name, "no living partner (select an actor in the console, or have Lydia alive)");
+			if (!Scene::Available()) return Fail(name, "the OStim API is not available");
+			if (Scene::PlayerThreadRunning()) return Fail(name, "an OStim scene is already running");
+			const auto start = Scripts::StartScene(name);
+			if (start.empty()) return Fail(name, "no script '" + name + "' with a start scene (is Data/OStimVN/scripts/ostimvn installed?)");
+
+			// base OStim MF scenes: actor 0 is the male slot. With two actors of the same sex the player takes slot 0, which
+			// OStim only allows while its "intended sex only" setting is off.
+			const auto female = [](RE::Actor* a) { const auto b = a->GetActorBase(); return b && b->GetSex() == RE::SEX::kFemale; };
+			if (a_def.mixed && female(player) == female(a_partner) && Scene::IntendedSexOnly())
+				return Fail(name, std::string("the test scenes need one male and one female actor, both are ") + (female(player) ? "female" : "male") +
+					" and OStim's 'intended sex only' is on (use a save with a male player, e.g. nspdev_ostimvn_cinecam)");
+			std::vector<RE::Actor*> actors{ player, a_partner };
+			if (female(player) && !female(a_partner)) std::swap(actors[0], actors[1]);
+
+			if (a_partner->GetPosition().GetDistance(player->GetPosition()) > 600.0f) a_partner->MoveTo(player);
+
+			Scene::SetPendingTest(name);
+			Say(name + ": starting with " + std::string(a_partner->GetDisplayFullName()) + " at " + start);
+			Launch(name, start, a_partner->GetHandle(), std::move(actors), 0);
+		}
+
+		// OStim refuses an actor whose 3D is not loaded (a partner just enabled or moved): wait up to 10 s for it
+		void Launch(std::string name, std::string start, RE::ActorHandle a_partner, std::vector<RE::Actor*> actors, int a_try)
+		{
+			const auto partner = a_partner.get();
+			if (!partner) return Fail(name, "the partner is gone");
+			if (!partner->Is3DLoaded()) {
+				if (a_try >= 40) return Fail(name, "the partner's 3D did not load within 10 s");
+				std::thread([=]() {
+					std::this_thread::sleep_for(std::chrono::milliseconds(250));
+					SKSE::GetTaskInterface()->AddTask([=]() { Launch(name, start, a_partner, actors, a_try + 1); });
+				}).detach();
+				return;
+			}
+			const bool ok = Builder("Create", [name, start](const Var& r) {
+				const auto builder = r.IsInt() ? r.GetSInt() : -1;
+				if (builder < 0) return Fail(name, "an actor is not eligible for OStim");
+				const bool ok2 = Builder("SetStartingAnimation", [name, builder, start](const Var&) {
+					// the same thread metadata OStimVN.Start sets, plus osv:test: Scene.cpp knows the thread by it
+					const bool ok3 = Builder("SetMetadataCSV", [name, builder, start](const Var&) {
+						Chain(name, builder, { "NoFurniture", "NoUndressing", "NoAutoMode", "NoPostDialogue" }, start);
+					},
+						std::int32_t{ builder }, RE::BSFixedString("osv:script=" + name + ",osv:test"));
+					if (!ok3) Fail(name, "OThreadBuilder.SetMetadataCSV could not be called");
+				},
+					std::int32_t{ builder }, RE::BSFixedString(start));
+				if (!ok2) Fail(name, "OThreadBuilder.SetStartingAnimation could not be called");
+			},
+				std::move(actors));
+			if (!ok) Fail(name, "OThreadBuilder.Create could not be called (OStim's scripts missing?)");
+		}
+
+		bool Exec(const RE::SCRIPT_PARAMETER*, RE::SCRIPT_FUNCTION::ScriptData*, RE::TESObjectREFR* a_thisObj, RE::TESObjectREFR*, RE::Script*,
+			RE::ScriptLocals*, double&, std::uint32_t&)
+		{
+			RE::Actor* partner = a_thisObj ? a_thisObj->As<RE::Actor>() : nullptr;
+			if (!partner) {
+				const auto sel = RE::Console::GetSelectedRef();
+				partner = sel ? sel->As<RE::Actor>() : nullptr;
+			}
+			if (!partner || partner->IsPlayerRef()) {
+				// the default partner: Lydia. Early saves have her disabled until the Jarl's quest; a dev test enables her.
+				partner = RE::TESForm::LookupByID<RE::Actor>(kLydiaRef);
+				if (partner && partner->IsDisabled()) {
+					partner->Enable(false);
+					Say("Lydia was disabled in this save: enabled her");
+				}
+			}
+			Start(kTests[0], partner);
+			return true;
+		}
+	}
+
+	namespace
+	{
+		// OSVCall (takes over the unused dev command TestLocalMap): the Papyrus API from the console, for tests.
+		//   OSVCall check <script>       OStimVN.CheckScriptNearby(script)   -> "" or the reason
+		//   OSVCall start <script>       OStimVN.StartScriptNearby(script)   -> the thread id or -1
+		//     with an actor selected in the console: CheckScript(script, [it]) / StartScriptWith(script, it), for casts
+		//     with roles that name no character
+		//   OSVCall flag <key> [value]   OStimVN.GetFlag / SetFlag
+		//   OSVCall choice <script>      OStimVN.GetLastChoice
+		//   OSVCall playing              OStimVN.GetPlayingScript (the version that plays) and its story
+		//   OSVCall version <story>      OStimVN.GetScriptVersion: the version of that story that plays now, or ""
+		//     a story for the player alone (solo) leaves the selected actor out
+		//   check / start may name a `trigger: "test"` script (osvdev-basic, tests/packs: ids start with "osvdev-"): OSVCall allows them for 10 s
+		//   OSVCall next                 the page: Next, as the player's click on the last line (the Director's next beat)
+		//   OSVCall choose <i>           the page: pick choice i (0-based) of the current beat
+		//     both send the page a {type: "debug"} event; the page logs what it did ("page: debug: ...")
+		constexpr const char* kCall = "OSVCall";
+		constexpr const char* kCallTakeOver = "TestLocalMap";
+		RE::SCRIPT_PARAMETER  kCallParams[3] = { { "op", RE::SCRIPT_PARAM_TYPE::kChar, true }, { "arg", RE::SCRIPT_PARAM_TYPE::kChar, true },
+			 { "value", RE::SCRIPT_PARAM_TYPE::kChar, true } };
+
+		// a story for the player alone: each of its versions has one actor (a one-slot pairing, else a one-actor start
+		// scene). OSVCall check / start then leave out the actor selected in the console, which it can't take ("actors")
+		bool Solo(const std::string& a_id)
+		{
+			const auto self = Scripts::Get(a_id);
+			if (!self.is_object()) return false;
+			const auto ids = self.contains("versionOf") ? std::vector<std::string>{ a_id } : Scripts::Versions(a_id);
+			if (ids.empty()) return false;
+			for (const auto& id : ids) {
+				const auto sc = Scripts::Get(id);
+				const auto p = sc.is_object() && sc.contains("pairing") ? sc["pairing"] : json();
+				std::size_t n = p.is_string() ? p.get<std::string>().size() : p.is_array() ? p.size() : 0;
+				if (!n && sc.is_object())
+					if (const auto types = Scenes::SlotTypes(Scripts::StartScene(id))) n = types->size();
+				if (n != 1) return false;
+			}
+			return true;
+		}
+
+		void Print(const std::string& a_msg)
+		{
+			logger::info("OSVCall: {}", a_msg);
+			if (const auto con = RE::ConsoleLog::GetSingleton()) con->Print("OSVCall: %s", a_msg.c_str());
+		}
+
+		template <class... Args>
+		void CallPapyrus(const char* a_fn, const std::string& a_arg, Args... a_args)
+		{
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			if (!vm) return Print("no Papyrus VM");
+			const std::string fn = a_fn;
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new Callback([fn, a_arg](const Var& r) {
+				std::string v = r.IsString() ? "\"" + std::string(r.GetString()) + "\"" : r.IsInt() ? std::to_string(r.GetSInt()) : r.IsBool() ? (r.GetBool() ? "true" : "false") : "(none)";
+				Print(fn + "(" + a_arg + ") = " + v);
+			}) };
+			const auto args = RE::MakeFunctionArguments(RE::BSFixedString(a_arg), std::move(a_args)...);
+			if (!vm->DispatchStaticCall("OStimVN", a_fn, args, cb)) Print(fn + ": could not call it (is OStimVN.pex installed?)");
+		}
+
+		bool ExecCall(const RE::SCRIPT_PARAMETER*, RE::SCRIPT_FUNCTION::ScriptData*, RE::TESObjectREFR*, RE::TESObjectREFR*, RE::Script* a_script,
+			RE::ScriptLocals*, double&, std::uint32_t&)
+		{
+			std::vector<std::string> w;
+			{
+				std::istringstream in(a_script ? a_script->GetCommand() : std::string());
+				for (std::string s; in >> s;) {
+					std::erase(s, '"');
+					w.push_back(s);
+				}
+			}
+			const auto at = [&](std::size_t i) { return i < w.size() ? w[i] : std::string(); };
+			const auto op = at(1), arg = at(2), value = at(3);
+			const auto selRef = RE::Console::GetSelectedRef();
+			const auto sel = selRef ? selRef->As<RE::Actor>() : nullptr;
+			const bool with = sel && !sel->IsPlayerRef() && !((op == "check" || op == "start") && Solo(arg));
+			if (op == "check" || op == "start") Scripts::AllowTest();   // dev tests: `trigger: "test"` scripts may start
+			if (op == "check" && with) CallPapyrus("CheckScript", arg, std::vector<RE::Actor*>{ sel });
+			else if (op == "start" && with) CallPapyrus("StartScriptWith", arg, static_cast<RE::Actor*>(sel), static_cast<RE::Actor*>(nullptr),
+				static_cast<RE::Actor*>(nullptr), static_cast<RE::Actor*>(nullptr));
+			else if (op == "check") CallPapyrus("CheckScriptNearby", arg, 2000.0f);
+			else if (op == "start") CallPapyrus("StartScriptNearby", arg, 2000.0f);
+			else if (op == "flag" && !value.empty()) {
+				Scripts::SetFlag(arg, std::atoi(value.c_str()));
+				Print("flag " + arg + " = " + value);
+			} else if (op == "flag") Print("flag " + arg + " = " + std::to_string(Scripts::GetFlag(arg)));
+			else if (op == "choice") Print("last choice in " + arg + ": '" + Scripts::LastChoice(arg) + "'");
+			else if (op == "playing") {
+				const auto cur = Scene::Active() ? Scene::CurrentScript() : std::string();
+				Print("playing: '" + cur + "'" + (cur.empty() ? std::string() : " (story '" + Scripts::Story(cur) + "')"));
+			} else if (op == "version") CallPapyrus("GetScriptVersion", arg);
+			else if (op == "next" || (op == "choose" && !arg.empty() && std::ranges::all_of(arg, [](unsigned char c) { return std::isdigit(c); }))) {
+				if (!View::Shown()) Print(op + ": the overlay is not showing (no OStim scene?); sent anyway");
+				json data{ { "op", op } };
+				if (op == "choose") data["index"] = std::atoi(arg.c_str());
+				View::Send(json{ { "type", "debug" }, { "data", data } }.dump());
+				Print(op + (op == "choose" ? " " + arg : std::string()) + ": sent to the page");
+			} else Print("usage: OSVCall check|start <script> | flag <key> [value] | choice <script> | playing | version <story> | next | choose <i>");
+			return true;
+		}
+	}
+
+	void Register()
+	{
+		if (const auto call = RE::SCRIPT_FUNCTION::LocateConsoleCommand(kCallTakeOver)) {
+			call->functionName = kCall;
+			call->shortName = "";
+			call->helpString = "OStim VN: call the Papyrus API (dev tests)";
+			call->referenceFunction = false;
+			call->numParams = 3;
+			call->params = kCallParams;
+			call->executeFunction = &ExecCall;
+			call->conditionFunction = nullptr;
+			logger::info("console command {} registered (takes over {})", kCall, kCallTakeOver);
+		} else {
+			logger::warn("console command {} not found: {} is not available", kCallTakeOver, kCall);
+		}
+
+		if (!GetSettings().devCommands) {
+			logger::info("console command {} is off ([Dev] Commands = 1 in OStimVN.ini turns it on)", kCommand);
+			return;
+		}
+		const auto cmd = RE::SCRIPT_FUNCTION::LocateConsoleCommand(kTakeOver);
+		if (!cmd) {
+			logger::warn("console command {} not found: {} is not available", kTakeOver, kCommand);
+			return;
+		}
+		cmd->functionName = kCommand;
+		cmd->shortName = kShort;
+		cmd->helpString = "OStim VN: start the test scene with the selected actor (default: Lydia)";
+		cmd->referenceFunction = false;
+		cmd->numParams = 0;
+		cmd->params = nullptr;
+		cmd->executeFunction = &Exec;
+		cmd->conditionFunction = nullptr;
+		logger::info("console command {} registered (takes over {})", kCommand, kTakeOver);
+	}
+}

@@ -1,0 +1,293 @@
+{
+  "jenassa-showcase-hearth": {
+    "title": "Jenassa: By the Hearth",
+    "trigger": [
+      "manual",
+      "quest"
+    ],
+    "priority": 10,
+    "pairing": "FF",
+    "cast": {
+      "jenassa": {
+        "id": "Skyrim.esm|0B9982"
+      }
+    },
+    "setup": {
+      "positions": [
+        "player",
+        "jenassa"
+      ],
+      "furniture": {
+        "type": "bench",
+        "radius": 1500,
+        "required": true
+      },
+      "undress": false,
+      "auto": false,
+      "postDialogue": false
+    },
+    "requires": {
+      "follower": "jenassa",
+      "flags": {
+        "jenassa.ch1": 1,
+        "jenassa.trust": ">=2"
+      }
+    },
+    "start": "sit",
+    "beats": {
+      "sit": {
+        "scene": "OStimBench2PBothSittingFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "Days on the road. Tonight: a fire, a quiet corner, and nobody trying to kill you."
+          },
+          {
+            "who": "jenassa",
+            "text": "Put that shield down. You carry it like it owes you money."
+          },
+          {
+            "who": "player",
+            "text": "It does. It owes me most of an arm."
+          },
+          {
+            "who": "jenassa",
+            "text": "Ha. Careful, Dragonborn. That was almost funny.",
+            "emotion": "happy"
+          }
+        ],
+        "next": "talk"
+      },
+      "talk": {
+        "scene": "OARE_BenchBothSittingFaceEachother",
+        "fallback": "OStimBench2PBothSittingFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "I've had a lot of employers. After the first fight they stop talking to me. Like I'm a tool they hang back on the wall."
+          },
+          {
+            "who": "jenassa",
+            "text": "You keep talking.",
+            "emotion": "sad"
+          }
+        ],
+        "prompt": "What do you say?",
+        "choices": [
+          {
+            "text": "You're not a tool to me",
+            "next": "close",
+            "sets": {
+              "jenassa.trust": "+1"
+            }
+          },
+          {
+            "text": "Tell me about Morrowind",
+            "next": "home"
+          },
+          {
+            "text": "Then I'll keep talking",
+            "next": "close"
+          }
+        ],
+        "test": 1
+      },
+      "home": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Ash storms. Mushroom towers. A mother who thought sellsword work was a phase.",
+            "emotion": "sad"
+          },
+          {
+            "who": "jenassa",
+            "text": "It was not a phase.",
+            "emotion": "happy"
+          },
+          {
+            "who": "player",
+            "text": "I'm glad it wasn't."
+          }
+        ],
+        "next": "close"
+      },
+      "close": {
+        "scene": "OARE_BenchBothSittingKiss",
+        "fallback": "OStimBench2PBothSittingFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "The fire pops. Neither of you gets up to tend it."
+          },
+          {
+            "who": "jenassa",
+            "text": "Don't let this go to your head. I still charge extra for dragons.",
+            "emotion": "shy"
+          },
+          {
+            "who": "player",
+            "text": "Worth every septim.",
+            "emotion": "pleasure"
+          }
+        ],
+        "next": "embers"
+      },
+      "embers": {
+        "scene": "OARE_BenchIdleBothSitting",
+        "fallback": "OStimBench2PBothSittingFF",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Wake me if anything tries to eat us.",
+            "emotion": "pleasure"
+          },
+          {
+            "who": "jenassa",
+            "text": "And, Dragonborn… thank you. For talking.",
+            "emotion": "shy"
+          },
+          {
+            "who": "narrator",
+            "text": "The embers settle. For once, the road can wait."
+          }
+        ],
+        "end": true
+      }
+    },
+    "sets": {
+      "jenassa.ch2": 1
+    }
+  },
+  "jenassa-showcase-hearth-standing": {
+    "versionOf": "jenassa-showcase-hearth",
+    "pairing": "F*",
+    "setup": {
+      "positions": [
+        "player",
+        "jenassa"
+      ],
+      "furniture": false,
+      "undress": false,
+      "auto": false,
+      "postDialogue": false
+    },
+    "start": "sit",
+    "beats": {
+      "sit": {
+        "scene": "OARE_Standing",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "Days on the road. Tonight: a fire, a quiet corner, and nobody trying to kill you."
+          },
+          {
+            "who": "jenassa",
+            "text": "Put that shield down. You carry it like it owes you money."
+          },
+          {
+            "who": "player",
+            "text": "It does. It owes me most of an arm."
+          },
+          {
+            "who": "jenassa",
+            "text": "Ha. Careful, Dragonborn. That was almost funny.",
+            "emotion": "happy"
+          }
+        ],
+        "next": "talk"
+      },
+      "talk": {
+        "scene": "OARE_StandingTwoHandsHolding",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "I've had a lot of employers. After the first fight they stop talking to me. Like I'm a tool they hang back on the wall."
+          },
+          {
+            "who": "jenassa",
+            "text": "You keep talking.",
+            "emotion": "sad"
+          }
+        ],
+        "prompt": "What do you say?",
+        "choices": [
+          {
+            "text": "You're not a tool to me",
+            "next": "close",
+            "sets": {
+              "jenassa.trust": "+1"
+            }
+          },
+          {
+            "text": "Tell me about Morrowind",
+            "next": "home"
+          },
+          {
+            "text": "Then I'll keep talking",
+            "next": "close"
+          }
+        ],
+        "test": 1
+      },
+      "home": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Ash storms. Mushroom towers. A mother who thought sellsword work was a phase.",
+            "emotion": "sad"
+          },
+          {
+            "who": "jenassa",
+            "text": "It was not a phase.",
+            "emotion": "happy"
+          },
+          {
+            "who": "player",
+            "text": "I'm glad it wasn't."
+          }
+        ],
+        "next": "close"
+      },
+      "close": {
+        "scene": "OARE_StandingEmbraceKiss",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "The fire pops. Neither of you gets up to tend it."
+          },
+          {
+            "who": "jenassa",
+            "text": "Don't let this go to your head. I still charge extra for dragons.",
+            "emotion": "shy"
+          },
+          {
+            "who": "player",
+            "text": "Worth every septim.",
+            "emotion": "pleasure"
+          }
+        ],
+        "next": "embers"
+      },
+      "embers": {
+        "scene": "OARE_StandingHolding",
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Wake me if anything tries to eat us.",
+            "emotion": "pleasure"
+          },
+          {
+            "who": "jenassa",
+            "text": "And, Dragonborn… thank you. For talking.",
+            "emotion": "shy"
+          },
+          {
+            "who": "narrator",
+            "text": "The embers settle. For once, the road can wait."
+          }
+        ],
+        "end": true
+      }
+    }
+  }
+}

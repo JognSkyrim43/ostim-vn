@@ -1,0 +1,216 @@
+// Unit tests for the shared actor ordering, pairing seating and version choice (view/dev/studio/js/check-core.js), as
+// the Studio's play mode (play/host.js H.pickVersion) and its "would it play?" check (play/wouldplay.js) use them. They
+// mirror dll/src/Scripts.cpp (Seat, Arrange, Choose): keep the two in step.
+// usage: node tools/test-seating.js   (exit code 1 on a failure)
+// Scene ids here are made up for the tests (no game data is read).
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const CC = require("../view/dev/studio/js/check-core.js");
+const root = path.join(__dirname, "..");
+
+let failed = 0, passed = 0;
+function eq(name, got, want) {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) { passed++; return; }
+  failed++;
+  console.log(`FAIL ${name}\n  got  ${g}\n  want ${w}`);
+}
+
+// browser scripts (window.*) in a sandbox with CheckCore and a fake Store
+function loadBrowser(file, extra) {
+  const window = Object.assign({ CheckCore: CC, addEventListener() {} }, extra || {});
+  const ctx = vm.createContext({ window, CheckCore: CC, location: { origin: "http://x", search: "" }, console, setTimeout, clearTimeout, setInterval, clearInterval });
+  vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx);
+  return window;
+}
+function studio(scripts, scenes) {
+  const Store = { state: { scenes, pack: null }, scripts: () => scripts };
+  const w = loadBrowser("view/dev/studio/js/play/host.js");
+  w.PlayHost.init(Store, null);
+  const wp = loadBrowser("view/dev/studio/js/play/wouldplay.js").WouldPlay;
+  return { H: w.PlayHost, W: wp };
+}
+const slot = (sex, extra) => Object.assign({ intendedSex: sex === "M" ? "male" : sex === "F" ? "female" : null }, extra || {});
+// the role names in slot order of a host pick
+const rolesOfPick = (pk) => (pk.order ? pk.order.map((i) => pk.base[i]) : null);
+// the role names in slot order of a wouldplay pick (its actors: { role })
+const rolesOfWould = (c) => (c.order ? c.order.map((a) => a.role) : null);
+
+const LYDIA = "Skyrim.esm|0A2C8E", AELA = "Skyrim.esm|01A696";
+const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", text: "..." }], end: true }, extra || {});
+
+// ---------------------------------------------------------------- 1. FF with dom, the player as sub
+{
+  const scenes = { TestStandFF: { actors: [slot("F"), slot("F")] } };
+  const scripts = { ff: { title: "t", pairing: "FF", cast: { lydia: { id: LYDIA } }, setup: { dominant: ["lydia"] }, start: "a", beats: { a: beat("TestStandFF") } } };
+  const { H, W } = studio(scripts, scenes);
+  const pk = H.pickVersion("ff", [{ type: "npc", sex: "F" }, { type: "npc", sex: "F" }]);
+  eq("FF dom: host order", rolesOfPick(pk), ["lydia", "player"]);
+  const c = W.choose(scripts, "ff", { actors: [{ role: "lydia", id: LYDIA, sex: "F", type: "npc" }], playerSex: "F", playerType: "npc", scenes, flags: {}, known: () => true, sceneNote: () => "" }, true);
+  eq("FF dom: wouldplay order", rolesOfWould(c), ["lydia", "player"]);
+  eq("FF dom: the roles stay with their actors", Object.keys(c.roles).map((r) => r + ":" + (c.roles[r].role || "")), ["lydia:lydia"]);
+}
+
+// ---------------------------------------------------------------- 2. "**" with dom (and a tagged dominant slot 2)
+{
+  const scenes = { TestAny: { actors: [slot(null), slot(null)] }, TestAnyDom2: { actors: [slot(null), slot(null, { dominant: true })] } };
+  const mk = (scene) => ({ s: { title: "t", pairing: "**", cast: { lydia: { id: LYDIA } }, setup: { dominant: ["lydia"], positions: ["player", "lydia"] }, start: "a", beats: { a: beat(scene) } } });
+  for (const [scene, want] of [["TestAny", ["lydia", "player"]], ["TestAnyDom2", ["player", "lydia"]]]) {
+    const scripts = mk(scene);
+    const { H } = studio(scripts, scenes);
+    eq(`** dom on ${scene} (dom before positions)`, rolesOfPick(H.pickVersion("s", "**")), want);
+  }
+  // no pairing at all: the start scene's slots seat the dom the same way (A: every story)
+  const scripts = { s: { title: "t", cast: { lydia: { id: LYDIA } }, setup: { dominant: ["lydia"] }, start: "a", beats: { a: beat("TestAny") } } };
+  const { H } = studio(scripts, scenes);
+  eq("no pairing, dom", rolesOfPick(H.pickVersion("s", "**")), ["lydia", "player"]);
+  // the player as dom: the given order already fits and stays
+  scripts.s.setup.dominant = ["player"];
+  eq("no pairing, player dom", rolesOfPick(H.pickVersion("s", "**")), ["player", "lydia"]);
+}
+
+// ---------------------------------------------------------------- 3. MMF with positions
+{
+  const scenes = { TestMMF: { actors: [slot("M"), slot("M"), slot("F")] } };
+  const scripts = { s: { title: "t", pairing: "MMF", cast: { a: {}, b: {} }, setup: { positions: ["a", "player", "b"] }, start: "x", beats: { x: beat("TestMMF") } } };
+  const { H } = studio(scripts, scenes);
+  const sx = (pl, a, b) => H.order(scripts.s).map((r) => ({ type: "npc", sex: { player: pl, a, b }[r] }));
+  eq("MMF positions kept", rolesOfPick(H.pickVersion("s", sx("M", "M", "F"))), ["a", "player", "b"]);
+  // positions can't be kept in full (b is a woman, slot 1 is a man's): the most of it, then the given order
+  scripts.s.setup.positions = ["b", "player", "a"];
+  eq("MMF positions partly kept", rolesOfPick(H.pickVersion("s", sx("M", "M", "F"))), ["a", "player", "b"]);
+  eq("H.order lists each actor once", H.order(scripts.s), ["b", "player", "a"]);
+}
+
+// ---------------------------------------------------------------- 4. a creature-first scene
+{
+  const scenes = { TestTroll: { actors: [{ intendedSex: null, type: "troll" }, slot("F")] } };
+  const scripts = { s: { title: "t", pairing: [{ sex: "F" }, { type: "troll" }], start: "a", beats: { a: beat("TestTroll") } } };
+  eq("creature-first: seated pairing", CC.seatedSlots(scripts, scripts.s, scenes), [{ type: "troll", sex: "*" }, { type: "npc", sex: "F" }]);
+  const { H, W } = studio(scripts, scenes);
+  eq("creature-first: host order", rolesOfPick(H.pickVersion("s", [{ type: "npc", sex: "F" }, { type: "troll", sex: "*" }])), ["partner", "player"]);
+  const c = W.choose(scripts, "s", { actors: [{ role: "partner", id: "x", sex: "", type: "troll" }], playerSex: "F", playerType: "npc", scenes, flags: {}, known: () => true, sceneNote: () => "" }, true);
+  eq("creature-first: wouldplay order", rolesOfWould(c), ["partner", "player"]);
+}
+
+// ---------------------------------------------------------------- 5. an unsexed first scene with a later MF beat (C)
+{
+  const scenes = { TestAny: { actors: [slot(null), slot(null)] }, TestMF: { actors: [slot("M"), slot("F")] } };
+  const scripts = { s: { title: "t", pairing: "FM", start: "a", beats: { a: beat("TestAny", { end: undefined, next: "b" }), b: beat("TestMF") } } };
+  eq("unsexed first scene: seated for every beat", CC.seatedSlots(scripts, scripts.s, scenes).map((x) => x.sex).join(""), "MF");
+  const res = CC.check(scripts, { scenes, isBase: () => true });
+  eq("unsexed first scene: no slot error", res.items.filter((i) => i.level === "error").map((i) => i.msg), []);
+}
+
+// ---------------------------------------------------------------- 6. versions in file order regardless of the input order (D)
+{
+  const scenes = { TestFM: { actors: [slot("F"), slot("M")] }, TestAny: { actors: [slot(null), slot(null)] } };
+  // the main story needs the actors reordered (F slot first); a later version takes them as given: the main one plays
+  const scripts = {
+    s: { title: "t", pairing: "MF", cast: { lydia: { id: LYDIA } }, start: "a", beats: { a: beat("TestFM") } },
+    "s-any": { versionOf: "s", pairing: "**", start: "a", beats: { a: beat("TestAny") } },
+  };
+  const { H, W } = studio(scripts, scenes);
+  const pk = H.pickVersion("s", [{ type: "npc", sex: "M" }, { type: "npc", sex: "F" }]);
+  eq("file order: host picks the main story", [pk.id, rolesOfPick(pk)], ["s", ["lydia", "player"]]);
+  const c = W.choose(scripts, "s", { actors: [{ role: "lydia", id: LYDIA, sex: "F", type: "npc" }], playerSex: "M", playerType: "npc", scenes, flags: {}, known: () => true, sceneNote: () => "" }, true);
+  eq("file order: wouldplay picks the main story", [c.id, rolesOfWould(c)], ["s", ["lydia", "player"]]);
+  // a running scene keeps OStim's order: the main story doesn't fit it, the version does
+  const r = W.choose(scripts, "s", { actors: [{ role: "lydia", id: LYDIA, sex: "F", type: "npc" }], playerSex: "M", playerType: "npc", scenes, flags: {}, known: () => true, sceneNote: () => "" }, false);
+  eq("running scene: the version that fits as is", r.id, "s-any");
+}
+
+// ---------------------------------------------------------------- 7. positions without the player (I)
+{
+  const scenes = { TestAny: { actors: [slot(null), slot(null)] } };
+  const scripts = { s: { title: "t", cast: { lydia: { id: LYDIA } }, setup: { positions: ["lydia"] }, start: "a", beats: { a: beat("TestAny") } } };
+  const { H } = studio(scripts, scenes);
+  eq("positions without the player: H.order", H.order(scripts.s), ["lydia", "player"]);
+  eq("positions without the player: positionedRoles", CC.positionedRoles(scripts.s), ["lydia", "player"]);
+  eq("positions without the player: seated", rolesOfPick(H.pickVersion("s", "**")), ["lydia", "player"]);
+}
+
+// ---------------------------------------------------------------- 8. solo
+{
+  const scenes = { TestSoloM: { actors: [slot("M")] } };
+  const scripts = { s: { title: "t", pairing: "M", start: "a", beats: { a: beat("TestSoloM") } }, n: { title: "t", start: "a", beats: { a: beat("TestSoloM") } } };
+  const { H, W } = studio(scripts, scenes);
+  eq("solo: host", rolesOfPick(H.pickVersion("s", "M")), ["player"]);
+  const o = { actors: [], playerSex: "M", playerType: "npc", scenes, flags: {}, known: () => true, sceneNote: () => "" };
+  eq("solo: wouldplay", rolesOfWould(W.choose(scripts, "s", o, true)), ["player"]);
+  eq("solo without a pairing", rolesOfWould(W.choose(scripts, "n", o, true)), ["player"]);
+  eq("solo with a partner: actors", W.choose(scripts, "n", Object.assign({}, o, { actors: [{ role: "x", id: "y", sex: "F", type: "npc" }] }), true).why, "actors");
+}
+
+// ---------------------------------------------------------------- the pieces
+{
+  // seatOrder: sex filter, intended sex only off, the cap, roles bound on the given order
+  const st = [{ type: "npc", sex: "M", dom: true }, { type: "npc", sex: "F", dom: false }];
+  const s = { cast: { x: {}, y: {} }, setup: { dominant: ["y"] } };
+  const actors = [{ player: true, sex: "M" }, { id: "a", sex: "F" }, { id: "b", sex: "M" }];
+  const st3 = [{ type: "npc", sex: "M", dom: true }, { type: "npc", sex: "M", dom: false }, { type: "npc", sex: "F", dom: false }];
+  const r = CC.seatOrder(s, actors, { start: st3 });
+  eq("seatOrder: y (the 2nd actor given) is dom in slot 1", [r.order, r.roles], [[2, 0, 1], { x: 1, y: 2 }]);
+  eq("seatOrder: FF on an MF scene", CC.seatOrder({}, [{ player: true, sex: "F" }, { sex: "F" }], { start: st }).why, "sexes");
+  eq("seatOrder: intended sex only off: a sex fit is preferred, not needed", CC.seatOrder({}, [{ player: true, sex: "F" }, { sex: "F" }], { start: st, sexOnly: false }).order, [0, 1]);
+  eq("seatOrder: futa (B) takes a male slot only loose", [CC.seatOrder({}, [{ player: true, sex: "B" }, { sex: "B" }], { start: [{ sex: "M" }, { sex: "M" }] }).why, CC.seatOrder({}, [{ player: true, sex: "B" }, { sex: "B" }], { start: [{ sex: "M" }, { sex: "M" }], loose: true }).order], ["sexes", [0, 1]]);
+  eq("indexPerms: identity first", [...CC.indexPerms(3)].slice(0, 3), [[0, 1, 2], [0, 2, 1], [1, 0, 2]]);
+  eq("indexPerms: 9 actors keep the given order", [...CC.indexPerms(9)].length, 1);
+  eq("bindCast: id first, then the rest in cast order", CC.bindCast({ cast: { x: {}, l: { id: LYDIA }, p: { id: "player" } } }, [{ player: true }, { id: AELA }, { id: LYDIA }]).roles, { p: 0, l: 2, x: 1 });
+  // startScene (B): a start beat without a scene starts in the first scene that has data
+  const scenes = { TestA: { actors: [slot("M"), slot("F")] } };
+  eq("startScene: start beat's", CC.startScene({ start: "a", beats: { a: beat("X"), b: beat("TestA") } }, scenes), "X");
+  eq("startScene: no scene on the start beat", CC.startScene({ start: "a", beats: { a: { say: [], next: "b" }, b: beat("TestA") } }, scenes), "TestA");
+  // findScene (F): any letter case, the data's own spelling
+  eq("findScene: any case", CC.findScene(scenes, "testa")[0], "TestA");
+  // firstScene (O): a stand-in beat counts by the scene it misses first
+  eq("firstScene: sceneMissing first", CC.firstScene({ start: "a", beats: { a: { scene: "TestB", sceneMissing: "TestA", fallback: "TestB" } } }, Object.assign({ TestB: { actors: [slot("F")] } }, scenes))[0], "TestA");
+}
+
+// ---------------------------------------------------------------- the checker: case, whole-number beat ids, dom drift (F, M, P)
+{
+  const scenes = { TestMF: { actors: [slot("M"), slot("F")] }, TestMFTwoDom: { actors: [slot("M", { dominant: true }), slot("F", { dominant: true })] } };
+  const scripts = {
+    s: { title: "t", pairing: "MF", cast: { lydia: { id: LYDIA } }, setup: { dominant: ["player"] }, start: "a",
+      beats: { a: beat("testmf", { end: undefined, next: "2" }), 2: beat("TestMFTwoDom") } },
+  };
+  const msgs = CC.check(scripts, { scenes, isBase: () => true }).items.map((i) => i.msg);
+  eq("check: scene id case", msgs.some((m) => /scene id case: use 'TestMF'/.test(m)), true);
+  eq("check: whole-number beat id", msgs.some((m) => /beat id '2' is a whole number/.test(m)), true);
+  eq("check: dom drift", msgs.find((m) => /dominant slots are 1 and 2/.test(m)), "scene 'TestMFTwoDom''s dominant slots are 1 and 2; the first scene's is 1: lydia becomes dominant here");
+}
+
+// ---------------------------------------------------------------- the dev test osvdev-dom (tests/packs/ostimvn-dev): no pairing, Lydia dom
+{
+  const scripts = JSON.parse(fs.readFileSync(path.join(root, "tests/packs/ostimvn-dev/osvdev-dom.json"), "utf8"));
+  // the OARE scenes as /api/scenes gives them: two "any" slots, none tagged (slot 1 is the dominant one)
+  const any = { actors: [{ intendedSex: "any", type: "npc" }, { intendedSex: "any", type: "npc" }] };
+  const scenes = { OARE_StandingHandHolding: any, OARE_StandingTwoHandsHolding: any, OStim2PStandingHandHoldingLowMF: { actors: [slot("M"), slot("F")] } };
+  const { H, W } = studio(scripts, scenes);
+  eq("osvdev-dom: host order (male player, Lydia)", rolesOfPick(H.pickVersion("osvdev-dom", "MF")), ["lydia", "player"]);
+  const c = W.choose(scripts, "osvdev-dom", { actors: [{ role: "lydia", id: LYDIA, sex: "F", type: "npc" }], playerSex: "M", playerType: "npc", scenes, flags: {}, known: () => true, sceneNote: () => "" }, true);
+  eq("osvdev-dom: wouldplay order", rolesOfWould(c), ["lydia", "player"]);
+}
+
+// ---------------------------------------------------------------- would it play: the reason when a flag is unmet
+{
+  // the main story is for two women; the version fits a man and a woman (F slot first) but needs a flag. The Play list
+  // keeps the given order (player first), so there the version fits only in another order; a new thread reseats them
+  const scenes = { TestFF: { actors: [slot("F"), slot("F")] }, TestFM: { actors: [slot("F"), slot("M")] } };
+  const scripts = {
+    s: { title: "t", pairing: "FF", trigger: ["manual", "quest"], cast: { lydia: { id: LYDIA } }, start: "a", beats: { a: beat("TestFF") } },
+    "s-mf": { versionOf: "s", pairing: "MF", requires: { flags: { "test.met": 1 } }, start: "a", beats: { a: beat("TestFM") } },
+  };
+  const { W } = studio(scripts, scenes);
+  const o = { scripts, storyId: "s", actors: [{ role: "lydia", id: LYDIA, sex: "F", type: "npc" }], playerSex: "M", playerType: "npc", scenes, known: () => true, sceneNote: () => "" };
+  const v = W.check(Object.assign({ flags: {} }, o));
+  eq("flags unmet: the verdict is flags, on the version that fits", [v.ok, v.reason, v.version, v.route], [false, "flags", "s-mf", "quest"]);
+  const q = v.routes.find((r) => r.key === "quest");
+  eq("flags unmet: each version's first failing check", q.versions.map((x) => [x.id, x.why]), [["s", "sexes"], ["s-mf", "flags"]]);
+  const m = v.routes.find((r) => r.key === "manual");
+  eq("Play list: the version fits only in another order (not 'in any order')", [m.reason, m.version, /only in another slot order/.test(m.detail)], ["sexes", "s-mf", true]);
+  eq("flags met: plays", W.check(Object.assign({ flags: { "test.met": 1 } }, o)).ok, true);
+}
+
+console.log(failed ? `${failed} failed, ${passed} passed` : `OK (${passed} passed)`);
+process.exit(failed ? 1 : 0);

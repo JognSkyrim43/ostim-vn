@@ -1,0 +1,241 @@
+/* Export text / Import text (docs/script-text.md): a window with the script text to copy, or to paste back.
+   BuildText.openExport(), BuildText.openImport(). Import checks first and shows what Apply would change (scripts and
+   beats added, removed, changed; texts changed); Apply puts each script back into the file that holds it (new ones
+   into the selected script's file) and leaves saving to Save. Undo (js/build/history.js) takes an import back.
+   BuildText.openExportMod(): the saved pack as an MO2 mod folder (POST /api/studio/export). */
+(function () {
+  "use strict";
+  const { h, clear } = BuildUtil;
+  const PROMPT_REWRITE = "Rewrite the dialogue in this OStim VN script text. Keep every line that starts with ==, --, @ or * in the same shape, " +
+    "keep the beat ids and the -> beat targets, keep speaker: at the start of each line. You may change the words, add or remove dialogue lines, " +
+    "and change the choice texts.";
+  const PROMPT_TRANSLATE = (l) => `Translate the text of this OStim VN script text into the language with the code "${l}". Translate only the words after ` +
+    "speaker: and after @title, @prompt and * (before the ->). Keep every line that starts with ==, --, @ or * in the same shape, keep the beat ids, " +
+    "the -> beat targets and the speakers. Keep {player}, {partner} and the other {names} as they are. Lines starting with # are comments.";
+
+  let modal = null;
+  function close() {
+    if (!modal) return;
+    modal.remove(); modal = null; removeEventListener("keydown", onKey, true);
+    if (lastFocus && lastFocus.isConnected) lastFocus.focus();
+  }
+  let lastFocus = null;
+  function onKey(e) { if (e.key === "Escape" && modal) { e.preventDefault(); e.stopPropagation(); close(); } }
+  function open(title, body, foot) {
+    close();
+    lastFocus = document.activeElement;
+    const box = h("div", { class: "md", role: "dialog", "aria-modal": "true", "aria-label": title },
+      h("div", { class: "md-head" }, h("h2", { text: title }), h("button", { class: "x", text: "×", title: "Close (Esc)", "aria-label": "Close", onclick: close })),
+      h("div", { class: "md-body" }, body), h("div", { class: "md-foot" }, foot));
+    modal = h("div", { class: "md-back", onpointerdown: (e) => { if (e.target === modal) close(); } }, box);
+    document.body.append(modal);
+    addEventListener("keydown", onKey, true);
+    return box;
+  }
+  async function copy(text, btn) {
+    try { await navigator.clipboard.writeText(text); }
+    catch (e) { const t = h("textarea", { value: text }); document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+    const was = btn.textContent; btn.textContent = "Copied"; setTimeout(() => { btn.textContent = was; }, 1400);
+  }
+  const lines = (s) => (s.match(/\n/g) || []).length;
+
+  // ---------------------------------------------------------------- export
+  function openExport() {
+    if (!Store.state.pack) return;
+    const L = Store.state.lang;
+    let scope = Store.script() ? "script" : "pack";
+    const ta = h("textarea", { class: "md-text", spellcheck: false, "aria-label": "Story text" });
+    const info = h("span", { class: "dim" });
+    function fill() {
+      const ids = scope === "script" ? [Store.state.scriptId] : Object.keys(Store.scripts());
+      ta.value = ScriptText.toText(Store.scripts(), { lang: L, ids }); ta.scrollTop = 0;
+      info.textContent = `${ids.length} script${ids.length > 1 ? "s" : ""}, ${lines(ta.value)} lines, in ${L}` + (L !== "en" ? " with the English as # en: comments" : "");
+      seg.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.v === scope); b.setAttribute("aria-checked", String(b.dataset.v === scope)); });
+    }
+    const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "What to export" },
+      [["script", "This story"], ["pack", "Whole pack"]].map(([v, t]) => h("button", { "data-v": v, role: "radio", text: t, disabled: v === "script" && !Store.script(), onclick: () => { scope = v; fill(); } })));
+    const prompt = L === "en" ? PROMPT_REWRITE : PROMPT_TRANSLATE(L);
+    const pBtn = h("button", { text: "Copy prompt" }); pBtn.onclick = () => copy(prompt, pBtn);
+    const cBtn = h("button", { class: "primary", text: "Copy text" }); cBtn.onclick = () => copy(ta.value, cBtn);
+    const body = h("div", { class: "md-col" },
+      h("div", { class: "md-row" }, seg, info),
+      ta,
+      h("details", { class: "md-prompt" }, h("summary", { text: L === "en" ? "Prompt for an AI chat (rewrite)" : "Prompt for an AI chat (translate)" }),
+        h("p", { class: "quote", text: prompt }), h("div", { class: "md-row" }, pBtn, h("span", { class: "dim", text: "Paste the prompt and the text into the chat, then bring the answer back with Import text." }))));
+    open("Export text", body, [h("span", { class: "dim", text: "Edits here are not applied. Use Import text for that." }), h("span", { class: "grow" }), cBtn, h("button", { text: "Close", onclick: close })]);
+    fill();
+    ta.focus(); ta.setSelectionRange(0, 0);
+  }
+
+  // ---------------------------------------------------------------- import
+  function openImport() {
+    if (!Store.state.pack) return;
+    let res = null;
+    const ta = h("textarea", { class: "md-text", spellcheck: false, "aria-label": "Script text to import",
+      placeholder: "Paste story text here, as Export text gives it, edited by hand or by an AI chat." });
+    const rep = h("div", { class: "md-report", "aria-live": "polite" });
+    const checkBtn = h("button", { text: "Check" }), applyBtn = h("button", { class: "primary", text: "Apply", disabled: true });
+    ta.oninput = () => { res = null; applyBtn.disabled = true; clear(rep); };
+    function run() {
+      clear(rep); res = null; applyBtn.disabled = true;
+      const text = ta.value;
+      if (!text.trim()) { rep.append(h("p", { class: "bad", text: "Paste the text first." })); return; }
+      const hasLang = /^# OStim VN script text v1 \| language: \S+/m.test(text);
+      let r;
+      try { r = ScriptText.fromText(text, Store.scripts(), hasLang ? {} : { lang: Store.state.lang }); }
+      catch (e) { rep.append(h("p", { class: "bad", text: "The text could not be read: " + e.message })); return; }
+      const items = r.report.slice();
+      // the checker's errors on the result, as warnings: they don't stop Apply (the Store can hold a broken script)
+      const merged = Object.assign({}, Store.scripts(), r.scripts);
+      const chk = CheckCore.check(merged, { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
+      chk.items.filter((i) => r.scripts[i.scriptId] && i.level === "error").forEach((i) => items.push({ level: "warn", where: i.where, msg: i.msg + " (after import)" }));
+      const errs = items.filter((i) => i.level === "error"), warns = items.filter((i) => i.level === "warn"), infos = items.filter((i) => i.level === "info");
+      const ids = Object.keys(r.scripts), fresh = ids.filter((id) => !Store.scripts()[id]);
+      rep.append(h("p", { class: errs.length ? "bad" : "okc", text: errs.length
+        ? `${errs.length} error${errs.length > 1 ? "s" : ""}. Fix the text and check again.`
+        : `Ready: ${ids.length} script${ids.length > 1 ? "s" : ""} in ${r.lang}` + (fresh.length ? `, ${fresh.length} new` : "") + (warns.length ? `, ${warns.length} warning${warns.length > 1 ? "s" : ""}` : "") + "." }));
+      if (r.lang !== "en") rep.append(h("p", { class: "dim", text: `A translation: only the ${r.lang} words change. Beats, lines, speakers, choices and @fields must match the scripts; English is never changed.` }));
+      if (r.lang !== Store.state.lang) rep.append(h("p", { class: "wn", text: `The text is in ${r.lang}; the editor shows ${Store.state.lang}. It goes into ${r.lang}.` }));
+      const ul = h("ul");
+      const newIn = (i) => fresh.some((id) => i.where.startsWith(`script ${id},`));   // "new beat" in a new script says nothing
+      errs.concat(warns, infos.filter((i) => !(i.msg === "new beat" && newIn(i)))).forEach((i) => {
+        const at = /^line \d+$/.test(i.where) ? Number(i.where.slice(5)) : 0;
+        ul.append(h("li", { class: (i.level === "error" ? "bad" : i.level === "warn" ? "wn" : "dim") + (at ? " go" : ""), title: at ? "Show the line" : null, onclick: at ? () => showLine(at) : null },
+          h("span", { class: "lv", text: i.level === "error" ? "Error" : i.level === "warn" ? "Warning" : "Info" }), `${i.where}: ${i.msg}`));
+      });
+      if (ul.children.length) rep.append(ul);
+      if (!errs.length) rep.append(diffView(diff(r.scripts)));
+      const first = errs.find((i) => /^line \d+$/.test(i.where));
+      if (first) showLine(Number(first.where.slice(5)));
+      if (!errs.length) { res = r; applyBtn.disabled = false; }
+    }
+    function apply() {
+      if (!res) return;
+      const p = Store.state.pack;
+      const home = Store.writableFile(Store.fileOf(Store.state.scriptId));
+      const touched = new Set();
+      for (const [id, sc] of Object.entries(res.scripts)) {
+        const f = Store.fileOf(id) || home;
+        p.files[f][id] = sc; touched.add(f);
+      }
+      touched.forEach((f) => Store.changedFile(f));
+      const ids = Object.keys(res.scripts);
+      if (Store.state.lang !== res.lang) Store.setLang(res.lang);
+      const keep = Store.scripts()[Store.state.scriptId] ? Store.state.scriptId : ids[0];
+      Store.state.scriptId = "";
+      Store.select(keep);
+      if (window.BuildMode && BuildMode.refresh) BuildMode.refresh();
+      close();
+      const st = document.getElementById("status");
+      if (st) st.textContent = `Imported ${ids.length} script${ids.length > 1 ? "s" : ""} into ${[...touched].join(", ")}. Save to keep it, or Undo (Ctrl+Z) to take it back.`;
+    }
+    function showLine(n) {
+      const all = ta.value.split("\n"), at = all.slice(0, n - 1).join("\n").length + (n > 1 ? 1 : 0);
+      ta.focus(); ta.setSelectionRange(at, at + (all[n - 1] || "").length);
+      ta.scrollTop = Math.max(0, (n - 4) * (parseFloat(getComputedStyle(ta).lineHeight) || 19));
+    }
+    checkBtn.onclick = run; applyBtn.onclick = apply;
+    ta.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (res) apply(); else run(); } };
+    open("Import text", h("div", { class: "md-col" }, ta, rep),
+      [h("span", { class: "dim", text: "Replaces the stories named in the text. Other stories stay as they are." }), h("span", { class: "grow" }), checkBtn, applyBtn, h("button", { text: "Cancel", onclick: close })]);
+    ta.focus();
+  }
+
+  // ---------------------------------------------------------------- what an import changes
+  /** { added: [{ id, beats, texts }], changed: [{ id, added, removed, changed, fields, texts }], same: [id], texts } */
+  // JSON with sorted keys: an import that only reorders fields changes nothing
+  const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, key) => { o[key] = x[key]; return o; }, {}) : x));
+  function diff(incoming) {
+    const cur = Store.scripts(), out = { added: [], changed: [], same: [], texts: 0 };
+    const key = (t) => t.kind + "|" + (t.beatId || "") + "|" + (t.index == null ? "" : t.index);
+    const textMap = (sc) => new Map(BuildUtil.textsOf(sc).map((t) => [key(t), canon(t.v)]));
+    for (const [id, sc] of Object.entries(incoming)) {
+      const old = cur[id];
+      if (!old) { const n = BuildUtil.textsOf(sc).length; out.added.push({ id, beats: Object.keys(sc.beats || {}).length, texts: n }); out.texts += n; continue; }
+      if (canon(old) === canon(sc)) { out.same.push(id); continue; }
+      const ob = old.beats || {}, nb = sc.beats || {};
+      const fields = [...new Set(Object.keys(old).concat(Object.keys(sc)))].filter((k) => k !== "beats" && k !== "title" && canon(old[k]) !== canon(sc[k]));
+      const om = textMap(old), nm = textMap(sc);
+      let texts = 0;
+      for (const [k, v] of nm) if (om.get(k) !== v) texts++;
+      for (const k of om.keys()) if (!nm.has(k)) texts++;
+      out.changed.push({ id, fields, texts,
+        added: Object.keys(nb).filter((b) => !ob[b]), removed: Object.keys(ob).filter((b) => !nb[b]),
+        changed: Object.keys(nb).filter((b) => ob[b] && canon(ob[b]) !== canon(nb[b])) });
+      out.texts += texts;
+    }
+    return out;
+  }
+  function diffView(d) {
+    const box = h("div", { class: "md-diff" });
+    const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+    if (!d.added.length && !d.changed.length) { box.append(h("p", { class: "dim", text: "Apply changes nothing: the text matches the stories." })); return box; }
+    box.append(h("p", { text: `Apply changes: ${[d.changed.length ? n(d.changed.length, "script") + " changed" : "", d.added.length ? n(d.added.length, "new script") : "",
+      n(d.texts, "text") + " changed"].filter(Boolean).join(", ")}. No script is removed.` }));
+    const ul = h("ul");
+    const list = (label, ids, cls) => ids.length ? h("span", { class: cls }, `${label} ${ids.join(", ")}`) : null;
+    d.changed.forEach((c) => ul.append(h("li", {}, h("span", { class: "lv", text: "Changed" }),
+      h("span", {}, h("code", { text: c.id }), ": ",
+        [list("+ beat" + (c.added.length > 1 ? "s" : ""), c.added, "add"), list("− beat" + (c.removed.length > 1 ? "s" : ""), c.removed, "del"),
+          c.changed.length ? h("span", {}, `${n(c.changed.length, "beat")} edited`) : null,
+          c.fields.length ? h("span", {}, "@" + c.fields.join(", @")) : null,
+          h("span", { class: "dim" }, n(c.texts, "text") + " changed")].filter(Boolean).reduce((a, x, i) => (i ? a.concat("; ", x) : [x]), [])))));
+    d.added.forEach((a) => ul.append(h("li", {}, h("span", { class: "lv", text: "New" }), h("span", {}, h("code", { text: a.id }), `: ${n(a.beats, "beat")}, ${n(a.texts, "text")}`))));
+    if (d.same.length) ul.append(h("li", { class: "dim" }, h("span", { class: "lv", text: "Same" }), d.same.join(", ")));
+    box.append(ul);
+    return box;
+  }
+
+  // ---------------------------------------------------------------- export as an MO2 mod
+  function openExportMod() {
+    const p = Store.state.pack; if (!p) return;
+    const meta = p.meta || {}, packId = meta.id || String(p.dir).split("/").pop();
+    const guess = String(meta.name || packId).replace(/[^A-Za-z0-9 ._()&'+-]/g, "").replace(/^[^A-Za-z0-9]+/, "").replace(/[. ]+$/, "").slice(0, 80) || "My story";
+    const name = h("input", { class: "md-name", value: guess, "aria-label": "Mod folder name", maxLength: 80 });
+    const where = h("code"), out = h("div", { class: "md-report md-mod", "aria-live": "polite" });
+    const fill = () => { where.textContent = `out/studio-mods/${name.value.trim() || "…"}/OStimVN/scripts/${packId}/`; };
+    name.oninput = fill; fill();
+    const broken = Object.keys(Store.broken());
+    const chk = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
+    const go = h("button", { class: "primary", text: Store.state.dirty ? "Save and export" : "Export", disabled: !!broken.length });
+    const body = h("div", { class: "md-col" },
+      h("p", { text: "Writes the saved pack as a mod folder for Mod Organizer 2: the scripts where OStim VN reads them, a README.txt and a meta.ini. Nothing is written into the game or MO2." }),
+      h("label", { class: "md-row" }, h("span", { text: "Mod folder name" }), name),
+      h("p", { class: "dim" }, "Goes to ", where),
+      broken.length ? h("p", { class: "bad", text: `${broken.join(", ")} ${broken.length > 1 ? "don't" : "doesn't"} load. Fix ${broken.length > 1 ? "them" : "it"} in a text editor, reload the pack, then export.` }) : null,
+      Store.state.dirty ? h("p", { class: "wn unsaved", text: "This pack has unsaved changes: Export saves them first." }) : null,
+      chk.errors ? h("p", { class: "wn", text: `The checks find ${chk.errors} error${chk.errors > 1 ? "s" : ""}: in game the scripts with errors may not play. The export still works.` }) : null,
+      out);
+    go.onclick = async () => {
+      clear(out);
+      const nm = name.value.trim();
+      if (!nm) { out.append(h("p", { class: "bad", text: "Name the mod folder." })); return; }
+      go.disabled = true;
+      try {
+        if (Store.state.dirty) {
+          const r = await Store.save();
+          if (r.some((x) => x.skipped)) { out.append(h("p", { class: "bad", text: "Not exported: a file changed on disk and was not saved. Reload the pack, then export." })); return; }
+          go.textContent = "Export";
+          const u = body.querySelector(".unsaved"); if (u) u.remove();
+        }
+        const r = await Store.api("/api/studio/export", { dir: p.dir, name: nm });
+        const cp = h("button", { text: "Copy path" }); cp.onclick = () => copy(r.path, cp);
+        out.append(h("p", { class: "okc", text: "Exported." }), h("div", { class: "md-row" }, h("code", { class: "md-path", text: r.path }), cp),
+          h("p", { class: "dim", text: `${r.files.length} files: ${r.files.join(", ")}` }),
+          h("p", { text: "To install it in Mod Organizer 2:" }),
+          h("ol", { class: "md-steps" },
+            h("li", { text: "In MO2, open the mods folder (the folder button over the mod list, then Open Mods folder)." }),
+            h("li", { text: `Copy the folder "${nm}" from the path above into it.` }),
+            h("li", { text: `Press F5 in MO2, then tick "${nm}" in the left pane. It has no plugin, so its place in the order doesn't matter. OStim VN must be installed and enabled too.` }),
+            h("li", { text: "Start the game: OStimVN.log (Documents/My Games/Skyrim Special Edition/SKSE) lists the scripts it loaded." })));
+        const st = document.getElementById("status"); if (st) st.textContent = "Exported to " + r.rel + ".";
+      } catch (e) {
+        out.append(h("p", { class: "bad", text: "Export failed: " + e.message }));
+      } finally { go.disabled = !!broken.length; }
+    };
+    open("Export as mod", body, [h("span", { class: "grow" }), go, h("button", { text: "Close", onclick: close })]);
+    name.focus(); name.select();
+  }
+
+  window.BuildText = { openExport, openImport, openExportMod, close, diff };
+})();

@@ -1,0 +1,76 @@
+# Build the DLL and run the checks on every push and pull request (Windows: the DLL needs MSVC).
+# CommonLibSSE-NG comes from the pinned submodule extern/commonlibsse-ng; the other C++ libraries from vcpkg in manifest
+# mode (dll/vcpkg.json, builtin-baseline pinned), with vcpkg itself checked out at that baseline commit.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  dll:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ee12231b20c95013c6638d845d04c91559a1d1ff   # = builtin-baseline in dll/vcpkg.json
+          vcpkgJsonGlob: dll/vcpkg.json
+      - name: Configure
+        shell: pwsh
+        run: cmake -S dll -B out/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSV_VCPKG_ROOT="${{ github.workspace }}/vcpkg"
+      - name: Build
+        run: cmake --build out/build --target OStimVN
+      - name: No build paths in the DLL
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out/dll-check | Out-Null
+          Copy-Item out/build/OStimVN.dll out/dll-check
+          node tools/privacy-check.js --no-tracked --dir out/dll-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OStimVN-dll
+          path: |
+            out/build/OStimVN.dll
+            out/build/OStimVN.pdb
+
+  checks:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # privacy-check reads the history too
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Script packs
+        run: node tools/check-scripts.js
+      - name: Studio MCP server
+        run: node tools/studio-mcp/test.js
+      - name: Seating
+        shell: pwsh
+        run: if (Test-Path tools/test-seating.js) { node tools/test-seating.js } else { "no seating test" }
+      - name: Committed .pex files are scrubbed
+        run: node tools/pex-scrub.js --check dll/papyrus/OStimVN.pex mcm/Scripts/OStimVN_MCM.pex
+      - name: Privacy check (generic patterns; .privacy.local is never committed)
+        run: node tools/privacy-check.js
+      - name: osv-anim builds
+        working-directory: tools/osv-anim
+        run: cargo build --release --locked
+
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

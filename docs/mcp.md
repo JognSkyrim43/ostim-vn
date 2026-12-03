@@ -1,0 +1,397 @@
+# The Studio MCP server (`osv-studio`)
+
+`tools/studio-mcp/` is an MCP server that lets any model write OStim VN stories with small, checked steps instead
+of hand-written JSON. It runs over stdio, needs only Node.js (no npm packages), and uses the same code as the Studio
+and `tools/check-scripts.js`:
+
+| Shared module | Used for |
+|---|---|
+| `view/dev/studio/js/check-core.js` | every check, pairings, slot seating, furniture fit |
+| `view/dev/studio/js/script-text.js` | `export_text` / `import_text` (`docs/script-text.md`) |
+| `view/dev/studio/js/play/wouldplay.js` | `would_play` (run in a sandbox, as in the Studio's Play mode) |
+
+The modules are re-read when they change on disk, so a running server never disagrees with the Studio.
+
+**Scene data** is read the way `tools/ui-serve.py`'s mock reads it, without the server running: every enabled mod's
+`SKSE/Plugins/OStim/scenes` from the MO2 profile's `modlist.txt` (the top mod wins), then base OStim's folder and the
+animation export's `out/anim-all/index.json` (preview flags, and ids the list lacks). Scene files also give the action
+types and tags for `find_scenes`. Only when no scene files can be read does it ask `http://127.0.0.1:8777/api/scenes`.
+Every installed scene is listed; nothing is filtered. **Characters** come from the game's web server
+(`127.0.0.1:8790`) when the game runs, else the preview server (`127.0.0.1:8777`), else the mock's fixture list in
+`tools/ui-serve.py`. **Actor types** come from the enabled mods' `actor properties` files.
+
+**Writes** go only to pack folders inside the repo: `scripts/`, `out/` (new packs go to `out/studio/<name>`),
+`tests/packs/` and `examples/<mod>/OStimVN/scripts/`. Only `*.json` files in a pack folder and its `pack.json` are
+written. Each file is written to a temp file and renamed over the old one; scripts the edit doesn't touch keep their
+exact text. The MO2 instance is only read.
+
+Machine paths (all optional) come from `local.config.json` or its environment variables (`OSV_MO2`, `OSV_PROFILE`, `MO2_MODS`, `MO2_MODLIST`, `OSTIM_SCENES`; see `local.config.example.json`), plus `OSV_ANIM` (as `tools/ui-serve.py`),
+`OSV_SERVE_URL` (default `http://127.0.0.1:8777`), `OSV_GAME_URL` (default `http://127.0.0.1:8790`).
+
+## No MCP client? Use the command line
+
+Every tool also runs as a command, with the same checks and replies. Agents that can run shell commands but have no MCP
+client (DeepSeek, Qwen, mimo, any shell-only agent loop) use this; nothing to write or install:
+
+```
+node tools/osv-studio.js                                  the list of tools
+node tools/osv-studio.js guide                            the writing guide: read it first
+node tools/osv-studio.js help add_line                    a tool's arguments and an example
+node tools/osv-studio.js find_scenes pairing=FF furniture=bench limit=10
+node tools/osv-studio.js add_line --file args.json        arguments from a JSON file (best for lines with quotes)
+node tools/osv-studio.js check pack=my-stories
+```
+
+**Any call with text in it (lines, titles, choices, a whole story): use `--file` first.** Write the arguments as one
+JSON object to a file, then pass the file. No shell quoting can break it, in bash, cmd or PowerShell:
+
+```
+args.json:  {"pack": "my-stories", "story": "mymod-walk", "beat": "meet", "who": "lydia", "text": "Don't you \"dare\", {player}."}
+node tools/osv-studio.js add_line --file args.json
+```
+
+`key=value` is for short calls without spaces or quotes (`check pack=my-stories`). A value that is JSON (a number,
+`true`, a list, an object) is read as JSON, anything else as text. `--json '{...}'` also works, but the shell's quoting
+rules apply to it (PowerShell strips the inner double quotes). The reply is printed; the exit code is 1 when the reply
+is an `ERROR` (it says how to fix it).
+
+## Register the server
+
+The repo has a `.mcp.json`, so Claude Code started in the repo offers `osv-studio` without setup (approve it once). By
+hand: `claude mcp add osv-studio -- node tools/studio-mcp/server.js`, or this `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "osv-studio": {
+      "command": "node",
+      "args": ["tools/studio-mcp/server.js"]
+    }
+  }
+}
+```
+
+Any other stdio MCP client (Claude Desktop, Cursor, Continue, LM Studio, a small local model's agent loop): run
+`node` with the absolute path, so the working directory doesn't matter:
+
+```json
+{
+  "mcpServers": {
+    "osv-studio": {
+      "command": "node",
+      "args": ["<repo>/tools/studio-mcp/server.js"],
+      "env": { "OSV_MO2": "<MO2 instance>", "OSV_PROFILE": "<profile>" }
+    }
+  }
+}
+```
+
+The transport is newline-delimited JSON-RPC 2.0 on stdin/stdout (logs go to stderr). Protocol versions
+`2025-06-18`, `2025-03-26` and `2024-11-05`. Besides tools it offers resources (`osv://guide`, `osv://schema`,
+`osv://example`) and one prompt (`write-story`, arguments `idea`, `characters`, `pack`).
+
+Test: `node tools/studio-mcp/test.js` drives the server over stdio in a temp pack under `out/` and removes it after.
+
+## How the tools behave
+
+- **Edits never break a story silently.** Every edit runs the checker before and after. An edit that would add a
+  check error is refused and nothing is written; the reply lists each error with a fix. `"allow_errors": true` keeps
+  such an edit when a later call fixes it. `write_story` and `import_text` refuse any story with errors.
+- **Errors say what and how**: `ERROR: <what is wrong>`, `FIX: <how>`, `EXAMPLE: <a corrected call>`.
+- **Every edit replies** with what it did, the files written, an outline of the story (beats, lines, links) and its
+  check result. `"dry_run": true` on an edit shows the result without writing.
+- **Forgiving input**: a line can be `{ "who", "text", "emotion" }` or `"lydia (shy): Hello."`; `who` in any case;
+  scene ids in any case; objects sent as JSON strings are parsed.
+- `pack` is a repo folder (`"out/studio/my-stories"`) or a pack id / folder name (`"my-stories"`).
+
+## The tools
+
+### guide
+The writing rules, the steps, a worked session and a finished story. `{"topic": "rules"}` (or `all`, `session`,
+`example`). Reply: Markdown.
+
+### list_packs
+```json
+{"pack": "out/studio/doc-session"}
+```
+```json
+[{ "pack": "out/studio/doc-session", "id": "doc-session", "name": "doc-session", "writable": true,
+   "stories": [{ "id": "mymod-lydia-walk", "title": "A walk with Lydia", "for": "Man + Woman", "trigger": "manual",
+                 "file": "mymod-lydia-walk.json", "versions": [] }] }]
+```
+
+### read_story
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk"}
+```
+Reply: `{ pack, file, story, for, script, outline, versions: [{ id, for, script, inherited: { title: ..., cast: ... },
+outline }], check }`. `inherited` lists the fields a version takes from the main script. `"format": "text"` returns
+the script text instead.
+
+### new_story
+```json
+{"pack": "doc-session", "id": "mymod-lydia-walk", "title": "A walk with Lydia", "pairing": "MF", "partner": "Lydia",
+ "start_scene": "OStim2PStandingApartMF", "start_beat": "meet",
+ "lines": [{"who": "narrator", "text": "The road out of Whiterun is empty this late."},
+           {"who": "lydia", "text": "You're quiet tonight, {player}."}]}
+```
+```json
+{ "ok": true,
+  "did": ["cast: 'lydia' is Lydia (Skyrim.esm|0A2C8E); lines use \"who\": \"lydia\" and {lydia}",
+          "made 'mymod-lydia-walk' in out/studio/doc-session with the beat 'meet' (ends the story)"],
+  "pack": "out/studio/doc-session", "files": ["out/studio/doc-session/mymod-lydia-walk.json"],
+  "story": ["story 'mymod-lydia-walk': \"A walk with Lydia\", for Man + Woman, trigger \"manual\", cast: lydia=Skyrim.esm|0A2C8E",
+            "start: meet", "[meet] scene OStim2PStandingApartMF",
+            "   0. narrator: The road out of Whiterun is empty this late.", "   1. lydia: You're quiet tonight, {player}.", "   -> END"],
+  "check": { "errors": 0, "warnings": 0, "items": [] },
+  "next_step": "add_beat {\"pack\": \"out/studio/doc-session\", \"story\": \"mymod-lydia-walk\", \"id\": \"<next beat>\", \"after\": \"meet\", ...}" }
+```
+The pack is made when missing. Without `start_scene` a standing scene that fits the pairing is picked; without
+`pairing` it comes from the start scene's slots; without `lines` a `TODO` line is added (the checker warns about it).
+A version for other actors: `{"pack": "doc-session", "version_of": "mymod-lydia-walk", "pairing": "FF",
+"start_scene": "OStim2PStandingCloseFF"}` (a one-beat skeleton), or without `start_scene` a copy of the main story's
+beats (refused when those scenes don't fit the new pairing, with the fix).
+
+### edit_story
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk", "set": {"trigger": ["manual", "quest"], "setup": {"furniture": false}}}
+```
+Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start`, `pairing`; `"remove": ["priority"]`;
+`"delete": true`. Reply: like `new_story`.
+
+### add_beat
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF",
+ "lines": [{"who": "player", "text": "Just thinking."}, {"who": "lydia", "emotion": "shy", "text": "About what?"}]}
+```
+```json
+{ "ok": true, "did": ["added the beat 'talk'", "'meet' now goes on to 'talk' (it ended the story; now this beat does)"],
+  "story": ["...", "[meet] scene OStim2PStandingApartMF", "   ...", "   -> talk",
+            "[talk] scene OStim2PStandingHoldingMF", "   0. player: Just thinking.", "   1. lydia (shy): About what?", "   -> END"],
+  "check": { "errors": 0, "warnings": 0, "items": [] } }
+```
+`after` inserts the beat behind another and hands it that beat's ending, so the story stays valid. Also `fallback`,
+`next`, `end`, `speed`, `prompt`, `sets`, `hold`.
+
+### edit_beat
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk", "beat": "talk", "set": {"speed": 1}}
+```
+`set` takes any beat field (`scene`, `fallback`, `speed`, `say`, `next`, `end`, `choices`, `prompt`, `sets`, `test`,
+`hold`); setting `next`, `end` or `choices` drops the other two. `"remove": [...]`, `"rename": "new-id"` (links
+follow), `"delete": true` (refused while a beat links to it).
+
+### add_line
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk", "beat": "hug", "who": "lydia", "text": "Then think a little longer."}
+```
+`"lines": [...]` adds several; `"at": 0` inserts; `"replace": 1` / `"remove": 1` change one line. A wrong speaker:
+```
+ERROR: line 0: who 'lyda' is not a speaker of this story
+FIX: use one of: player, partner, partner2, narrator, lydia. To add a named character, add a cast role: edit_story {"set": {"cast": {"lyda": {"id": "<plugin>|<6 hex>"}}}} (list_characters gives the id)
+EXAMPLE: {"pack":"my-stories","story":"mymod-evening-walk","beat":"talk","who":"lydia","text":"About what?"}
+```
+
+### set_choice
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk", "beat": "talk", "prompt": "What do you say?", "text": "Hug her",
+ "next": "hug", "new_beat": {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}
+```
+```json
+{ "ok": true, "did": ["added choice 0 to 'talk': \"Hug her\" -> hug", "set the prompt", "made the beat 'hug' (ends the story)",
+                      "'talk' now ends in choices (it had end)"], "...": "..." }
+```
+A `next` that doesn't exist is made as an ending beat (from `new_beat`). `"index": 1` changes a choice, `"remove": 1`
+removes one (with none left the beat ends), `"sets"` sets flags when picked.
+
+### write_story
+```json
+{"pack": "doc-session", "scripts": {"mymod-short": {"title": "A short talk", "pairing": "MF", "start": "a",
+  "beats": {"a": {"scene": "OStim2PStandingApartMF", "say": [{"who": "partner", "text": "Hello, {player}."}], "end": true}}}}}
+```
+Whole scripts at once, refused with every error when one is invalid:
+```
+ERROR: refused: this would leave 1 check error (nothing was written):
+- script 'mymod-short' beat 'a': next 'missing' does not exist
+  FIX: add the beat: add_beat {"pack": "out/studio/doc-session", "story": "mymod-short", "id": "missing", "lines": [...]}, or point at a beat that exists
+FIX: fix the errors and send it again
+```
+
+### check
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk"}
+```
+```json
+{ "ok": true, "pack": "out/studio/doc-session", "errors": 0, "warnings": 0, "scene_data": "files", "items": [] }
+```
+Each item: `{ level, story, beat, where, msg, fix }`. Two warnings come from this server only (`"source": "mcp"`): a
+scene that is not installed in this load order, and `TODO` text. Leave out `story` to check the whole pack.
+
+### find_scenes
+```json
+{"pairing": "MF", "furniture": "none", "actions_any": ["hug"],
+ "actions_within": ["hug", "holdinghand", "kissing", "cuddling", "holdinghead", "pattinghead", "holdingbody"], "pack": "base", "limit": 3}
+```
+```json
+{ "total": 3, "shown": 3, "offset": 0, "installed": 7672, "by_pack": { "OStim2P": 3 },
+  "scenes": [
+    { "id": "OStim2PStandingHugFromBehindMF", "pack": "OStim2P", "slots": "M + F", "furniture": "none", "actions": ["hug"], "moves": 5, "base": true },
+    { "id": "OStim2PStandingHugMF", "pack": "OStim2P", "slots": "M + F", "furniture": "none", "actions": ["hug"], "moves": 4, "base": true },
+    { "id": "OStim2PStandingKissEmbraceMF", "pack": "OStim2P", "slots": "M + F", "furniture": "none", "actions": ["kissing", "hug"], "moves": 9, "base": true } ] }
+```
+Filters (all optional): `actors`, `pairing` (any order, as the DLL seats it; `"in_order": true` for exact slots),
+`types`, `furniture` (`"none"` or a type; subtypes count: `"bed"` takes single and double beds), `actions` (all of
+them), `actions_any`, `actions_within` (no action outside the list; idle scenes pass), `tags` (scene or actor tags),
+`pack` (`"base"` = base OStim), `text` (in the id), `connects_from` / `connects_to` (OStim moves, transitions
+followed), `fits_story` (`{"pack", "story", "beat"}`: the story's seated pairing and furniture), `previewed`,
+`include_transitions`, `limit` (max 500), `offset`. With no filter it lists every installed scene.
+
+### scene_info
+```json
+{"scene": "OStim2PStandingHugMF"}
+```
+```json
+{ "id": "OStim2PStandingHugMF", "pack": "OStim2P", "mod": "OStim Standalone", "base": true,
+  "slots": [{ "slot": 1, "sex": "M", "type": "npc", "dominant": true }, { "slot": 2, "sex": "F", "type": "npc", "dominant": false }],
+  "slots_in_words": "Man + Woman", "furniture": "none", "actions": [{ "type": "hug", "actor": 0, "target": 1 }],
+  "tags": [], "actor_tags": [["standing"], ["standing"]],
+  "moves_to": [{ "id": "OStim2PStandingHoldingMF" }, { "id": "OStim2PStandingCuddleHoldingHeadMF" }, "..."],
+  "moves_from": ["OStim2PStandingCuddleHoldingHeadMF", "OStim2PStandingHoldingMF", "..."],
+  "length": 2, "speeds": 1, "preview": true }
+```
+`"scenes": [...]` takes up to 20.
+
+### next_scenes
+```json
+{"scene": "OStim2PStandingHugMF", "fits_story": {"pack": "doc-session", "story": "mymod-lydia-walk"}}
+```
+Reply: `{ scene, moves_to: [{ id, slots, furniture, actions, via? }], moves_from: [...] }` (`via`: the transition
+OStim plays on the way). A story can also jump to any scene with the same actors and furniture.
+
+### list_characters
+```json
+{"query": "lydia"}
+```
+```json
+{ "source": "the mock's fixture list in tools/ui-serve.py (the game is not running: start it for every character)",
+  "characters": [{ "id": "Skyrim.esm|0A2C8E", "name": "Lydia", "female": true, "race": "Nord" }] }
+```
+
+### list_actor_types
+`{}` → `[{ "type": "npc", "words": "Person" }, { "type": "troll", "words": "Troll" }, ...]`: slot types for
+creature pairings (`[{"sex": "F"}, {"type": "troll"}]`).
+
+### would_play
+```json
+{"pack": "doc-session", "story": "mymod-lydia-walk", "player_sex": "F", "actors": [{"name": "Lydia"}]}
+```
+```json
+{ "plays": false, "version": "mymod-lydia-walk", "route": "Play list (the overlay's Play button)", "reason": "sexes",
+  "detail": "the actors (Woman + Woman) don't fit this version (Man + Woman) in any order",
+  "fix": "no version fits these actors: add a version for them (new_story {\"version_of\": ..., \"pairing\": ...})",
+  "actors": ["Lydia (F)"],
+  "routes": [{ "how": "Play list (the overlay's Play button)", "plays": false, "reason": "sexes", "...": "..." },
+             { "how": "A mod starts it (StartScript / CheckScript)", "plays": false, "reason": "sexes", "...": "..." }],
+  "toggles": [] }
+```
+The game's checks, as the Studio's Play mode runs them: cast, version choice, scenes, flags, hour. Game state it
+can't see passes unless `"fail": ["<toggle key>"]` names it (the keys are in `toggles`). Also `flags`, `hour`,
+`busy`, `player_type`, and per actor `id`, `sex`, `type`.
+
+| Field | What it is |
+|---|---|
+| `plays`, `version`, `reason`, `detail` | the verdict of one route: the one named in `route` |
+| `route` | the route the verdict is from: the first route that plays, else the one that got furthest. Its text is that route's `how` |
+| `routes` | every route the story has, each with its own verdict |
+| `routes[].versions` | (a story with versions) every version and its first failing check |
+
+"Got furthest" means: a version that fits the actors but fails a requirement (`flags`, `hour`, ...) beats one whose
+actors don't fit (`sexes`). So with a flag unmet, `reason` is `flags`, not `sexes` from another version or route.
+On the Play list route the actors keep the running scene's slots; the tool takes the player first, then the actors
+as listed. A version that fits them only in another order says so in its `detail`.
+
+### export_text / import_text
+```json
+{"pack": "doc-session", "stories": ["mymod-lydia-walk"]}
+```
+returns the script text (`docs/script-text.md`); `"lang": "de"` exports for a translation.
+```json
+{"pack": "doc-session", "text": "# OStim VN script text v1 | language: en\n== script mymod-lydia-walk\n...", "dry_run": true}
+```
+merges it back, refused with the importer's report when the text is broken or the result has new check errors.
+
+## A worked session: the player and Lydia
+
+The user says: "Make a short story for the player and Lydia." These are the calls a model makes (replies shortened).
+
+1. `guide {"topic": "rules"}`: the rules.
+2. `list_characters {"query": "lydia"}` → `Skyrim.esm|0A2C8E`, female.
+3. `find_scenes {"pairing": "MF", "furniture": "none", "actions_any": ["hug", "holdinghand"], "pack": "base"}` → among
+   others `OStim2PStandingHugMF`, `OStim2PStandingHandHoldingLowMF`; `OStim2PStandingApartMF` and
+   `OStim2PStandingHoldingMF` come from `docs/resources.md`.
+4. `new_story` (as above): pack `doc-session`, id `mymod-lydia-walk`, partner `Lydia`, start beat `meet` →
+   `ok`, 0 errors.
+5. `add_beat {"pack": "doc-session", "story": "mymod-lydia-walk", "id": "talk", "after": "meet", "scene":
+   "OStim2PStandingHoldingMF", "lines": [...]}` → `meet -> talk -> END`.
+6. `set_choice {... "beat": "talk", "prompt": "What do you say?", "text": "Hug her", "next": "hug", "new_beat":
+   {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}`.
+7. `set_choice {... "beat": "talk", "text": "Take her hand", "next": "hands", "new_beat": {"scene":
+   "OStim2PStandingHandHoldingLowMF", "lines": [{"who": "player", "text": "About you."}]}}`.
+8. `add_line {... "beat": "hug", "who": "lyda", ...}` → refused: `who 'lyda' is not a speaker ... use one of: player,
+   partner, partner2, narrator, lydia`. The model retries with `"who": "lydia"` → ok.
+9. A slip: `edit_beat {... "beat": "hands", "set": {"scene": "OStim1PStandingM"}}` → refused:
+   ```
+   ERROR: refused: this would add 1 check error (nothing was written):
+   - script 'mymod-lydia-walk' beat 'hands': scene 'OStim1PStandingM' has 1 actor; the pairing 'Man + Woman' needs 2: OStim can't move a thread to it
+     FIX: pick a scene that fits: find_scenes {"fits_story": {"pack": "out/studio/doc-session", "story": "mymod-lydia-walk"}}, then edit_beat {..., "beat": "hands", "set": {"scene": "<id>"}}
+   ```
+10. `check {"pack": "doc-session", "story": "mymod-lydia-walk"}` → `{"ok": true, "errors": 0, "warnings": 0}`.
+11. `would_play {... "player_sex": "M", "actors": [{"name": "Lydia"}]}` → `"plays": true`, version `mymod-lydia-walk`.
+
+The file it wrote, `out/studio/doc-session/mymod-lydia-walk.json`:
+
+```json
+{
+  "mymod-lydia-walk": {
+    "title": "A walk with Lydia",
+    "pairing": "MF",
+    "cast": { "lydia": { "id": "Skyrim.esm|0A2C8E" } },
+    "start": "meet",
+    "beats": {
+      "meet": {
+        "scene": "OStim2PStandingApartMF",
+        "say": [
+          { "who": "narrator", "text": "The road out of Whiterun is empty this late." },
+          { "who": "lydia", "text": "You're quiet tonight, {player}." }
+        ],
+        "next": "talk"
+      },
+      "talk": {
+        "scene": "OStim2PStandingHoldingMF",
+        "say": [
+          { "who": "player", "text": "Just thinking." },
+          { "who": "lydia", "text": "About what?", "emotion": "shy" }
+        ],
+        "prompt": "What do you say?",
+        "choices": [{ "text": "Hug her", "next": "hug" }, { "text": "Take her hand", "next": "hands" }]
+      },
+      "hug": {
+        "scene": "OStim2PStandingHugMF",
+        "say": [
+          { "who": "player", "text": "About this." },
+          { "who": "lydia", "text": "Then think a little longer." }
+        ],
+        "end": true
+      },
+      "hands": {
+        "scene": "OStim2PStandingHandHoldingLowMF",
+        "say": [{ "who": "player", "text": "About you." }],
+        "end": true
+      }
+    }
+  }
+}
+```
+
+Next steps: play it in the Studio (`tools\ui-serve.ps1`, http://127.0.0.1:8777/dev/studio/, pack
+`out/studio/doc-session`), export it as a mod there, or move it into a pack of your own mod.

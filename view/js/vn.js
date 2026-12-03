@@ -1,0 +1,327 @@
+/* The dialogue line (bottom band), read like a VN. Nothing moves by itself: a click on the line or Next goes one line
+   on, Back one line back.
+   - Script playing (js/director.js): the lines are the current beat's. Past the last line Next goes to the next beat;
+     before the first line Back returns to the beat played before. A choice beat shows its choices after the last line.
+     While the OStim scene moves to a beat, Next shows "…".
+   - No script: lines from the triggers (data/lines.js) queue behind the one on screen; Next shows how many wait, and
+     past the last line Next hands over to the Director, which moves the scene on one step.
+   - Speakers: "player", "partner" (the first other actor), "partner2", "partner3"... (the others, in OStim's order),
+     "narrator". In text, {player}, {partner}, {partner2}... and {partners} ("Lydia and Aela") are filled in.
+   - Portraits (Settings): one cut-out per actor stands beside the text box (js/portraits.js): the player on the left,
+     the others on the right, all facing the middle. The speaker is bright, the others are dimmed. A line's `emotion`
+     switches that character's image until a later line changes it; no image for it: the default; no default: none.
+   - Languages (js/i18n.js): a text may be a map of language -> text; the Settings language picks one.
+   - A line too long for the box (MAX_LINES lines at the current width and text size) is split into pages, at sentence
+     ends where it can, else between words, else between characters (languages without spaces). Next and Back step
+     through the pages first, so nothing is ever cut off and the box never grows past MAX_LINES.
+   - Dev tests turn on timed paging with VN.setAuto (nobody clicks during an AI test). */
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const el = { vn: $("vn"), box: $("vnBox"), name: $("vnName"), text: $("vnText"), back: $("vnBack"), next: $("vnNext"), stage: $("stage") };
+
+  const VN = window.VN = { history: [], pos: -1, auto: false, cast: { player: "", partners: [], ids: [], race: "" } };
+  let castKey = "";
+  const lastBeat = {};
+  let autoT = 0, shownAt = 0, shownKey = "";
+  let page = 0, pages = [""];   // the pages of the line on screen
+
+  /** how long a page stays when paging is timed: about 15 characters a second, 2.5 s to 7 s */
+  function readMs(l) { return Math.max(2500, Math.min(7000, 1200 + I18n.text(l && l.text).length * 65)); }
+  VN.readMs = readMs;
+
+  const list = (names) => I18n.list(names);
+  // a playing script's cast: role -> slot key ("player", "partner", "partner2"...), set by the Director. A line's
+  // `who` and {placeholders} may name a role ("lydia"); it resolves to the actor bound to it. A role mapped to null is
+  // an optional role nobody plays in this scene: its lines are left out and {role} reads "them".
+  let roles = {};
+  const slot = (who) => (who && roles[who]) || who;
+  const absent = (who) => !!who && Object.prototype.hasOwnProperty.call(roles, who) && !roles[who];
+  VN.setRoles = function (m) { roles = m || {}; render(); };
+  function speaker(who) {
+    if (who === "player") return VN.cast.player || I18n.word("You");
+    const m = /^partner(\d*)$/.exec(who || "");
+    if (m) return VN.cast.partners[(m[1] ? +m[1] : 1) - 1] || "";
+    return "";
+  }
+  /** a text (string or language map) in the language in use, with the actors' names filled in */
+  function fill(text) {
+    return I18n.text(text)
+      .replace(/\{([A-Za-z][\w-]*)\}/g, (m, r) => (!(r in roles) ? m : roles[r] ? "{" + roles[r] + "}" : I18n.word("them")))
+      .replace(/\{player\}/g, VN.cast.player || I18n.word("you"))
+      .replace(/\{partners\}/g, list(VN.cast.partners) || I18n.word("them"))
+      .replace(/\{partner(\d*)\}/g, (_, i) => VN.cast.partners[(i ? +i : 1) - 1] || I18n.word("them"));
+  }
+  VN.fill = fill;
+
+  // ---------------------------------------------------------------- pages (a line too long for the box)
+  const MAX_LINES = 3;
+  const SENTENCE = /[^.!?…。！？]*(?:[.!?…。！？]+["'»”’)\]]*)?\s*/g;
+  const WORD = /\s*\S+\s*/g;
+  const CHAR = /[\s\S]/g;
+  let measurer = null, pageKey = "";
+  /** split text into pages that each fit in MAX_LINES lines of the text box as it is now (width, text size) */
+  function paginate(text, narrator) {
+    const w = el.text.clientWidth;
+    if (!w || !text) return [text];   // not laid out (the overlay is hidden): one page, measured again next time
+    const cs = getComputedStyle(el.text);
+    const key = w + "|" + cs.fontSize + "|" + narrator + "|" + text;
+    if (key === pageKey) return pages;
+    if (!measurer) { measurer = document.createElement("p"); measurer.setAttribute("aria-hidden", "true"); el.box.appendChild(measurer); }
+    measurer.className = "say measure" + (narrator ? " narrator" : "");
+    measurer.style.width = w + "px";
+    const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.4;
+    // measured with the "… " / " …" a split page gets, so every page fits whether it is split or not
+    const fits = (s) => { measurer.textContent = "… " + s + " …"; return measurer.offsetHeight <= lh * MAX_LINES + 2; };
+    let out = [text];
+    if (!fits(text)) {
+      out = []; let cur = "";
+      const levels = [SENTENCE, WORD, CHAR];
+      const units = (s, lvl) => (s.match(levels[lvl]) || []).filter(Boolean);
+      const add = (u, lvl) => {
+        if (fits(cur + u)) { cur += u; return; }
+        if (cur.trim()) { out.push(cur.trim()); cur = ""; }
+        if (fits(u) || lvl === levels.length - 1) { cur = u.replace(/^\s+/, ""); return; }
+        units(u, lvl + 1).forEach((x) => add(x, lvl + 1));
+      };
+      units(text, 0).forEach((u) => add(u, 0));
+      if (cur.trim()) out.push(cur.trim());
+      if (!out.length) out = [text];
+    }
+    pageKey = key;
+    return out;
+  }
+  VN.paginate = paginate;
+
+  // ---------------------------------------------------------------- portraits (data/portraits.js, docs/schema.md)
+  let stageKey = "";
+  const emotion = {};   // who -> the emotion of their latest line (kept until a line changes it)
+  function castList() {
+    return [{ who: "player", name: VN.cast.player, id: "player" }]
+      .concat(VN.cast.partners.map((n, i) => ({ who: i ? "partner" + (i + 1) : "partner", name: n, id: VN.cast.ids[i] || "" })));
+  }
+  function entryFor(a) { return a.id ? Portraits.entry(a.id) : null; }
+  /** one cut-out per actor: the player on the left, the others on the right; each turned to face the middle */
+  /** a figure: the portrait image, and over it the same image darkened, shown while someone else speaks (opacity would
+      let the scene show through). In game the darkened copy comes from the DLL (/portraits-dim/...): Magelight draws
+      neither CSS filters nor images on a canvas. In a browser (the preview) a canvas draws it. */
+  const serverDim = () => location.protocol === "file:";   // in game (Magelight loads the page from disk); the preview is http
+  function dimSrc(src) { return src.replace("/portraits/", "/portraits-dim/"); }
+  function figureHtml(a, src, flip) {
+    const dim = serverDim() && src.includes("/portraits/") ? `<img class="dim" src="${dimSrc(src)}" alt="">` : `<canvas class="dim"></canvas>`;
+    return `<div class="fig${flip ? " flip" : ""}" data-who="${a.who}" data-side="${a.side}" data-slot="${a.slot}" style="--pscale:${+a.p.scale || 1}">` +
+      `<img class="lit" src="${src}" alt="" crossorigin="anonymous">${dim}</div>`;
+  }
+  let darkLogged = false;
+  function darken(fig) {
+    const img = fig.querySelector("img.lit"), c = fig.querySelector("canvas");
+    if (!c) return;   // the darkened copy is an image from the DLL
+    if (!darkLogged) { darkLogged = true; Bridge.log("stage: darken " + fig.dataset.who + " natural " + img.naturalWidth + "x" + img.naturalHeight + " canvas2d " + !!(c.getContext && c.getContext("2d"))); }
+    if (!img.naturalWidth) return;
+    try {
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext("2d");
+    g.clearRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = "source-atop";   // only where the figure is: keeps the cut-out's shape
+    g.fillStyle = "rgba(8, 7, 6, 0.5)";
+    g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = "source-over";
+    } catch (e) { Bridge.log("stage: darken failed: " + e.message, "error"); }
+  }
+
+  function setSrc(fig, src) {
+    fig.querySelector("img.lit").setAttribute("src", src);
+    const d = fig.querySelector("img.dim");
+    if (d) d.setAttribute("src", dimSrc(src));
+  }
+
+  function buildStage() {
+    const all = castList();
+    const cast = all.map((a) => ({ ...a, p: entryFor(a) })).filter((a) => a.p && Portraits.src(a.p, emotion[a.who]));
+    const key = cast.map((a) => a.id + ":" + Portraits.src(a.p, "") + ":" + (a.p.facing || "") + ":" + (a.p.scale || 1)).join("|");
+    if (key === stageKey) return;
+    stageKey = key;
+    const others = cast.filter((a) => a.who !== "player");
+    const placed = cast.filter((a) => a.who === "player").map((a) => ({ ...a, side: "left", slot: 0 }))
+      .concat(others.map((a, i) => ({ ...a, side: "right", slot: i })));
+    el.stage.innerHTML = placed.map((a) => {
+      const facing = a.p.facing === "right" ? "right" : "left";
+      const flip = (a.side === "left") === (facing === "left");   // turn toward the middle
+      return figureHtml(a, Portraits.src(a.p, emotion[a.who]), flip);
+    }).join("");
+    el.stage.querySelectorAll(".fig").forEach((fig) => {
+      const img = fig.querySelector("img.lit");
+      // a missing emotion image falls back to the default; a missing default leaves no portrait
+      img.addEventListener("error", () => {
+        const a = castList().find((x) => x.who === fig.dataset.who), e = a && entryFor(a);
+        const fallback = e ? Portraits.src(e, "") : "";
+        if (fallback && img.getAttribute("src") !== fallback) setSrc(fig, fallback); else fig.remove();
+      });
+      img.addEventListener("load", () => { darken(fig); layoutStage(); });
+    });
+    layoutStage();
+  }
+
+  /** place each figure beside the text box, not behind it: its inner edge on the box's edge, the player left of the
+      box and the others right of it (the nearest first). The figure is taken as the middle 60% of its image. A figure
+      too big for the space at the screen edge keeps to the edge and reaches behind the box. */
+  function layoutStage() {
+    const box = document.getElementById("vnDlg").getBoundingClientRect();
+    const W = window.innerWidth;
+    const figs = Array.from(el.stage.querySelectorAll(".fig"));
+    figs.forEach((f) => {
+      const img = f.querySelector("img.lit");
+      const h = img.getBoundingClientRect().height || 0;
+      const ratio = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
+      f._half = 0.3 * h * ratio;   // half the figure's width
+    });
+    const left = figs.filter((f) => f.dataset.side === "left");
+    const right = figs.filter((f) => f.dataset.side === "right").sort((a, b) => a.dataset.slot - b.dataset.slot);
+    let x = box.left;
+    left.forEach((f) => { const cx = Math.max(f._half * 0.8, x - f._half); f.style.left = cx + "px"; x = cx - f._half; });
+    x = box.right;
+    right.forEach((f) => { const cx = Math.min(W - f._half * 0.8, x + f._half); f.style.left = cx + "px"; x = cx + f._half; });
+  }
+  VN.layoutStage = layoutStage;
+  window.addEventListener("resize", () => { layoutStage(); render(); });   // pages depend on the box's width
+  /** the speaker is bright; a line's emotion stays on that character's portrait until a later line changes it
+      (emotion "default" goes back to the default image) */
+  function speaking(who, emo) {
+    if (who && emo) {
+      emotion[who] = emo === "default" ? "" : emo;
+      // a character with emotion images but no default appears once a line gives them an emotion
+      if (!el.stage.querySelector(`[data-who="${who}"]`)) { stageKey = ""; buildStage(); }
+    }
+    const byWho = {};
+    castList().forEach((a) => { byWho[a.who] = a; });
+    el.stage.querySelectorAll(".fig").forEach((fig) => {
+      fig.classList.toggle("speaking", fig.dataset.who === who);
+      const img = fig.querySelector("img.lit");
+      const a = byWho[fig.dataset.who], e = a && entryFor(a);
+      const src = e ? Portraits.src(e, emotion[fig.dataset.who]) : "";
+      if (!src) fig.remove();
+      else if (img.getAttribute("src") !== src) setSrc(fig, src);   // its load redraws the darkened copy
+    });
+  }
+  VN.refreshStage = function () { stageKey = ""; buildStage(); render(); };
+
+
+  const D = () => window.Director;
+  function scripted() { return !!D() && D().active; }
+
+  function render() {
+    const l = VN.history[VN.pos];
+    const who = l ? slot(l.who || "narrator") : "";
+    pages = l ? paginate(fill(l.text), who === "narrator") : [""];
+    page = Math.max(0, Math.min(pages.length - 1, page));
+    const key = VN.pos + ":" + page;
+    if (key !== shownKey) { shownKey = key; shownAt = Date.now(); }
+    const morePages = page < pages.length - 1;
+    const newer = VN.history.length - 1 - VN.pos;
+    const busy = !!D() && D().busy();
+    const atEnd = newer <= 0 && !morePages;
+    const fwd = atEnd && !!D() && D().canForward();
+    const bk = VN.pos <= 0 && page === 0 && scripted() && D().canBack();
+    el.vn.classList.toggle("empty", !l && !busy);
+    el.back.disabled = busy || (VN.pos <= 0 && page === 0 && !bk);
+    el.back.title = page > 0 || VN.pos > 0 ? "Back" : bk ? "Back to the moment before" : "";
+    el.next.disabled = busy || (atEnd && !fwd);
+    el.next.title = busy ? "The scene is moving" : !atEnd ? "Next" : fwd ? "Go on" : "";
+    el.next.classList.toggle("moving", busy);
+    el.next.classList.toggle("more", !atEnd);
+    el.vn.classList.toggle("reading", !atEnd);   // choices wait until the last page of the last line is on screen
+    el.text.classList.toggle("cont", page > 0);
+    el.text.classList.toggle("tbc", morePages);
+    if (l) {
+      el.name.textContent = speaker(who);
+      el.text.textContent = pages[page];
+      el.text.classList.toggle("narrator", who === "narrator");
+      speaking(who, l.emotion);
+    } else { el.name.textContent = ""; el.text.textContent = ""; speaking(""); }
+    schedule();
+  }
+
+  function schedule() {
+    clearTimeout(autoT); autoT = 0;
+    const l = VN.history[VN.pos];
+    const more = page < pages.length - 1 || VN.pos < VN.history.length - 1;
+    if (VN.auto && l && more) autoT = setTimeout(() => step(1), Math.max(0, readMs({ text: pages[page] }) - (Date.now() - shownAt)));
+  }
+
+  function step(d) {
+    if (D() && D().busy()) return;
+    if (VN.history[VN.pos] && page + d >= 0 && page + d < pages.length) { page += d; render(); return; }
+    const p = VN.pos + d;
+    if (p >= VN.history.length) { if (D() && D().canForward()) D().forward(); return; }
+    if (p < 0) { if (scripted() && D().canBack()) D().back(); return; }
+    VN.pos = p;
+    page = d < 0 ? Infinity : 0;   // back: the previous line's last page
+    render();
+  }
+
+  /** a beat's lines (Director): from the first line, or from the last when walking back */
+  VN.load = function (lines, atEnd) {
+    VN.history = (lines || []).filter((l) => !(l && absent(l.who)));   // an absent optional role's lines
+    VN.pos = VN.history.length ? (atEnd ? VN.history.length - 1 : 0) : -1;
+    page = atEnd ? Infinity : 0;
+    shownKey = "";
+    render();
+  };
+
+  /** queue lines after what is on screen (triggers). If the player is on the newest line, the first new line shows at
+      once; if they are still reading (or went back), the new lines wait behind Next */
+  VN.say = function (lines) {
+    if (!lines || !lines.length) return;
+    const caughtUp = VN.pos >= VN.history.length - 1;
+    const first = VN.history.length;
+    lines.forEach((l) => VN.history.push(l));
+    if (caughtUp && page >= pages.length - 1) { VN.pos = first; page = 0; }
+    if (VN.history.length > 300) { const cut = VN.history.length - 300; VN.history.splice(0, cut); VN.pos = Math.max(0, VN.pos - cut); shownKey = VN.pos + ":" + page; }
+    render();
+  };
+
+  /** queue one beat of a trigger kind (see data/lines.js) */
+  VN.trigger = function (kind) {
+    // only beats whose speakers are in the scene: with the player alone (a solo scene) no partner line plays, nameless
+    const here = (l) => { const m = /^partner(\d*)$/.exec((l && l.who) || ""); return !m || (m[1] ? +m[1] : 1) <= VN.cast.partners.length; };
+    const all = (window.OSV_LINES && window.OSV_LINES.triggers && window.OSV_LINES.triggers[kind]) || [];
+    const beats = all.filter((b) => [].concat(b).every(here));
+    if (!beats.length) return;
+    let i = Math.floor(Math.random() * beats.length);
+    if (beats.length > 1 && i === lastBeat[kind]) i = (i + 1) % beats.length;
+    lastBeat[kind] = i;
+    VN.say(beats[i]);
+  };
+
+  /** the newest line is on screen and has been up long enough to read (a beat with no lines counts as read) */
+  VN.caughtUp = function () {
+    if (!VN.history.length) return true;
+    return VN.pos >= VN.history.length - 1 && page >= pages.length - 1 && Date.now() - shownAt >= readMs({ text: pages[page] });
+  };
+
+  VN.setCast = function (st) {
+    const actors = (st && st.actors) || [];
+    const me = actors.find((a) => a.player);
+    VN.cast.player = (me && me.name) || (st && st.player && st.player.name) || "";
+    VN.cast.partners = actors.filter((a) => !a.player).map((a) => a.name || "");
+    VN.cast.ids = actors.filter((a) => !a.player).map((a) => a.id || "");
+    VN.cast.race = (st && st.player && st.player.race) || "";
+    if (st && st.lang) I18n.setGame(st.lang);
+    // portraits come from the local web server, per character id (js/portraits.js)
+    const key = ["player"].concat(VN.cast.ids).join("|");
+    if (key !== castKey) { castKey = key; Portraits.load(["player"].concat(VN.cast.ids), VN.cast.race); }
+    buildStage();
+  };
+
+  VN.refresh = function () { render(); };
+  VN.reset = function () { VN.history = []; VN.pos = -1; page = 0; Object.keys(emotion).forEach((k) => delete emotion[k]); render(); };
+  VN.setAuto = function (on) { VN.auto = !!on; schedule(); };
+  /** put line i on screen (dev scenarios) */
+  VN.show = function (i) { VN.pos = Math.max(0, Math.min(VN.history.length - 1, i | 0)); page = 0; render(); };
+
+  el.box.addEventListener("click", () => step(1));
+  el.next.onclick = () => step(1);
+  el.back.onclick = () => step(-1);
+  render();
+})();

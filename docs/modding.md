@@ -1,0 +1,171 @@
+# Modding OStim VN
+
+How to add things to OStim VN: scenes with dialogue (scripts), trigger lines, characters and portraits, translations.
+It is written for AI models working in this repo, and works as a guide for people too. Paths, ids and lookups are in
+`docs/resources.md`. Writing stories (script packs) is in its own docs: start at `docs/README.md`
+(`writing-stories.md` the tutorial, `reference.md` every field, `recipes.md` complete examples). Portrait packs:
+`docs/packs.md`. Story mods (quests, gating, Papyrus, saves): `docs/api.md`.
+
+## Before you start
+
+- **No edits in other mods' folders** (`<MO2 instance>\mods\*`). Work in this repo, then stage and install
+  (`tools\stage.ps1`, `tools\install.ps1`; the paths come from `local.config.json`, see the README). Back up your MO2
+  profile before you change it.
+- **Check UI changes with screenshots** (`tools\ui-shot.ps1`) at 2560×1440 and 1920×1080 before you call them done.
+
+## What goes where
+
+| You want to… | Edit | Format |
+|---|---|---|
+| Add a scene with dialogue and choices | a script pack: `scripts/<pack>/*.json` (built in) or your own MO2 mod's `OStimVN/scripts/<pack>/` | `writing-stories.md`, `reference.md` |
+| Tie a script to a character, a quest or game state | the script's `cast`, `trigger`, `requires` | `reference.md` |
+| Start a script from a quest or dialogue | Papyrus `OStimVN.StartScript…` | `api.md`, `examples/` |
+| Add lines for scenes without a script | `view/data/lines.js` | trigger lines, below |
+| Translate dialogue | the same files: `text` becomes `{ en, ru, … }` | `recipes.md` recipe 8; new languages below |
+| Add portraits for a character | a pack: `packs/<pack>/` (built in) or a separate MO2 mod | `packs.md` |
+| Add an emotion to the Characters page's list | `view/data/portraits.js` → `emotions` | any file name works as an emotion anyway |
+| Add a language name or the word for "and" | `view/js/i18n.js` → `NAMES`, `WORDS`, `GAME` | |
+| Add a UI preview state | `view/dev/scenarios.js` | header of that file |
+
+There is no build step for the page: plain JS files are loaded by `view/index.html` in order. They are data first
+(`data/*.js`), then `js/i18n.js`, then the rest. Scripts come from the DLL (`Data/OStimVN/scripts/`) in game, and from
+`tools/ui-serve.py` (`scripts/` and the examples' packs) in the browser.
+
+## Write a script (a scene with dialogue)
+
+Writing stories has its own docs. Start at `docs/README.md`:
+
+- `docs/writing-stories.md`: the tutorial, from an empty pack to a story that plays in game.
+- `docs/reference.md`: every field (beats, lines, choices, cast, pairing, versions, setup, requires, flags).
+- `docs/rules.md`: the rules in one page. `docs/errors.md`: every checker message and its fix.
+- `docs/recipes.md`: complete packs (two people, versions, creatures, three people, choices, flags, Papyrus,
+  translation, portraits).
+
+The built-in pack (`scripts/ostimvn/`) holds only the dev test `osvdev-basic`; new stories go in their own packs.
+Director errors (a missing beat, a move that never arrives) go to `OStimVN.log` as `director: …`.
+
+## The Studio (write and play in a browser)
+
+The Studio edits script packs and plays them over a 3D preview of the scenes, without the game. It is a dev tool, not
+part of the mod.
+
+- **Open:** start `tools\ui-serve.ps1` (needs Python 3), then open `http://127.0.0.1:8777/dev/studio/`. Pick a pack in
+  the top bar, or **New pack** (it goes to `out/studio/<id>/`). The Studio reads and writes packs in `scripts/`,
+  `examples/*/OStimVN/scripts/`, `tests/packs/` and `out/studio/`.
+- **Export as mod:** writes the saved pack (it saves first) as a Mod Organizer 2 mod folder,
+  `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` with a `README.txt` and a `meta.ini`. To install it, copy that
+  folder into MO2's mods folder (Open > Open Mods folder), press F5 and tick it; it has no plugin. A pack with a file
+  that doesn't load is not exported.
+- **Build:** the left side lists the stories and the beats of the open one. The middle is the story as a document:
+  the header card (title, **Settings**: who, pairing, when it plays, only if, scene setup, flags), then each beat with
+  its scene, its lines and how it ends (continues, choices, ends). The scene picker shows each scene's actor slots
+  ("M F", "F F", "any") and by default only the scenes that fit the story's pairing; transition scenes are not offered.
+  A story's versions are in the "Who is in this story" strip over the document, named in words ("Man + Woman",
+  "Woman + Woman"); "+ Add a version for other people or creatures" copies the main script for another pairing. Problems show inline and as counts. **Save** (Ctrl+S) writes the changed files; when a file changed
+  on disk since it was loaded, the Studio asks before it overwrites it. A file that doesn't load (bad JSON) is shown as
+  broken and is never written: fix it in a text editor and reload the pack. **Undo / Redo** (↶ ↷, Ctrl+Z and
+  Ctrl+Shift+Z) take back any edit, including deleted beats, renames and an Import, and select where it happened.
+  A scene id that starts with `OStim` but is not a base OStim scene is flagged as a likely typo, with the closest ids.
+- **Play:** **Play from the start** or **Play from here** on a beat. The real overlay page plays the story over the
+  scene's animations (stand-in scenes where there is no preview). **Pairing** sets the actors' sexes: the version that
+  fits plays, as in game, and the mannequins take those sexes (blue M, warm F). **Flags** shows the flags `sets` wrote;
+  they carry over to the next play until **Reset**, so chapters gated on `requires.flags` can be tested in a row; you
+  can also set them by hand there.
+- **Would it play?** Before playing, the Studio runs the game's checks: the cast against the actors named in the cast
+  fields (clear a name to leave that actor out), the pairing, the scenes it knows, the trigger, and `requires` against
+  the flags and the game state you set in the panel (hour, a busy actor, and a pass/fail toggle for each quest, global,
+  rank, item, distance, perk or furniture requirement). The toolbar shows "Would play" or the reason the game gives
+  (`cast`, `actors`, `sexes`, `scenes`, `flags`, `hour`, `test`, ...), the panel lists the Play list, auto start, a
+  mod's StartScript and the dev test each with their answer, and a script the game wouldn't play waits for **Play anyway**.
+- **Export text / Import text:** the story as plain text to rewrite or translate (`docs/script-text.md`). An English
+  import can change the story; an import in another language is a translation and changes only that language's words
+  (a changed structure is refused). **Check** shows what Apply would change (scripts and beats added, removed or
+  edited, texts changed); Undo takes an applied import back.
+
+## Make your own mod
+
+A story mod is a separate MO2 mod; it never edits OStim VN's files. The layout, the steps and the test in game are in
+`docs/writing-stories.md` (steps 1 and 11) and `docs/reference.md` section 1. Start from the closest pack in
+`docs/recipes.md` or `api.md` section 8.
+
+## Trigger lines (scenes without a script)
+
+When no script matches the scene, `view/data/lines.js` answers what OStim does. Each trigger kind is a list of
+**beats**, and each beat is a list of lines. One beat is picked at random each time (never the same one twice in a row).
+
+```js
+node: [
+  [{ who: "partner", text: "Like this?" }],
+  [{ who: "player", text: "Is this all right?" }, { who: "partner", text: "More than all right." }],
+],
+```
+
+| Kind | Fires when |
+|---|---|
+| `start` | the scene starts |
+| `node` | the scene changes |
+| `faster` / `slower` | the speed changes |
+| `auto` | OStim's auto mode turns on |
+| `climax` | an actor's climax count goes up |
+| `end` | the scene ends |
+
+Keep these generic: they play over any scene, so they can't say what is happening.
+
+## Translations
+
+How to write translated texts in a script: `docs/reference.md` section 12 and `docs/recipes.md` recipe 8. How the
+overlay picks the language: `docs/schema.md`, "Languages". To add a new language to the page:
+
+- Language codes: two letters, lower case (`en ru de fr es it pl pt cs tr ja zh ko uk`). A new code shows up in the
+  Settings picker by itself. Give it a native name in `i18n.js` → `NAMES`; otherwise the picker shows the code.
+- Add its words to `i18n.js` → `WORDS` (`and`, `you`, `You`, `them`; Chinese and Japanese: `sep: "、", space: ""`).
+  If Skyrim has a matching `sLanguage` value, add it to `GAME` so "Auto" picks the language.
+- Check it: the `lang-ru` and `lang-zh` scenarios, or add `lang: "<code>"` to your own scenario.
+
+## Characters and portraits
+
+A character is the game's base NPC record: `"<plugin>|<local form id, 6 hex>"`, e.g. `Skyrim.esm|0A2C8E` (Lydia).
+The main character is `player`. Look ids up while the game runs (`resources.md` → "Finding a character id").
+
+**Add portraits as an MO2 mod (preferred for anything you ship):**
+
+```
+My Portraits/                                  the MO2 mod folder
+  OStimVN/portraits/my-portraits/
+    pack.json
+    lydia/default.png  lydia/happy.png  lydia/shy.png
+```
+
+```json
+{ "name": "My Portraits", "author": "...", "facing": "left",
+  "characters": { "Skyrim.esm|0A2C8E": { "folder": "lydia", "name": "Lydia" } } }
+```
+
+- The pack id is the folder name (a-z, 0-9, `-`, `_`). One pack can cover any number of characters.
+- Images: transparent PNG or WebP cut-outs, head to hips, looking to the viewer's left (else `"facing": "right"`),
+  about 1024 × 1024–1536. Each file name is an emotion; `default` is the fallback.
+- Validate `pack.json` against `docs/pack.schema.json`.
+- **Built-in pack:** `packs/ostimvn-placeholders/` is staged to `Data/OStimVN/portraits/`. If you change the pack format,
+  update `docs/pack.schema.json`, `dll/src/Characters.cpp` and the mock in `tools/ui-serve.py` together.
+- **Players** can do all of this on the Characters page (Settings → "Characters and emotions", which opens in the
+  browser): search, upload, pick a pack per character, then Save. Their uploads go to the `user` pack in MO2's overwrite.
+
+## Testing
+
+| | How |
+|---|---|
+| Check scripts | `node tools/check-scripts.js` (Node.js) |
+| Page, no game | `tools\ui-serve.ps1` (Python 3), then `http://127.0.0.1:8777/dev/harness.html` (interactive) |
+| Screenshots | `powershell -ExecutionPolicy Bypass -File tools\ui-shot.ps1 -Scenario <a,b> -Size 1920x1080` → `out\shots\` |
+| A script in the browser | `index.html?script=<id>`; the dev test with timed reading: `index.html?test=<id>`. Add `&lang=<code>`, `&choice=<i>`, `&partner=<id>&partnerName=<name>` |
+| The Play button | `index.html?offers=<id>,<id>` (the `offers` scenario) |
+| In game | load a save with a male player (needed for the MF base scenes), console `OSVTest` (needs `[Dev] Commands = 1` in `OStimVN.ini`; a `tools/stage.ps1` install sets it). Plays `osvdev-basic` with Lydia; the result goes to `OStimVN.log` (`PASS` / `FAIL at '<step>'`) |
+| The Papyrus API in game | console `OSVCall check <id>`, `OSVCall start <id>`, `OSVCall flag <key> [value]`, `OSVCall choice <id>`, `OSVCall playing` (`api.md` section 9). `tests/packs/ostimvn-dev/` holds `osvdev-api` (Lydia, standing scenes) for this: copy it into the installed mod's `OStimVN/scripts/` for the session |
+
+`OSVTest` always runs the first entry of `kTests` in `dll/src/Test.cpp`, starting in the script's start scene. A new
+in-game test needs an entry there, and a rebuild with `dll\build.cmd`.
+
+After you change anything:
+1. Screenshot the scenarios you touched.
+2. Stage and install: `tools\stage.ps1`, then `tools\install.ps1`. The game must be closed; back up first.
+3. Log the change in `notes/changelog.md`.

@@ -1,0 +1,146 @@
+# OStim VN: player guide
+
+OStim VN shows OStim scenes like a visual novel. A text box with dialogue and portraits of the characters appear over
+the scene, and a small bar of controls sits at the top. You read at your own pace. With a story (a "script"), reading
+on also moves the scene on.
+
+## What you need
+
+- Skyrim SE or AE with SKSE and Address Library
+- OStim Standalone 7.4a or newer
+- Magelight UI 1.9.2 or newer
+- [Cinematic OStim Camera](https://www.nexusmods.com/skyrimspecialedition/mods/198336) (COC). The overlay is laid out
+  for its cinematic bars: the controls and the text sit in the bars, and the scene plays between them. Without it the
+  text box covers the actors.
+- Optional: OStim Prism. To hide Prism while the overlay shows, add `OStimVNMenu` to `TrackedMenus` (section
+  `[UIBehaviour]`) in Prism's ini. Without that edit, both show.
+- Optional, for the settings menu in the game: SkyUI and MCM Helper, with `OStimVN.esp` enabled (see "Settings").
+
+If OStim or Magelight UI is missing or too old, a message in the top-left corner says so when you load a game.
+
+Install OStim VN with MO2 like any mod and enable it. Portrait packs and story mods from other authors go in the same
+way.
+
+## Your first scene
+
+The overlay appears in the scenes **story mods start through OStim VN** (a follower's dialogue that starts a story,
+for example), when **you** are in the scene. Scenes you start yourself with OStim's key, and scenes other mods start
+on their own, stay as they are: no overlay, no story. It never shows for scenes between NPCs.
+
+Want the panel in every scene? In the MCM (Mod Configuration > OStim VN > Overlay) set **Show the overlay** to
+**Every OStim scene**, or set `Show = all` in `SKSE\Plugins\OStimVN.ini` (see "Settings file"). Then every scene
+you are in gets the overlay and its Play buttons, and stories made for a scene's start can begin by themselves.
+
+- **The mouse is free** while the scene runs, and the scene keeps playing. Press **Left Alt** (the cursor key, the same
+  key OStim Prism uses), **Esc** or the **eye** button to turn the camera with the mouse instead; **Left Alt** again
+  brings the cursor back. The next scene gives the mouse back to the overlay too.
+- If the scene has a **story**, its first line appears, and the top bar says **Story: <title>**. Otherwise short
+  generic lines react to what happens.
+- A story mod may come with versions of a story for different pairings (for example a man and a woman, or two
+  women); the one that fits the scene's characters plays by itself. If none fits, the story doesn't start.
+- If stories from your mods fit this scene, they show as **Play** buttons over the text box ("Stories for this scene").
+  Pick one to play it in the running scene.
+- For your first few scenes, the buttons at the top have names under them (Settings → Button labels).
+
+## Controls
+
+**Top bar, from left to right:**
+
+| | |
+|---|---|
+| Names with thin bars | each character, with their excitement |
+| `− ▮▮▮ +` | the scene's speed (hidden when the scene has only one speed) |
+| Eye: **Look** | the mouse turns the camera (Esc and Left Alt do too; Left Alt again brings the cursor back) |
+| Arrows: **OStim** | switch to OStim's own menus (Prism) to pick moves yourself; the **OStim VN** button switches back |
+| Gear: **Settings** | see below |
+| ×: **End** | click once and it asks "End scene?"; click again within 3 seconds to end the scene |
+
+**Text box:**
+
+| | |
+|---|---|
+| Click the text, or **›** | the next line. In a story, past the last line the scene moves on |
+| **‹** | the previous line. In a story, before the first line it goes back a step, and so does the scene |
+| **…** in place of › | the scene is moving; wait a moment |
+| **…** at the end of the text | the line goes on: click for the rest |
+| Buttons above the box | a choice ("What do you do?"): pick one to continue the story; or, with no story playing, stories you can play |
+
+**A story or not?** With a story, Next walks through it and moves the scene to match. Without one, Next past the last
+line moves the scene one step (faster, then to another scene).
+
+OStim's own auto mode still works with OStim's key. While it runs, the story waits. The panel has no auto-mode
+button, and no setting that turns pages by itself: lines move on when you click. (Timed reading exists only in the
+developers' tests.)
+
+## Settings
+
+There are two places, and they show the same values: change one and the other follows.
+- **In a scene:** the gear on the panel (below).
+- **The MCM:** pause menu > Mod Configuration > **OStim VN** (needs SkyUI, MCM Helper and `OStimVN.esp`). Three pages:
+  - **Overlay:** **Show the overlay** (Never / Only story scenes / Every OStim scene), **Mouse cursor when a scene
+    starts**, **Cursor key** (default Left Alt; keyboard, mouse or gamepad buttons; clear it for none), and the same
+    looks as the gear: portraits, portrait size, text size, text background, button labels, dialogue language.
+  - **Stories:** how many stories are installed, which one plays now, and **Reload stories** (reads the story packs
+    again, for example after you changed a story mod with the game running).
+  - **Developer:** how much goes to the log, the web port of the Characters page (needs a restart) and its address.
+
+**The cursor key** (default **Left Alt**, like OStim Prism's): while the overlay shows, one press gives the mouse to the
+camera, the next brings the cursor back. Then it does nothing else in the game. After you switch to OStim's own
+interface (the **OStim** button), the key is left to Prism.
+
+### The gear
+
+- **Portraits:** show or hide them. **Portrait size:** how big they stand.
+- **Text background:** a dark box behind the text. Turn it off for text over the scene.
+- **Button labels:** names under the buttons at the top. On for your first few scenes, then off unless you turn it on.
+- **Text size:** Small, Medium, Large.
+- **Language** (only shown when the stories come in more than one): **Auto** follows your game's language. Only the
+  dialogue is translated; the controls stay English.
+- **Characters and emotions ↗:** opens the Characters page **in your web browser**. Alt-tab to it if the game runs full
+  screen.
+
+## Portraits: the Characters page
+
+The page lists every character in your game, modded ones too, with search and "Near you". Pick one to:
+- show or hide their portrait, and set which way their art looks and its size;
+- pick which **pack** to use when several mods have art for them;
+- add your own image for each emotion (default, happy, shy…): drag a file onto the card, or press Upload. Use a cut-out
+  (transparent PNG or WebP) of the figure looking to the left.
+
+**Show in game** makes the running game use your changes now.
+
+Your own uploads are saved in MO2's **overwrite** folder, in the "My portraits" pack. If you clean overwrite they are
+gone. To keep them, right-click overwrite in MO2 and choose **Create Mod**.
+
+You can also open the page yourself while the game runs: http://127.0.0.1:8790/characters.html. It only works on your
+own computer.
+
+## When something doesn't work
+
+The log is `Documents\My Games\Skyrim Special Edition\SKSE\OStimVN.log`.
+
+| Problem | Check |
+|---|---|
+| No overlay in a scene I started myself | Intended: by default only scenes started through OStim VN (story mods) get it. In the MCM set **Show the overlay** to **Every OStim scene** (or `Show = all` in the ini) |
+| A story mod's story never plays | It may have no version for your character's and partner's sexes (the log says `sexes`). Its requirements (a follower, a quest stage, a bed nearby…) may not be met; its README says what it needs. Stories that fit show as Play buttons |
+| Stories go back when you load an older save | That is intended: story progress is kept in your save |
+| No overlay at all | Was the scene started by a story mod (or is `Show = all` set)? Is the player in the scene? Are Magelight UI and OStim new enough? Is `OStimVN.dll` loaded (the log exists)? |
+| OStim refuses to start a scene | OStim's "intended sex only" setting and the scene's actors; this is OStim's own rule |
+| The Characters page says it can't reach the game | Start Skyrim (OStim VN must be enabled), then reload the page. Check `WebPort` in `SKSE\Plugins\OStimVN.ini` (0 turns the page off) |
+| A portrait doesn't change | Press **Show in game** on the Characters page |
+| No OStim VN page in the MCM | SkyUI and MCM Helper installed, `OStimVN.esp` enabled; on an old save the menu needs a few seconds after loading |
+| Left Alt does something in Prism too | Tell us (the log says `input: cursor key hook in` when OStim VN takes the key); meanwhile pick another cursor key in the MCM |
+| Another mod's window pops up when a scene starts (for example OStimNet's "Configure scene") | That window belongs to the other mod; close it as usual |
+
+## Settings file
+
+`SKSE\Plugins\OStimVN.ini` (edit it in MO2). With the MCM installed, the MCM's values win over `Enabled`, `Show`,
+`Cursor`, `CursorKey`, `LogLevel` and `WebPort`: change those in the MCM instead.
+- `Enabled`: 0 turns the overlay off;
+- `Show`: `api` (the default) shows the overlay only in scenes started through OStim VN (story mods); `all` shows it in
+  every scene you are in, with Play buttons and stories that start by themselves;
+- `Cursor`: the mouse is free while the overlay shows;
+- `CursorKey`: the key that gives the mouse to the camera or the cursor back to the overlay (default 56 = Left Alt;
+  keyboard 1-255, mouse 256-265, gamepad 266-281; 0 = none);
+- `WebPort`: the Characters page's port (0 = off);
+- `LogLevel`: how much goes to `OStimVN.log`.

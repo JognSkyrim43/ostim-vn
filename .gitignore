@@ -1,0 +1,19 @@
+/out/
+/stage/
+*.log
+*.user
+.vs/
+/.claude/worktrees/
+/.claude/settings.local.json
+/tools/osv-anim/target/
+
+# personal strings for tools/privacy-check.js
+.privacy.local
+
+# machine-local paths (copy local.config.example.json)
+/local.config.json
+# release output (tools/release.ps1)
+/release/
+*.7z
+__pycache__/
+*.pyc

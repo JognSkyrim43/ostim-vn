@@ -1,0 +1,371 @@
+{
+  "dogpet-meet": {
+    "title": "A good dog",
+    "pairing": [ { "sex": "F" }, { "type": "canine", "sex": "M" } ],
+    "cast": { "dog": {} },
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "requires": { "flags": { "dogpet.met": 0 } },
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFM",
+        "say": [
+          { "who": "narrator", "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting." },
+          { "who": "player", "text": "Well, hello there. Where did you come from?", "emotion": "surprised" },
+          { "who": "narrator", "text": "{dog} sits, sweeps the dust with his tail and waits, as if you should know what comes next." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Scratch behind the ears", "next": "ears" },
+          { "text": "Offer a treat", "next": "treat", "sets": { "dogpet.treat": 1 } },
+          { "text": "Try a belly rub", "next": "belly" }
+        ]
+      },
+      "ears": {
+        "say": [
+          { "who": "narrator", "text": "His ears fold back, his eyes half close, and a back leg starts to thump all by itself." },
+          { "who": "player", "text": "Oh, right there? I've found the spot, haven't I?", "emotion": "happy" }
+        ],
+        "next": "gooddog"
+      },
+      "treat": {
+        "say": [
+          { "who": "narrator", "text": "The scrap of dried meat is gone before your fingers are clear. He checks your palm twice, just in case." },
+          { "who": "player", "text": "That was a treat, not a promise. Don't look at me like that.", "emotion": "happy" },
+          { "who": "narrator", "text": "He looks at you exactly like that." }
+        ],
+        "next": "gooddog"
+      },
+      "belly": {
+        "say": [
+          { "who": "narrator", "text": "He flops over at once, paws in the air, belly up. Total trust, zero dignity." },
+          { "who": "player", "text": "I have faced dragons with less commitment than this.", "emotion": "shy" },
+          { "who": "narrator", "text": "A long, happy groan. The tail keeps sweeping the road." }
+        ],
+        "next": "gooddog"
+      },
+      "gooddog": {
+        "say": [
+          { "who": "player", "text": "Who's a good dog? Is it you? I think it's you.", "emotion": "happy" },
+          { "who": "narrator", "text": "{dog} agrees completely and leans his whole weight against your legs." }
+        ],
+        "prompt": "What now?",
+        "choices": [
+          { "text": "One more pat", "next": "more", "sets": { "dogpet.pats": "+1" } },
+          { "text": "Say goodbye", "next": "bye" }
+        ]
+      },
+      "more": {
+        "say": [
+          { "who": "narrator", "text": "One more pat turns into five. Nobody is counting. Well, the dog is, and the answer is \"not enough\"." },
+          { "who": "player", "text": "All right, all right. You win.", "emotion": "happy" }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "I have to go, friend. Stay out of trouble.", "emotion": "default" },
+          { "who": "narrator", "text": "{dog} trots off, stops, looks back once and wags. You feel a little lighter." }
+        ],
+        "end": true
+      }
+    },
+    "sets": { "dogpet.met": 1 }
+  },
+  "dogpet-meet-m": {
+    "versionOf": "dogpet-meet",
+    "pairing": [ { "sex": "M" }, { "type": "canine", "sex": "F" } ],
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFwM",
+        "say": [
+          { "who": "narrator", "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting." },
+          { "who": "player", "text": "Well, hello there. Where did you come from?", "emotion": "surprised" },
+          { "who": "narrator", "text": "{dog} sits, sweeps the dust with her tail and waits, as if you should know what comes next." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Scratch behind the ears", "next": "ears" },
+          { "text": "Offer a treat", "next": "treat", "sets": { "dogpet.treat": 1 } },
+          { "text": "Try a belly rub", "next": "belly" }
+        ]
+      },
+      "ears": {
+        "say": [
+          { "who": "narrator", "text": "Her ears fold back, her eyes half close, and a back leg starts to thump all by itself." },
+          { "who": "player", "text": "Oh, right there? I've found the spot, haven't I?", "emotion": "happy" }
+        ],
+        "next": "gooddog"
+      },
+      "treat": {
+        "say": [
+          { "who": "narrator", "text": "The scrap of dried meat is gone before your fingers are clear. She checks your palm twice, just in case." },
+          { "who": "player", "text": "That was a treat, not a promise. Don't look at me like that.", "emotion": "happy" },
+          { "who": "narrator", "text": "She looks at you exactly like that." }
+        ],
+        "next": "gooddog"
+      },
+      "belly": {
+        "say": [
+          { "who": "narrator", "text": "She flops over at once, paws in the air, belly up. Total trust, zero dignity." },
+          { "who": "player", "text": "I have faced dragons with less commitment than this.", "emotion": "shy" },
+          { "who": "narrator", "text": "A long, happy groan. The tail keeps sweeping the road." }
+        ],
+        "next": "gooddog"
+      },
+      "gooddog": {
+        "say": [
+          { "who": "player", "text": "Who's a good dog? Is it you? I think it's you.", "emotion": "happy" },
+          { "who": "narrator", "text": "{dog} agrees completely and leans her whole weight against your legs." }
+        ],
+        "prompt": "What now?",
+        "choices": [
+          { "text": "One more pat", "next": "more", "sets": { "dogpet.pats": "+1" } },
+          { "text": "Say goodbye", "next": "bye" }
+        ]
+      },
+      "more": {
+        "say": [
+          { "who": "narrator", "text": "One more pat turns into five. Nobody is counting. Well, the dog is, and the answer is \"not enough\"." },
+          { "who": "player", "text": "All right, all right. You win.", "emotion": "happy" }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "I have to go, friend. Stay out of trouble.", "emotion": "default" },
+          { "who": "narrator", "text": "{dog} trots off, stops, looks back once and wags. You feel a little lighter." }
+        ],
+        "end": true
+      }
+    }
+  },
+  "dogpet-again": {
+    "title": "An old friend",
+    "pairing": [ { "sex": "F" }, { "type": "canine", "sex": "M" } ],
+    "cast": { "dog": {} },
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "requires": { "flags": { "dogpet.met": ">=1" } },
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFM",
+        "say": [
+          { "who": "narrator", "text": "{dog} spots you from across the road and comes at a full gallop, ears flying." },
+          { "who": "player", "text": "You remember me!", "emotion": "happy" },
+          { "who": "narrator", "text": "The tail says yes. The nose goes straight to your pockets, also saying yes." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Check your pockets", "next": "pockets", "sets": { "dogpet.treat": "+1" } },
+          { "text": "Just a good scratch today", "next": "scratch" }
+        ]
+      },
+      "pockets": {
+        "say": [
+          { "who": "player", "text": "Fine. I may have saved you something. By accident.", "emotion": "shy" },
+          { "who": "narrator", "text": "It disappears. He sits very straight, the picture of a dog who has never begged in his life." }
+        ],
+        "next": "bye"
+      },
+      "scratch": {
+        "say": [
+          { "who": "player", "text": "No treats this time. Just me. Is that all right?" },
+          { "who": "narrator", "text": "He pushes his head under your hand. It is more than all right." }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "Same time next time?", "emotion": "happy" },
+          { "who": "narrator", "text": "{dog} sneezes, which you decide to take as a yes." }
+        ],
+        "end": true
+      }
+    },
+    "sets": { "dogpet.met": "+1" }
+  },
+  "dogpet-again-m": {
+    "versionOf": "dogpet-again",
+    "pairing": [ { "sex": "M" }, { "type": "canine", "sex": "F" } ],
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFwM",
+        "say": [
+          { "who": "narrator", "text": "{dog} spots you from across the road and comes at a full gallop, ears flying." },
+          { "who": "player", "text": "You remember me!", "emotion": "happy" },
+          { "who": "narrator", "text": "The tail says yes. The nose goes straight to your pockets, also saying yes." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Check your pockets", "next": "pockets", "sets": { "dogpet.treat": "+1" } },
+          { "text": "Just a good scratch today", "next": "scratch" }
+        ]
+      },
+      "pockets": {
+        "say": [
+          { "who": "player", "text": "Fine. I may have saved you something. By accident.", "emotion": "shy" },
+          { "who": "narrator", "text": "It disappears. She sits very straight, the picture of a dog who has never begged in her life." }
+        ],
+        "next": "bye"
+      },
+      "scratch": {
+        "say": [
+          { "who": "player", "text": "No treats this time. Just me. Is that all right?" },
+          { "who": "narrator", "text": "She pushes her head under your hand. It is more than all right." }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "Same time next time?", "emotion": "happy" },
+          { "who": "narrator", "text": "{dog} sneezes, which you decide to take as a yes." }
+        ],
+        "end": true
+      }
+    }
+  },
+  "dogpet-meeko": {
+    "title": "Meeko",
+    "priority": 10,
+    "pairing": [ { "sex": "F" }, { "type": "canine", "sex": "M" } ],
+    "cast": { "meeko": { "id": "Skyrim.esm|0D95E9" } },
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFM",
+        "say": [
+          { "who": "narrator", "text": "{meeko} bounds up as if he has been waiting all day, which he probably has." },
+          { "who": "meeko", "text": "Woof!" },
+          { "who": "player", "text": "Meeko! Hello, handsome. Did you miss me?", "emotion": "happy" },
+          { "who": "narrator", "text": "He sits on your foot. That is a yes." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Scratch his ears", "next": "ears" },
+          { "text": "Ask about the old shack", "next": "shack" },
+          { "text": "Call him the best dog in Skyrim", "next": "best" }
+        ]
+      },
+      "ears": {
+        "say": [
+          { "who": "narrator", "text": "His ears go soft under your fingers and one back leg starts drumming on the ground." },
+          { "who": "meeko", "text": "Hrrmf." },
+          { "who": "player", "text": "High praise, coming from you.", "emotion": "happy" }
+        ],
+        "next": "bye"
+      },
+      "shack": {
+        "say": [
+          { "who": "player", "text": "Do you still think about the old shack? About him?", "emotion": "sad" },
+          { "who": "narrator", "text": "{meeko} goes still for a moment. Then he presses his head against your knee and stays there." },
+          { "who": "player", "text": "Yeah. Me too. You're not alone any more.", "emotion": "sad" }
+        ],
+        "next": "bye"
+      },
+      "best": {
+        "say": [
+          { "who": "player", "text": "You are the best dog in all of Skyrim. I've checked. Every hold.", "emotion": "happy" },
+          { "who": "meeko", "text": "Woof." },
+          { "who": "narrator", "text": "He accepts the title with great dignity, then rolls in the grass." }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "Come on, Meeko. Let's see what's over the next hill.", "emotion": "default" },
+          { "who": "narrator", "text": "{meeko} is already ahead of you, tail up, leading the way." }
+        ],
+        "end": true
+      }
+    },
+    "sets": { "dogpet.meeko": "+1" }
+  },
+  "dogpet-alone": {
+    "title": "A dog on the road",
+    "pairing": "M",
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OStim1PStandingM",
+        "say": [
+          { "who": "narrator", "text": "A dog wanders up, sniffs your boots with great care, and decides you pass." },
+          { "who": "player", "text": "Hello, you. Are you on patrol?", "emotion": "surprised" },
+          { "who": "narrator", "text": "The dog sits beside you and leans on your leg, which seems to be the whole plan." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Scratch behind the ears", "next": "ears" },
+          { "text": "Share your lunch", "next": "lunch", "sets": { "dogpet.treat": 1 } }
+        ]
+      },
+      "ears": {
+        "say": [
+          { "who": "narrator", "text": "The dog's eyes close. A slow, happy sigh." },
+          { "who": "player", "text": "There we go. Everybody needs a good scratch now and then.", "emotion": "happy" }
+        ],
+        "next": "bye"
+      },
+      "lunch": {
+        "say": [
+          { "who": "player", "text": "Half for me, half for you. That's fair.", "emotion": "happy" },
+          { "who": "narrator", "text": "The dog's half is gone at once. The dog's eyes move, hopefully, to your half." }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "Go on, then. Good dog.", "emotion": "default" },
+          { "who": "narrator", "text": "The dog trots off down the road, tail high, and doesn't look back. Dogs are like that." }
+        ],
+        "end": true
+      }
+    },
+    "sets": { "dogpet.met": 1 }
+  },
+  "dogpet-alone-f": {
+    "versionOf": "dogpet-alone",
+    "pairing": "F",
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OStim1PStandingF",
+        "say": [
+          { "who": "narrator", "text": "A dog wanders up, sniffs your boots with great care, and decides you pass." },
+          { "who": "player", "text": "Hello, you. Are you on patrol?", "emotion": "surprised" },
+          { "who": "narrator", "text": "The dog sits beside you and leans on your leg, which seems to be the whole plan." }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          { "text": "Scratch behind the ears", "next": "ears" },
+          { "text": "Share your lunch", "next": "lunch", "sets": { "dogpet.treat": 1 } }
+        ]
+      },
+      "ears": {
+        "say": [
+          { "who": "narrator", "text": "The dog's eyes close. A slow, happy sigh." },
+          { "who": "player", "text": "There we go. Everybody needs a good scratch now and then.", "emotion": "happy" }
+        ],
+        "next": "bye"
+      },
+      "lunch": {
+        "say": [
+          { "who": "player", "text": "Half for me, half for you. That's fair.", "emotion": "happy" },
+          { "who": "narrator", "text": "The dog's half is gone at once. The dog's eyes move, hopefully, to your half." }
+        ],
+        "next": "bye"
+      },
+      "bye": {
+        "say": [
+          { "who": "player", "text": "Go on, then. Good dog.", "emotion": "default" },
+          { "who": "narrator", "text": "The dog trots off down the road, tail high, and doesn't look back. Dogs are like that." }
+        ],
+        "end": true
+      }
+    }
+  }
+}

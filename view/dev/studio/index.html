@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OStim VN Studio</title>
+<link rel="stylesheet" href="css/studio.css">
+<!-- build and play modes add their own stylesheets and scripts below (docs/studio-plan.md) -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<div id="top">
+  <span class="title">OStim VN Studio</span>
+  <label class="packlbl" title="A pack is a folder of stories that ships as one mod">Pack <select id="packSel" aria-label="Pack"></select></label>
+  <details class="tmenu" id="packMenu">
+    <summary title="Make, import or export a pack">Pack menu <span class="caret" aria-hidden="true">▾</span></summary>
+    <div class="tmenu-list" role="menu">
+      <button id="newPack" role="menuitem" title="An empty pack in out/studio/">New pack…</button>
+      <button id="importText" role="menuitem" title="Paste script text back in">Import text…</button>
+      <button id="exportText" role="menuitem" title="The stories as plain text, for an AI chat or an editor">Export text…</button>
+      <button id="exportMod" role="menuitem" title="The saved pack as a Mod Organizer 2 mod folder in out/studio-mods/">Export as mod…</button>
+    </div>
+  </details>
+  <div class="tabs" role="tablist" aria-label="Mode"><button data-mode="build" title="Write and edit the stories">Write</button><button data-mode="play" title="Play a story over the scene preview, as in game">Play</button></div>
+  <label title="The language you edit and play. Pick a new one to start translating.">Language <select id="lang"></select></label>
+  <span id="status" role="status"></span>
+  <span class="undo" data-only="build"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button></span>
+  <button id="save" class="save" title="Save the pack (Ctrl+S)">Saved</button>
+</div>
+<div id="build"></div>
+<div id="play" hidden></div>
+<script src="js/store.js"></script>
+<link rel="stylesheet" href="css/build.css">
+<script src="js/check-core.js"></script>
+<script src="js/script-text.js"></script>
+<script src="js/build/util.js"></script>
+<script src="js/build/graph.js"></script>
+<script src="js/build/settings.js"></script>
+<script src="js/build/scenepick.js"></script>
+<script src="js/build/doc.js"></script>
+<script src="js/build/versions.js"></script>
+<script src="js/build/textio.js"></script>
+<script src="js/build/history.js"></script>
+<script src="js/build/build.js"></script>
+<link rel="stylesheet" href="css/play.css">
+<script src="js/play/host.js"></script>
+<script src="js/play/wouldplay.js"></script>
+<script src="js/play/play.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

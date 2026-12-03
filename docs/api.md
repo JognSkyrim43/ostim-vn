@@ -1,0 +1,428 @@
+# OStim VN for story mods: the API
+
+What a separate mod uses to build on OStim VN: quest NPCs, dialogue expansions, stories in chapters. The script format
+itself is in `docs/reference.md` (every field); the tutorial is `docs/writing-stories.md`, complete packs are in
+`docs/recipes.md`, and the doc map is `docs/README.md`. The example mods in `examples/` are listed in section 8.
+
+## 1. Script packs
+
+Scripts ship the way portrait packs do, so mods never overwrite each other:
+
+```
+My Lydia Story/                                 the MO2 mod
+  OStimVN/scripts/my-lydia-story/
+    pack.json                                   { "name": "My Lydia Story", "author": "...", "version": "1.0.0", "api": 1 }
+    ch1-the-road.json                           { "<script id>": script, ... }: one or more scripts per file
+    ch2-after-the-barrow.json
+  Scripts/                                      your Papyrus (.pex), if any
+  MyLydiaStory.esp                              your plugin, if any
+```
+
+- The DLL loads every pack in `Data/OStimVN/scripts/` when the game starts (`OStimVN.log`: `scripts: N scripts from …`)
+  and gives them to the page. Packs load in folder-name order; a script id used twice: the later pack wins, and the
+  log says so. Prefix your ids with your mod (`mylydia-ch1`).
+- `docs/script.schema.json` describes a pack file; `node tools/check-scripts.js <folder>` checks one.
+- **API version.** `pack.json` `"api"` is the lowest OStim VN API version the pack needs (a whole number; missing = 1).
+  A pack that needs a newer API than the installed OStim VN is left out, and the log says
+  `scripts: pack x needs API 2, this OStim VN has API 1: the pack is left out`. The API version grows only when the script format, the
+  Papyrus API or the ModEvents gain something packs depend on; within one API version there are only additions.
+  OStim VN 0.9.0 has API 1. Papyrus `OStimVN.GetApiVersion()` and the web server's `/api/info` (`"api"`) return it.
+  On your mod page, write "Requires OStim VN 0.9.0+ (API 1)".
+
+## 2. Cast: lines tied to characters
+
+```json
+"cast": {
+  "lydia": { "id": "Skyrim.esm|0A2C8E" },
+  "aela":  { "id": "Skyrim.esm|01A696", "optional": true },
+  "guest": { }
+}
+```
+
+- A role with an `id` is that character (the id the Characters page shows). A role without one is any other actor.
+- `who: "lydia"` and `{lydia}` in text resolve by role, wherever OStim put her. `player`, `partner`, `partner2`… and
+  `narrator` keep working.
+- A script whose cast doesn't fit the scene's actors doesn't play (`CheckScript` says `"cast"`).
+- The fields, the binding order and the id format: `docs/reference.md` section 8.
+
+## 3. When a script plays
+
+**OStim VN acts only on scenes started through its API**: `StartScript` / `StartScriptWith` / `StartScriptNearby`,
+`Start` (your own `OThreadBuilder` thread handed over), and the dev console commands `OSVTest` / `OSVCall`. A scene the
+player or another mod starts on its own gets nothing: no overlay, no story (`OStimVN.log`:
+`scene start (thread 0): not started through OStim VN, ignored (Show=api)`). Players who want the panel in every scene
+set `Show = all` in `OStimVN.ini`; then every player scene gets the overlay, and `"scene"` scripts may start by
+themselves in any of them. Only the player's own scene ever gets the overlay (OStim sends no events for NPC-only scenes).
+
+| `trigger` | Plays when |
+|---|---|
+| `"manual"` (the default) | the scene is OStim VN's and has no story yet: the overlay offers a **Play** button for each such story that can play, highest `priority` first. A mod can also start it (section 4) |
+| `"quest"` | only when a mod starts it (section 4) |
+| `"scene"` | a scene OStim VN owns with no story yet (`OStimVN.Start(builder, "")`), or any player scene with `Show = all`, **starts** in the start beat's `scene`, the cast fits, a version fits the actors and `requires` pass. When several fit, the highest `priority` wins |
+| `"test"` | dev tests only (`scripts/ostimvn/osvdev-basic`, `tests/packs/`; their ids start with `osvdev-`): `OSVTest` / `OSVCall` start them; never offered, never auto-started, `CheckScript` from a mod returns `"test"` |
+
+`trigger` can be a list (`["quest", "manual"]`). A script whose beats name no `scene` only adds dialogue and leaves the
+OStim scene alone.
+
+### Pairing versions
+
+A story can come in versions for different pairings (the fields: `docs/reference.md` sections 6 and 7; complete
+examples: `docs/recipes.md` recipes 2–4). Each version is a whole script with its own
+beats; the main script is the story's id, and the versions name it with `versionOf`:
+
+```json
+{
+  "evening-walk":    { "title": "An evening walk", "pairing": "MF", "start": "...", "beats": { } },
+  "evening-walk-ff": { "versionOf": "evening-walk", "pairing": "FF", "start": "...", "beats": { } }
+}
+```
+
+- `pairing`: who the story is for, one letter per actor, `M`, `F` or `*` (any): `"MF"`, `"FF"`, `"F*"`,
+  `"MFF"`. The order doesn't matter (below, "Order and dom / sub"). Without it the script takes any sexes, and as many actors as its start scene has (`"actors"` otherwise). Sexes are counted the way OStim fills slots (below).
+  The letters are people's slots (OStim's actor type `npc`). For creatures, `pairing` is a list of slots instead
+  (`docs/reference.md` section 7): `[ { "sex": "F" }, { "type": "troll" } ]`. Each slot has `type` (OStim's actor
+  type, lower case, default `"npc"`) and `sex` (`"M"`, `"F"` or `"*"`; default `"*"` for a creature slot, required for
+  an `npc` slot). `"MF"` is short for `[ { "sex": "M" }, { "sex": "F" } ]`. 1 to 8 slots; anything else is `"invalid"`.
+- **A creature slot's sex counts too.** The DLL checks the sex of a creature slot the same way as a person's: the
+  scene file's `intendedSex` for that slot must fit the actor. Example: a man and a male dog fit no two-actor canine
+  idle (OCreatures Reforged's idles want a female in one of the slots), so `CheckScript` says `"sexes"`. Write a
+  version per case (`docs/recipes.md` recipe 10), or a solo stand-in.
+- **Solo stories (the player alone).** A one-letter pairing (`"M"`, `"F"`, `"*"`) is a story for one actor, the
+  player, in one-actor scenes (base OStim's `OStim1P...` ones, an animation pack's solo scenes, on furniture or not).
+  It has no cast roles (a role is a second actor: the checker says "the cast needs 2 actors"), and its lines are the
+  player's and the narrator's: a `partner` line is an error (it would show with no name) and `{partner}` /
+  `{partners}` a warning (they read "them"). Start it with `StartScript("id", None)` (no actors: the player is
+  added) or `StartScriptNearby("id")`; `OSVCall start <id>` leaves out an actor selected in the console. A story
+  without a `pairing` whose start scene has one actor is solo too: the DLL compares the actor count with the start
+  scene's (`"actors"` otherwise), so it is never offered or started with a partner. A story can mix sizes: a pair
+  main script with a `"F"` version (give it `"cast": {}` if the main one has roles) plays the version when the player
+  is alone. **Not supported:** a one-actor scene of an NPC with the player watching. OStim VN only follows the player's
+  own thread, and `StartScript` refuses `includePlayer = false` (OStim sends no events for scenes without the player).
+- **Actor types, as OStim gives them.** OStim gives each actor a type from its "actor properties" files
+  (`Data/SKSE/Plugins/OStim/actor properties/*.json`: a perk whose conditions OStim runs on the actor, and a `type`).
+  Of the files whose perk conditions are true for the actor, the one whose perk has the highest level wins. Base
+  OStim's file gives people `npc`; creature packs (OCreatures Reforged) add theirs. An actor no file matches has no type
+  and fits no slot. The DLL reads the same files the same way (if no file gives `npc`, people with the `ActorTypeNPC`
+  keyword count as `npc`). A slot fits an actor when the types are equal and the sex fits (below). `GET /api/actor-types`
+  (the local web server) lists the installed types, `"npc"` included, and `GET /api/scenes` gives each scene slot's
+  `type` (`actors: [{ intendedSex, type, dominant }]`, `"npc"` when the scene file names none).
+- **Order and dom / sub.** A pairing says who is in the story, in any order: `"FM"` and `"MF"` are the same people,
+  and `[ { "sex": "F" }, { "type": "werewolf" } ]` fits werewolf-first scenes (most creature scenes put the creature in
+  slot 1). OStim fills a scene's slots in order and keeps each actor in their slot for the whole thread, so at load
+  the DLL seats the pairing in the slot order of the story's first scene (the start beat's, else the first beat with
+  an installed scene) and checks every other beat's scene against that order; a scene with the same people in other
+  slots turns the version off (logged; the Studio's checker says which beat). `setup.dominant` (cast roles; the
+  others are submissive) puts those actors in the first scene's dominant slots: the slots its scene file tags
+  `dominant`, else slot 1 (OStim sorts dominant actors first). That works for the player as dom or sub and for 3+
+  actors; the start order is ranked: dom / sub on the first scene's dominant slots first, then `positions`, then the
+  order the actors were given in, among the orders that fit the pairing and the first scene's slots (types, sexes) and
+  that OStim itself accepts for that scene (its start check, actor requirements included; else reason
+  `requirements`).
+- A version inherits the main script's `title`, `trigger`, `priority`, `cast`, `requires`, `setup` and `sets` unless it
+  sets them. It must be in the same pack, and name a main script (not another version); otherwise it is off
+  (`"invalid"`, logged).
+- **Choosing.** Everything that takes a script id (`StartScript`, `CheckScript`, the Play button, `OSVCall`) takes the
+  story id: the main script and its versions, main first, then in file order. Each version is tried in full (the
+  actors as given, then in every other order, ranked as above) before the next one, so the file order decides, not the
+  order the actors are passed in. The cast is bound once, on the order the actors are given in (roles with an `id`
+  first, then unnamed roles in that order), and that binding stays for the whole thread. A running scene keeps
+  OStim's slots. A version's own id plays only that version. `Start(builderId, id)` with a story id plays the version
+  that fits the thread's actors. When the picked version's required furniture is missing, the next version is tried
+  (`PickVersionExcept`), each with its own `radius`.
+- **Sexes, as OStim counts them.** A male actor fits `M`; a female fits `F`. A female that OStim lets take male slots
+  (OStim's "futa uses male role" setting, with SoS or TNG, and that actor counted as such) fits both `M` and `F`. The
+  DLL first looks for a version that fits the game sexes, and only then counts such an actor as either. In a running
+  scene it asks OStim (its thread actor data); for a new scene it mirrors OStim's rule from its settings and the
+  SoS / TNG factions (OStim's per-actor `actor properties` sex overrides are not mirrored there).
+- **Checked at load.** Every beat's `scene` and each `fallback` must have as many actors as the `pairing`, the same
+  type in each slot (the scene file's `type`, lower case, `npc` when it names none), and, where the scene file's slot is
+  male or female, the same sex (OStim's reading of `intendedSex`: `male` / `female` in any case; anything else takes any
+  sex). A pairing `type` that no installed actor-properties file gives is logged (no actor can fit it). The DLL reads the scene files on a background thread after the game's data loads and
+  checks once a game has loaded and they are read, logs each mismatch (`script X (pack P): beat B: scene S has 2 actors
+  (MF), the pairing is FF: the version is off`) and turns that version off (`"scenes"`). Until the check has run, a
+  version with a `pairing` is `"pending"` (normally only for a moment after the first load).
+- **Events and flags.** `OSV_Beat` / `OSV_Choice` / `OSV_Back` / `OSV_ScriptEnd` carry the id of the version that
+  plays; `GetScriptStory(id)` gives its story, `GetScriptVersion(storyId)` the version playing now. The last choice
+  (`GetLastChoice`) is per story: versions share it. Flags are global: every script and mod reads the same flag by its
+  name (`docs/reference.md` section 13).
+
+## 4. Papyrus: script `OStimVN`
+
+Shipped with OStim VN (`Scripts/OStimVN.pex`, source in `Scripts/Source/OStimVN.psc`). Compile against it and
+OStim's own sources.
+
+**Compiling your scripts (houseCARL `compile_script`)**
+
+| Your script | `auto_imports` | `import_dirs` |
+|---|---|---|
+| Uses SKSE functions (`RegisterForModEvent`, `SendModEvent`, ...) or other mods' scripts | `true` (finds SKSE's and the load order's sources) | `dll/papyrus;dll/papyrus/stubs` |
+| Same, without `auto_imports` | `false` | `dll/papyrus;dll/papyrus/stubs;<SKSE's Scripts/Source folder>` |
+| `OStimVN.psc` itself (this repo only) | `false` | `dll/papyrus/stubs` |
+
+- `auto_imports=false` with only `dll/papyrus/stubs` is for `OStimVN.psc` alone. A story mod's script with it fails
+  on `RegisterForModEvent` ("is not a function").
+- A `.pex` you ship or commit: run `node tools/pex-scrub.js <file.pex>` (in place) on it first. The compiler
+  writes your user name and computer name into the file; the scrub replaces them.
+
+**Starting a scene**
+
+```papyrus
+; Build the thread from the script's `setup` and start it, with the player. scriptId is a story (the version that
+; fits the actors plays, and they are ordered for it) or one version. Returns the thread id, or -1 (OStimVN.log says why).
+; includePlayer = false is refused (-1): scenes without the player get no events from OStim, so no story could play.
+int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = true) global
+int Function StartScriptWith(string scriptId, Actor a1, Actor a2 = None, Actor a3 = None, Actor a4 = None) global
+int Function StartScriptNearby(string scriptId, float radius = 2000.0) global   ; finds the cast by id near the player
+
+; Start a thread you built with OStim's OThreadBuilder as OStim VN's: use it in place of OThreadBuilder.Start.
+; scriptId "" = no story yet (a "scene" story may pick it, else the Play buttons). extraMetadata: see below.
+int Function Start(int builderID, string scriptId, string extraMetadata = "") global
+```
+
+**Requirements**
+
+```papyrus
+; "" when the script can play with these actors (the player is added), else the first failing requirement's key
+string Function CheckScript(string scriptId, Actor[] actors) global
+string Function CheckScriptNearby(string scriptId, float radius = 2000.0) global
+bool   Function CanPlay(string scriptId, Actor[] actors) global
+
+ObjectReference Function FindBed(ObjectReference center, float radius = 1500.0) global   ; OFurniture.FindFurnitureOfType("bed")
+ObjectReference Function FindFurnitureNear(string type, Actor[] actors, float radius = 1500.0) global
+Actor[] Function NearbyCharacters(string[] characterIds, float radius = 2000.0) global native
+string  Function CharacterId(Actor akActor) global native
+bool    Function HasScript(string scriptId) global native
+string  Function GetPlayingScript() global native        ; the player's running scene's script (the version), or ""
+string  Function GetScriptVersion(string scriptId) global native   ; the version of this story playing now, or ""
+string  Function GetScriptStory(string scriptId) global native     ; a version's story id (a main script: itself)
+string  Function PickVersion(string scriptId, Actor[] actors, bool includePlayer = true) global native   ; the version that would play
+string  Function PickVersionExcept(string scriptId, Actor[] actors, bool includePlayer, string exceptIds) global native   ; the same, leaving out the versions in exceptIds (comma separated)
+        Function Log(string msg) global native             ; one line in OStimVN.log
+```
+
+Reason keys: `unknown-script`, `invalid` (a broken `versionOf` or `pairing`), `cast`, `actors` (no version takes this
+many actors; without a `pairing`, the start scene has another count: a solo story with a partner), `sexes` (the actors don't fit any version, or its start scene's slots: their types or sexes, even reordered), `requirements` (OStim's own start check refuses every fitting order: an actor lacks what a slot requires), `pending` (the version has a `pairing` and the
+load-time scene check hasn't run yet), `busy`, `scenes`, `test`, `quest`, `global`, `not-follower`, `rank`, `item`, `hour`, `flags`,
+`nearby`, `condition`, `no-bed` (or `no-<furniture type>`). `scenes` means a beat's scene is not installed and it has
+no installed `fallback`, or a beat's scene doesn't fit the version's `pairing`: a script built on another mod's animations stays off, with no Play button and no auto start,
+until that mod is installed. `busy` means an actor (the player included) is already in an OStim thread, so a new
+scene can't take them (OStim's `IsActorInAnyThread`); it is only checked by `CheckScript`, not for the running scene's
+own Play button. For a story with versions the reason is the one of the version that got furthest (cast, then actor
+count, then sexes, then the rest). OStim's "intended sex only" setting no longer decides: versions are checked against
+the scenes' slots either way. Every failure is also logged to `OStimVN.log`. Compare reasons with `==` (Papyrus ignores case; the game may hand back `"Scenes"`).
+
+**Another mod's animations.** A beat can use any pack's scene. Give it a `fallback` (a base OStim scene, or a list) for
+players without that pack: on the first game load the DLL swaps in the first installed fallback, logs a warning, and the
+overlay tells the player the story plays stand-ins. Example `open-animations-walk` (Open Animations RE). Dialogue can answer each one in character.
+
+**State**
+
+```papyrus
+int    Function GetFlag(string key) global native
+       Function SetFlag(string key, int value) global native
+string Function GetLastChoice(string scriptId) global native   ; "<beat>:<choice index>", or ""
+```
+
+**Full control with OStim's builder** (positions, bed and a third actor chosen by the modder):
+
+```papyrus
+Actor[] actors = OActorUtil.ToArray(Game.GetPlayer(), Lydia, Aela)   ; the order is OStim's positions: 0 first
+int b = OThreadBuilder.Create(actors)
+OThreadBuilder.SetDominantActors(b, OActorUtil.ToArray(Game.GetPlayer()))
+ObjectReference bed = OStimVN.FindBed(Lydia)
+if bed
+    OThreadBuilder.SetFurniture(b, bed)
+else
+    OThreadBuilder.NoFurniture(b)
+endif
+OThreadBuilder.SetStartingAnimation(b, "<the script's start scene>")
+OThreadBuilder.NoAutoMode(b)
+OStimVN.Start(b, "lydia-aela-campfire")
+```
+
+**The shortcut**, from a dialogue topic's end fragment on Lydia that brings Aela in:
+
+```papyrus
+OStimVN.StartScriptWith("lydia-aela-campfire", akSpeaker, AelaRef)
+```
+
+`Start` marks the thread as OStim VN's by setting the builder's OStim thread metadata to `osv:script=<id>` (`osv` with no
+script; `OSVTest` adds `osv:test`) before `OThreadBuilder.Start`. That metadata is how OStim VN knows its threads: when
+the player's thread starts it reads it (`OThread.GetMetadata`), with no time limit, so dialogue or OStim's own questions
+before the scene starts can take as long as they like. Other mods can see it with `OThread.HasMetadata`; OStim stores
+metadata in lower case (script ids match in any case). `OThreadBuilder.SetMetadataCSV` replaces the builder's list and the builder can't be read back, so pass
+your own metadata as `extraMetadata` (comma-separated) instead of setting it on the builder.
+
+If the thread never starts (OStim refused after `Start` returned: another player scene runs, no start scene fits), the
+script is dropped when the next player thread that isn't it starts, or the next `Start` replaces it: `OStimVN.log` says
+so and `OSV_ScriptEnd` comes with -1. When the thread starts, the version is checked again with the actors OStim really
+started; if it no longer fits, the scene runs without it (also `OSV_ScriptEnd` -1).
+
+**Jumps.** To reach a beat's scene the Director uses OStim's own move when one lands there, else a jump, which OStim
+doesn't check. The DLL refuses a jump to a scene with another actor count than the running scene, or whose slot types
+don't match the actors' types (once the scene files are read) (the story then stops with "The scene could not move
+on"); pairing versions are checked against the scenes at load, so this is a
+safety net.
+
+**Settings (OStim VN's own MCM).** These natives serve OStim VN's MCM (`OStimVN.esp`, script `OStimVN_MCM`); story
+mods have no need for them. OStimVN.dll keeps the settings: `SKSE/Plugins/OStimVN.ini`, then the MCM's
+`MCM/Config/OStimVN/settings.ini` and `MCM/Settings/OStimVN.ini` on top.
+
+```papyrus
+Function MCMSet(string asId, string asValue) global native   ; one MCM value changed: "iTextSize:Overlay", "2"
+Function SettingsChanged() global native                     ; read the files again (the MCM calls it on start and load)
+string Function StoriesInfo() global native                  ; "12 stories in 3 packs"
+string Function PlayingStory() global native                 ; the playing story's title, or ""
+string Function CharactersUrl() global native                ; the Characters page's address, or "" (web server off)
+bool Function ReloadStories() global native                  ; read Data/OStimVN/scripts again
+string Function GetVersion() global native                   ; OStimVN.dll's version, e.g. "0.9.0"
+int Function GetApiVersion() global native                   ; the API version (section 1), e.g. 1
+```
+
+## 5. Positions (dom/sub), furniture and other characters
+
+OStim's own prompts, from OStim NG's source (`Core/ThreadStarter/PlayerThreadStarter.cpp`):
+- **"Who do you want to be?"** (Dom / Sub / Third…) and **"add actors?"** appear only for a player thread started
+  **without a starting scene**, and only with the matching MCM options.
+- **With a starting scene**, OStim skips both, and the actors keep the order they were passed in, as long as the start
+  scene fits them (count, and sex with "intended sex only" on); otherwise OStim drops the start scene and picks its own.
+  So a script with a `scene` on its start beat and a fitting `pairing` decides the positions, and the player is never
+  asked.
+- **"Use bed?"** appears unless the furniture is set or turned off. `StartScript` always does one or the other.
+
+```json
+"setup": {
+  "positions": ["player", "lydia"],
+  "dominant": ["player"],
+  "furniture": { "type": "bed", "radius": 1500, "required": true },
+  "undress": false,
+  "auto": false,
+  "postDialogue": false
+}
+```
+
+Every `setup` field, its default and what `StartScript` does with it: `docs/reference.md` section 10. `positions` is
+a preference (the seated pairing comes first, then `dominant`); `dominant` actors sit in the first scene's dominant
+slots (the Studio's "Who" panel sets it per actor: Dom / Sub / Any); unset `furniture` is the same as `false`.
+
+Every beat's `scene` must fit the furniture the thread runs on, by OStim's furniture types (`furniture types/*.json`,
+`supertype`): a scene fits when the thread's furniture is the scene's type or a subtype of it. So a bed scene needs
+`furniture: { "type": "bed" }` (a single bed, double bed or bedroll all take "bed" scenes; a "doublebed" scene needs a
+double bed); standing scenes also play on a bed ("bed" is a child of "none"), not on a chair. The Director refuses a
+jump into a scene whose furniture doesn't fit the running scene's
+(`OStimVN.log`: `jump -> <id> refused: scene <id> is for a bed, the running scene has no furniture`); the story then
+stops with "The scene could not move on", like any failed jump. The Studio's checker warns about such beats.
+
+A script that names no start `scene` lets OStim pick its own start for the furniture or actor count. Then OStim may ask
+the role question. With OStim's "intended sex only" setting, an MF start scene needs one male and one female actor:
+give the script a `pairing` (and versions for other pairings) so `CheckScript` says `"sexes"` instead.
+
+## 6. Gating on the game
+
+```json
+"requires": {
+  "quest":     { "MyStory.esp|000D62": ">=20" },
+  "global":    { "MyStory.esp|000D63": ">=2" },
+  "follower":  "lydia",
+  "rank":      { "lydia": ">=3" },
+  "item":      { "MyStory.esp|000D70": 1 },
+  "hour":      [18, 4],
+  "flags":     { "lydia.ch1": 1 },
+  "condition": "MyStory.esp|000D80",
+  "nearby":    { "aela": 2000 },
+  "furniture": "bed"
+},
+"priority": 10
+```
+
+When each key passes, its value format and the reason key it gives: `docs/reference.md` section 11. Anything more involved stays in Papyrus: the quest decides, then starts the
+script.
+
+## 7. State in the save, and talking back to quests
+
+- **Progress belongs to the story mod:** its quest stages and globals.
+- **OStim VN flags:** integers in the SKSE co-save (`OStimVN.dll`'s records, cleared on a new game or another save).
+  One set for the whole game: any script or mod reads any flag by its name, so prefix names with your mod
+  (`docs/reference.md` section 13).
+  - Scripts change them with `sets` on a beat, a choice or the whole script (at its end):
+    `"sets": { "lydia.trust": "+1", "lydia.met": 1 }` (`"+1"` / `"-1"` add, a number sets).
+  - Papyrus reads them with `GetFlag`; `requires.flags` gates on them.
+  - The page keeps no story state.
+- **ModEvents** (register with `RegisterForModEvent`; registrations are lost on load, so register again then):
+
+| Event | strArg | numArg |
+|---|---|---|
+| `OSV_Beat` | `script:beat` | 0 |
+| `OSV_Choice` | `script:beat:choice index` | the choice index |
+| `OSV_Back` | `script:beat` (the beat the player went back to) | 0 |
+| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started (OStim didn't start that thread: another player thread started first, or the actors OStim started don't fit) |
+
+  The script id is the version that plays (section 3). `sets` are applied before the event, so a handler reads the
+  new flags.
+- **Back** undoes the step it leaves: the flags that the choice (or Next) and the next beat's `sets` changed get their
+  values from before that step, and `OSV_Back` is sent. So Back and the same choice again change a flag once, not
+  twice. `OSV_Beat` / `OSV_Choice` are sent again when the player goes forward again: a quest that counts them should
+  also listen to `OSV_Back`, or read flags instead.
+
+```papyrus
+Event OnScriptEnd(string eventName, string scriptId, float finished, Form sender)
+```
+
+**Loading an earlier save** rolls everything back (stages, globals, flags). The page drops a playing story without an
+end event. A save made during a scene comes back without its script.
+
+## 8. Example mods (`examples/`)
+
+Each is laid out as an MO2 mod with a README. The examples show the mechanics; mods may use any scene.
+
+Complete (install and play):
+
+| Example | Shows |
+|---|---|
+| `jenassa-showcase` | a quest with journal entries and a marker, Skyrim dialogue that starts the story, choices, flags, emotions, a bench chapter with a standing fallback, a portrait pack (plugin included) |
+| `dog-petting` | "Pet" on dogs (a perk's Activate entry), creature versions per player sex, one named dog, a solo stand-in (plugin included) |
+| `lydia-dialogue-expansion` | no plugin: `manual` scripts offered by the Play button whenever a scene with Lydia runs |
+| `open-animations-walk` | beats on another mod's scenes (Open Animations RE) with base OStim `fallback` scenes for players without it; a role with no id, so any partner |
+| `recipe-*`, `tutorial-first-story` | the recipes of `docs/recipes.md` (two people, versions, a creature, three people, choices, flags, a translation, portraits) and the tutorial's finished story |
+
+TODO: the story and the Papyrus are written, the plugin is not built yet, so these can't be played. Each has a
+`TODO.md`, and the release leaves them out:
+
+| Example | Shows (once its plugin exists) |
+|---|---|
+| `lydia-not-on-the-floor` | a dialogue topic; `CheckScript` → start, or Lydia refuses without a bed nearby (`setup.furniture` required) |
+| `lydia-courtship` | three chapters gated on a quest's stages, `follower`, `hour`; `OSV_ScriptEnd` moves the quest on; a choice sets a flag |
+| `lydia-aela-campfire` | three characters, `positions` / `dominant`, `NearbyCharacters`, and the same start with `OThreadBuilder` + `OStimVN.Start` |
+| `custom-follower` | a new NPC from the mod's plugin, her portrait pack, a quest script and a `manual` script gated on a flag |
+| `recipe-quest-start` | recipe 7: a story started from Papyrus or a dialogue topic |
+
+## 9. For AI authors
+
+- Read `docs/rules.md`, then copy the nearest recipe (`docs/recipes.md`) and change it. Check with
+  `node tools/check-scripts.js <your pack folder>`; every message and its fix is in `docs/errors.md`. With the Studio
+  MCP server: `docs/mcp.md`.
+- Preview in the browser: `tools\ui-serve.ps1` serves `scripts/` and the examples' packs; open
+  `index.html?script=<id>`, or `index.html?offers=<id>,<id>` for the Play button.
+- In game (dev): the console command `OSVCall` calls the API: `OSVCall check <id>`, `OSVCall start <id>` (the
+  `*Nearby` functions; with an actor selected in the console, `CheckScript` / `StartScriptWith` with that actor, for
+  casts whose roles name no character), `OSVCall flag <key> [value]`, `OSVCall choice <id>`, `OSVCall playing` (the
+  version and its story), `OSVCall version <story>`. `check` / `start` may name `trigger: "test"` scripts. Results go
+  to the console and `OStimVN.log`.
+- Timed reading (the lines and choices move on by themselves) is a dev-test feature only: `index.html?test=<id>` in
+  the browser and `OSVTest` in game (choice beats take their `test` index). Players have no such setting: lines move
+  on when they click.
+- Headless test hooks, while a script plays in the running scene: `OSVCall next` clicks Next as the player would on
+  the beat's last line (the Director's next beat; at an `end` beat the script ends), `OSVCall choose <i>` picks choice
+  `i` (0-based) of the current beat. The page logs each step to `OStimVN.log`, for example
+  `page: debug: next: osvdev-basic 'intro' -> 'closer', moving`, then `page: debug: next: now at 'closer'`; an ignored step
+  says why (`next: ignored (osvdev-basic at 'apart', 2 choices: use choose <i>)`, `... the scene is moving ...`).
+
+**Open questions:** a script that pauses for gameplay in the middle of a scene; beats that
+follow OStim's own moves (the scene graph is in `GET /api/scenes`).
+
+## 10. Licence for story mods
+
+OStim VN is GPL-3.0-or-later, with an additional permission (GPL section 7, in `LICENSE`): script packs, portrait
+packs, Papyrus scripts that call `OStimVN.psc` or receive its ModEvents, plugins that start scenes through it, and
+programs that use its local web API may use any licence. The permission does not cover modified versions of OStim VN.
+Never ship `Scripts/OStimVN.pex` or `OStimVN.psc` in your own mod: it would overwrite the API.

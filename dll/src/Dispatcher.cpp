@@ -1,0 +1,107 @@
+// Page calls, on the game thread: {"id": n, "op": "...", "args": {...}} -> osv_reply {id, ok, data | error}.
+//   ready                     -> the state snapshot (the page asks once its scripts run)
+//   state                     -> the state snapshot
+//   navigate {sceneId}        -> OStim NavigateToScene
+//   jump {sceneId}            -> OStim NavigateToSearchResult (straight to any scene; the Director's fallback)
+//   speed {value}             -> OStim SetSpeed (clamped to the scene's speeds)
+//   auto {on}                 -> OStim auto mode
+//   stop                      -> OStim StopScene
+//   cursor {on}               -> take / give back the cursor (off = the mouse turns the camera again)
+//   open-characters           -> the Characters page in the default browser
+//   ostimui {on}              -> the page switched to (on) or from OStim's own interface: Prism shows / steps aside
+//   scripts                   -> every script pack's scripts, merged by id (Data/OStimVN/scripts)
+//   play {script}             -> the running scene plays that script (the Play button; its requires are checked)
+//   sets {sets}               -> change OStim VN flags (saved in the SKSE co-save); returns {before: {key: old value}}
+//                                (the Director undoes a step with them on Back)
+//   event {script, kind, beat, choice, completed} -> ModEvents OSV_Beat / OSV_Choice / OSV_Back / OSV_ScriptEnd
+//   log {level, msg}          -> one line in OStimVN.log
+//   settings {set?}           -> the overlay's own settings (Settings.cpp PageSettings); with `set` (a partial object)
+//                                they change first and are saved where the MCM reads them. An MCM change comes as
+//                                osv_event {type: "settings", data}
+#include "OSV.h"
+
+namespace OSV::Dispatcher
+{
+	void Handle(const std::string& a_text)
+	{
+		std::uint64_t id = 0;
+		std::string   op;
+		try {
+			const auto j = json::parse(a_text);
+			id = j.value("id", std::uint64_t{ 0 });
+			op = j.value("op", std::string());
+			const auto args = j.contains("args") && j["args"].is_object() ? j["args"] : json::object();
+			std::string err;
+			bool        ok = true;
+			json        data = json::object();
+
+			if (op == "ready" || op == "state") {
+				if (op == "ready") logger::info("page ready");
+				data = Scene::State();
+			} else if (op == "navigate") {
+				ok = Scene::Navigate(args.value("sceneId", std::string()), err);
+			} else if (op == "jump") {
+				ok = Scene::Jump(args.value("sceneId", std::string()), err);
+			} else if (op == "speed") {
+				ok = Scene::SetSpeed(args.value("value", 0), err);
+			} else if (op == "auto") {
+				ok = Scene::SetAuto(args.value("on", false), err);
+			} else if (op == "stop") {
+				ok = Scene::Stop(err);
+			} else if (op == "cursor") {
+				View::SetCursor(args.value("on", true), "page");
+				data = { { "on", View::CursorOn() } };
+			} else if (op == "open-characters") {
+				// the Characters page opens in the player's browser (drag and drop works there), like SkyrimNet's dashboard
+				ok = Web::OpenInBrowser("/characters.html");
+				if (!ok) err = "the web server is off (WebPort in OStimVN.ini)";
+				else View::SetCursor(false, "characters page opened");
+			} else if (op == "ostimui") {
+				// the page switched between itself and OStim's own interface: OStimVNMenu closes (Prism shows) or opens
+				View::SetOStimUi(args.value("on", false), "page");
+			} else if (op == "scripts") {
+				data = Scripts::All();
+			} else if (op == "play") {
+				ok = Scene::Play(args.value("script", std::string()), err);
+			} else if (op == "sets") {
+				data = { { "before", Scripts::ApplySets(args.contains("sets") ? args["sets"] : json()) } };
+			} else if (op == "event") {
+				// the Director's progress -> ModEvents for quests (docs/api.md section 7)
+				const auto script = args.value("script", std::string());
+				const auto kind = args.value("kind", std::string());
+				const auto beat = args.value("beat", std::string());
+				if (kind == "beat") {
+					Scripts::SendEvent("OSV_Beat", script + ":" + beat, 0.0f);
+				} else if (kind == "choice") {
+					const auto choice = args.value("choice", 0);
+					Scripts::SetLastChoice(script, beat + ":" + std::to_string(choice));
+					Scripts::SendEvent("OSV_Choice", script + ":" + beat + ":" + std::to_string(choice), static_cast<float>(choice));
+				} else if (kind == "back") {
+					Scripts::SendEvent("OSV_Back", script + ":" + beat, 0.0f);   // the player went back to this beat
+				} else if (kind == "end") {
+					Scripts::SendEvent("OSV_ScriptEnd", script, args.value("completed", false) ? 1.0f : 0.0f);
+				}
+			} else if (op == "settings") {
+				if (args.contains("set")) ok = SetPageSettings(args["set"], err);
+				data = PageSettings();
+			} else if (op == "log") {
+				const auto msg = args.value("msg", std::string()).substr(0, 2000);
+				if (args.value("level", std::string()) == "error") logger::warn("page: {}", msg);
+				else logger::info("page: {}", msg);
+			} else {
+				ok = false;
+				err = "unknown op '" + op + "'";
+			}
+
+			if (ok && (op == "navigate" || op == "jump" || op == "speed" || op == "auto")) {
+				// OStim applies these on its own task: refresh once it has
+				SKSE::GetTaskInterface()->AddTask([]() { Scene::Push("after op", true); });
+			}
+			if (!ok) logger::warn("op {} failed: {}", op, err);
+			View::Reply(id, ok, ok ? data : json(err));
+		} catch (const std::exception& e) {
+			logger::error("page call '{}' failed: {}", std::string_view(a_text).substr(0, 300), e.what());
+			View::Reply(id, false, json(std::string("bad call: ") + e.what()));
+		}
+	}
+}

@@ -1,0 +1,227 @@
+/* The Director: plays the scene like a visual novel. It is the default mode.
+   - With a script (a DAG of beats from a script pack, docs/schema.md). The DLL decides which script a thread plays
+     (state.script): one a mod started with OStimVN.Start / StartScript, one whose start scene the thread started in
+     (and whose `requires` pass), or one the player picked with Play. The cast's roles are bound to the actors.
+     Next and Back walk the DAG through the dialogue (js/vn.js hands over at the ends of a beat). Going to a beat moves
+     the OStim scene to the beat's scene: by OStim's own move when the current scene has one that lands there,
+     otherwise by a jump. Back returns along the path the player took, and the OStim scene goes back with it.
+   - Without a script: Next past the last line moves the scene one step (the speed goes up; at the top speed, a next
+     scene it hasn't just played), and the trigger lines (data/lines.js) answer.
+   - auto (dev tests): reading is timed, each beat's `test` choice is taken, and every beat goes to OStimVN.log.
+   - Mods hear the story through the DLL: "event" calls become ModEvents (OSV_Beat, OSV_Choice, OSV_Back, OSV_ScriptEnd),
+     and `sets` on beats, choices and the script go to the flags saved with the game. Back undoes the step it leaves:
+     the flags the choice and the beat after it changed get their old values back (the DLL's "sets" reply has them),
+     and OSV_Back tells quests; so going back and choosing again applies a choice's sets once, not twice.
+   - D.name is the version that plays (a pairing version of a story, docs/versions.md); events carry it. */
+(function () {
+  "use strict";
+  const MOVE_MS = 20000;
+  const D = window.Director = { name: "", script: null, beatId: "", path: [], moving: false, active: false, auto: false, st: null, visited: 0, lastScript: "" };
+  let finished = false, token = 0, moveT = 0, autoT = 0, readAt = 0, t0 = 0, moveAt = 0, want = "", pending = null;
+  let undo = [];   // one entry per D.path step: { flag: value before the step } to restore on Back
+  let scenes = []; // one entry per D.path step: the OStim scene on screen when that beat was left, so Back can return to it
+
+  // dev tests log every beat; errors (a missing beat, a move that never arrives) are always logged
+  function log(msg, level) { console.log("director: " + msg); if (D.auto || level === "error") Bridge.log((D.auto ? "test: " : "director: ") + msg, level); }
+  const choiceOverride = (() => { const c = new URLSearchParams(location.search).get("choice"); return c == null || c === "" ? null : +c; })();
+  function beat(id) { return D.script && D.script.beats[id == null ? D.beatId : id]; }
+  function beatCount() { return D.script ? Object.keys(D.script.beats).length : 0; }
+  // OStim finds a scene id in any letter case and reports its own spelling: compare the ids that way
+  const same = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+
+  /** the cast's roles bound to the scene's actors. `bound` (state.roles, { role: formId }): the DLL's binding, made once
+      when the story was picked (on the order the actors were given in), so a role keeps its actor in any slot: taken as
+      is. Without it (an old DLL, the browser mock): roles with a character id take that actor; the others take the
+      remaining actors that aren't the player, in OStim's order. { role: slot key ("player", "partner", "partner2"...) } */
+  function bindCast(cast, actors, bound) {
+    const out = {}, others = (actors || []).filter((a) => !a.player), used = new Set();
+    const key = (a) => (a.player ? "player" : (others.indexOf(a) ? "partner" + (others.indexOf(a) + 1) : "partner"));
+    if (bound && typeof bound === "object" && Object.keys(bound).length) {
+      Object.keys(bound).forEach((r) => { const a = (actors || []).find((x) => x.formId === bound[r]); if (a) out[r] = key(a); });
+      return absentRoles(cast, out);
+    }
+    const roles = Object.keys(cast || {});
+    roles.forEach((r) => {
+      const id = cast[r] && cast[r].id;
+      if (r === "player" || id === "player") { out[r] = "player"; return; }
+      const a = id && others.find((x) => x.id === id && !used.has(x));
+      if (a) { used.add(a); out[r] = key(a); }
+    });
+    roles.filter((r) => !(r in out) && !(cast[r] && cast[r].id)).forEach((r) => {
+      const a = others.find((x) => !used.has(x));
+      if (a) { used.add(a); out[r] = key(a); }
+    });
+    return absentRoles(cast, out);
+  }
+  /** the cast's roles nobody plays here (optional ones) as null: vn.js leaves their lines out and reads {role} as "them" */
+  function absentRoles(cast, out) {
+    Object.keys(cast || {}).forEach((r) => { if (!(r in out)) out[r] = null; });
+    return out;
+  }
+  D.bindCast = bindCast;
+
+  function event(args) { Bridge.call("event", Object.assign({ script: D.name }, args)).catch(() => {}); }
+  /** apply sets; with a step, remember each flag's value before it (the first one wins) so Back can restore it */
+  function sets(obj, step) {
+    if (!obj || !Object.keys(obj).length) return;
+    Bridge.call("sets", { sets: obj, script: D.name }).then((r) => {
+      const before = r && r.before;
+      if (step && before) Object.keys(before).forEach((k) => { if (!(k in step)) step[k] = before[k]; });
+    }).catch(() => {});
+  }
+
+  /** start playing. opts: { name (a script; default: the one the DLL bound to the thread, state.script), auto } */
+  D.begin = function (st, opts) {
+    D.stop();
+    opts = opts || {};
+    D.st = st;
+    D.name = opts.name || (st && st.script) || "";
+    D.script = (window.OSV_SCRIPTS || {})[D.name] || null;
+    if (!D.script) { if (D.name) log("unknown script '" + D.name + "'", "error"); D.name = ""; return false; }
+    D.lastScript = D.name;
+    if (window.VN && VN.setRoles) VN.setRoles(bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null));   // the DLL's binding is the bound script's
+    D.active = true; D.auto = !!opts.auto; D.path = []; undo = []; scenes = []; D.visited = 0;
+    if (window.Panel && Panel.st) Panel.render(Panel.st);   // the "Story:" hint
+    t0 = Date.now();
+    const my = ++token;
+    log(D.name + ": " + beatCount() + " beats");
+    // beats whose animation pack is missing play a stand-in scene (the DLL swapped in the beat's `fallback`)
+    const missing = Object.keys(D.script.beats || {}).filter((k) => D.script.beats[k].sceneMissing);
+    if (missing.length) {
+      log(D.name + ": stand-in scenes for " + missing.map((k) => k + " (" + D.script.beats[k].sceneMissing + ")").join(", "), "error");
+      if (window.Panel) Panel.toast("Some scenes of this story are not installed. It plays stand-ins.", 6000);
+    }
+    VN.setAuto(D.auto);
+    if (D.auto) autoT = setInterval(() => autoTick(my), 200);
+    go(D.script.start, false);
+    return true;
+  };
+
+  /** go to a beat: move the OStim scene there if needed, then show its lines (from the end when walking back) */
+  function go(id, backwards, sceneBack) {
+    const b = beat(id);
+    if (!b) return fail(id, "no beat '" + id + "' in the script");
+    D.beatId = id; readAt = 0;
+    // walking back to a beat with no scene of its own returns to the scene it was shown in
+    // a start beat without a scene: the thread started in the story's first scene (the DLL's StartScene), so its
+    // lines show where the thread is, and the first beat with a scene finds the thread there already
+    const target = b.scene || (backwards && sceneBack) || "";
+    if (target && D.st && !same(D.st.sceneId, target)) {
+      D.moving = true; want = target; moveAt = Date.now(); pending = { id, backwards };
+      VN.load([], false);
+      moveTo(target);
+      clearTimeout(moveT);
+      moveT = setTimeout(() => fail(id, "did not arrive in " + target + " (now " + ((D.st && D.st.sceneId) || "none") + ")"), MOVE_MS);
+      return;
+    }
+    show(id, backwards);
+  }
+
+  function show(id, backwards) {
+    const b = beat(id);
+    D.moving = false; pending = null; D.visited++;
+    if (window.Panel) Panel.progress(D.auto, (I18n.text(D.script.title) || D.name) + ": " + id + " (" + D.path.length + " back)");
+    VN.load(b.say || [], !!backwards);
+    if (!backwards) { sets(b.sets, D.path.length ? undo[undo.length - 1] : null); event({ kind: "beat", beat: id }); }   // sets first: a quest that hears the event reads the new flags
+    if (b.speed != null && D.st && (D.st.speed | 0) !== b.speed) Bridge.call("speed", { value: b.speed }).catch(() => {});
+    if (window.Panel && Panel.st) Panel.render(Panel.st);
+  }
+
+  /** OStim's own move when one lands in the scene (transitions play), else a jump */
+  function moveTo(scene) {
+    const opts = (D.st && D.st.options) || [];
+    const o = opts.find((x) => same(x.dest, scene) || same(x.sceneId, scene));
+    if (o) Bridge.call("navigate", { sceneId: o.sceneId }).catch((e) => fail(D.beatId, "navigate: " + e.message));
+    else Bridge.call("jump", { sceneId: scene }).catch((e) => fail(D.beatId, "jump: " + e.message));
+  }
+
+  D.onState = function (st) {
+    if (!st) return;
+    D.st = st;
+    if (D.active && D.moving && same(st.sceneId, want) && !st.transition) {
+      clearTimeout(moveT);
+      log(D.name + ": " + pending.id + " ok (" + (Date.now() - moveAt) + " ms)");
+      show(pending.id, pending.backwards);
+    }
+  };
+
+  // ---------------------------------------------------------------- walking the DAG
+  D.choices = function () { const b = beat(); return D.active && !D.moving && b && b.choices && !(D.st && D.st.auto) ? b.choices : []; };
+  D.canForward = function () {
+    if (!window.Panel) return false;
+    if (!D.active) return Panel.canStep();
+    const b = beat();
+    return !D.moving && !!b && !b.choices && (!!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode: wait
+  };
+  D.canBack = function () { return D.active && !D.moving && D.path.length > 0; };
+  D.busy = function () { return D.active && D.moving; };
+
+  D.forward = function () {
+    if (!D.active) { if (window.Panel && Panel.canStep()) Panel.directorStep(); return; }
+    if (!D.canForward()) return;
+    const b = beat();
+    if (b.end) {
+      log(D.name + ": PASS (" + D.visited + " beats, " + Math.round((Date.now() - t0) / 1000) + " s)");
+      sets(D.script.sets); event({ kind: "end", beat: D.beatId, completed: true });
+      finished = true;
+      D.stop();
+      Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
+      return;
+    }
+    undo.push({});
+    scenes.push(D.st && D.st.sceneId);
+    D.path.push(D.beatId);
+    go(b.next, false);
+  };
+  D.choose = function (i) {
+    const c = D.choices()[i];
+    if (!c) return;
+    const step = {};
+    undo.push(step);
+    sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: i });
+    scenes.push(D.st && D.st.sceneId);
+    D.path.push(D.beatId);
+    go(c.next, false);
+  };
+  /** dev scenarios: go straight to a beat */
+  D.goTo = function (id, atEnd) { if (D.active) go(id, !!atEnd); };   // atEnd: open on the beat's last line
+
+  D.back = function () {
+    if (!D.canBack()) return;
+    const id = D.path.pop(), step = undo.pop() || {}, sceneBack = scenes.pop();
+    if (Object.keys(step).length) Bridge.call("sets", { sets: step, script: D.name }).catch(() => {});   // old values, as numbers
+    event({ kind: "back", beat: id });
+    go(id, true, sceneBack);
+  };
+
+  function autoTick(my) {
+    if (my !== token || !D.active || D.moving) return;
+    if (!VN.caughtUp()) { readAt = 0; return; }
+    if (!readAt) readAt = Date.now();
+    const b = beat();
+    if (Date.now() - readAt < ((b && b.hold != null ? b.hold : 3) * 1000)) return;
+    if (b.choices) D.choose(choiceOverride != null ? choiceOverride : b.test || 0); else D.forward();   // ?choice=<i>: take that choice
+  }
+
+  function fail(where, why) {
+    log(D.name + ": FAIL at '" + where + "': " + why, "error");
+    if (window.Panel) Panel.toast("The scene could not move on (" + where + ")");
+    const wasAuto = D.auto;
+    D.stop();
+    if (wasAuto) Bridge.call("stop").catch(() => {});
+  }
+
+  // silent: a game is loading, so no end event (it would reach the newly loaded save)
+  D.stop = function (silent) {
+    if (D.active && !finished && !silent) event({ kind: "end", beat: D.beatId, completed: false });   // the story did not reach its end
+    finished = false;
+    token++;
+    clearTimeout(moveT); clearInterval(autoT); moveT = 0; autoT = 0;
+    const was = D.active;
+    D.active = false; D.moving = false; D.script = null; D.beatId = ""; D.path = []; undo = []; scenes = []; pending = null;
+    if (was && window.VN && VN.setRoles) VN.setRoles({});
+    if (was && window.Panel) Panel.progress(false, "");
+    if (was) VN.refresh();
+    if (was && window.Panel && Panel.st) Panel.render(Panel.st);
+  };
+})();

@@ -1,0 +1,111 @@
+# Portrait packs
+
+Portraits come in **packs**. A pack is a folder of character images with a `pack.json` that says what is in it. A pack
+can hold one character ("Anime Lydia") or many ("Whiterun", "Bards College", "all Interesting NPCs followers"). Players
+can have several packs for the same character and pick one per character. MO2 mods ship packs; the player's own
+uploads go to an editable pack.
+
+## Where packs live
+
+```
+Data/OStimVN/portraits/
+  <pack id>/                 one folder per pack; the folder name is the pack id (a-z, 0-9, - and _)
+    pack.json                what the pack is and which characters it has
+    <character folder>/      one folder per character
+      default.png            the default image
+      happy.png              one image per emotion; any file name is an emotion (a-z, 0-9, - and _)
+      shy.webp               PNG or WebP
+```
+
+Each pack has its own folder, so MO2 mods never overwrite each other: "Lydia Classic" and "Lydia Anime" install side by
+side, and the player picks one on the Characters page.
+
+### Two ways to name a character folder
+
+1. **Readable names, listed in pack.json** (recommended for packs): `lydia/`, `ysolda/`, `jarl-balgruuf/`. pack.json
+   maps each one to the character it shows.
+2. **The convention, no listing needed**: `<plugin>/<local form id>/`, e.g. `Skyrim.esm/0A2C8E/` for Lydia, and
+   `player/` for the main character. This is what the Characters page writes for the player's own uploads.
+
+A character is the game's **base NPC record**: `"<plugin>|<local form id>"` (6 hex digits, as xEdit shows it without the
+load-order prefix; for an ESL-flagged plugin, the last 3 digits padded to 6). It does not change with the load order,
+and modded NPCs work the same way (`"Interesting NPCs.esp|01A2B3"`). The main character is `"player"`.
+
+## pack.json
+
+```json
+{
+  "name": "Whiterun Portraits",
+  "author": "Someone",
+  "version": "1.0.0",
+  "description": "The people of Whiterun, painted.",
+  "facing": "left",
+  "scale": 1.0,
+  "characters": {
+    "Skyrim.esm|0A2C8E": { "folder": "lydia",    "name": "Lydia" },
+    "Skyrim.esm|013BAB": { "folder": "ysolda",   "name": "Ysolda" },
+    "Skyrim.esm|013BBD": { "folder": "balgruuf", "name": "Jarl Balgruuf", "scale": 1.05 },
+    "Skyrim.esm|013BA1": { "folder": "carlotta", "name": "Carlotta Valentia", "facing": "right" }
+  }
+}
+```
+
+| Field | | |
+|---|---|---|
+| `name` | required | shown on the Characters page |
+| `author`, `version`, `description` | | shown on the Characters page |
+| `facing` | `"left"` (default) or `"right"` | the way the figures in this pack look. The overlay turns every portrait to face the middle. |
+| `scale` | default 1 | a size correction for this pack's art |
+| `characters` | | the characters in the pack, by id: `folder` (relative to the pack), `name` (for people browsing the pack), and per-character `facing` / `scale` |
+| `editable` | | `true` only for packs the player made on the Characters page; mod packs are read-only there |
+
+The formal schema: `docs/pack.schema.json`.
+
+## The image
+
+- PNG (or WebP) with a transparent background: a cut-out, no box, no backdrop.
+- The figure looks to the viewer's left (or set `facing`), centred, head to hips, cut off at the bottom edge of the image.
+- About 1024 wide and 1024 to 1536 tall. The eye line about a quarter of the way down, so different art lines up.
+  The overlay shows a portrait 55% of the screen height by default (about 790 px at 1440p) and up to the full height
+  at the largest Portrait size, so art taller than 1536 px only costs space. `node tools/portraits/portraits.js shrink`
+  makes a PNG smaller (lossless; `--size`, `--palette`: `docs/portraits.md`).
+
+To make these images with an image model (one base, then each emotion as an edit of it, cut out automatically): `docs/portraits.md`.
+
+## Which image shows
+
+1. **Pack**: the pack the player picked for this character on the Characters page; else the first pack in the player's
+   pack order that has the character. Turned-off packs are skipped. One character uses one pack at a time, so emotions
+   never mix art from different packs.
+2. **Image**: the emotion of the character's latest line (`emotion` in a script line), else `default`. A pack with no
+   `default` and no image for the emotion: no portrait.
+3. **Facing and size**: the player's setting for the character, else the pack's entry for the character, else the pack's.
+
+## The player's settings
+
+`Data/SKSE/Plugins/OStimVN/portraits.json`, written by the Characters page:
+
+```json
+{
+  "characters": { "Skyrim.esm|0A2C8E": { "pack": "lydia-anime", "scale": 1.1 }, "player": { "hidden": true } },
+  "packOrder": ["user", "whiterun-portraits", "ostimvn-placeholders"],
+  "disabled": ["lydia-classic"]
+}
+```
+
+## Making a pack as an MO2 mod
+
+```
+Whiterun Portraits/                       the MO2 mod folder
+  OStimVN/portraits/whiterun-portraits/
+    pack.json
+    lydia/default.png  lydia/happy.png  lydia/shy.png
+    ysolda/default.png ...
+```
+
+Install it like any mod. The Characters page lists it under Packs and offers it for each character it covers.
+
+## Built in
+
+OStim VN ships `ostimvn-placeholders`: the two placeholder busts from the Beast Tamer UI prototype, for the main
+character and Lydia. It is a pack like any other: turn it off or put it last.

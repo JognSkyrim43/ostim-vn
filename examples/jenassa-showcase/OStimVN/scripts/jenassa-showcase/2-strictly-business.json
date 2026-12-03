@@ -1,0 +1,101 @@
+{
+  "jenassa-showcase-business": {
+    "title": "Jenassa: Strictly Business",
+    "trigger": [
+      "manual",
+      "quest"
+    ],
+    "priority": 5,
+    "pairing": "FF",
+    "cast": {
+      "jenassa": {
+        "id": "Skyrim.esm|0B9982"
+      }
+    },
+    "setup": {
+      "positions": [
+        "player",
+        "jenassa"
+      ],
+      "furniture": false,
+      "undress": false,
+      "auto": false,
+      "postDialogue": false
+    },
+    "requires": {
+      "follower": "jenassa",
+      "flags": {
+        "jenassa.ch1": 1,
+        "jenassa.trust": "<=1"
+      }
+    },
+    "start": "road",
+    "beats": {
+      "road": {
+        "scene": "OStim2PStandingCloseFF",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "Days on the road. Jenassa keeps her distance and her blade clean."
+          },
+          {
+            "who": "jenassa",
+            "text": "You pay, I fight. Simple. I like simple."
+          },
+          {
+            "who": "player",
+            "text": "And if I wanted more than simple?"
+          },
+          {
+            "who": "jenassa",
+            "text": "Then you'd have to earn it, Dragonborn. Coin buys my sword. Not the rest.",
+            "emotion": "angry"
+          }
+        ],
+        "prompt": "What do you say?",
+        "choices": [
+          {
+            "text": "Fair enough",
+            "next": "fair"
+          },
+          {
+            "text": "Then I'll earn it",
+            "next": "earn",
+            "sets": {
+              "jenassa.trust": "+1"
+            }
+          }
+        ],
+        "test": 1
+      },
+      "fair": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "Good. Then we understand each other.",
+            "emotion": "default"
+          }
+        ],
+        "end": true
+      },
+      "earn": {
+        "say": [
+          {
+            "who": "jenassa",
+            "text": "We'll see.",
+            "emotion": "surprised"
+          },
+          {
+            "who": "jenassa",
+            "text": "Start by not getting us killed. Then by being right about cheap swords.",
+            "emotion": "happy"
+          }
+        ],
+        "end": true
+      }
+    },
+    "sets": {
+      "jenassa.ch2": 2
+    }
+  }
+}

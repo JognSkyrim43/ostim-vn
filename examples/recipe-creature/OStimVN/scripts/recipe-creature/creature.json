@@ -1,0 +1,27 @@
+{
+  "recipe-creature": {
+    "title": "The quiet wolf",
+    "pairing": [ { "sex": "F" }, { "type": "werewolf", "sex": "M" } ],
+    "cast": { "wolf": {} },
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "start": "calm",
+    "beats": {
+      "calm": {
+        "scene": "WVLFlufywwgoodboy-1",
+        "say": [
+          { "who": "narrator", "text": "The great beast lowers its head. Its breathing slows." },
+          { "who": "player", "text": "There. Nobody is going to hurt you." }
+        ],
+        "next": "rest"
+      },
+      "rest": {
+        "scene": "WVLFlufywwvanhel-1",
+        "say": [
+          { "who": "narrator", "text": "{wolf} settles beside you, warm and heavy." },
+          { "who": "player", "text": "Rest now. We both need it." }
+        ],
+        "end": true
+      }
+    }
+  }
+}
