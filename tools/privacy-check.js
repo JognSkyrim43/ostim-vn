@@ -5,6 +5,8 @@
 //   node tools/privacy-check.js --dir <folder>  also a built release folder (e.g. the staged mod)
 //   node tools/privacy-check.js --no-history    skip the git history
 //   node tools/privacy-check.js --no-tracked --dir <folder>   only the folder (tools/release.ps1)
+//   node tools/privacy-check.js --vendor <folder>  inside a --dir: third-party files shipped unchanged; only the
+//                                               personal strings are looked for there
 //   node tools/privacy-check.js --local <file>  read the personal strings from <file> instead of .privacy.local
 //                                               (to check an export that has no .privacy.local of its own)
 //
@@ -23,7 +25,14 @@ const { execFileSync } = require("child_process");
 const root = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const dirs = [];
-for (let i = 0; i < args.length; i++) if (args[i] === "--dir" && args[i + 1]) dirs.push(path.resolve(args[++i]));
+// --vendor <folder>: third-party files shipped unchanged (the Studio's embeddable Python): their build paths and
+// maintainer addresses are not ours, so only the personal strings are looked for there
+const vendor = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--dir" && args[i + 1]) dirs.push(path.resolve(args[++i]));
+  else if (args[i] === "--vendor" && args[i + 1]) vendor.push(path.resolve(args[++i]));
+}
+const isVendor = (abs) => vendor.some((v) => abs === v || abs.startsWith(v + path.sep));
 const tracked = !args.includes("--no-tracked");
 const history = tracked && !args.includes("--no-history");
 const li = args.indexOf("--local");
@@ -62,13 +71,17 @@ function scanText(label, text) {
   });
 }
 
-function scanBinary(label, buf) {
-  // the personal strings anywhere in the bytes (a .pex header holds the compiling user's name as a short string)
+// the personal strings anywhere in the bytes, one-byte or UTF-16LE (a .pex header holds the compiling user's name)
+function scanPersonal(label, buf) {
   const low = buf.toString("latin1").toLowerCase();
   for (const s of personal) {
     const a = s.toLowerCase(), w = a.split("").join("\x00");
     if (low.includes(a) || low.includes(w)) report(`${label} (binary)`, "personal string", s);
   }
+}
+
+function scanBinary(label, buf) {
+  scanPersonal(label, buf);
   // images: compressed pixels make random byte runs that look like drive paths; only their text metadata can hold real data
   if (/\.(png|jpe?g|webp|dds)$/i.test(label)) {
     if (buf.readUInt32BE(0) === 0x89504e47) {
@@ -98,6 +111,7 @@ function scanBinary(label, buf) {
 function scanFile(abs, label) {
   let buf;
   try { buf = fs.readFileSync(abs); } catch { return; }
+  if (isVendor(abs)) return scanPersonal(label, buf);
   if (BIN.test(abs) || buf.includes(0)) scanBinary(label, buf);
   else scanText(label, buf.toString("utf8"));
 }

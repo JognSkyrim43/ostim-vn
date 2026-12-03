@@ -147,7 +147,8 @@ Licence: CC0-1.0 (an OStim VN example; see the OStim VN repository's examples fo
 "@), $utf8)
 
 # 4. no personal or machine data in what ships
-node (Join-Path $root "tools\privacy-check.js") --no-tracked --dir $player --dir $studio --dir $jenassa
+$vendor = if (Test-Path $py) { @("--vendor", $py) } else { @() }   # the embeddable Python is shipped as python.org signs it
+node (Join-Path $root "tools\privacy-check.js") --no-tracked --dir $player --dir $studio --dir $jenassa @vendor
 if ($LASTEXITCODE) { throw "privacy check failed on the staged release: nothing packed" }
 
 # 5. archives (entries in a fixed order with the commit's time, so a commit packs the same bytes again)
