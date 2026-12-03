@@ -2,7 +2,8 @@
 
 Every error and warning that `node tools/check-scripts.js` and the Studio print, why it happens, and the exact fix.
 The list comes from `view/dev/studio/js/check-core.js` and `tools/check-scripts.js` (every `err(` and `warn(` call;
-the pairing texts of `pairingError` and the furniture texts of `furnitureMismatch`).
+the pairing texts of `pairingError` and the furniture texts of `furnitureMismatch`), plus the "not installed" warning
+of `tools/studio-mcp/data.js`.
 
 How to read a message:
 
@@ -28,6 +29,8 @@ Field rules: `docs/reference.md`. Short rules: `docs/rules.md`.
 | `ERROR <pack>/pack.json: does not load: <JSON error>` | `pack.json` is not valid JSON | Fix the JSON (a missing comma or quote is the usual cause). Minimal file: `{ "name": "My pack" }` |
 | `ERROR <pack>/pack.json: is not a JSON object` | `pack.json` is a list or a value | Make it an object: `{ "name": "My pack" }` |
 | `warn  <pack>/pack.json: no name` | `pack.json` has no `name` | Add `"name": "My pack"` |
+| `ERROR <pack>/pack.json: "api" is not a whole number >= 1` | `api` is text, a decimal, or below 1 | `"api": 1`, or leave it out |
+| `warn  <pack>/pack.json: needs API <n>; this OStim VN has API 1, which leaves the pack out` | `api` is higher than this OStim VN's API version | Lower it to the version you need (`docs/api.md` section 1) |
 | `ERROR <pack>/<file>: does not load: <JSON error> (the game skips this file)` | A pack file is not valid JSON | Fix the JSON at the position the message gives |
 | `ERROR <pack>/<file>: is not a JSON object { "<script id>": script }` | The file's top level is a list or a value | Wrap the scripts: `{ "my-story": { ... } }` |
 | `ERROR script '<id>': defined twice in one pack: <file a> and <file b> (the later file wins)` | Two files of one pack use the same script id | Rename one of them |
@@ -76,7 +79,8 @@ Field rules: `docs/reference.md`. Short rules: `docs/rules.md`.
 
 ## Scenes in beats
 
-These need scene data. The command line knows only base OStim's scenes; the Studio knows every installed scene.
+These need scene data. The command line and the Studio read every installed scene of the MO2 instance; without it the
+command line knows only base OStim's folder, or just the `OStim` prefix.
 
 | Message | Why | Fix |
 |---|---|---|
@@ -97,6 +101,9 @@ These need scene data. The command line knows only base OStim's scenes; the Stud
 | `warn  ... beat '<b>': scene '<s>' looks like a base OStim id but base OStim has no such scene: a typo? Closest: <ids>. In game the script is off ("scenes") unless an animation pack has it` | A scene id that starts with `OStim` but doesn't exist | Copy one of the closest ids |
 | `warn  ... beat '<b>': fallback '<s>' looks like a base OStim id but ...` | Same, for a fallback | Same |
 | `warn  ... beat '<b>': no fallback is a base OStim scene (<ids>): without those packs the script is off` | Every fallback is from a pack | Add a base OStim fallback |
+| `warn  ... beat '<b>': scene '<s>' is not installed in this load order (nor its fallback): in this game the story is off ("scenes")` | Neither the scene nor any fallback is in the installed scenes | Install the pack, or add a fallback that is installed |
+| `ERROR ... beat '<b>': has a fallback but no scene` | `fallback` without `scene` | Add `scene`, or remove `fallback` |
+| `ERROR ... beat '<b>': fallback must be a scene id or a list of scene ids` | Empty list, or a non-string | `"fallback": "OStim2PStandingHugMF"` |
 
 The two "base OStim fallback" warnings above are skipped when no base OStim scene fits the version's people at all:
 the pairing (or, without one, the start scene's slots) in any slot order, each slot taking every actor the pairing
@@ -105,8 +112,6 @@ The check needs scene data (the MO2 instance or base OStim's folder); without it
 
 The checker says nothing about a manual story with no character in the cast. That is a story for any partner. To
 tie it to one character, give a cast role an `id`.
-| `ERROR ... beat '<b>': has a fallback but no scene` | `fallback` without `scene` | Add `scene`, or remove `fallback` |
-| `ERROR ... beat '<b>': fallback must be a scene id or a list of scene ids` | Empty list, or a non-string | `"fallback": "OStim2PStandingHugMF"` |
 
 ## Beats
 
@@ -127,6 +132,7 @@ tie it to one character, give a cast role an `id`.
 | `warn  script '<id>': beat '<b>' is never reached from the start` | No `next` or choice leads there | Link to it, or delete it |
 | `ERROR script '<id>': from beat '<b>' no path reaches an end` | A loop or dead end with no `end` after it | Add an `end` beat that the beat can reach |
 | `ERROR ... beat '<b>' sets: ...` and `ERROR ... choice <i> sets: ...` | Same as the script `sets` messages | Same fix |
+| `warn  ... beat '<b>': every line is by an optional role (<roles>): without that actor the beat shows no line` | All lines of the beat belong to optional roles | Add a line by the player or the narrator |
 
 ## Lines and text
 
@@ -174,12 +180,3 @@ tie it to one character, give a cast role an `id`.
 
 `CheckScript` and the Studio's "Would it play?" return reason keys such as `cast`, `actors`, `sexes`, `scenes`,
 `pending`, `busy`, `flags`. Their meaning and fixes: `docs/api.md` section 4, "Reason keys".
-
-## Added with the seating fixes
-
-| Message | Why | Fix |
-|---|---|---|
-| `warn  script '<id>' beat '<b>': scene '<s>''s dominant slots are <x>; the first scene's is <y>: <role> becomes dominant here` | The story sets `setup.dominant`, and this beat's scene has other dominant slots than the first scene. OStim keeps each actor in their slot, so another actor is dominant in this beat | Pick a scene with the same dominant slots, or accept the change |
-| `warn  script '<id>' beat '<b>': scene id case: use '<Exact>' (scene '<s>')` | The scene id is right but in another letter case | Copy the exact id. The game accepts it, but the checker and the Studio match ids exactly |
-| `warn  script '<id>' beat '<b>': beat id '<n>' is a whole number: ...` | JavaScript lists whole-number keys first, the game keeps file order, so "the first beat" can differ | Use a name like `b1` |
-| `warn  script '<id>' beat '<b>': every line is by an optional role (<roles>): without that actor the beat shows no line` | All lines of the beat belong to optional roles | Add a line by the player or the narrator |

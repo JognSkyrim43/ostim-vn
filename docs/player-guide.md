@@ -82,7 +82,8 @@ There are two places, and they show the same values: change one and the other fo
     looks as the gear: portraits, portrait size, text size, text background, button labels, dialogue language.
   - **Stories:** how many stories are installed, which one plays now, and **Reload stories** (reads the story packs
     again, for example after you changed a story mod with the game running).
-  - **Developer:** how much goes to the log, the web port of the Characters page (needs a restart) and its address.
+  - **Developer:** how much goes to the log, the web port of the Characters page (needs a restart) and its address,
+    and the version of `OStimVN.dll`.
 
 **The cursor key** (default **Left Alt**, like OStim Prism's): while the overlay shows, one press gives the mouse to the
 camera, the next brings the cursor back. Then it does nothing else in the game. After you switch to OStim's own
@@ -143,4 +144,6 @@ The log is `Documents\My Games\Skyrim Special Edition\SKSE\OStimVN.log`.
 - `CursorKey`: the key that gives the mouse to the camera or the cursor back to the overlay (default 56 = Left Alt;
   keyboard 1-255, mouse 256-265, gamepad 266-281; 0 = none);
 - `WebPort`: the Characters page's port (0 = off);
-- `LogLevel`: how much goes to `OStimVN.log`.
+- `LogLevel`: how much goes to `OStimVN.log`;
+- `PollMs`: how often the panel refreshes while a scene runs (milliseconds);
+- `[Dev] Commands`: developer console commands; leave it at 0.

@@ -130,9 +130,11 @@ set by its length when Fuz Ro D'oh is installed; without it, an unvoiced line ca
 Rebuild the scripts with houseCARL `compile_script`, `import_dirs` = `dll/papyrus;dll/papyrus/stubs` (SKSE's sources
 come from the load order), then `node tools/pex-scrub.js` on each `.pex`.
 
-**Not tested in game yet:** the quest starting from the `.seq`, the journal entries and objectives, both topics
-showing (only to a female player, only at the stages and hours above), the end fragments firing, and the stage 40/45
-ending. houseCARL's checks pass (no dangling references, dialogue wiring and CK subrecords OK).
+**Tested in game** (female player): the quest starts from the `.seq` with its marker on Jenassa, "You look like you've
+seen a few fights." moves it to "Meet Jenassa after dark", "About those terms." at 20:00 starts chapter 1, and the
+story plays to the end and completes the quest at stage 40. **Not tested yet:** the stage 45 ending, and that the
+topics stay hidden from a male player and outside 18:00-04:00. houseCARL's checks pass (no dangling references,
+dialogue wiring and CK subrecords OK).
 
 ## Checks
 

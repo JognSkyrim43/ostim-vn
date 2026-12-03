@@ -24,8 +24,9 @@ My Lydia Story/                                 the MO2 mod
 - `docs/script.schema.json` describes a pack file; `node tools/check-scripts.js <folder>` checks one.
 - **API version.** `pack.json` `"api"` is the lowest OStim VN API version the pack needs (a whole number; missing = 1).
   A pack that needs a newer API than the installed OStim VN is left out, and the log says
-  `scripts: pack x needs API 2, this OStim VN has API 1: the pack is left out`. The API version grows only when the script format, the
-  Papyrus API or the ModEvents gain something packs depend on; within one API version there are only additions.
+  `scripts: pack x needs API 2, this OStim VN has API 1: the pack is left out (update OStim VN)`. The API version grows
+  only when the script format, the Papyrus API or the ModEvents gain something packs depend on; within one API version
+  there are only additions.
   OStim VN 0.9.0 has API 1. Papyrus `OStimVN.GetApiVersion()` and the web server's `/api/info` (`"api"`) return it.
   On your mod page, write "Requires OStim VN 0.9.0+ (API 1)".
 
@@ -48,8 +49,8 @@ My Lydia Story/                                 the MO2 mod
 ## 3. When a script plays
 
 **OStim VN acts only on scenes started through its API**: `StartScript` / `StartScriptWith` / `StartScriptNearby`,
-`Start` (your own `OThreadBuilder` thread handed over), and the dev console commands `OSVTest` / `OSVCall`. A scene the
-player or another mod starts on its own gets nothing: no overlay, no story (`OStimVN.log`:
+`Start` (your own `OThreadBuilder` thread handed over), and the dev console commands `OSVTest` (only with
+`[Dev] Commands = 1` in `OStimVN.ini`) / `OSVCall`. A scene the player or another mod starts on its own gets nothing: no overlay, no story (`OStimVN.log`:
 `scene start (thread 0): not started through OStim VN, ignored (Show=api)`). Players who want the panel in every scene
 set `Show = all` in `OStimVN.ini`; then every player scene gets the overlay, and `"scene"` scripts may start by
 themselves in any of them. Only the player's own scene ever gets the overlay (OStim sends no events for NPC-only scenes).
@@ -148,7 +149,7 @@ beats; the main script is the story's id, and the versions name it with `version
 
 ## 4. Papyrus: script `OStimVN`
 
-Shipped with OStim VN (`Scripts/OStimVN.pex`, source in `Scripts/Source/OStimVN.psc`). Compile against it and
+Shipped with OStim VN (`Scripts/OStimVN.pex`, source in `Source/Scripts/OStimVN.psc`). Compile against it and
 OStim's own sources.
 
 **Compiling your scripts (houseCARL `compile_script`)**
@@ -186,6 +187,7 @@ int Function Start(int builderID, string scriptId, string extraMetadata = "") gl
 string Function CheckScript(string scriptId, Actor[] actors) global
 string Function CheckScriptNearby(string scriptId, float radius = 2000.0) global
 bool   Function CanPlay(string scriptId, Actor[] actors) global
+string Function FurnishedVersion(string scriptId, Actor[] actors) global   ; the version that plays and has its required furniture near, or ""
 
 ObjectReference Function FindBed(ObjectReference center, float radius = 1500.0) global   ; OFurniture.FindFurnitureOfType("bed")
 ObjectReference Function FindFurnitureNear(string type, Actor[] actors, float radius = 1500.0) global
@@ -199,6 +201,10 @@ string  Function PickVersion(string scriptId, Actor[] actors, bool includePlayer
 string  Function PickVersionExcept(string scriptId, Actor[] actors, bool includePlayer, string exceptIds) global native   ; the same, leaving out the versions in exceptIds (comma separated)
         Function Log(string msg) global native             ; one line in OStimVN.log
 ```
+
+The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `BindScript`, `CheckScriptGame`,
+`OrderActors`, `DominantActors`, `StartSceneOf`, `FurnitureType`, `FurnitureRadius`, `RequiredFurniture`, `SetupFlag`,
+`CastIds`) are the parts the functions above are built from. Call those functions instead.
 
 Reason keys: `unknown-script`, `invalid` (a broken `versionOf` or `pairing`), `cast`, `actors` (no version takes this
 many actors; without a `pairing`, the start scene has another count: a solo story with a partner), `sexes` (the actors don't fit any version, or its start scene's slots: their types or sexes, even reordered), `requirements` (OStim's own start check refuses every fitting order: an actor lacks what a slot requires), `pending` (the version has a `pairing` and the
@@ -409,8 +415,9 @@ TODO: the story and the Papyrus are written, the plugin is not built yet, so the
   version and its story), `OSVCall version <story>`. `check` / `start` may name `trigger: "test"` scripts. Results go
   to the console and `OStimVN.log`.
 - Timed reading (the lines and choices move on by themselves) is a dev-test feature only: `index.html?test=<id>` in
-  the browser and `OSVTest` in game (choice beats take their `test` index). Players have no such setting: lines move
-  on when they click.
+  the browser and `OSVTest` in game (choice beats take their `test` index; `OSVTest` needs `[Dev] Commands = 1` in
+  `OStimVN.ini` and a dev install from `tools/stage.ps1`). Players have no such setting: lines move on when they
+  click.
 - Headless test hooks, while a script plays in the running scene: `OSVCall next` clicks Next as the player would on
   the beat's last line (the Director's next beat; at an `end` beat the script ends), `OSVCall choose <i>` picks choice
   `i` (0-based) of the current beat. The page logs each step to `OStimVN.log`, for example

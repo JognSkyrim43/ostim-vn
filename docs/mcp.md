@@ -150,14 +150,15 @@ The pack is made when missing. Without `start_scene` a standing scene that fits 
 `pairing` it comes from the start scene's slots; without `lines` a `TODO` line is added (the checker warns about it).
 A version for other actors: `{"pack": "doc-session", "version_of": "mymod-lydia-walk", "pairing": "FF",
 "start_scene": "OStim2PStandingCloseFF"}` (a one-beat skeleton), or without `start_scene` a copy of the main story's
-beats (refused when those scenes don't fit the new pairing, with the fix).
+beats (refused when those scenes don't fit the new pairing, with the fix). Also `role` (the cast name for `partner`),
+`trigger`, `file`, and for a new pack `pack_name` and `author`.
 
 ### edit_story
 ```json
 {"pack": "doc-session", "story": "mymod-lydia-walk", "set": {"trigger": ["manual", "quest"], "setup": {"furniture": false}}}
 ```
-Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start`, `pairing`; `"remove": ["priority"]`;
-`"delete": true`. Reply: like `new_story`.
+Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start`, `pairing`, `versionOf`;
+`"remove": ["priority"]`; `"delete": true`. Reply: like `new_story`.
 
 ### add_beat
 ```json
@@ -314,7 +315,8 @@ as listed. A version that fits them only in another order says so in its `detail
 ```json
 {"pack": "doc-session", "stories": ["mymod-lydia-walk"]}
 ```
-returns the script text (`docs/script-text.md`); `"lang": "de"` exports for a translation.
+returns the script text (`docs/script-text.md`); `"lang": "de"` exports for a translation (`"source"`: the language
+to translate from).
 ```json
 {"pack": "doc-session", "text": "# OStim VN script text v1 | language: en\n== script mymod-lydia-walk\n...", "dry_run": true}
 ```

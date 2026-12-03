@@ -23,6 +23,7 @@ game. Words in **bold** are defined in the glossary in `docs/README.md`.
 
 - In game the folder is `Data/OStimVN/scripts/<pack id>/`. The DLL reads it once when the game starts, and again
   when the player clicks **Reload stories** in the MCM (`OStimVN.ReloadStories()`).
+- A folder is a pack only when it has a `pack.json`; the DLL skips any other folder.
 - The pack id is the folder name. The DLL loads packs in folder-name order, and the files of a pack in file-name
   order (`dll/src/Scripts.cpp`, `Load`).
 - Every `*.json` file in the folder except `pack.json` is a pack file. A file that is not valid JSON is skipped
@@ -74,8 +75,9 @@ A **main script** has a `title`. A **version** has `versionOf` (section 6) and m
 | `requires` | object | `{}` | `{ "follower": "lydia" }` | Game state the story needs. Section 11 |
 | `sets` | flags object | none | `{ "mylydia.ch1": 1 }` | Flags changed when the story reaches an `end` beat and the player clicks Next. Not applied when the scene ends first. Section 13 |
 
-Any other field: the checker warns `unknown field '<name>'`. The DLL adds `pack` (the pack id) to every script it
-loads; do not write it yourself.
+Any other field: the checker warns `unknown field '<name>'`. A field of the wrong type (for example `"priority": "10"`)
+turns the script off in game (reason `invalid`; the log says `scripts: '<id>' (pack <p>): <why>: the script is off`).
+The DLL adds `pack` (the pack id) to every script it loads; do not write it yourself.
 
 ## 5. `trigger`
 

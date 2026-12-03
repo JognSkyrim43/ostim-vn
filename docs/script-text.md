@@ -5,8 +5,9 @@ translate it: export, paste the text into the chat with an instruction, paste th
 checks the text and refuses it with a list of errors when the structure is broken.
 
 - In the Studio: **Export text** / **Import text** in the top bar (a window with the text to copy or paste).
-- On the command line: `node tools/script-text.js export <pack dir> [--lang ru] [--script id,id] [--out f.txt]` and
-  `node tools/script-text.js import <pack dir> f.txt [--dry]` (writes each script back into the file that holds it).
+- On the command line: `node tools/script-text.js export <pack dir> [--lang ru] [--source en] [--script id,id] [--out f.txt]`
+  and `node tools/script-text.js import <pack dir> f.txt [--lang ru] [--file new.json] [--dry]` (writes each script back
+  into the file that holds it; new scripts go to `--file`, default the pack's first file).
 - Code: `view/dev/studio/js/script-text.js` (`ScriptText.toText` / `ScriptText.fromText`), shared by both.
 
 ## The format

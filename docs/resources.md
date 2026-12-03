@@ -129,7 +129,7 @@ Used by `docs/recipes.md`.
 |---|---|
 | `who` | `player`, `partner`, `partner2`, `partner3`…, `narrator`, or a `cast` role |
 | Placeholders | `{player}`, `{partner}`, `{partner2}`…, `{partners}`, `{<cast role>}` |
-| Emotions offered on the Characters page | `happy`, `sad`, `angry`, `shy`, `surprised` (`view/data/portraits.js`); any image file name works; `default` is the fallback, and the value `"default"` in a line switches back to it |
+| Emotions offered on the Characters page | `happy`, `sad`, `angry`, `shy`, `surprised`, `aroused`, `pleasure` (`view/data/portraits.js`); any image file name works; `default` is the fallback, and the value `"default"` in a line switches back to it |
 
 ## Languages
 
@@ -244,8 +244,8 @@ The story terms (story, version, beat, cast, pairing, slot, seat, ...) are in th
 | `dll/src/` | `Scene.cpp` (state, navigation, which script plays), `Scripts.cpp` (script packs, cast, requires, flags, co-save, ModEvents), `Papyrus.cpp` (natives), `Characters.cpp` (NPCs, packs), `Web.cpp` (server), `View.cpp` (Magelight), `Test.cpp` (`OSVTest`, `OSVCall`), `Dispatcher.cpp` (page calls) |
 | `dll/papyrus/` | `OStimVN.psc` (the Papyrus API), its compiled `OStimVN.pex` (committed, scrubbed) and compile-only stubs of OStim's scripts |
 | `extern/` | `commonlibsse-ng` (CommonLibSSE-NG, pinned git submodule), `magelight/` (`MagelightUI_API.h`, vendored) |
-| `docs/` | `README.md` (the map: start there), `writing-stories.md`, `reference.md`, `rules.md`, `errors.md`, `recipes.md`, `api.md`, `schema.md`, `script.schema.json`, `packs.md`, `pack.schema.json`, `modding.md`, `player-guide.md`, this file, `ux/`, `reviews/` |
-| `tools/` | `check-scripts.js`, `ui-serve.ps1` / `.py`, `ui-shot.ps1`, `stage.ps1`, `install.ps1`, `prism-override.ps1`, `make-placeholders.ps1`; machine config `config.ps1` / `lib/config.js`; release `release.ps1`, `export-public.ps1`, `pex-scrub.js`, `privacy-check.js` |
+| `docs/` | `README.md` (the map: start there), `writing-stories.md`, `reference.md`, `rules.md`, `errors.md`, `recipes.md`, `api.md`, `mcp.md`, `script-text.md`, `schema.md`, `script.schema.json`, `packs.md`, `pack.schema.json`, `portraits.md`, `modding.md`, `player-guide.md`, this file |
+| `tools/` | `check-scripts.js`, `osv-studio.js` and `studio-mcp/` (the Studio tools), `script-text.js`, `ui-serve.ps1` / `.py`, `ui-shot.ps1`, `anim-export.ps1` and `osv-anim/`, `portraits/`, `build.ps1`, `stage.ps1`, `install.ps1`, `prism-override.ps1`, `make-placeholders.ps1`; machine config `config.ps1` / `lib/config.js`; release `release.ps1`, `export-public.ps1`, `pex-scrub.js`, `privacy-check.js` |
 | `.github/` | CI (`workflows/ci.yml`: DLL build, checks, privacy and secret scans; `release.yml`: archives on a `v*` tag), issue templates |
 | root | `VERSION` (the one version), `LICENSE`, `THIRD-PARTY-NOTICES.md`, `AGENTS.md`, `CONTRIBUTING.md`, `local.config.example.json` |
 
@@ -253,7 +253,8 @@ The story terms (story, version, beat, cast, pairing, slot, seat, ...) are in th
 
 | | |
 |---|---|
-| `GET /api/info` | the server is up |
+| `GET /api/info` | the server is up: `{ version, api, port }` |
+| `GET/POST /api/settings` | the overlay's own settings (as the op `settings`); a POST is a partial object |
 | `GET /api/characters?q=&limit=` | NPCs from every plugin (no query: unique named ones) |
 | `GET /api/nearby?radius=` | the player and actors nearby |
 | `GET /api/packs`, `POST /api/packs` | installed packs; create a pack of the player's own |
@@ -274,8 +275,9 @@ fixtures, so it works without the game; keep it in step with `dll/src/Web.cpp`.
 ## Page ↔ DLL
 
 - **The page calls the DLL:** `Bridge.call(op, args)`. Ops: `ready`, `state`, `navigate`, `jump`, `speed`, `auto`,
-  `stop`, `cursor`, `ostimui`, `open-characters`, `scripts`, `play`, `sets`, `event`, `log`.
-- **The DLL sends events:** `start`, `node`, `state`, `end`, `reset` (a game loads), `cursor`, `portraits`.
+  `stop`, `cursor`, `ostimui`, `open-characters`, `scripts`, `play`, `sets`, `event`, `settings`, `log`.
+- **The DLL sends events:** `start`, `node`, `state`, `end`, `reset` (a game loads), `cursor`, `portraits`, `settings`
+  (an MCM change), `debug` (`OSVCall next` / `choose`).
 - **State fields:** `active`, `thread`, `sceneId`, `name`, `speed`, `maxSpeed`, `auto`, `transition`, `sequence`,
   `locked`, `options`, `actors[]` (`formId`, `id`, `name`, `female`, `excitement`, `climaxes`, `player`), `player`,
   `web`, `lang`, `test`, `script` (the script bound to the thread), `offers` (`[{id, title}]` for the Play button).

@@ -7,7 +7,7 @@ scene preview (`view/dev/anim.html`) reads. The format is in [FORMAT.md](FORMAT.
 
 ```
 cargo build --release
-osv-anim export --mods <mods dir> --modlist <profile modlist.txt> --skeleton <skeleton.hkx> --scenes <ids.txt> --out <dir>
+osv-anim export --mods <mods dir> --modlist <profile modlist.txt> --skeleton <skeleton.hkx> --scenes <ids.txt> --out <dir> [--vanilla <dir>]
 osv-anim probe <file.hkx>...
 ```
 
@@ -18,6 +18,8 @@ osv-anim probe <file.hkx>...
   slot). Navigations only point at exported scenes.
   Clips are bound to the skeleton by bone index (tracks past it are dropped and noted) and
   resampled to at most 30 fps. A clip that cannot be decoded is `null` with a note in `problems`.
+  `--vanilla` is a folder of creature skeletons the instance has only in BSAs, extracted as loose files
+  (`meshes/actors/...`); `tools\anim-export.ps1` passes `out\skeletons`.
 - `probe` prints duration, frames and track count per clip (or the bone count of a skeleton), and
   checks the decoded rotation control points.
 

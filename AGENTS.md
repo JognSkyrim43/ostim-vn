@@ -54,9 +54,9 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   (perk owner, target); with 3 the choice never shows.
 - In game, `OSVCall` calls the Papyrus API from the console (`docs/api.md` section 9).
 - The test scene ids (base OStim, Open Animations RE, furniture, solo, other pairings) live in `docs/resources.md`.
-- Portrait packs: `docs/packs.md`. The built-in one lives in `packs/` and is staged to `OStimVN/portraits/`. Keep
-  `docs/pack.schema.json`, the DLL (`dll/src/Characters.cpp`) and the mock in step. New portraits with an image model:
-  `docs/portraits.md` (`tools/portraits/portraits.js`; the OpenRouter key from the env or
+- Portrait packs: `docs/packs.md`. The built-in one lives in `packs/` and is staged to `OStimVN/portraits/` (dev installs
+  only). Keep `docs/pack.schema.json`, the DLL (`dll/src/Characters.cpp`) and the mock in step. New portraits with an
+  image model: `docs/portraits.md` (`tools/portraits/portraits.js`; the OpenRouter key from the env or
   `~/.config/ostimvn/openrouter.key`, never in chat or the repo).
 
 ## Dev tests
@@ -65,11 +65,12 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   `osvdev-api`, `osvdev-dom`, `osvdev-fallback`, `osvdev-no-fallback`, `osvdev-furniture`, `osvdev-solo` in
   `tests/packs/ostimvn-dev/` (not shipped; copy into the installed mod's `OStimVN/scripts/` for a session).
 - `OSVTest` (console; only with `[Dev] Commands = 1` in `OStimVN.ini`: `tools/stage.ps1` sets it for dev installs, the
-  player file ships 0) starts the managed test `osvdev-basic` with the console-selected actor, or Lydia (enabled if the
-  save has her disabled). The DLL starts it through OStim's `OThreadBuilder` with no furniture, no undressing, no
-  auto mode and no post-scene dialogue (`dll/src/Test.cpp`). The page plays the script with timed reading and ends
-  the scene (`view/js/director.js`, `view/js/test.js`). Timed reading is a dev-test feature only, not a player
-  setting.
+  player file ships 0; it also needs a dev install: the release files leave out `osvdev-basic` and `js/test.js`, so
+  on a release install the scene starts but never advances) starts the managed test `osvdev-basic` with the
+  console-selected actor, or Lydia (enabled if the save has her disabled). The DLL starts it through OStim's
+  `OThreadBuilder` with no furniture, no undressing, no auto mode and no post-scene dialogue (`dll/src/Test.cpp`).
+  The page plays the script with timed reading and ends the scene (`view/js/director.js`, `view/js/test.js`). Timed
+  reading is a dev-test feature only, not a player setting.
 - The base scenes are MF. With OStim's "intended sex only" on, use a save with a male player. With a female player
   the test fails early with a clear message.
 - Progress and the result go to `OStimVN.log` (`test: osvdev-basic: … PASS` / `FAIL at '<step>'`). In a browser,
@@ -123,7 +124,7 @@ The DLL lands in the configured build folder (`buildOut`, default `out\build`). 
 - `dll/`: OStimVN.dll (CommonLibSSE-NG, SE + AE + VR).
 - `dll/include/OStimVN_OStimAPI.h`: our own declaration of OStim NG's mod API vtables (`RequestPluginAPI_Thread` /
   `RequestPluginAPI_Scene`). The order must match OStim NG (GPL-3, source `skse/src/ModAPI` of VersuchDrei/OStimNG).
-- `view/`: the Magelight page (`index.html`, `css/`, `js/`, `data/`, `assets/sprites/`). Plain JS, no build step.
+- `view/`: the Magelight page (`index.html`, `characters.html`, `css/`, `js/`, `data/`). Plain JS, no build step.
   `data/lines.js` holds the trigger lines. Scripts (DAGs of beats the Director plays; the dev tests are the same
   scripts) are JSON script packs in `scripts/<pack>/`, which the DLL loads from `Data/OStimVN/scripts/` and hands to
   the page.
@@ -139,8 +140,9 @@ The DLL lands in the configured build folder (`buildOut`, default `out\build`). 
   `node tools/pex-scrub.js out/papyrus/Scripts/OStimVN.pex --out dll/papyrus/OStimVN.pex`.
 - `tools/stage.ps1` puts the DLL, the ini, the page and the MCM into a mod folder layout; `tools/install.ps1` copies
   that into your MO2 instance (`installMod`).
-- Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive + Studio zip,
-  privacy-checked); `tools\export-public.ps1` → `out\public` (a fresh one-commit repo, privacy-checked; no push).
+- Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive, Studio zip, the
+  optional Jenassa example archive, `SHA256SUMS.txt`; privacy-checked); `tools\export-public.ps1` → `out\public` (a
+  fresh one-commit repo, privacy-checked; no push).
   `tools/privacy-check.js`: no personal or machine data in tracked files, history or a release folder.
 
 ## Runtime

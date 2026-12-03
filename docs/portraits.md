@@ -94,7 +94,6 @@ node tools/portraits/portraits.js init --char out/portraits/lydia --id "Skyrim.e
 | `--sex` | `female` or `male` | `female` |
 | `--folder` | the folder name inside the pack (default: the name in lower case) | `lydia` |
 | `--look`, `--outfit`, `--keep`, `--palette` | the step 2 fields, written into `character.json` (left out: `TODO`, fill them in later) | `--keep "same face, same braid"` |
-
 | `--provider` | `openrouter` (default) or `openai`. Stored in `character.json` | `openai` |
 | `--model` | another model id. Stored in `character.json` | `openai/gpt-image-2.6-sunburst` |
 
@@ -385,7 +384,8 @@ The `look` field can override any of these ("white hair" in `look` wins over the
 - `tools/portraits/test.js`: an offline test (no API calls, a mocked fetch for both providers):
   `node tools/portraits/test.js`.
 - `~/.config/ostimvn/image-costs.jsonl`: one line per paid image (time, provider, model, prompt id, cost, where the
-  cost came from: `usage.cost`, `usage-tokens` or `estimate`, file name).
+  cost came from: `usage.cost`, `usage-tokens` or `estimate`, file name). `OSV_CONFIG_DIR` moves `~/.config/ostimvn`.
+- `docs/packs.md`: the pack format. `docs/pack.schema.json`: the schema of `pack.json`.
 
 ## Sources (checked 2026-12-03)
 
@@ -401,4 +401,3 @@ The `look` field can override any of these ("white hair" in `look` wins over the
 Not confirmed: OpenAI's API reference lists transparent backgrounds for gpt-image-2.5 (and gpt-image-2 in preview) but
 doesn't name 2.6; the 2.6 prompting guide and OpenRouter's model list say 2.6 takes it. OpenAI publishes no per-image
 price for 2.6, only token prices, so the per-image prices above are estimates.
-- `docs/packs.md`: the pack format. `docs/pack.schema.json`: the schema of `pack.json`.

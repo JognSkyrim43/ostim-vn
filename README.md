@@ -46,7 +46,7 @@ intro → closer → hug → embrace → hug end → release → apart ─┬─
 (base OStim has no cheek kiss in these poses; the head pat stands in for it. The dev test takes the first choice.)
 
 1. Load a save with a **male** player (the base scenes are MF, and with OStim's "intended sex only" on they need one), with OStim's free camera off so the cinematic camera runs.
-2. Open the console and run `OSVTest` (a dev install from `tools/stage.ps1` has it; otherwise set `[Dev] Commands = 1` in `OStimVN.ini`). It starts the test with the actor selected in the console, or with Lydia (moved to you, and enabled if the save still has her disabled).
+2. Open the console and run `OSVTest` (it needs a dev install from `tools/stage.ps1`, which turns on `[Dev] Commands = 1` in `OStimVN.ini`; the release files leave out the test script and the page's test runner). It starts the test with the actor selected in the console, or with Lydia (moved to you, and enabled if the save still has her disabled).
 3. The scene starts with no furniture, no undressing and no auto mode. The top band shows `Test A quiet moment: <beat> (<n> back)`, the controls are locked, and the dialogue box plays each step's lines. The last step ends the scene.
 4. Result: `OStimVN.log` has one line per step and `test: osvdev-basic: PASS (…)`, or `FAIL at '<step>': <why>` (the test then ends the scene).
 
@@ -110,7 +110,7 @@ dll\build.cmd                       # -> <buildOut>\OStimVN.dll (default out\bui
 powershell -File tools\build.ps1    # the same; output in out\build.log, ends with BUILD OK / BUILD FAILED (exit 0 / 1)
 powershell -File tools\stage.ps1    # -> stage\ (mod folder layout)
 powershell -File tools\install.ps1  # -> <MO2 instance>\mods\<installMod> (default "OStim VN")
-powershell -File tools\release.ps1  # -> release\ (the player archive and the Studio zip)
+powershell -File tools\release.ps1  # -> release\ (the player archive, the Studio zip, the Jenassa example archive)
 ```
 
 The DLL needs Visual Studio 2022 (C++ tools), CMake 3.21+, Ninja and vcpkg (`dll/vcpkg.json`, manifest mode; the
@@ -137,4 +137,4 @@ To add scripts, dialogue, translations or portraits, see `docs/modding.md`; for 
 - `view/`: `index.html`, `css/osv.css`, `js/bridge.js` (in a plain browser it runs a mock scene), `js/i18n.js` (dialogue languages), `js/vn.js`, `js/panel.js`, `js/director.js` (plays scripts), `js/test.js` (dev tests), `js/app.js`, `data/lines.js`.
 - `scripts/ostimvn/`: the built-in script pack. `examples/`: example story mods. `tests/packs/`: test-only packs.
 - `tools/osv-anim/` (GPL-3.0-or-later, Havok decoder from [mudcrab](https://github.com/Mudcrab-Team/mudcrab)): decodes OStim scene clips for the scene preview `view/dev/anim.html` (`tools/anim-export.ps1`, format in `tools/osv-anim/FORMAT.md`).
-- `packs/ostimvn-placeholders/`: the built-in portrait pack: neutral silhouettes drawn by `tools/make-placeholders.ps1`.
+- `packs/ostimvn-placeholders/`: the built-in portrait pack: neutral silhouettes drawn by `tools/make-placeholders.ps1`. Dev installs only; the release ships no portraits.

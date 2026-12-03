@@ -22,7 +22,7 @@ showcase (`examples/jenassa-showcase`, its README has the beat graph and flags).
 | Furniture fallback (`PickVersionExcept`) | `hearth` → `jenassa-showcase-hearth-standing` when no bench is near | `OSVCall playing` names the version |
 | Pairing versions | `hearth` (FF) and its `F*` standing version | other pairings: `examples/recipe-versions` |
 | Requirements and reason keys | `OSVCall check jenassa-showcase-hearth`: `flags`, `not-follower`, `no-bench` | |
-| Quest / dialogue start, Papyrus events | Jenassa's quest (stages 10, 20, 30, 40/45; `OSV_ScriptEnd`, `GetFlag`) | plugin still to build: the example's README |
+| Quest / dialogue start, Papyrus events | Jenassa's quest (stages 10, 20, 30, 40/45; `OSV_ScriptEnd`, `GetFlag`) | the plugin `OSVEx_JenassaShowcase.esp`: the example's README |
 | Console API | `OSVCall check/start/flag/playing/next/choose` | `docs/api.md` section 9 |
 | Play button ("Stories for this scene") | any scene with Jenassa started through OStim VN with no story yet | all three stories are `manual` too |
 | Scene panel: speed, OStim's menus, Look, End | top bar during any beat | speed shows only for scenes with several speeds; OStim's auto mode runs from OStim's key and the Director waits |

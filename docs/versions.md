@@ -1,6 +1,6 @@
 # Pairing versions and API-only activation (design, 2026-12-03)
 
-Decided with the user after `docs/reviews/runtime-gaps.md` and `authoring-gaps.md`.
+Decided with the user after two internal reviews (runtime gaps and authoring gaps).
 
 This is the design record. The current behaviour lives elsewhere, and those files win where this one differs: the
 fields in `docs/reference.md` (sections 5–7), the runtime in `docs/api.md` section 3 ("Pairing versions"), examples
@@ -9,7 +9,7 @@ in `docs/recipes.md`.
 ## 1. OStim VN only acts on scenes started through its API
 
 - The overlay, the Director and every script react **only** to OStim threads started through OStim VN:
-  `OStimVN.StartScript` / `StartScriptWith`, `OStimVN.Start(threadId, ...)` (a modder's own `OThreadBuilder` thread
+  `OStimVN.StartScript` / `StartScriptWith`, `OStimVN.Start(builderID, ...)` (a modder's own `OThreadBuilder` thread
   handed over), `OSVTest`, `OSVCall`. A scene the player or another mod starts on its own gets nothing: no overlay,
   no story.
 - `OStimVN.ini` `[General] Show = api` (default). `Show = all` restores the old behaviour (overlay on every player
@@ -19,8 +19,8 @@ in `docs/recipes.md`.
 - The dev test scripts (`scripts/ostimvn/osvdev-basic`, `tests/packs/*`; ids `osvdev-...`) get `"trigger": "test"`: only `OSVTest` /
   `OSVCall` start them, never the Play list.
 - **How a thread is known as ours** (2026-12-03, replaces the 30 s window): by its OStim thread metadata, which every
-  API start sets on the builder: `osv`, `osv:script=<id>` (OStim lower-cases it), and `osv:test` for `OSVTest`. At
-  the player thread's start event the DLL reads it with OStim's Papyrus `OThread.GetMetadata` (the C++ mod API has no
+  API start sets on the builder: `osv` (no script) or `osv:script=<id>` (OStim lower-cases it), plus `osv:test` for
+  `OSVTest`. At the player thread's start event the DLL reads it with OStim's Papyrus `OThread.GetMetadata` (the C++ mod API has no
   metadata call) and decides when that answers. No time limit. Only if that call can't be made does the DLL fall back
   to the last API start that hasn't started yet. A pending start is dropped (`OSV_ScriptEnd` -1) when a different
   player thread starts or the next `Start` replaces it; a thread's script ends with that thread.
@@ -113,6 +113,6 @@ highest `level` wins) and, where the slot says so, the **sex** (`intendedSex`). 
   from a dropdown when Creature; sex: Man / Woman / Any), not a browser prompt.
 - **Creature types in the Studio:** the "Who" list comes from `GET /api/actor-types`: the `type` of every JSON file in
   the enabled mods' `SKSE/Plugins/OStim/actor properties/` (folder names in any case), plus `"npc"`, as a list of names
-  in the files' spelling (`tools/ui-serve.py`; the DLL's web server needs the same endpoint for in-game use). Without
+  in the files' spelling (`tools/ui-serve.py`; the DLL's web server has the same endpoint). Without
   it the Studio falls back to the slot `type` values in its scene list; a type can also be typed by hand. `pairing`
   stores types in lower case; the Studio shows them in words ("Spider (giant)", "Vampire lord").

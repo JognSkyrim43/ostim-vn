@@ -30,7 +30,9 @@ which image shows and the player's settings: **`docs/packs.md`** (schema: `docs/
 ### The Characters page and the local web server
 
 OStimVN.dll runs a small web server on `127.0.0.1:8790` (this computer only; `WebPort` in OStimVN.ini, 0 = off), the
-way SkyrimNet serves its dashboard. It serves the page files, the portrait images and a JSON API:
+way SkyrimNet serves its dashboard. It serves the page files, the portrait images and a JSON API. The portrait part
+is below; the full list (also `/api/info`, `/api/settings`, `/api/scripts`, `/api/scenes`, `/api/actor-types`,
+`/api/apply`) is in `docs/resources.md`.
 
 | | |
 |---|---|
@@ -42,7 +44,7 @@ way SkyrimNet serves its dashboard. It serves the page files, the portrait image
 | `PUT /api/portrait?pack=&id=&emotion=` (body: PNG / WebP) / `DELETE` | add, replace or remove an image in a pack of the player's own |
 
 The Characters page (`characters.html`) opens in a browser at `http://127.0.0.1:8790/characters.html` while the game
-runs, and in game from Settings ("Characters and emotions"), over the scene. Search every character, see who is near
+runs. In game, Settings > "Characters and emotions" opens it in your web browser. Search every character, see who is near
 you, pick one: show or hide, which way the art looks, size, and the image for each emotion (drop a file or Upload).
 
 **Q:** should NPCs without art get a rendered head shot from the game (as Prism does with Phantasm)?

@@ -29,12 +29,12 @@ const steps = [
   ["layer.newFillLayer.gradient", { style: "radial", from: "#000000", to: "#000000" }],
   ["gradient.fill.set", { style: "radial", from: [960, 540], to: [1900, 1080], stops: [[0, "#000000"], [1, "#000000"]], transparency: [[0, 0], [0.6, 0], [1, 70]] }],
   ["layer.setProps", { name: "Vignette" }],
-  ["type.create", { x: CX, y: 545, text: "OStim VN", name: "Title", align: "center", font: "Sitka", variations: { opsz: 27, wght: 600 }, size: 190, color: TEXT, tracking: 60 }],
+  ["type.create", { x: CX, y: 560, text: "OStim VN", name: "Title", align: "center", font: "Sitka", variations: { opsz: 27, wght: 600 }, size: 190, color: TEXT, tracking: 60 }],
   ["layer.layerStyle.dropShadow", { color: "#000000", opacity: 85, distance: 3, size: 2, angle: 90, add: true }],
-  ["type.create", { x: CX, y: 650, text: "Visual novel dialogue for OStim", name: "Subtitle", align: "center",
+  ["type.create", { x: CX, y: 690, text: "Visual novel dialogue for OStim", name: "Subtitle", align: "center",
     font: "Bahnschrift", variations: { wdth: 87.5, wght: 400 }, size: 50, color: TEXT, tracking: 20 }],
   ["layer.layerStyle.dropShadow", { color: "#000000", opacity: 90, distance: 2, size: 8, angle: 90 }],
-  ["file.placeEmbedded", { path: icon, scale: 12, center: [CX, 735], smartObject: true }],   // small: the meme is the picture
+  ["file.placeEmbedded", { path: icon, scale: 50, center: [CX, 285], smartObject: true }],
   ["layer.setProps", { name: "OStim heart" }],
 ];
 const args = ["run", "--new", JSON.stringify({ width: W, height: H, background: "#08071a", name: "OStim VN main image" })];

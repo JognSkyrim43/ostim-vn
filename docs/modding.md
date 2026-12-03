@@ -145,8 +145,8 @@ My Portraits/                                  the MO2 mod folder
 - Images: transparent PNG or WebP cut-outs, head to hips, looking to the viewer's left (else `"facing": "right"`),
   about 1024 × 1024–1536. Each file name is an emotion; `default` is the fallback.
 - Validate `pack.json` against `docs/pack.schema.json`.
-- **Built-in pack:** `packs/ostimvn-placeholders/` is staged to `Data/OStimVN/portraits/`. If you change the pack format,
-  update `docs/pack.schema.json`, `dll/src/Characters.cpp` and the mock in `tools/ui-serve.py` together.
+- **Built-in pack:** `packs/ostimvn-placeholders/` is staged to `Data/OStimVN/portraits/` on dev installs (the release
+  ships no portraits). If you change the pack format, update `docs/pack.schema.json`, `dll/src/Characters.cpp` and the mock in `tools/ui-serve.py` together.
 - **Players** can do all of this on the Characters page (Settings → "Characters and emotions", which opens in the
   browser): search, upload, pick a pack per character, then Save. Their uploads go to the `user` pack in MO2's overwrite.
 
@@ -159,8 +159,8 @@ My Portraits/                                  the MO2 mod folder
 | Screenshots | `powershell -ExecutionPolicy Bypass -File tools\ui-shot.ps1 -Scenario <a,b> -Size 1920x1080` → `out\shots\` |
 | A script in the browser | `index.html?script=<id>`; the dev test with timed reading: `index.html?test=<id>`. Add `&lang=<code>`, `&choice=<i>`, `&partner=<id>&partnerName=<name>` |
 | The Play button | `index.html?offers=<id>,<id>` (the `offers` scenario) |
-| In game | load a save with a male player (needed for the MF base scenes), console `OSVTest` (needs `[Dev] Commands = 1` in `OStimVN.ini`; a `tools/stage.ps1` install sets it). Plays `osvdev-basic` with Lydia; the result goes to `OStimVN.log` (`PASS` / `FAIL at '<step>'`) |
-| The Papyrus API in game | console `OSVCall check <id>`, `OSVCall start <id>`, `OSVCall flag <key> [value]`, `OSVCall choice <id>`, `OSVCall playing` (`api.md` section 9). `tests/packs/ostimvn-dev/` holds `osvdev-api` (Lydia, standing scenes) for this: copy it into the installed mod's `OStimVN/scripts/` for the session |
+| In game | load a save with a male player (needed for the MF base scenes), console `OSVTest` (needs a `tools/stage.ps1` dev install: it sets `[Dev] Commands = 1` in `OStimVN.ini` and adds the test script and the page's test runner, which the release files leave out). Plays `osvdev-basic` with Lydia; the result goes to `OStimVN.log` (`PASS` / `FAIL at '<step>'`) |
+| The Papyrus API in game | console `OSVCall check <id>`, `OSVCall start <id>`, `OSVCall flag <key> [value]`, `OSVCall choice <id>`, `OSVCall playing`, `OSVCall version <id>`, `OSVCall next`, `OSVCall choose <i>` (`api.md` section 9). `tests/packs/ostimvn-dev/` holds `osvdev-api` (Lydia, standing scenes) for this: copy it into the installed mod's `OStimVN/scripts/` for the session |
 
 `OSVTest` always runs the first entry of `kTests` in `dll/src/Test.cpp`, starting in the script's start scene. A new
 in-game test needs an entry there, and a rebuild with `dll\build.cmd`.
@@ -168,4 +168,4 @@ in-game test needs an entry there, and a rebuild with `dll\build.cmd`.
 After you change anything:
 1. Screenshot the scenarios you touched.
 2. Stage and install: `tools\stage.ps1`, then `tools\install.ps1`. The game must be closed; back up first.
-3. Log the change in `notes/changelog.md`.
+3. Note what players will notice in `CHANGELOG.md`.

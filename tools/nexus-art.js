@@ -76,7 +76,10 @@ for (const hd of HEADERS) {
 }
 
 // the wordmark
-const round = (px) => hero ? `<img src="${fileUrl(path.resolve(hero))}" style="width:${px}px;height:${px}px;border-radius:50%;object-fit:cover;object-position:62% 32%;display:block">` : heart(px);
+// the meme round, with OStim's heart on its lower right edge
+const round = (px) => !hero ? heart(px) : `<div style="position:relative;width:${px}px;height:${px}px">
+  <img src="${fileUrl(path.resolve(hero))}" style="width:${px}px;height:${px}px;border-radius:50%;object-fit:cover;object-position:62% 32%;display:block">
+  <div style="position:absolute;right:${-px * .06}px;bottom:${-px * .06}px;border-radius:50%;background:${NAVY};padding:${px * .02}px">${heart(px * .36)}</div></div>`;
 const wordmark = (size) => `<div style="display:flex;align-items:center;gap:${size * .3}px">${round(size * 1.6)}<div>
   <div class="t" style="font-size:${size}px">OStim VN</div>
   <div class="s" style="font-size:${size * .24}px;margin-top:${size * .08}px">Visual novel dialogue for OStim</div></div></div>`;
@@ -94,7 +97,7 @@ if (shotsDir) {
     // the screenshot under a navy band that runs into its black letterbox, the caption alone; the corner FPS counter is covered
     const png = path.join(tmp, key + ".png");
     render("s-" + key, `<div style="width:1920px;height:1260px;background:#000;position:relative">
-      <div style="height:180px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg, #17112f 0%, #0c0920 55%, #000 100%)">${cap(1920, 84)}</div>
+      <div style="height:180px;display:flex;align-items:center;justify-content:center">${cap(1920, 84)}</div>
       <img src="${fileUrl(path.resolve(shotsDir, f))}" style="display:block;width:1920px;height:1080px">
       <div style="position:absolute;left:0;top:180px;width:60px;height:16px;background:#000"></div></div>`, 1920, 1260, png);
     jpg(png, path.join(out, "shots", key + ".jpg"));

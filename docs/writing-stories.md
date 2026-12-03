@@ -658,10 +658,11 @@ names the version that plays. All of them: `docs/api.md` section 9.
 ## With an AI assistant
 
 The Studio MCP server (`tools/studio-mcp/`, set up in `docs/mcp.md`) gives an AI assistant the Studio's tools: find
-scenes, write stories, run the checker. The workflow is the same as the steps above: An assistant without MCP support runs the same tools as
-commands: `node tools/osv-studio.js <tool> key=value ...` (`node tools/osv-studio.js guide` first; `docs/mcp.md`, "No MCP
-client?"). Claude Code started in the repo gets the server from `.mcp.json`.
+scenes, write stories, run the checker. Claude Code started in the repo gets the server from `.mcp.json`. An
+assistant without MCP support runs the same tools as commands: `node tools/osv-studio.js <tool> key=value ...`
+(`node tools/osv-studio.js guide` first; `docs/mcp.md`, "No MCP client?").
 
+The workflow is the same as the steps above:
 
 1. **Read the guide:** call `guide` once.
 2. **Find scenes:** call `find_scenes` with the people (for example a man and a woman, no furniture), or

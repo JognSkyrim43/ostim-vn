@@ -107,5 +107,6 @@ Install it like any mod. The Characters page lists it under Packs and offers it 
 
 ## Built in
 
-OStim VN ships `ostimvn-placeholders`: the two placeholder busts from the Beast Tamer UI prototype, for the main
-character and Lydia. It is a pack like any other: turn it off or put it last.
+The repo has `ostimvn-placeholders` (`packs/`): two neutral silhouettes (made by `tools/make-placeholders.ps1`), for
+the main character and Lydia. Dev installs (`tools/stage.ps1`) include it; the player release ships no portraits. It
+is a pack like any other: turn it off or put it last.

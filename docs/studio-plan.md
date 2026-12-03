@@ -5,8 +5,9 @@ cast, requires, setup). **Play mode** plays a script end to end: the real overla
 game shows) over a 3D preview of the scene's animations, with transitions, choices, languages and portraits. No game
 needed; with the game running, the DLL's scene list fills in scenes that have no preview.
 
-Status: v1 is built (build mode, play mode, mock and DLL `/api/scenes`) and dev-only, in `view/dev/studio/` (served by `tools/ui-serve.py`, not staged into the mod). Later it can
-ship through the DLL's web server.
+Status: v1 is built (build mode, play mode, mock and DLL `/api/scenes`), in `view/dev/studio/` (served by
+`tools/ui-serve.py`, not staged into the mod). `tools/release.ps1` packs it as its own download,
+`OStimVN-Studio-<ver>.zip` (`Start Studio.cmd`).
 
 ## Layout
 
@@ -132,7 +133,7 @@ with `GET /api/scenes` (the DLL's list, or the mock's; `preview: false` unless a
 
 | Call | Does |
 |---|---|
-| `GET /api/studio/packs` | script packs in `scripts/`, `examples/*/OStimVN/scripts/`, `tests/packs/` (repo-relative `dir`) |
+| `GET /api/studio/packs` | script packs in `scripts/`, `examples/*/OStimVN/scripts/`, `tests/packs/`, `out/studio/` (repo-relative `dir`) |
 | `GET /api/studio/pack?dir=` | `{ dir, meta, files: { name: json }, errors: { name: message }, stamps: { name: { hash, mtime } } }`. A UTF-8 BOM is fine; a file that doesn't parse (or isn't an object) is left out of `files` and named in `errors` |
 | `POST /api/studio/save` `{ dir, file, content, base, force }` | writes one `.json` file of a pack (only under the roots above), pretty-printed, 2 spaces, UTF-8, LF. `base` is the file's `stamps` hash from the load: 409 `{ error: "changed" }` when the file changed on disk since (send again with `force: true` to overwrite), 409 `{ error: "broken" }` when the file on disk doesn't parse (never overwritten). Returns the new `stamp` |
 | `POST /api/studio/new` `{ dir, name, author }` | a new pack folder with `pack.json` (id, name, author, version) and an empty `scripts.json` under `out/studio/` |
@@ -144,12 +145,13 @@ with `GET /api/scenes` (the DLL's list, or the mock's; `preview: false` unless a
 ## DLL scene list (`GET /api/scenes` on 127.0.0.1:8790; owner: game agent)
 
 ```json
-[ { "id": "OStim2PStandingApartMF", "name": "Standing Apart", "pack": "OStim", "actors": [{ "intendedSex": "male" }, { "intendedSex": "female" }],
+[ { "id": "OStim2PStandingApartMF", "name": "Standing Apart", "pack": "OStim", "actors": [{ "intendedSex": "male", "type": "npc" }, { "intendedSex": "female", "type": "npc" }],
     "navigations": ["OStim2PStandingApartToHoldingMF"], "destination": null, "furniture": null, "length": 2.0, "speeds": 1 } ]
 ```
 
 Read from the scene JSON files under `Data/SKSE/Plugins/OStim/scenes/` (MO2's VFS shows every enabled mod's), once,
-on the web thread, cached. No tags or actions in the output.
+on the web thread, cached. A slot also has `dominant` (only when tagged) and `requirements` (only when it has some).
+No tags or actions in the output.
 
 ## Play mode: page ↔ studio bridge
 
@@ -172,6 +174,5 @@ list, `tools/check-scripts.js`'s base scene files).
 ## Later
 
 - Story view: chapters, flags each script sets and reads, what unlocks what.
-- MCP server `osv-studio` over the same API (list_scenes, read/write/validate script, render_preview, play).
 - Quest spec export for houseCARL-built `.esp` files.
 - Thumbnails, skinned bodies from the player's own game files (local only).
