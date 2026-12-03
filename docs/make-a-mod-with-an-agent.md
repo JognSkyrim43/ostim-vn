@@ -11,10 +11,10 @@ ones too. It is written for AI roleplay, and the same models and providers work 
 | Agent | What it does | Model |
 |---|---|---|
 | **Writer** | Talks with you, plans the story, writes the dialogue, sends the plan to the builder and checks its work | DeepSeek V4 Pro |
-| **Builder** | Turns the plan into story files: picks the OStim scenes, adds the lines and choices, runs the checker until it passes | Claude Sonnet (fewest mistakes) or DeepSeek V4 Flash (much cheaper) |
+| **Builder** | Turns the plan into story files: picks the OStim scenes, adds the lines and choices, runs the checker until it passes | DeepSeek V4 Flash |
 
-DeepSeek V4 Pro writes well and costs little. The builder's work is exact (scene ids, checks), which is where Sonnet
-is strongest. Flash is fine for short stories.
+Use DeepSeek for both. It writes adult scenes; Claude Sonnet and most other big models refuse them, and the builder
+copies every line, so it has to accept them too.
 
 ## What you need
 
@@ -23,9 +23,9 @@ is strongest. Flash is fine for short stories.
 - **Node.js** (the LTS version from https://nodejs.org). The agent's story tools run on it.
 - **OpenCode**, the agent app: the Windows desktop app from https://opencode.ai, or `npm install -g @opencode/cli`.
 - Models, one of:
-  - **OpenCode Go** ($10 a month). It has DeepSeek V4 Pro and DeepSeek V4.1 Flash, but not Claude Sonnet. For
+  - **OpenCode Go** ($10 a month). It has DeepSeek V4 Pro and DeepSeek V4.1 Flash. For
     DeepSeek, select **Global** under Settings, Privacy, Regions in the OpenCode console.
-  - **OpenRouter** (pay as you go, https://openrouter.ai). It has DeepSeek V4 Pro, DeepSeek V4 Flash and Claude Sonnet.
+  - **OpenRouter** (pay as you go, https://openrouter.ai). It has DeepSeek V4 Pro and DeepSeek V4 Flash.
 
 ## 1. Point the Studio at your game
 
@@ -88,7 +88,6 @@ others (the exact names are listed under `/models` in OpenCode):
 ---
 description: Builds an OStim VN story sheet into a story pack with the osv-studio tools and runs the checks
 mode: subagent
-model: openrouter/anthropic/claude-sonnet-5.5
 model: openrouter/deepseek/deepseek-v4-flash
 model: opencode-go/deepseek-v4.1-flash
 ---
@@ -148,4 +147,4 @@ and which mods the story needs.
 - Stories that start from dialogue or a quest need a plugin: `recipes.md` recipe 7.
 - Portraits for your characters: `portraits.md`.
 - Other languages: ask the writer to translate the story, then the builder to add it (`recipes.md` recipe 8).
-- Claude Code works too: it reads the repo's `.mcp.json` by itself (`mcp.md`).
+- Other agent apps work too, with a model that writes adult scenes: the tools are in `mcp.md`.
