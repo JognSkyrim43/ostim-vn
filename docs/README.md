@@ -30,7 +30,7 @@ Start here. Find what you want to do, then read that one file.
 
 Other files: `schema.md` (portraits, the web server, languages and long text in the overlay), `versions.md` (the
 design record of pairing versions; the current behaviour is in `api.md` and `reference.md`), `studio-plan.md` (the
-Studio's design), `studio-onboarding-plan.md` (the Studio's start page, tutorial and live AI edits: planned), `script.schema.json`, `pack.schema.json` and `quests.schema.json` (JSON schemas), `reviews/` (audits) and `ux/` (UX
+Studio's design), `studio-onboarding-plan.md` (the Studio's start page, tutorial and live AI edits), `examples-plan.md` (the examples overhaul: planned), `script.schema.json`, `pack.schema.json` and `quests.schema.json` (JSON schemas), `reviews/` (audits) and `ux/` (UX
 reviews), which are working notes kept out of the public repo.
 
 ## Glossary
