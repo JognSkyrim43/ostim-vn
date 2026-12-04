@@ -508,7 +508,7 @@ const ACT_SCHEMA = {
   onClimax: { type: "object", description: '{"<who>": "<beat>"}: when that person climaxes, go to that beat (who: player, partner, a cast role, everyone = anyone)' },
   sequence: { type: "string", description: "an OStim sequence id (SKSE/Plugins/OStim/sequences): plays when the beat shows; when it ends the story goes on. Not with scene or choices" },
 };
-const ACT_HELP = 'People: "expression" (faces), "excitement" (0-100), "climax" ("hold", "allow", "now"), "equip" / "unequip" (strapon, light, book...), "mute" (true / false): each a bare value for everyone or per person {"lydia": ..., "player": ...}; they run when the beat shows. ' +
+const ACT_HELP = 'Actors: "expression" (faces), "excitement" (0-100), "climax" ("hold", "allow", "now"), "equip" / "unequip" (strapon, light, book...), "mute" (true / false): each a bare value for everyone or per person {"lydia": ..., "player": ...}; they run when the beat shows. ' +
   'A line may have "expression" too (the speaker\'s face when the line shows). "onClimax": {"lydia": "after"} goes to that beat when she climaxes (also a story field, for every beat). ' +
   '"sequence": an OStim sequence id that plays as this beat; the story goes on when it ends (no scene, no choices). docs/reference.md section 9d.';
 function actions(v, field, ex) {

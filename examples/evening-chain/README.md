@@ -4,7 +4,10 @@
 move to a chair for the second story; then to a bed for the third. Each story is an ordinary story of its own; an
 end beat's `then` leads on to the next one in the same OStim scene. It also shows clothes (`docs/reference.md` section
 9c): she takes her gloves off in one of OStim's undressing animations, kicks her boots off by the fire (and puts them
-back on if the evening ends there), and on the bed they undress step by step.
+back on if the evening ends there), and on the bed they undress step by step. The bed story also uses the other
+OStim features of section 9d: she wears a light (`equip`), her line plays a kiss face (`expression`), excitement is
+set and the player's climax is held off (`climax: "hold"`), then allowed with a moaning face; when someone climaxes,
+`onClimax` goes to the quiet `after` scene step (her moans muted, the light off).
 
 ```
 evening-chain/
@@ -19,7 +22,7 @@ No plugin: start it from the console in Riverwood's inn or a house with a chair 
 |---|---|---|
 | `evening-chain` (Play button) | standing | "Sit down with her": she takes her gloves off (the beat `gloves` plays `OStim2PUndressGloves1MF`), then `then` `evening-chain-chair` on a chair; with no chair near, `evening-chain-stay` plays where they stand |
 | `evening-chain-chair` | a chair (`talk`: `"undress": {"partner": ["feet"]}`; `stay`: `"dress"` the same) | "Carry her to bed": `then` `evening-chain-bed` on a bed; with no bed near, the scene ends |
-| `evening-chain-bed` | a bed (`sit`: both take off top, gloves and boots; `lie`: `"undress": "all"`) | ends the evening |
+| `evening-chain-bed` | a bed (`sit`: both take off top, gloves and boots, she wears a light; `lie`: `"undress": "all"`, excitement, the player's climax held; `slow`: allowed; `after`: when someone climaxes) | ends the evening |
 | `evening-chain-stay` | standing | the fallback when no chair is near |
 
 No story sets `setup.undress`: with `false` OStim would undress nobody, not even for a beat.

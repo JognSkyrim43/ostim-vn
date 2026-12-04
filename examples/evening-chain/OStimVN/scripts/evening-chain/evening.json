@@ -83,21 +83,43 @@
     "pairing": "MF",
     "setup": { "furniture": { "type": "bed" }, "auto": false, "postDialogue": false },
     "start": "sit",
+    "onClimax": { "everyone": "after" },
     "beats": {
       "sit": {
         "scene": "OStim2PSittingMF",
         "undress": { "everyone": ["top", "hands", "feet"] },
+        "equip": { "partner": "light" },
         "say": [
           { "who": "narrator", "text": "The furs are warm. She pulls you down beside her." },
-          { "who": "partner", "text": "No more roads tonight." }
+          { "who": "partner", "text": "No more roads tonight.", "expression": "kiss" }
         ],
         "next": "lie"
       },
       "lie": {
         "scene": "OStim2PBothLyingMF",
         "undress": "all",
+        "excitement": { "partner": 40, "player": 30 },
+        "climax": { "player": "hold" },
         "say": [
-          { "who": "narrator", "text": "The fire burns down while you lie together." },
+          { "who": "narrator", "text": "She draws you down under the furs." },
+          { "who": "partner", "text": "Slowly. Not yet." }
+        ],
+        "next": "slow"
+      },
+      "slow": {
+        "expression": { "partner": "moan" },
+        "climax": { "player": "allow" },
+        "say": [
+          { "who": "narrator", "text": "The fire burns low. Her breath quickens." },
+          { "who": "partner", "text": "Now, {player}." }
+        ],
+        "end": true
+      },
+      "after": {
+        "mute": { "partner": true },
+        "unequip": { "partner": "light" },
+        "say": [
+          { "who": "narrator", "text": "Afterwards it is quiet. The fire burns down while you lie together." },
           { "who": "partner", "text": "Good night, {player}." }
         ],
         "end": true

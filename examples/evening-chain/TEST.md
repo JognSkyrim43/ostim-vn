@@ -11,6 +11,11 @@ man and a woman (`node tools/check-scripts.js` too).
 2. The scene step `gloves` shows "Scene: ... undressing, plays once"; `talk` (chair story) shows "Clothes: take off:
    partner: feet"; in Play mode the log shows `undress Someone: feet (in game OStim does it ...)`.
 3. The end beat `sit` shows a "Then:" row: the next story, "they move to a chair", "If none is near: No chair here".
+4. `evening-chain-bed`: `sit` shows "Actors: Partner: wears light" and her line's Face "kiss"; `lie` shows
+   "Actors: Partner: excitement 40; Player: excitement 30 · Player: climax held off"; the story card's "During the
+   story" has "Anyone climaxes → go to after". In Play mode the log shows each (`Partner: equip light (in game OStim
+   does it ...)`), and when the preview's excitement reaches 100 for her, the story goes to `after` (the player's
+   stays at 100 while held).
 
 ## In game
 
@@ -39,3 +44,16 @@ shop's beds disabled, "Carry her to bed" showed "No bed near: the scene ends her
 ## Not tested in game yet
 
 - A save made during a chained story, and `OSV_ScriptEnd` for a story that leads on when the next one can't start.
+- The bed story's OStim features (`docs/reference.md` section 9d), each with its `OStimVN.log` line:
+  1. `sit`: a face light appears on her (`actors: equip <name> light`); her line "No more roads tonight." plays a
+     kiss face (`actors: expression <name> kiss`).
+  2. `lie`: OStim's excitement bars show her at 40 and the player at 30 (`actors: excitement ...`); the player doesn't
+     climax while the step shows, also at full excitement (`actors: stall`).
+  3. Back from `slow` to `lie`, and from `lie` to `sit`: the excitement bars return to the values they had when that
+     step was entered.
+  4. `slow`: her face moans; the player can climax again (`actors: permit`).
+  5. When someone climaxes (on `sit` or `slow`): the story goes to `after` (`director: evening-chain-bed: climax ->
+     after`); her moans stop (`actors: mute`), the light goes off (`actors: unequip ... light`).
+  6. After the scene ends: the light is gone and she moans again in the next scene (OStim resets both).
+- Not in this example: `sequence` (needs an animation pack with OStim sequences, e.g. OStim Community Resource),
+  `climax: "now"`, `equip: "strapon"`.

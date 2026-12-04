@@ -730,9 +730,18 @@
         if (!(b.say || []).length) warn(B, "no lines");
       }
       cur.beatId = "";
+      // onClimax reaches beats too (a beat's to its targets, the story's from every beat); it is no way to an end: a
+      // climax may never come
+      const reach = {};
+      for (const k of Object.keys(edges)) reach[k] = edges[k].slice();
+      if (Actions) {
+        const to = (v) => Actions.parseOnClimax(v).entries.map((e) => e.beat).filter((x) => beats[x]);
+        const storyTo = to(s0.onClimax);
+        for (const [bid, b] of Object.entries(beats)) if (reach[bid] && b && typeof b === "object") reach[bid].push(...to(b.onClimax), ...storyTo.filter((x) => x !== bid));
+      }
       // reachable from the start
       const seen = new Set([s.start]), todo = [s.start];
-      while (todo.length) for (const n of edges[todo.pop()] || []) if (!seen.has(n)) { seen.add(n); todo.push(n); }
+      while (todo.length) for (const n of reach[todo.pop()] || []) if (!seen.has(n)) { seen.add(n); todo.push(n); }
       Object.keys(beats).filter((b) => !seen.has(b)).forEach((b) => { cur.beatId = b; warn(W, `beat '${b}' is never reached from the start`); });
       cur.beatId = "";
       // every beat can reach an end

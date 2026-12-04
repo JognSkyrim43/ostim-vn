@@ -178,13 +178,44 @@
         tri("undress", "Clothes at the start", [["", "OStim's setting"], ["true", "Take everything off"], ["false", "Keep them on (OStim takes nothing off, all scene)"]]), tri("auto", "OStim auto mode"), tri("postDialogue", "OStim dialogue after"));
     }
 
+    // the whole story: moans, and where a climax leads (view/js/actions.js, docs/reference.md section 9d)
+    function during() {
+      const who = ["everyone", "player"].concat(Object.keys(s.cast || {}).filter((r) => r !== "player"), ["partner", "partner2"]);
+      const name = (w) => (w === "everyone" ? "Anyone" : w === "player" ? "Player" : w === "partner" ? "Partner" : w === "partner2" ? "Partner 2" : w);
+      const m = s.mute, custom = m != null && typeof m === "object";
+      const msel = h("select", { "aria-label": "Moans", disabled: custom, onchange: () => { if (msel.value === "") delete s.mute; else s.mute = true; ch(); } },
+        [["", "as OStim plays them"], ["true", "muted for everyone"]].map(([v, t]) => h("option", { value: v, text: t, selected: String(m === true ? true : "") === v })));
+      const moans = row("Moans", msel, custom ? h("span", { class: "dim", text: "per person: " + Object.entries(m).map(([w, v]) => name(w) + (v ? " muted" : " on")).join(", ") }) : null);
+      const wrap = h("div", { class: "map" });
+      function render() {
+        clear(wrap);
+        const oc = s.onClimax && typeof s.onClimax === "object" && !Array.isArray(s.onClimax) ? Object.entries(s.onClimax) : [];
+        const write = () => { if (!oc.length) delete s.onClimax; else { s.onClimax = {}; oc.forEach(([w, t]) => { s.onClimax[w] = t; }); } ch(); };
+        const beats = Object.keys(s.beats || {});
+        oc.forEach((e, i) => {
+          const wsel = h("select", { "aria-label": "Story climax: who", onchange: () => { e[0] = wsel.value; write(); } },
+            who.concat(who.includes(e[0]) ? [] : [e[0]]).map((w) => h("option", { value: w, text: name(w), selected: w === e[0] })));
+          const bsel = h("select", { "aria-label": "Story climax: scene step", onchange: () => { e[1] = bsel.value; write(); } },
+            beats.concat(beats.includes(e[1]) ? [] : [e[1]]).map((b) => h("option", { value: b, text: b, selected: b === e[1] })));
+          wrap.append(h("div", { class: "row" }, wsel, h("span", { class: "dim", text: "climaxes → go to" }), bsel,
+            h("button", { class: "x", text: "×", title: "Remove", "aria-label": "Remove", onclick: () => { oc.splice(i, 1); write(); render(); } })));
+        });
+        wrap.append(h("button", { class: "add", text: "+ When someone climaxes", onclick: () => {
+          const free = who.find((w) => !oc.some((e) => e[0] === w)); if (!free || !beats.length) return;
+          oc.push([free, beats[beats.length - 1]]); write(); render();
+        } }));
+      }
+      render();
+      return sec("During the story", "For every scene step. A scene step's own Actors row comes first.", moans, wrap);
+    }
+
     function flags() {
       return sec("Flags when it ends", "Changes OStim VN flags when the story reaches an end (completed): +1, -1 or a number.",
         mapEditor({ get: () => s.sets, make: () => (s.sets = {}), drop: () => delete s.sets, sets: true, keyPh: "flag", valPh: "+1", addLabel: "Add flag",
           fresh: (o) => { let n = 1; while (("flag" + n) in o) n++; return ["flag" + n, "+1"]; }, onChange: ch }));
     }
 
-    return h("div", { class: "set-grid" }, when(), cast(), requires(), setup(), flags());
+    return h("div", { class: "set-grid" }, when(), cast(), requires(), setup(), during(), flags());
   }
 
   window.BuildSettings = { summary, form };

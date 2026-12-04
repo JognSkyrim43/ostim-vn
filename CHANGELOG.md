@@ -23,7 +23,9 @@ Added
   happen (`climax`), put on or take off equip objects such as a strap-on or a book (`equip` / `unequip`), and mute or
   unmute the moans (`mute`, also for the whole story). `onClimax` goes to a scene step when someone climaxes.
   `sequence` plays an OStim sequence as a scene step and goes on when it ends. The MCP's `add_beat` / `edit_beat` /
-  `edit_story` take them. `docs/reference.md` section 9d. Not tested in game yet.
+  `edit_story` take them. In the Studio: an "Actors" row on each scene step, a "Face" field on each line, and "During
+  the story" (moans, where a climax leads) in the story card. `docs/reference.md` section 9d. Example:
+  `examples/evening-chain` (the bed story). Not tested in game yet.
 - Studio: the scene picker shows what each scene shows in one line, searches by it and has a Mood filter. The
   descriptions, moods and positions are OStimNet's (the installed one, else a bundled copy); scenes without one get
   a description built from their actions, as OStim Navigator does. Both by tetherball88, used with permission.

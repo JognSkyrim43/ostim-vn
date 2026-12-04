@@ -209,6 +209,11 @@
 .doc .bclothes .cl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 3px 0; }
 .doc .bclothes .cl-parts { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
 .doc .bclothes .help { margin: 4px 0; }
+.doc .bactors .pp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 3px 0; }
+.doc .bactors .pp-row .v { min-width: 180px; }
+.doc .bactors .help { margin: 4px 0; }
+.doc .emos { display: flex; flex-direction: column; gap: 2px; }
+.doc .emo.face { margin-top: 0; }
 .doc .doc-end { padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* scene picker popover */

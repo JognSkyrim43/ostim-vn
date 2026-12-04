@@ -13,7 +13,7 @@
      the flags the choice and the beat after it changed get their old values back (the DLL's "sets" reply has them),
      and OSV_Back tells quests; so going back and choosing again applies a choice's sets once, not twice.
    - D.name is the version that plays (a pairing version of a story, docs/versions.md); events carry it.
-   - What a beat does to the people (js/actions.js, docs/reference.md section 9d): faces, excitement, climax, equip
+   - What a beat does to the actors (js/actions.js, docs/reference.md section 9d): faces, excitement, climax, equip
      objects, moans go to the DLL's "actors" op going forward; a line's expression when the line shows. Back restores
      each actor's excitement as it was when that beat was entered (stories that set excitement). A climax (an actor's
      `climaxes` count in the state goes up) follows the beat's or the story's `onClimax`. A beat's `sequence` plays an
