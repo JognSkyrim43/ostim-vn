@@ -210,6 +210,7 @@
   const D = () => window.Director;
   function scripted() { return !!D() && D().active; }
 
+  let lastLine = null;   // the line whose expression was played
   function render() {
     const l = VN.history[VN.pos];
     const who = l ? slot(l.who || "narrator") : "";
@@ -238,6 +239,7 @@
       el.text.textContent = pages[page];
       el.text.classList.toggle("narrator", who === "narrator");
       speaking(who, l.emotion);
+      if (l !== lastLine) { lastLine = l; if (l.expression && D() && D().lineShown) D().lineShown(l); }   // a line's face (js/actions.js)
     } else { el.name.textContent = ""; el.text.textContent = ""; speaking(""); }
     schedule();
   }
@@ -262,6 +264,7 @@
 
   /** a beat's lines (Director): from the first line, or from the last when walking back */
   VN.load = function (lines, atEnd) {
+    lastLine = null;
     VN.history = (lines || []).filter((l) => !(l && absent(l.who)));   // an absent optional role's lines
     VN.pos = VN.history.length ? (atEnd ? VN.history.length - 1 : 0) : -1;
     page = atEnd ? Infinity : 0;

@@ -66,6 +66,8 @@ jobs:
         run: node tools/test-starts.js
       - name: Studio MCP server
         run: node tools/studio-mcp/test.js
+      - name: Director (faces, excitement, climax, sequences)
+        run: node tools/test-director.js
       - name: Seating
         shell: pwsh
         run: if (Test-Path tools/test-seating.js) { node tools/test-seating.js } else { "no seating test" }

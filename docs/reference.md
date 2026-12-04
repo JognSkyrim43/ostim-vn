@@ -80,6 +80,8 @@ A **main script** has a `title`. A **version** has `versionOf` (section 6) and m
 | `setup` | object | `{}` | `{ "positions": ["player", "lydia"] }` | How `StartScript` builds the OStim scene. Section 10 |
 | `requires` | object | `{}` | `{ "follower": "lydia" }` | Game state the story needs. Section 11 |
 | `sets` | flags object | none | `{ "mylydia.ch1": 1 }` | Flags changed when the story reaches an `end` beat and the player clicks Next. Not applied when the scene ends first. Section 13 |
+| `mute` | moans (section 9d) | none | `{ "lydia": true }` | Applied when the story starts. Not taken over by versions |
+| `onClimax` | `{ who: beat }` (section 9d) | none | `{ "everyone": "after" }` | On every beat, for the climaxes the beat's own `onClimax` doesn't name. Not taken over by versions |
 
 Any other field: the checker warns `unknown field '<name>'`. A field of the wrong type (for example `"priority": "10"`)
 turns the script off in game (reason `invalid`; the log says `scripts: '<id>' (pack <p>): <why>: the script is off`).
@@ -176,6 +178,13 @@ Named roles. Keys are role names; values are role entries.
 | `speed` | integer ≥ 0 | none | `1` | OStim's speed when the beat shows |
 | `undress` | clothes (section 9c) | none | `{ "lydia": ["top"] }` | OStim takes these clothes off when the beat shows going forward |
 | `dress` | clothes (section 9c) | none | `"all"` | OStim puts back on what it took off in this scene, when the beat shows going forward |
+| `expression` | faces (section 9d) | none | `{ "lydia": "kiss" }` | Faces when the beat shows going forward |
+| `excitement` | 0–100 (section 9d) | none | `{ "lydia": 60 }` | OStim's excitement when the beat shows going forward. Back restores it |
+| `climax` | `"hold"`, `"allow"`, `"now"` (section 9d) | none | `{ "lydia": "hold" }` | Holds climax off, allows it again, or makes it happen |
+| `equip`, `unequip` | equip objects (section 9d) | none | `{ "lydia": "strapon" }` | OStim puts the objects on / takes them off |
+| `mute` | moans (section 9d) | none | `true` | `true`: no moans or talk; `false`: back on |
+| `onClimax` | `{ who: beat }` (section 9d) | none | `{ "lydia": "after" }` | While the beat shows, that person's climax goes to that beat (before the story's `onClimax`) |
+| `sequence` | OStim sequence id | none | `"OCR_FM_CaressHug"` | Plays the sequence; when it ends the story goes on by itself (section 9d). Not with `scene` or `choices` |
 | `sets` | flags object | none | `{ "lydia.met": 1 }` | Applied when the beat shows going forward |
 | `test` | integer ≥ 0 | `0` | `1` | Dev tests (`OSVTest`, `?test=`): the choice index to take. Must be a valid index |
 | `hold` | number ≥ 0 | `3` | `2` | Dev tests: seconds to wait after the last line |
@@ -190,6 +199,7 @@ some path must reach an `end` beat. Loops are allowed when they have a way out.
 | `who` | string | required | `"lydia"` | `player`, `narrator`, `partner` (the first actor who is not the player), `partner2`, `partner3`… (the next ones, in OStim's order), or a cast role. Narrator lines are italic and show no name |
 | `text` | text | required | `"You wanted a word, {player}?"` | Section 12 |
 | `emotion` | string | none | `"happy"` | The speaker's portrait shows that image from this line on, until a later line changes it. `"default"` switches back. A missing image falls back to `default` (`docs/packs.md`) |
+| `expression` | OStim expression event | none | `"kiss"` | The speaker's face in game plays it when the line shows (section 9d). Not on narrator lines |
 
 ### 9b. Choice (`choices[]`)
 
@@ -228,6 +238,33 @@ OStim does the undressing. A story says when, and who:
   `OStim2PUndressingHub0MF` / `Hub1MF`. Open Animations RE adds more (`OARE_StandingUndressingFemaleGloves`...). The
   animation takes the clothes off itself (OStim's `OStimUndressPartial` annotations); find them with the Studio's scene
   picker or `find_scenes {"tags": ["undressing"], "include_transitions": true}`.
+
+### 9d. Faces, climax, excitement, objects, moans, sequences
+
+OStim does the work through its `OActor` / `OThread` functions; a beat says when and who. Every field below but
+`onClimax` and `sequence` takes a bare value (everyone) or an object per person (`player`, `partner`, `partner2`…, a
+cast role, or `everyone`), like clothes (section 9c). They run when the beat shows going forward, in this order:
+`mute`, `unequip`, `equip`, `excitement`, `climax` hold / allow, `expression`, `climax` now.
+
+| Field | Value | Example | OStim |
+|---|---|---|---|
+| `expression` | an expression event: base OStim has `kiss`, `moan`, `spank`, `climax`; mods add more (the `events` of files in `SKSE/Plugins/OStim/facial expressions`). `"none"`: OStim's own face again | `{ "lydia": "kiss" }` | `OActor.PlayExpression` / `ClearExpression` |
+| line `expression` | the same, on the line's speaker, when the line shows (also when read again) | `{ "who": "lydia", "text": "...", "expression": "moan" }` | `PlayExpression` |
+| `excitement` | 0–100 | `{ "lydia": 60, "player": 20 }` | `OActor.SetExcitement` |
+| `climax` | `"hold"`: no climax until allowed (also none from OStim's auto climax animations); `"allow"`: again; `"now"`: a climax at once, also while held | `{ "player": "hold", "lydia": "now" }` | `StallClimax` / `PermitClimax` / `Climax` |
+| `equip`, `unequip` | an equip object type or a list: base OStim has `strapon`, `light`, `tongue`, `tail`, `book`; mods add more (`SKSE/Plugins/OStim/equip objects`). The player's choice in OStim's settings picks which strap-on etc. | `{ "lydia": ["strapon"] }` | `EquipObject` / `UnequipObject` |
+| `mute` | `true`: no moans or talk; `false`: back on. Also on the story: applies when it starts | `{ "lydia": true }` | `Mute` / `Unmute` |
+| `onClimax` | `{ who: beat }`: when that person climaxes (OStim's count goes up), the story goes to that beat, as a step forward (Back returns). `everyone`: anyone. The beat's own entries come first, then the story's. Ignored while the scene moves to a beat (handled on arrival) | `{ "lydia": "after", "everyone": "done" }` | the climax count in OStim's thread |
+| `sequence` | an OStim sequence id (a file in `SKSE/Plugins/OStim/sequences`, from an animation pack: Open Animations / AA Sequences, OStim Community Resource...) | `"OCR_FM_CaressHug"` | `OThread.PlaySequence` |
+
+- Back doesn't undo these, except excitement: a story that sets `excitement` on any beat restores every actor's
+  excitement on Back to what it was when that beat was entered.
+- OStim takes equip objects off, unmutes and ends held climaxes when the scene ends.
+- `sequence`: OStim navigates to the sequence's first scene (or jumps there) and plays its scenes with their timings.
+  Next and Back wait while it runs; the lines can be read. When it ends, the story goes on (`next` or `end`) by itself.
+  When it doesn't start within 5 seconds (not installed, or it doesn't fit these actors), the log says so and Next
+  goes on. A beat with `sequence` has no `scene` (the sequence moves the scene) and no `choices`.
+- A climax `"now"` with an `onClimax` for that person goes to that beat.
 
 ## 10. `setup`
 
@@ -338,7 +375,9 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 3. Back shows the previous line. Before the first line it returns to the previous beat, and OStim goes back to that
    beat's scene.
 4. Each step sends a ModEvent (`OSV_Beat`, `OSV_Choice`, `OSV_Back`, `OSV_ScriptEnd`; `docs/api.md` section 7).
-5. When a move does not arrive within 20 seconds, or OStim refuses a jump (wrong actor count, slot types or
+5. A beat's faces, excitement, climax, objects and moans run when it shows (section 9d); a climax follows `onClimax`;
+   a beat's `sequence` plays and the story goes on when it ends.
+6. When a move does not arrive within 20 seconds, or OStim refuses a jump (wrong actor count, slot types or
    furniture), the story stops with "The scene could not move on" and the log says why (`director: ...`).
 
 ## 15. Where the checker, schema and DLL differ

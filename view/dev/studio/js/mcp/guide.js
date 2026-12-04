@@ -28,7 +28,12 @@ The game moves OStim to each beat's scene by itself, so beats don't need to be n
 - Placeholders in text: {player}, {partner}, {partner2}, {partners}, {<role>}. Without a cast, never write a
   character's name: the partner might be anyone.
 - Lines: one or two sentences. Choices: a few words, at most about six. emotion (optional): happy, sad, angry, shy,
-  surprised, default.
+  surprised, default. expression (optional, a line's face in game): kiss, moan, spank, climax.
+- What a beat does to the people, when it shows (each a bare value for everyone, or {"lydia": ..., "player": ...}):
+  undress / dress (clothes), expression (face), excitement (0-100; Back restores it), climax ("hold", "allow",
+  "now"), equip / unequip (strapon, light, book...), mute (true / false). onClimax {"lydia": "after"} goes to that
+  beat when she climaxes (also on the story). sequence: an OStim sequence id that plays as the beat and goes on by
+  itself when it ends (no scene, no choices). Use them sparingly: a face or a "not yet" where the text calls for it.
 - pairing: who the story is for, one letter per actor (the player included), any order: "MF", "FF", "MM", "M"
   (the player alone), "MFF". Creatures: [{"sex": "F"}, {"type": "troll"}]. Every beat's scene must fit it:
   find_scenes {"fits_story": {...}} lists only scenes that do.

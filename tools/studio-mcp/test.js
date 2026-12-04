@@ -109,6 +109,22 @@ async function main() {
   ok(good(r) && r.json.story.some((l) => /lydia: The sun is low/.test(l)), "add_line (who in any case)", r.text);
   r = await call("edit_beat", { pack: PACK, story: STORY, beat: "talk", set: { speed: 0 } });
   ok(good(r), "edit_beat set speed", r.text);
+  // faces, excitement, climax, objects, moans, onClimax, sequence (docs/reference.md section 9d)
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "talk", set: { excitement: { lydia: 40 }, climax: { player: "hold" }, expression: { lydia: "kiss" }, mute: false, onClimax: { everyone: "hug" } } });
+  ok(good(r) && r.json.story.some((l) => /\[talk\].*excitement \{"lydia":40\}.*onClimax/.test(l)), "edit_beat sets excitement, climax, expression, mute, onClimax", r.text);
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "talk", set: { climax: { player: "later" } } });
+  ok(r.isError && /"hold"/.test(r.text) && /EXAMPLE:/.test(r.text), "a wrong climax value is refused with the values", r.text);
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "talk", set: { onClimax: { lydia: "nowhere" } } });
+  ok(r.isError && /'nowhere' does not exist/.test(r.text), "onClimax to a beat that doesn't exist is refused", r.text);
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "hug", rename: "embrace" });
+  ok(good(r) && r.json.story.some((l) => /onClimax \{"everyone":"embrace"\}/.test(l)), "a rename follows onClimax", r.text);
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "embrace", rename: "hug" });
+  r = await call("add_line", { pack: PACK, story: STORY, beat: "talk", who: "lydia", text: "Mm.", expression: "moan" });
+  ok(good(r) && r.json.story.some((l) => /\[face moan\]: Mm\./.test(l)), "add_line with an expression", r.text);
+  r = await call("edit_story", { pack: PACK, story: STORY, set: { mute: { lydia: true }, onClimax: { lydia: "hands" } } });
+  ok(good(r) && r.json.check.errors === 0, "edit_story sets the story's mute and onClimax", r.text);
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "talk", remove: ["excitement", "climax", "expression", "mute", "onClimax"] });
+  r = await call("edit_story", { pack: PACK, story: STORY, remove: ["mute", "onClimax"] });
 
   r = await call("check", { pack: PACK, story: STORY });
   ok(good(r) && r.json.ok === true && r.json.errors === 0, `check: ok (${r.json && r.json.warnings} warnings)`, r.text);

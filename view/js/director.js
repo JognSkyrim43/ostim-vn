@@ -12,7 +12,12 @@
      and `sets` on beats, choices and the script go to the flags saved with the game. Back undoes the step it leaves:
      the flags the choice and the beat after it changed get their old values back (the DLL's "sets" reply has them),
      and OSV_Back tells quests; so going back and choosing again applies a choice's sets once, not twice.
-   - D.name is the version that plays (a pairing version of a story, docs/versions.md); events carry it. */
+   - D.name is the version that plays (a pairing version of a story, docs/versions.md); events carry it.
+   - What a beat does to the people (js/actions.js, docs/reference.md section 9d): faces, excitement, climax, equip
+     objects, moans go to the DLL's "actors" op going forward; a line's expression when the line shows. Back restores
+     each actor's excitement as it was when that beat was entered (stories that set excitement). A climax (an actor's
+     `climaxes` count in the state goes up) follows the beat's or the story's `onClimax`. A beat's `sequence` plays an
+     OStim sequence; when it ends the story goes on by itself. */
 (function () {
   "use strict";
   const MOVE_MS = 20000;
@@ -22,6 +27,11 @@
   let sawWant = false;   // a beat's scene is a transition (an undressing scene): it was on screen, OStim moves on by itself
   let undo = [];   // one entry per D.path step: { flag: value before the step } to restore on Back
   let scenes = []; // one entry per D.path step: the OStim scene on screen when that beat was left, so Back can return to it
+  let excs = [];   // one entry per D.path step: { formId: excitement } when that beat was entered, so Back can restore it
+  let exc = null;  // ... of the beat on screen
+  let climaxes = {};   // formId -> the climax count already seen (onClimax)
+  let seq = null;      // a beat's sequence that runs: { beat, seen (OStim said it runs), at }
+  const SEQ_START_MS = 5000;   // a sequence that never starts (not installed, the actors don't fit) unlocks Next
 
   // dev tests log every beat; errors (a missing beat, a move that never arrives) are always logged
   function log(msg, level) { console.log("director: " + msg); if (D.auto || level === "error") Bridge.log((D.auto ? "test: " : "director: ") + msg, level); }
@@ -83,7 +93,9 @@
     D.lastScript = D.name;
     roles = bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null);   // the DLL's binding is the bound script's
     if (window.VN && VN.setRoles) VN.setRoles(roles);
-    D.active = true; D.auto = !!opts.auto; D.path = []; undo = []; scenes = []; D.visited = 0;
+    D.active = true; D.auto = !!opts.auto; D.path = []; undo = []; scenes = []; excs = []; exc = null; seq = null; D.visited = 0;
+    climaxes = {}; ((st && st.actors) || []).forEach((a) => { climaxes[a.formId] = a.climaxes | 0; });
+    if (D.script.mute != null) actorOps({ mute: D.script.mute });   // the story's moans
     if (window.Panel && Panel.st) Panel.render(Panel.st);   // the "Story:" hint
     t0 = Date.now();
     const my = ++token;
@@ -127,6 +139,7 @@
     VN.load(b.say || [], !!backwards);
     if (!backwards) { sets(b.sets, D.path.length ? undo[undo.length - 1] : null); event({ kind: "beat", beat: id }); }   // sets first: a quest that hears the event reads the new flags
     if (!backwards) clothes(b);
+    if (!backwards) { actorOps(b); remember(b); startSequence(id, b); }
     if (b.speed != null && D.st && (D.st.speed | 0) !== b.speed) Bridge.call("speed", { value: b.speed }).catch(() => {});
     if (window.Panel && Panel.st) Panel.render(Panel.st);
   }
@@ -136,6 +149,84 @@
     if (!b || (b.undress == null && b.dress == null) || !window.OsvClothes) return;
     const list = OsvClothes.ops(b, D.st && D.st.actors, (who) => (who in roles ? roles[who] : who));
     if (list.length) Bridge.call("clothes", { list }).catch((e) => log("clothes: " + e.message, "error"));
+  }
+
+  /** a beat's (or the story's) faces, excitement, climax, objects, moans (js/actions.js) through the DLL */
+  function actorOps(b) {
+    if (!window.OsvActions) return;
+    const list = OsvActions.ops(b, D.st && D.st.actors, slotOf);
+    if (list.length) Bridge.call("actors", { list }).catch((e) => log("actors: " + e.message, "error"));
+  }
+  const slotOf = (who) => (who in roles ? roles[who] : who);
+  /** a line's expression, when the line shows (js/vn.js) */
+  D.lineShown = function (line) {
+    if (!D.active || !window.OsvActions || !line || !line.expression) return;
+    const list = OsvActions.lineOps(line, D.st && D.st.actors, slotOf);
+    if (list.length) Bridge.call("actors", { list }).catch(() => {});
+  };
+  /** each actor's excitement on entering a beat (the beat's own `excitement` included), for Back */
+  function remember(b) {
+    exc = {};
+    ((D.st && D.st.actors) || []).forEach((a) => { if (a.excitement != null) exc[a.formId] = a.excitement; });
+    if (window.OsvActions && b.excitement != null) OsvActions.ops({ excitement: b.excitement }, D.st && D.st.actors, slotOf).forEach((o) => { exc[o.formId] = o.value; });
+  }
+  function restoreExcitement(saved) {
+    if (!saved || !window.OsvActions || !OsvActions.uses(D.script, "excitement")) return;   // stories that set excitement
+    const list = Object.keys(saved).map((f) => ({ formId: +f, act: "excitement", value: saved[f] }));
+    if (list.length) Bridge.call("actors", { list }).catch(() => {});
+  }
+  /** a beat's sequence: OStim plays it; the story goes on when it ends */
+  function startSequence(id, b) {
+    seq = null;
+    if (!b.sequence) return;
+    seq = { beat: id, seen: false, at: Date.now() };
+    const my = token;
+    setTimeout(() => { if (my === token && D.st) seqTick(D.st); }, SEQ_START_MS + 200);   // no state push meanwhile
+    log(D.name + ": " + id + " plays sequence " + b.sequence);
+    Bridge.call("sequence", { id: b.sequence }).catch((e) => { log("sequence: " + e.message, "error"); seq = null; });
+  }
+  function seqTick(st) {
+    if (!seq || !D.active) return;
+    if (seq.beat !== D.beatId) { seq = null; return; }
+    if (st.sequence) { seq.seen = true; return; }
+    if (seq.seen) {   // it ended: on to the next beat
+      seq = null;
+      log(D.name + ": sequence done");
+      if (window.VN) VN.refresh();
+      if (D.canForward()) D.forward();
+      return;
+    }
+    if (Date.now() - seq.at > SEQ_START_MS) {
+      log(D.name + ": sequence " + (beat() || {}).sequence + " did not start (not installed, or it doesn't fit these actors); Next goes on", "error");
+      seq = null;
+      if (window.VN) VN.refresh();
+    }
+  }
+  /** someone climaxed: the beat's onClimax, then the story's */
+  function climaxTick(st) {
+    const actors = st.actors || [];
+    if (!D.active || D.moving) return;   // while moving: the count stays unseen and is handled on arrival
+    const b = beat(), maps = [b && b.onClimax, D.script && D.script.onClimax].filter(Boolean);   // the beat's first, then the story's
+    let target = "";
+    actors.forEach((a) => {
+      const n = a.climaxes | 0, was = climaxes[a.formId] | 0, known = a.formId in climaxes;
+      climaxes[a.formId] = n;
+      if (!known) return;   // an actor seen for the first time: its count so far is the start
+      if (n > was && !target && window.OsvActions) maps.some((m) => (target = OsvActions.climaxTarget(m, a.formId, actors, slotOf)));
+    });
+    if (!target || target === D.beatId) return;
+    if (!beat(target)) return log(D.name + ": onClimax names no beat '" + target + "'", "error");
+    log(D.name + ": climax -> " + target);
+    advance(target);
+  }
+  /** a forward step to a beat that isn't next (onClimax) */
+  function advance(id) {
+    seq = null;
+    undo.push({});
+    scenes.push(D.st && D.st.sceneId);
+    excs.push(exc);
+    D.path.push(D.beatId);
+    go(id, false);
   }
 
   /** OStim's own move when one lands in the scene (transitions play), else a jump */
@@ -158,6 +249,8 @@
       log(D.name + ": " + pending.id + " ok (" + (Date.now() - moveAt) + " ms)");
       show(pending.id, pending.backwards);
     }
+    climaxTick(st);
+    seqTick(st);
   };
 
   // ---------------------------------------------------------------- walking the DAG
@@ -166,9 +259,9 @@
     if (!window.Panel) return false;
     if (!D.active) return Panel.canStep();
     const b = beat();
-    return !D.moving && !!b && !b.choices && (!!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode: wait
+    return !D.moving && !seq && !!b && !b.choices && (!!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
   };
-  D.canBack = function () { return D.active && !D.moving && D.path.length > 0; };
+  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0; };
   D.busy = function () { return D.active && D.moving; };
 
   D.forward = function () {
@@ -192,10 +285,7 @@
       Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
       return;
     }
-    undo.push({});
-    scenes.push(D.st && D.st.sceneId);
-    D.path.push(D.beatId);
-    go(b.next, false);
+    advance(b.next);
   };
   D.choose = function (i) {
     const c = D.choices()[i];
@@ -204,6 +294,7 @@
     undo.push(step);
     sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: i });
     scenes.push(D.st && D.st.sceneId);
+    excs.push(exc);
     D.path.push(D.beatId);
     go(c.next, false);
   };
@@ -212,8 +303,9 @@
 
   D.back = function () {
     if (!D.canBack()) return;
-    const id = D.path.pop(), step = undo.pop() || {}, sceneBack = scenes.pop();
+    const id = D.path.pop(), step = undo.pop() || {}, sceneBack = scenes.pop(), saved = excs.pop();
     if (Object.keys(step).length) Bridge.call("sets", { sets: step, script: D.name }).catch(() => {});   // old values, as numbers
+    restoreExcitement(saved); exc = saved || null;
     event({ kind: "back", beat: id });
     go(id, true, sceneBack);
   };
@@ -243,6 +335,7 @@
     clearTimeout(moveT); clearInterval(autoT); moveT = 0; autoT = 0;
     const was = D.active;
     D.active = false; D.moving = false; sawWant = false; roles = {}; D.script = null; D.beatId = ""; D.path = []; undo = []; scenes = []; pending = null;
+    excs = []; exc = null; climaxes = {}; seq = null;
     if (was && window.VN && VN.setRoles) VN.setRoles({});
     if (was && window.Panel) Panel.progress(false, "");
     if (was) VN.refresh();

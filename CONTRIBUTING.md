@@ -5,7 +5,8 @@
 - **Story packs** are not taken into this repo: publish them as your own mod that requires OStim VN (`docs/api.md`).
   Small examples for `examples/` are welcome.
 - **Before a pull request:**
-  - `node tools/check-scripts.js` (script packs), `node tools/studio-mcp/test.js`, `node tools/test-seating.js`;
+  - `node tools/check-scripts.js` (script packs), `node tools/studio-mcp/test.js`, `node tools/test-seating.js`,
+    `node tools/test-director.js`;
   - for UI changes, `tools\ui-shot.ps1` at 2560×1440 and 1920×1080, and a new scenario in `view/dev/scenarios.js`;
   - CI runs only with a release, so run these yourself.
   - `node tools/privacy-check.js` (tracked files and your unpushed commits): no personal names, e-mail addresses,

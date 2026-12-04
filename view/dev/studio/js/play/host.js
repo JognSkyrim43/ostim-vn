@@ -39,6 +39,7 @@
   };
   H.setStage = function (s) { stage = s; };
   const log = (msg, level) => ui && ui.log(msg, level);
+  const SEQ_MS = 4000;   // a beat's sequence in the preview
   /** lower-case actor type -> its file spelling (/api/actor-types, put on the Store by build mode), or undefined */
   H.spelled = () => (Store && Store.state && Store.state.typeSpelling) || undefined;
   /** the pairing switch's value as slots [{ type, sex }], or null: takes a slot list or pairing letters */
@@ -366,6 +367,31 @@
       (a.list || []).forEach((e) => log(`${e.dress ? "dress" : "undress"} ${name(e.formId)}: ${part(e.mask)} (in game OStim does it; the preview shows no clothes)`, "event"));
       return {};
     },
+    // faces, excitement, climax, equip objects, moans (view/js/actions.js): excitement and climaxes change the preview's
+    // numbers (a held climax waits at 100), the rest only logs
+    actors(a) {
+      const st = H.st, name = (x) => x.name || (x.player ? "player" : "partner");
+      (a.list || []).forEach((e) => {
+        const x = (st.actors || []).find((y) => y.formId === e.formId);
+        if (!x) return log(`actors: ${e.formId} is not in the scene`, "error");
+        if (e.act === "excitement") x.excitement = Math.max(0, Math.min(100, Math.round(+e.value || 0)));
+        else if (e.act === "stall") x.stalled = true;
+        else if (e.act === "permit") x.stalled = false;
+        else if (e.act === "climax") { x.climaxes++; x.excitement = 0; }
+        else if (e.act === "mute" || e.act === "unmute") x.muted = e.act === "mute";
+        log(`${name(x)}: ${e.act}${e.value != null ? " " + e.value : ""}${/^(expression|equip|unequip|mute|unmute)$/.test(e.act) ? " (in game OStim does it; the preview doesn't show it)" : ""}`, "event");
+      });
+      setTimeout(() => push("state"), 50);
+      return {};
+    },
+    // a beat's sequence: the preview has no sequences; it runs as one for a few seconds
+    sequence(a) {
+      const st = H.st, my = session;
+      st.sequence = true; log(`sequence ${a.id} (in game OStim plays its scenes; the preview waits ${SEQ_MS / 1000} s)`, "event");
+      setTimeout(() => push("state"), 50);
+      setTimeout(() => { if (my === session && H.st === st) { st.sequence = false; push("state"); } }, SEQ_MS);
+      return {};
+    },
     auto(a) { setAuto(!!a.on); setTimeout(() => push("state"), 50); return {}; },
     stop() { stop("the page"); return {}; },
     cursor(a) { setCursor(!!a.on); return { on: H.st.cursor }; },
@@ -476,7 +502,7 @@
     tickT = setInterval(() => {
       const st = H.st;
       if (my !== session || !st || !st.active) return;
-      st.actors.forEach((a) => { a.excitement = Math.min(100, a.excitement + 1 + st.speed); if (a.excitement >= 100) { a.excitement = 0; a.climaxes++; } });
+      st.actors.forEach((a) => { a.excitement = Math.min(100, a.excitement + 1 + st.speed); if (a.excitement >= 100 && !a.stalled) { a.excitement = 0; a.climaxes++; } });
       push("state");
     }, 1000);
     log(`start: ${H.scriptId || "(no script)"}${H.startBeat ? " from " + H.startBeat : ""} in ${scene}`);
