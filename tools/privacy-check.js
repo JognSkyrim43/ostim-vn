@@ -2,7 +2,7 @@
 // Privacy check: finds personal or machine-local data before anything is published.
 //
 //   node tools/privacy-check.js                 tracked files + the commits not yet on origin/main (what a push adds)
-//   node tools/privacy-check.js --range A..B    tracked files + the commits in A..B (CI passes the push or PR range)
+//   node tools/privacy-check.js --range A..B    tracked files + the commits in A..B (the release run: since the last tag)
 //   node tools/privacy-check.js --history all   tracked files + every commit (a fresh export before it goes public)
 //   node tools/privacy-check.js --no-history    tracked files only
 //   node tools/privacy-check.js --dir <folder>  also a built release folder (e.g. the staged mod)

@@ -1,13 +1,9 @@
-# The checks and the secret scan on every push to main (fast). The DLL build (slow: vcpkg and MSVC) runs on pull
-# requests and on a manual run (Actions, ci, Run workflow); the release workflow builds the DLL itself.
+# The checks, the secret scan and (optionally) the DLL build. They run only inside the release workflow, or by hand
+# (Actions, ci, Run workflow): pushes and pull requests get no CI, so nothing waits on it.
 # CommonLibSSE-NG comes from the pinned submodule extern/commonlibsse-ng; the other C++ libraries from vcpkg in manifest
 # mode (dll/vcpkg.json, builtin-baseline pinned), with vcpkg itself checked out at that baseline commit.
 name: ci
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["**/*.md"]
-  pull_request:
   workflow_dispatch:
     inputs:
       dll:
@@ -23,7 +19,7 @@ permissions:
   contents: read
 jobs:
   dll:
-    if: github.event_name == 'pull_request' || (github.event_name != 'push' && inputs.dll)
+    if: inputs.dll
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -74,11 +70,8 @@ jobs:
         run: node tools/pex-scrub.js --check dll/papyrus/OStimVN.pex mcm/Scripts/OStimVN_MCM.pex
       - name: Privacy check (generic patterns; .privacy.local is never committed)
         shell: bash
-        # only the commits this push or PR adds: old history is not re-judged on every run
-        env:
-          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || github.event_name == 'push' && format('{0}..{1}', github.event.before, github.sha) || '' }}
-        run: |
-          if [ -n "$RANGE" ]; then node tools/privacy-check.js --range "$RANGE"; else node tools/privacy-check.js --range "HEAD~1..HEAD"; fi
+        # the commits since the last release tag: what this release adds
+        run: node tools/privacy-check.js --range "$(git describe --tags --abbrev=0 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -1)..HEAD"
       - name: osv-anim builds
         working-directory: tools/osv-anim
         run: cargo build --release --locked
