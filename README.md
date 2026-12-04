@@ -29,7 +29,8 @@ the file you need:
 |---|---|---|
 | `OStimVN-<version>.7z` | The mod | Everyone |
 | `OStimVN-Jenassa-<version>.7z` | *Jenassa: Coin and Company*, a short example story (optional) | Players who want a story to try right away |
-| `OStimVN-Studio-<version>.zip` | OStim VN Studio: write and test stories in your browser without the game | Story writers |
+| `OStimVN-Studio-<version>.7z` | OStim VN Studio, the app: write stories and play them over 3D previews of your own scenes, without the game. One portable program you install like a mod and start from MO2 (like BodySlide) | Story writers |
+| `OStimVN-Studio-Tools-<version>.zip` | The Studio's command-line side: the checker, the MCP server for AI agents, the browser version (Python) and the docs | Writers who work with an AI agent or on the command line |
 
 Older versions are on the [releases page](https://github.com/JognSkyrim43/ostim-vn/releases).
 
@@ -52,6 +53,17 @@ If OStim or Magelight UI is missing or too old, a message in the top-left corner
 3. For the MCM, enable `OStimVN.esp` and place it after `MCMHelper.esp` and `SkyUI_SE.esp`.
 4. Optional: install the Jenassa story the same way and enable `OSVEx_JenassaShowcase.esp`. With a female
    character, talk to Jenassa in the Drunken Huntsman in Whiterun.
+
+### OStim VN Studio (for story writers)
+
+1. Install `OStimVN-Studio-<version>.7z` in MO2 like any mod and tick it (it has no plugin).
+2. In MO2, open the executables menu (the gears next to **Run**) > **Edit Executables** > **+** > **Add from file**,
+   pick `mods\<the Studio mod>\Tools\OStim VN Studio\OStimVNStudio.exe`, then **Apply**.
+3. Pick **OStimVNStudio** in MO2's Run list and press **Run**. The first start scans your scenes and makes the 3D
+   previews (a few minutes for big animation packs). Settings > Rescan after you install new animations.
+
+It needs the WebView2 runtime that Windows 10 and 11 have, writes nothing next to itself, and keeps its files in
+`%LOCALAPPDATA%\OStimVN Studio`. More in [The Studio](docs/modding.md#the-studio).
 
 ## Using it
 

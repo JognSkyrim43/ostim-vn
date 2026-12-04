@@ -113,12 +113,21 @@ impl Instance {
     pub fn load(mods_dir: &Path, modlist: &Path, vanilla_dir: Option<&Path>) -> Result<Self> {
         let mut names = enabled_mods(modlist)?;
         names.reverse();
+        let layers = names.into_iter().map(|name| {
+            let dir = mods_dir.join(&name);
+            (name, dir)
+        });
+        Ok(Self::from_layers(layers.collect(), vanilla_dir))
+    }
+
+    /// The same view over any folders laid out like a game's `Data` (lowest priority first): an MO2 profile's mods,
+    /// or one `Data` folder as the game (or a program MO2 runs in its virtual file system) sees it.
+    pub fn from_layers(layers: Vec<(String, PathBuf)>, vanilla_dir: Option<&Path>) -> Self {
         let mut mods = Vec::new();
         let mut hkx_winner = HashMap::new();
         let mut scenes = HashMap::new();
         let mut fnis: HashMap<String, HashMap<String, String>> = HashMap::new();
-        for name in names {
-            let dir = mods_dir.join(&name);
+        for (name, dir) in layers {
             if !dir.is_dir() {
                 continue;
             }
@@ -177,12 +186,24 @@ impl Instance {
             walk(&v.join("meshes"), v, &mut files, "hkx");
             vanilla.extend(files);
         }
-        Ok(Self {
+        Self {
             mods,
             hkx_winner,
             scenes,
             fnis,
             vanilla,
+        }
+    }
+
+    /// The lower-case path of a file below the mod folder it is in (`meshes/actors/...`).
+    pub fn rel_path(&self, path: &Path) -> Option<String> {
+        self.mods.iter().find_map(|m| {
+            path.strip_prefix(&m.dir).ok().map(|p| {
+                p.components()
+                    .map(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
         })
     }
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Added
+- OStim VN Studio as a desktop app (`OStimVN-Studio-<version>.7z`): one portable `OStimVNStudio.exe` you install like
+  a mod and start from MO2, like BodySlide. Run from MO2 it reads your game's Data folder with every enabled mod; on
+  its own it finds your MO2 instance and profile. A first-run setup scans your scenes and makes the 3D previews (no
+  Python, no scripts, no config file to edit); Settings > Rescan later.
+- Studio: **Install into MO2** after Export as mod (a new mod folder, never over another mod), **Copy to my packs**
+  for the bundled examples.
+- Studio API: `POST /api/studio/mod-file` writes a file the page makes (a plugin, a SEQ file) into an exported mod.
+
+Changed
+- The Python version of the Studio, the checker and the MCP server for AI agents are now
+  `OStimVN-Studio-Tools-<version>.zip`.
+
 ## 0.9.0 (first public release, beta)
 
 Added

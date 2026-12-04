@@ -5,6 +5,7 @@
 # usage: python tools/ui-serve.py [port]      then open http://127.0.0.1:8777/dev/harness.html
 #                                                     or http://127.0.0.1:8777/characters.html
 #                                                     or http://127.0.0.1:8777/dev/anim.html   (?data=/anim-fixture/ for the fixture)
+import base64
 import functools
 import hashlib
 import http.server
@@ -495,6 +496,55 @@ def export_mod(rel, name):
     return {"ok": True, "path": os.path.abspath(mod), "rel": "out/studio-mods/" + name, "pack": pid, "files": written}, 200
 
 
+MOD_FILE_MAX = 64 * 1024 * 1024
+_RESERVED = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])")
+
+
+def safe_rel_parts(p):
+    """a path inside a mod folder as the client sends it ("Scripts/x.pex"): relative, / or \\ separated, no empty, "."
+    or ".." part, no drive letter or ":", none of <>"|?* or control characters, no part ending in a dot or space, at
+    most 16 parts (the same rules as studio-app/src-tauri/src/util.rs safe_rel_path). The parts, or None."""
+    if not isinstance(p, str) or not p or len(p) > 400 or p[0] in "/\\":
+        return None
+    parts = re.split(r"[/\\]", p)
+    if len(parts) > 16:
+        return None
+    for part in parts:
+        if (part in ("", ".", "..") or part.endswith((".", " ")) or any(c in ':<>"|?*' or ord(c) < 32 for c in part)
+                or _RESERVED.fullmatch(part.split(".")[0])):
+            return None
+    return parts
+
+
+def mod_file(j):
+    """POST /api/studio/mod-file { name, path, base64 }: one binary file into the exported mod folder
+    out/studio-mods/<name>/<path> (folders made as needed; a file there is replaced). Never writes outside it."""
+    name = j.get("name")
+    if not safe_name(name):
+        return {"error": "name: letters, digits, spaces and . _ ( ) & ' + - (no slashes), up to 80"}, 400
+    parts = safe_rel_parts(j.get("path"))
+    if not parts:
+        return {"error": "path: relative, / separated, no '..', '.', drive letters, ':' or <>\"|?*"}, 400
+    if not isinstance(j.get("base64"), str):
+        return {"error": "base64: the file's bytes as base64"}, 400
+    try:
+        data = base64.b64decode(j["base64"].strip(), validate=True)
+    except ValueError:
+        return {"error": "base64 does not decode"}, 400
+    if len(data) > MOD_FILE_MAX:
+        return {"error": "too large", "detail": "at most 64 MB"}, 413
+    mods = os.path.normpath(os.path.join(ROOT, "out", "studio-mods"))
+    path = os.path.normpath(os.path.join(mods, name, *parts))
+    if not path.startswith(os.path.join(mods, name) + os.sep):
+        return {"error": "bad path"}, 400
+    if os.path.isdir(path):
+        return {"error": "is a folder"}, 409
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return {"ok": True, "path": os.path.abspath(path), "rel": "out/studio-mods/" + name + "/" + "/".join(parts), "bytes": len(data)}, 200
+
+
 MO2_MODS = CONFIG["mods"] or ""         # MO2_MODS / local.config.json "mo2"; "" = none
 MO2_MODLIST = CONFIG["modlist"] or ""   # MO2_MODLIST / local.config.json "mo2" + "profile"
 _ACTOR_TYPES = None
@@ -709,6 +759,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             except Exception:
                 return self.send_json({"error": "bad json"}, 400)
             res, status = export_mod(j.get("dir"), j.get("name"))
+            return self.send_json(res, status)
+        if p == "/api/studio/mod-file" and method == "POST":
+            try:
+                j = json.loads(self.body() or b"{}")
+            except Exception:
+                return self.send_json({"error": "bad json"}, 400)
+            res, status = mod_file(j if isinstance(j, dict) else {})
             return self.send_json(res, status)
         if p == "/api/scripts":
             return self.send_json(all_scripts())

@@ -1,6 +1,12 @@
 # Build the release archives into release\ (docs/release/plan.md sections 3 and 4):
 #   release\OStimVN-<ver>.7z          the player file: the mod with its MCM, no dev material (tools\stage.ps1 -Release)
-#   release\OStimVN-Studio-<ver>.zip  the Studio for story writers (page + Studio, server, checker, docs, examples)
+#   release\OStimVN-Studio-<ver>.7z   OStim VN Studio, the desktop app, as an MO2 mod: Tools\OStim VN Studio\
+#                                     OStimVNStudio.exe (one portable exe with the web UI and the example packs in it;
+#                                     uses the system WebView2) plus its licences. Installed like any mod and added as
+#                                     an MO2 executable, like BodySlide. Needs -StudioExe (or the cargo build of
+#                                     studio-app\src-tauri in its target\release folder); left out with a warning without it
+#   release\OStimVN-Studio-Tools-<ver>.zip  the Studio's command-line side for writers and AI agents (the page and the
+#                                     Python server tools\ui-serve.py, checker, MCP server, docs, examples)
 #   release\OStimVN-Jenassa-<ver>.7z  the optional example story mod (examples\jenassa-showcase: plugin, SEQ, scripts,
 #                                     story and portrait packs), installed as its own mod
 #   release\SHA256SUMS.txt
@@ -8,9 +14,11 @@
 # Without 7-Zip the player file is a .zip (a warning says so). Nothing is downloaded: the Studio's embeddable Python
 # and vendored three.js are taken only when given (-PythonEmbed, -ThreeDir).
 # usage: tools\release.ps1 [-BuildDir <cmake build folder>] [-Build] [-PythonEmbed <zip or folder>] [-ThreeDir <folder>]
+#                          [-StudioExe <OStimVNStudio.exe>]
 param(
 	[string]$BuildDir = "",
 	[switch]$Build,
+	[string]$StudioExe = "",
 	[string]$PythonEmbed = "",
 	[string]$ThreeDir = "",
 	[string]$Out = (Join-Path $PSScriptRoot "..\release")
@@ -43,8 +51,8 @@ $player = Join-Path $work "OStimVN-$version"
 $leaks = Get-ChildItem -Recurse $player | Where-Object { $_.Name -match '\.pdb$|^test\.js$' -or $_.FullName -match '\\views\\OStimVN\\dev\\' }
 if ($leaks) { throw "dev files in the player file: $($leaks.FullName -join ', ')" }
 
-# 2. the Studio
-$studio = Join-Path $work "OStimVN-Studio-$version"
+# 2. the Studio's command-line tools (the Python server and the checker; the desktop app is 2b)
+$studio = Join-Path $work "OStimVN-Studio-Tools-$version"
 $app = Join-Path $studio "app"
 function Copy-Into([string]$rel, [string]$dst = $rel) {
 	$src = Join-Path $root $rel
@@ -121,6 +129,43 @@ on your computer; never share them.
 Licence: GNU GPL version 3 or later (LICENSE.txt); notices in THIRD-PARTY-NOTICES.txt.
 "@), $utf8)
 
+# 2b. the Studio desktop app as an MO2 mod (Tools\OStim VN Studio\)
+if (-not $StudioExe) { $StudioExe = Join-Path $root "studio-app\src-tauri\target\release\OStimVNStudio.exe" }
+$studioApp = Join-Path $work "OStimVN-Studio-$version"
+$studioLic = $null
+if (Test-Path $StudioExe) {
+	$appDir = Join-Path $studioApp "Tools\OStim VN Studio"
+	New-Item -ItemType Directory -Force $appDir | Out-Null
+	Copy-Item $StudioExe (Join-Path $appDir "OStimVNStudio.exe")
+	Copy-Item (Join-Path $root "LICENSE") (Join-Path $appDir "LICENSE.txt")
+	Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") (Join-Path $appDir "THIRD-PARTY-NOTICES.txt")
+	# the crates' own licence texts (they name their authors' addresses: shipped as they are, see step 4)
+	$studioLic = Join-Path $appDir "THIRD-PARTY-LICENSES-studio.txt"
+	node (Join-Path $root "tools\studio-app-licenses.js") $studioLic
+	if ($LASTEXITCODE) { throw "tools\studio-app-licenses.js failed" }
+	[IO.File]::WriteAllText((Join-Path $appDir "README.txt"), (& $crlf @"
+OStim VN Studio $version
+
+Write and play OStim VN stories without the game. One portable program: no install step, nothing written next to it.
+It keeps its own files in %LOCALAPPDATA%\OStimVN Studio (settings, your packs, the 3D previews) and exports mods to
+Documents\OStim VN Studio\mods.
+
+Install it like a mod in Mod Organizer 2, then add it as an executable (like BodySlide):
+  1. Install this archive in MO2 and tick it (it has no plugin).
+  2. In MO2: the executables menu (the gears next to Run) > Edit Executables > + > Add from file, then pick
+     mods\<this mod>\Tools\OStim VN Studio\OStimVNStudio.exe. Apply.
+  3. Pick "OStimVNStudio" in MO2's Run list and press Run. Run from MO2, it sees your game's Data folder with every
+     enabled mod, so the first-run setup only has to scan your scenes (and make the 3D previews).
+It also runs on its own (double-click the exe): then it looks for your MO2 instance and reads it.
+
+Needs the Microsoft Edge WebView2 Runtime (part of Windows 10 and 11; the Studio says so if it is missing).
+The 3D previews are made from your own game files and stay on your PC: never share them.
+
+Licence: GNU GPL version 3 or later (LICENSE.txt). Source: the OStim VN repository on GitHub (studio-app/,
+tools/osv-anim/). Third-party notices: THIRD-PARTY-NOTICES.txt and THIRD-PARTY-LICENSES-studio.txt.
+"@), $utf8)
+} else { Write-Warning "no Studio exe ($StudioExe): build it with cargo build --release in studio-app\src-tauri; OStimVN-Studio-$version is left out" }
+
 # 3. the Jenassa example as its own mod (the folder as it is, minus the writers' README, plus a short README.txt)
 $exampleDir = Join-Path $root "examples\jenassa-showcase"
 if (Test-Path (Join-Path $exampleDir "TODO.md")) { throw "examples\jenassa-showcase has a TODO.md: it is not finished" }
@@ -148,7 +193,9 @@ Licence: CC0-1.0 (an OStim VN example; see the OStim VN repository's examples fo
 
 # 4. no personal or machine data in what ships
 $vendor = if (Test-Path $py) { @("--vendor", $py) } else { @() }   # the embeddable Python is shipped as python.org signs it
-node (Join-Path $root "tools\privacy-check.js") --no-tracked --dir $player --dir $studio --dir $jenassa @vendor
+if ($studioLic) { $vendor += @("--vendor", $studioLic) }   # third-party licence texts, as their authors wrote them
+$appDirs = if (Test-Path $studioApp) { @("--dir", $studioApp) } else { @() }
+node (Join-Path $root "tools\privacy-check.js") --no-tracked --dir $player --dir $studio --dir $jenassa @appDirs @vendor
 if ($LASTEXITCODE) { throw "privacy check failed on the staged release: nothing packed" }
 
 # 5. archives (entries in a fixed order with the commit's time, so a commit packs the same bytes again)
@@ -187,13 +234,14 @@ function New-ModArchive([string]$dir, [string]$name) {
 if (-not $sevenZip) { Write-Warning "7-Zip is not installed: the mod files are .zip for now; plan.md wants .7z" }
 New-ModArchive $player "OStimVN-$version"
 New-ModArchive $jenassa "OStimVN-Jenassa-$version"
-# the Studio zip unpacks to one folder
-$studioArchive = Join-Path $Out "OStimVN-Studio-$version.zip"
+if (Test-Path $studioApp) { New-ModArchive $studioApp "OStimVN-Studio-$version" }
+# the Studio tools zip unpacks to one folder
+$studioArchive = Join-Path $Out "OStimVN-Studio-Tools-$version.zip"
 $wrap = Join-Path $work "studio-zip"
 New-Item -ItemType Directory -Force $wrap | Out-Null
-Move-Item $studio (Join-Path $wrap "OStimVN-Studio-$version")
+Move-Item $studio (Join-Path $wrap "OStimVN-Studio-Tools-$version")
 New-Zip $wrap $studioArchive
-Move-Item (Join-Path $wrap "OStimVN-Studio-$version") $studio
+Move-Item (Join-Path $wrap "OStimVN-Studio-Tools-$version") $studio
 
 $sums = Get-ChildItem $Out -File | Where-Object { $_.Name -like "OStimVN-*" } | Sort-Object Name | ForEach-Object {
 	"{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(), $_.Name

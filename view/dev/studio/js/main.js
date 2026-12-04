@@ -13,8 +13,10 @@
 
   function fillPacks(packs) {
     $("packSel").textContent = "";
-    packs.forEach((p) => $("packSel").add(Object.assign(new Option(p.name || p.id, p.dir), { title: p.dir })));
+    packs.forEach((p) => $("packSel").add(Object.assign(new Option((p.name || p.id) + (p.editable === false ? " (example, read-only)" : ""), p.dir), { title: p.dir })));
   }
+  // where new packs go: out/studio/ (dev), my-packs/ (the desktop app)
+  const packsRoot = () => (Store.app && Store.app.packs) || "out/studio";
   // a new pack in out/studio/ (POST /api/studio/new): a small window asks its name, folder and author
   async function newPack() {
     if (Store.state.dirty && !(await BuildUtil.confirmBox("Unsaved changes", "This pack has unsaved changes. Make a new pack and lose them?", "Lose them and continue", "Keep editing"))) return;
@@ -30,7 +32,7 @@
     const make = h("button", { class: "primary", text: "Create pack" });
     const field = (label, input, help) => h("label", { class: "md-field" }, h("span", { text: label }), input, help ? h("span", { text: help }) : null);
     const d = BuildUtil.dialog("New pack", h("div", { class: "md-col" },
-      field("Name players see", name), field("Folder", id, "Lower-case letters, digits, - _ and . The pack goes into out/studio/<folder>."), field("Author", author), err),
+      field("Name players see", name), field("Folder", id, `Lower-case letters, digits, - _ and . The pack goes into ${packsRoot()}/<folder>.`), field("Author", author), err),
       [h("span", { class: "grow" }), make, h("button", { text: "Cancel", onclick: () => d.close() })]);
     const submit = async () => {
       err.textContent = "";
@@ -45,11 +47,36 @@
         $("packSel").value = r.dir;
         await Store.loadPack(r.dir);
         $("status").textContent = `New pack in ${r.dir}.`;
-      } catch (e) { make.disabled = false; err.textContent = e.status === 409 ? `A pack in out/studio/${dir} exists. Pick another folder.` : "Could not make the pack: " + e.message; }
+      } catch (e) { make.disabled = false; err.textContent = e.status === 409 ? `A pack in ${packsRoot()}/${dir} exists. Pick another folder.` : "Could not make the pack: " + e.message; }
     };
     make.onclick = submit;
     d.box.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); submit(); } });
     name.focus();
+  }
+
+  // Copy to my packs (the desktop app): an editable copy of a bundled, read-only pack (POST /api/studio/copy)
+  async function copyPack() {
+    const p = Store.state.pack; if (!p) return;
+    const { h } = BuildUtil;
+    const base = String((p.meta && p.meta.id) || p.dir.split("/").pop()).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 56) || "my-pack";
+    const id = h("input", { value: base + "-copy", "aria-label": "Folder name" });
+    const err = h("p", { class: "bad", role: "alert" });
+    const go = h("button", { class: "primary", text: "Copy" });
+    const d = BuildUtil.dialog("Copy to my packs", h("div", { class: "md-col" },
+      h("p", { text: `An editable copy of "${(p.meta && p.meta.name) || p.dir}" in your packs (${packsRoot()}/). The original stays as it is.` }),
+      h("label", { class: "md-field" }, h("span", { text: "Folder" }), id), err),
+      [h("span", { class: "grow" }), go, h("button", { text: "Cancel", onclick: () => d.close() })]);
+    go.onclick = async () => {
+      err.textContent = ""; go.disabled = true;
+      try {
+        const r = await Store.api("/api/studio/copy", { dir: p.dir, to: id.value.trim() });
+        d.close();
+        fillPacks(await Store.loadPacks());
+        $("packSel").value = r.dir; await Store.loadPack(r.dir);
+        $("status").textContent = `Copied to ${r.dir}.`;
+      } catch (e) { go.disabled = false; err.textContent = e.status === 409 ? "That folder exists. Pick another name." : e.message; }
+    };
+    id.focus(); id.select();
   }
 
   // the Save button: "Save" (accent) with unsaved changes, "Saved" with a tick when there are none
@@ -85,6 +112,16 @@
     addEventListener("pointerdown", (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
     menu.addEventListener("keydown", (e) => { if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
     $("newPack").onclick = newPack;
+    await Store.loadApp();
+    if (Store.app) {
+      // the desktop app: its settings page, editable copies of the bundled packs, its own folders in the labels
+      $("copyPack").hidden = false;
+      $("copyPack").onclick = copyPack;
+      $("newPack").title = `An empty pack in ${packsRoot()}/`;
+      $("exportMod").title = `The saved pack as a Mod Organizer 2 mod folder in ${Store.app.mods}/`;
+      const st = BuildUtil.h("a", { class: "button", href: "/app/setup.html?settings=1", title: "Game data, scan, folders", text: "Settings" });
+      $("save").before(st);
+    }
     $("exportMod").onclick = () => window.BuildText && BuildText.openExportMod();
     // undo / redo (js/build/history.js)
     const say = (t) => { $("status").textContent = t + (Store.state.dirty ? " Unsaved changes." : ""); };

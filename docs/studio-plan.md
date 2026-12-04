@@ -5,9 +5,53 @@ cast, requires, setup). **Play mode** plays a script end to end: the real overla
 game shows) over a 3D preview of the scene's animations, with transitions, choices, languages and portraits. No game
 needed; with the game running, the DLL's scene list fills in scenes that have no preview.
 
-Status: v1 is built (build mode, play mode, mock and DLL `/api/scenes`), in `view/dev/studio/` (served by
-`tools/ui-serve.py`, not staged into the mod). `tools/release.ps1` packs it as its own download,
-`OStimVN-Studio-<ver>.zip` (`Start Studio.cmd`).
+Status: v1 is built (build mode, play mode, mock and DLL `/api/scenes`), in `view/dev/studio/`, not staged into the
+mod. Two servers serve it with the same API: the desktop app `studio-app/` (Tauri 2, Rust; the release's
+`OStimVN-Studio-<ver>.7z`, an MO2 mod with `Tools/OStim VN Studio/OStimVNStudio.exe`) and `tools/ui-serve.py` (Python,
+for dev work and the `OStimVN-Studio-Tools-<ver>.zip` download, `Start Studio.cmd`).
+
+## The desktop app (studio-app/)
+
+```
+studio-app/
+  ui/               the app's own pages, served at /app/: setup.html (first-run setup, ?settings=1 = Settings), setup.js, app.css
+  src-tauri/        the Rust crate ostimvn-studio (bin OStimVNStudio, lib osv_studio)
+    build.rs        embeds view/, ui/, scripts/, packs/ and each finished example's OStimVN/ into the exe; VERSION -> the app's version
+    src/main.rs     the window (Tauri, WebView2 with its profile in <state>/webview), --serve / --port / --repo / --state
+    src/server.rs   the HTTP server (axum on 127.0.0.1:8777, else a free port), routing, /api/app/*, the scan
+    src/studio.rs   /api/studio/* (the contract below), install into MO2
+    src/gamedata.rs installed scenes, actor types, furniture types, base scenes, scene-ids (read only)
+    src/mock.rs     the mock of the DLL's web API (as tools/ui-serve.py)
+    src/layout.rs   dev mode (in a checkout: the repo's roots) / portable mode (bundle unpacked into <state>/bundled/<hash>)
+    src/platform.rs run from MO2 (usvfs loaded or ModOrganizer.exe parent), the Data folder above the exe, WebView2
+    src/mo2.rs      MO2 instances outside MO2: ModOrganizer.ini (base/mod/profiles dirs, selected profile)
+    tests/api.rs    the API against fake Data / MO2 fixtures made in a temp folder
+```
+
+- **Modes.** Dev: the exe is inside an OStim VN checkout (or `--repo`): packs, exports and the preview export are the
+  repo's, as with `tools/ui-serve.py`; state in `out/studio-app/`. Portable: everything the server reads comes from
+  the exe (unpacked once per build into `<state>/bundled/`); `<state>` = `%LOCALAPPDATA%\OStimVN Studio` (never next to
+  the exe: in MO2's VFS a write into `Data` lands in MO2's overwrite folder). Pack roots: `my-packs/` (`<state>/packs`,
+  editable, new packs), `examples/<mod>/OStimVN/scripts/<pack>` and `scripts/` (bundled, read-only: save answers 403
+  `read-only`). Exports: `Documents/OStim VN Studio/mods/<name>/`.
+- **Game data** (read only): the `Data` folder above the exe when there is one (run from MO2 that is MO2's VFS; a game
+  folder deployed into, otherwise), else the source picked in the setup (`settings.json`: `{ kind: "data", data }` or
+  `{ kind: "mo2", mods, modlist, instance, profile }`), else in dev mode `local.config.json`. The scan writes the
+  preview export to `<state>/anim` (through `<state>/anim.new`, swapped in when done; `/anim/` serves it).
+- **Requests** must name the server in `Host` (`127.0.0.1:<port>` or `localhost:<port>`) and, with an `Origin`, come
+  from it: a page in a browser can't call the API. No CORS headers.
+
+| App call | Does |
+|---|---|
+| `GET /api/app/info` | `{ app, dev, version, packs, packsPath, mods, modsPath, state, underMo2, data, source, mo2Mods, setupDone, previews, lastScan, anim }` (`packs` / `mods`: the labels for new packs and exports) |
+| `GET /api/app/detect` | `{ underMo2, data, gameData: [{ path, ostim }], mo2Instance, instances: [{ name, dir, game, mods, profiles, selectedProfile, portable, ostim }] }` |
+| `POST /api/app/instance` `{ dir }` | an MO2 instance from a folder with ModOrganizer.ini (404 with a `detail` otherwise) |
+| `POST /api/app/source` `{ kind: "data", data }` / `{ kind: "mo2", instance, profile }` | saves where the game data comes from (an MO2 source also sets the mods folder for installs) |
+| `POST /api/app/mo2-mods` `{ dir }` | the MO2 mods folder for Install into MO2 (an instance folder or a mods folder) |
+| `POST /api/app/scan` `{ previews: "all" \| "base" \| "none" }`, `GET /api/app/scan`, `POST /api/app/scan/stop` | the scan in the background: `{ running, step, done, total, log, error, result: { scenes, actorTypes, furnitureTypes, previews, clips, failedClips, warning? } }` |
+| `POST /api/app/setup-done`, `POST /api/app/browse` (a folder picker: `{ path }`), `POST /api/app/open` `{ what: mods \| packs \| state \| export \| mo2-mods, name? }` | the setup page's and the Studio's app-only buttons |
+| `POST /api/app/install-mod` `{ name, as?, update? }` | copies the export `<mods out>/<name>/` into the MO2 mods folder as the new folder `as` (default `name`). A folder that exists: 409 `exists` (another mod, never touched; `suggest`: a free "name (2)") or 409 `installed` (one the Studio installed, marked by `ostimvn-studio.json`; send `update: true` to replace the files it wrote). 409 `no-mo2` when the mods folder is not known |
+| `GET /api/furniture-types` | `[{ id, supertype }]` from `SKSE/Plugins/OStim/furniture types/` (not used by the page yet) |
 
 ## Layout
 
@@ -129,7 +173,9 @@ game an animation pack's scene counts as not installed (the detail says so).
 Scenes: `Store.state.scenes` merges the preview export's `index.json` (`out/anim-all` with every installed scene when it exists, else `out/anim`) (served at `/anim/index.json`; `preview: true`, has clips)
 with `GET /api/scenes` (the DLL's list, or the mock's; `preview: false` unless also exported).
 
-## Server API (tools/ui-serve.py; owner: build agent)
+## Server API (tools/ui-serve.py and studio-app; owner: build agent)
+
+Both servers answer the same; the roots below are the dev ones (the app's portable roots are above).
 
 | Call | Does |
 |---|---|
@@ -139,6 +185,8 @@ with `GET /api/scenes` (the DLL's list, or the mock's; `preview: false` unless a
 | `POST /api/studio/new` `{ dir, name, author }` | a new pack folder with `pack.json` (id, name, author, version) and an empty `scripts.json` under `out/studio/` |
 | `GET /api/studio/scene-ids?ids=a,b` | for scene ids the Studio's list lacks: `{ id: { base, near, scene } }`. `base`: a base OStim scene (`scene` has its slots, as in `/api/scenes`); `near`: for an `OStim…` id base OStim doesn't have, the closest base ids (a likely typo); `null` otherwise. Only the asked ids and their near matches leave the server |
 | `POST /api/studio/export` `{ dir, name }` | the pack's **saved** files as an MO2 mod: `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` (pack.json and the script files, copied as they are on disk), `README.txt` (scripts, install steps) and `meta.ini` (like `tools/install.ps1`'s). The pack folder is replaced whole. 409 `{ error: "broken", files }` when a file doesn't load; 400 for a name with slashes or `..`. Returns `{ path, rel, pack, files }`. Never writes outside `out/studio-mods/` |
+| `POST /api/studio/mod-file` `{ name, path, base64 }` | writes one binary file (the bytes as base64, at most 64 MB) into the exported mod folder `out/studio-mods/<name>/<path>`, for files the page makes itself (the quest editor's `.esp`, `SEQ/*.seq`, ...). `name` as for export (no slashes); `path` relative, `/` (or `\`) separated, no `..` or `.` parts, no absolute path, drive letter or `:`, none of `<>"\|?*`, no part ending in a dot or space, no reserved device name. Folders are made; a file there is replaced; the mod folder need not be exported first. Returns `{ ok, path (absolute), rel, bytes }`; 400 for a bad name, path or base64 |
+| `POST /api/studio/copy` `{ dir, to }` | (app) an editable copy of a pack (a bundled example) as `<new-pack root>/<to>`; 409 when it exists. Returns `{ dir }` |
 | `GET /api/actor-types` | the OStim actor types the enabled MO2 mods define: the `type` of each JSON in `<mod>/SKSE/Plugins/OStim/actor properties/` (any case), plus `"npc"`; names only, read once (docs/versions.md section 3). Env `MO2_MODS`, `MO2_MODLIST` |
 | `GET /api/scenes` | mock: the scenes of `out/anim/index.json`, the base OStim scenes the Studio's packs name in a beat, and every installed scene of the enabled MO2 mods (metadata only: slots, furniture, moves, length), in the DLL's shape below. With the game, the DLL's list is used |
 

@@ -193,13 +193,14 @@
     const guess = String(meta.name || packId).replace(/[^A-Za-z0-9 ._()&'+-]/g, "").replace(/^[^A-Za-z0-9]+/, "").replace(/[. ]+$/, "").slice(0, 80) || "My story";
     const name = h("input", { class: "md-name", value: guess, "aria-label": "Mod folder name", maxLength: 80 });
     const where = h("code"), out = h("div", { class: "md-report md-mod", "aria-live": "polite" });
-    const fill = () => { where.textContent = `out/studio-mods/${name.value.trim() || "…"}/OStimVN/scripts/${packId}/`; };
+    const modsRoot = (Store.app && Store.app.mods) || "out/studio-mods";
+    const fill = () => { where.textContent = `${modsRoot}/${name.value.trim() || "…"}/OStimVN/scripts/${packId}/`; };
     name.oninput = fill; fill();
     const broken = Object.keys(Store.broken());
     const chk = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
     const go = h("button", { class: "primary", text: Store.state.dirty ? "Save and export" : "Export", disabled: !!broken.length });
     const body = h("div", { class: "md-col" },
-      h("p", { text: "Writes the saved pack as a mod folder for Mod Organizer 2: the scripts where OStim VN reads them, a README.txt and a meta.ini. Nothing is written into the game or MO2." }),
+      h("p", { text: "Writes the saved pack as a mod folder for Mod Organizer 2: the scripts where OStim VN reads them, a README.txt and a meta.ini. Nothing is written into the game or MO2" + (Store.app && Store.app.mo2Mods ? " until you press Install into MO2." : ".") }),
       h("label", { class: "md-row" }, h("span", { text: "Mod folder name" }), name),
       h("p", { class: "dim" }, "Goes to ", where),
       broken.length ? h("p", { class: "bad", text: `${broken.join(", ")} ${broken.length > 1 ? "don't" : "doesn't"} load. Fix ${broken.length > 1 ? "them" : "it"} in a text editor, reload the pack, then export.` }) : null,
@@ -220,7 +221,14 @@
         }
         const r = await Store.api("/api/studio/export", { dir: p.dir, name: nm });
         const cp = h("button", { text: "Copy path" }); cp.onclick = () => copy(r.path, cp);
-        out.append(h("p", { class: "okc", text: "Exported." }), h("div", { class: "md-row" }, h("code", { class: "md-path", text: r.path }), cp),
+        const extra = [];
+        if (Store.app) {
+          const of = h("button", { text: "Open folder" });
+          of.onclick = () => Store.api("/api/app/open", { what: "export", name: nm }).catch((e) => { of.textContent = "Can't open: " + e.message; });
+          extra.push(of);
+        }
+        out.append(h("p", { class: "okc", text: "Exported." }), h("div", { class: "md-row" }, h("code", { class: "md-path", text: r.path }), cp, extra),
+          Store.app && Store.app.mo2Mods ? installBox(nm) : null,
           h("p", { class: "dim", text: `${r.files.length} files: ${r.files.join(", ")}` }),
           h("p", { text: "To install it in Mod Organizer 2:" }),
           h("ol", { class: "md-steps" },
@@ -235,6 +243,35 @@
     };
     open("Export as mod", body, [h("span", { class: "grow" }), go, h("button", { text: "Close", onclick: close })]);
     name.focus(); name.select();
+  }
+
+  // Install into MO2 (the desktop app, when it knows the MO2 mods folder): POST /api/app/install-mod copies the
+  // exported folder in as a new mod; it never overwrites another mod, and asks before updating one it installed itself
+  function installBox(nm) {
+    const box = h("div", { class: "md-col" }), msg = h("p", { "aria-live": "polite" });
+    const go = h("button", { class: "primary", text: "Install into MO2" });
+    const run = async (body) => {
+      go.disabled = true; msg.className = ""; msg.textContent = "Copying…";
+      try {
+        const r = await Store.api("/api/app/install-mod", body);
+        msg.className = "okc";
+        msg.textContent = `${r.updated ? "Updated" : "Installed"} "${r.name}" in MO2's mods folder. In MO2, press F5 (Refresh), then tick "${r.name}" in the left pane.`;
+      } catch (e) {
+        go.disabled = false; msg.className = "bad"; msg.textContent = e.message;
+        const d = e.data || {};
+        if (d.error === "installed") {
+          const up = h("button", { text: "Update it" }); up.onclick = () => { up.remove(); run({ name: nm, update: true }); };
+          msg.append(" ", up);
+        }
+        if ((d.error === "exists" || d.error === "installed") && d.suggest) {
+          const as = h("button", { text: `Install as "${d.suggest}"` }); as.onclick = () => run({ name: nm, as: d.suggest });
+          msg.append(" ", as);
+        }
+      }
+    };
+    go.onclick = () => run({ name: nm });
+    box.append(h("div", { class: "md-row" }, go, h("span", { class: "dim", text: "Copies it into " + Store.app.mo2Mods + " as a new mod." })), msg);
+    return box;
   }
 
   window.BuildText = { openExport, openImport, openExportMod, close, diff };
