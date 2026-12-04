@@ -146,6 +146,10 @@ fn main() {
         let _ = server_thread.join();
         return;
     }
+    if app.env.under_mo2 {
+        // the window's WebView2 processes crash inside MO2's VFS: the server (this process) keeps the VFS, they don't
+        platform::vfs_skip("msedgewebview2.exe");
+    }
     let state = app.layout.state.clone();
     let url: tauri::Url = format!("{base}{first}").parse().unwrap();
     let local = format!("{base}/");

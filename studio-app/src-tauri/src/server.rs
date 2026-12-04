@@ -140,6 +140,8 @@ fn static_file(root: &Path, url_path: &str, rel: &str) -> Resp {
 impl App {
     pub fn new(layout: Layout, env: Env, dev_config: Option<DevConfig>, hooks: Box<dyn Hooks>) -> Arc<App> {
         let settings = Settings::load(&layout.state);
+        // what a rescan could not delete because the page still had a file of it open
+        let _ = std::fs::remove_dir_all(layout.state.join("anim.old"));
         Arc::new(App {
             layout,
             env,

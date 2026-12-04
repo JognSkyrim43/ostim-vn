@@ -39,15 +39,21 @@ pub fn detect() -> Env {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let cwd = std::env::current_dir().ok();
     let starts: Vec<PathBuf> = exe.into_iter().chain(cwd).collect();
-    let data = find_data_dir(&starts);
     let parent = win::parent_exe();
     let parent_is_mo2 = parent.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("ModOrganizer.exe"));
-    let under_mo2 = win::usvfs_loaded() || parent_is_mo2;
+    let vfs = win::usvfs_loaded();
+    let under_mo2 = vfs || parent_is_mo2;
     let mo2_instance = if parent_is_mo2 { parent.as_ref().and_then(|p| win::instance_of(p)) } else { None };
+    // an exe MO2 runs from outside Data (any folder, or a mod's folder) still sees the VFS in the game's Data folder
+    let data = find_data_dir(&starts).or_else(|| {
+        let game = crate::mo2::read_instance(mo2_instance.as_deref()?)?.game_path?;
+        let d = game.join("Data");
+        (vfs && is_data_dir(&d)).then_some(d)
+    });
     Env { under_mo2, data, mo2_instance, game_data: win::game_data_dirs() }
 }
 
-pub use win::{open_url, show_message, webview2_version};
+pub use win::{open_url, show_message, vfs_skip, webview2_version};
 
 #[cfg(windows)]
 mod win {
@@ -67,6 +73,26 @@ mod win {
 
     pub fn usvfs_loaded() -> bool {
         ["usvfs_x64.dll", "usvfs_x86.dll"].iter().any(|n| unsafe { !GetModuleHandleW(wide(n).as_ptr()).is_null() })
+    }
+
+    /// Keeps MO2's VFS out of the programs this one starts that are named `exe` (as MO2's executables blacklist does).
+    /// WebView2's helper processes crash with the VFS hooked into them (0xc0000005), which closed the Studio's window
+    /// at once when run from MO2. Returns false when usvfs is not loaded or has no such function.
+    pub fn vfs_skip(exe: &str) -> bool {
+        use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
+        type Blacklist = unsafe extern "system" fn(*const u16);
+        unsafe {
+            let m = GetModuleHandleW(wide("usvfs_x64.dll").as_ptr());
+            if m.is_null() {
+                return false;
+            }
+            // usvfsBlacklistExecutable since usvfs 0.5 (MO2 2.5), BlacklistExecutable before
+            let f = GetProcAddress(m, c"usvfsBlacklistExecutable".as_ptr().cast()).or_else(|| GetProcAddress(m, c"BlacklistExecutable".as_ptr().cast()));
+            let Some(f) = f else { return false };
+            let f: Blacklist = std::mem::transmute(f);
+            f(wide(exe).as_ptr());
+            true
+        }
     }
 
     /// The full path of the parent process's exe.
@@ -169,6 +195,9 @@ mod win {
 mod win {
     use std::path::{Path, PathBuf};
     pub fn usvfs_loaded() -> bool {
+        false
+    }
+    pub fn vfs_skip(_: &str) -> bool {
         false
     }
     pub fn parent_exe() -> Option<PathBuf> {
