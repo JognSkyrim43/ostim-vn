@@ -202,7 +202,7 @@ function outline(scripts, id) {
     if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
     else if (b.next) out.push(`   -> ${b.next}`);
-    else if (b.end) out.push("   -> END");
+    else if (b.end) out.push("   -> END" + (b.then && b.then.story ? `, then ${b.then.story}${b.then.furniture ? " on a " + b.then.furniture : ""}${b.then.fallback ? " (none near: " + b.then.fallback + ")" : ""}` : ""));
   }
   return out;
 }
@@ -519,7 +519,8 @@ tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes righ
 
 tool("edit_beat", "Change, rename or delete one beat.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "set": {"scene": "OStim2PStandingHugMF", "speed": 1}}\n' +
-  'Fields for "set": scene, fallback, speed, say (all lines), next, end, choices, prompt, sets, test, hold. Setting next, end or choices drops the other two. "remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).',
+  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold. Setting next, end or choices drops the other two.\n' +
+  'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (furniture: an OStim type; default the next story\'s own; fallback plays where they are when none is near, else the scene ends). "remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).',
   { pack: P, story: STORY, beat: { type: "string" }, set: { type: "object" }, remove: { type: "array", items: { type: "string" } }, rename: { type: "string" }, delete: { type: "boolean" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
   ["pack", "story", "beat"],
   async (a) => {
@@ -546,6 +547,13 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         if (k === "sets") sets(v, ex);
         if (k === "next") { if (!beats[v]) throw new UserError(`next '${v}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}, or add it with add_beat`, ex); delete b.end; delete b.choices; delete b.prompt; }
         if (k === "end") { if (v !== true) throw new UserError('end must be true', 'to stop ending here, set "next" or "choices" instead', ex); delete b.next; delete b.choices; delete b.prompt; }
+        if (k === "next" || k === "choices") delete b.then;
+        if (k === "then") {
+          const tex = { story: "mymod-by-the-fire", furniture: "chair", fallback: "mymod-standing-end" };
+          if (!isObj(v) || typeof v.story !== "string" || !v.story) throw new UserError('then needs {"story": "<story id>"}', "furniture (an OStim type: bed, chair, table...) and fallback (a story) are optional", Object.assign({}, ex, { set: { end: true, then: tex } }));
+          if (!b.end && a.set.end !== true) throw new UserError(`'${bid}' is not an end beat: only a story's end leads on`, 'set "end": true with it', Object.assign({}, ex, { set: { end: true, then: tex } }));
+          if (!scripts[v.story]) did.push(`note: '${v.story}' is not in this pack; it plays only when its pack is installed`);
+        }
         if (k === "choices") {
           if (!Array.isArray(v) || !v.length) throw new UserError("choices must be a non-empty list", '[{"text": "Hug her", "next": "hug"}]; or use set_choice for one choice', ex);
           v.forEach((c, i) => { if (!isObj(c) || !c.text || !c.next) throw new UserError(`choice ${i} needs text and next`, '{"text": "...", "next": "<beat>"}', ex); if (!beats[c.next]) throw new UserError(`choice ${i}: next '${c.next}' is not a beat`, "add it first, or use set_choice with new_beat", ex); sets(c.sets, ex); });
@@ -852,6 +860,18 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
       actors: actors.map((x) => `${x.name || x.id || "someone"} (${x.type !== "npc" ? x.type + " " : ""}${x.sex || "any sex"})`),
       routes: r.routes.filter((x) => x.on).map((x) => ({ how: x.label, plays: x.ok, reason: x.reason || undefined, detail: x.detail || undefined, version: x.version || undefined, versions: vlist(x) })),
       toggles: r.toggles };
+    // the story's ends that lead on (beat.then): would the next story (and its fallback) play for the same people?
+    const vs = pack.scripts[r.version || id], ends = vs && isObj(vs.beats) ? Object.entries(vs.beats).filter(([, b]) => isObj(b) && b.end && isObj(b.then) && b.then.story) : [];
+    if (ends.length) {
+      const next = (sid) => {
+        if (!pack.scripts[sid]) return { story: sid, plays: undefined, detail: "not in this pack: checked in game" };
+        const x = W.check({ scripts: pack.scripts, storyId: sid, actors, playerSex: a.player_sex || "M", playerType: (a.player_type || "npc").toLowerCase(), flags: a.flags || {},
+          scenes: S.checkMap, spelled: D.actorTypes(), known: (y) => !!D.sceneOf(S, y), sceneNote: () => "is not installed" });
+        return { story: sid, plays: x.ok, version: x.version || undefined, reason: x.reason || undefined, detail: x.detail || undefined };
+      };
+      out.then = ends.map(([bid, b]) => Object.assign({ beat: bid, furniture: b.then.furniture || "the next story's own" }, next(b.then.story),
+        b.then.fallback ? { fallback: next(b.then.fallback) } : {}));
+    }
     return { text: j(out, null, 1) };
   });
 

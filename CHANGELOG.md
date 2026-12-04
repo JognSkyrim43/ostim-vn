@@ -9,6 +9,11 @@ Added
 - MCP: `find_scenes` searches descriptions (`text`) and filters by `intent` and `positions`; `scene_info` gives the
   description, intent and positions; `next_scenes` a short description per move; new `scene_words` lists the real
   action, tag and position names with counts.
+- Stories in a row across furniture: an end beat's **Then** plays another story with the same people, on a chair, a
+  bed or other OStim furniture near them (`then`, `docs/api.md` section 5). The scene keeps running: OStim moves it to
+  the furniture with a short fade, and the next story starts there. A fallback story plays where they are when none is
+  near, else the scene ends. The Studio has a "Then:" row on a story's end; the checker and the MCP's `would_play`
+  check that the next story fits. Example: `examples/evening-chain` (not tested in game yet).
 - Quests: **Again** on a start: only once, once a day, or after some hours or days (`cooldown`). After its story
   reaches its end the start doesn't show until then (a float global in the plugin, compared with GameDaysPassed).
 - Quests: **affection**, a per-actor value (0 to 100) that a story's end raises or lowers (`onEnd.affection`, a notice

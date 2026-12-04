@@ -25,7 +25,8 @@
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
-  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "sets", "test", "hold"];
+  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold"];
+  const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback"];
   const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture", "where"];
   // requires.where: the kinds of place (each a Skyrim.esm location keyword, LocType*; js/quest-core.js PLACES and
   // dll/src/Scripts.cpp have the same list), the weathers, and the player's situation
@@ -566,6 +567,50 @@
         const m = furnitureMismatch(sfur, d.furniture);
         if (m) warn(B, `${what} '${sid}' ${m}`);
       }
+      // `then` on an end beat: the same scene moves on to another story, on other furniture (docs/api.md section 5, "Then")
+      const sortedKey = (p) => { const sl = pairingSlots(p); return sl ? sl.map((x) => x.type + ":" + x.sex).sort().join(",") : ""; };
+      const mainOf2 = (x) => (all[x] && typeof all[x].versionOf === "string" ? all[x].versionOf : x);
+      function checkThen(B, b) {
+        const t = b.then, T = B + " then";
+        if (!t || typeof t !== "object" || Array.isArray(t)) return err(T, "must be { story, furniture, fallback }");
+        if (!b.end) err(T, "only an end beat leads on: add \"end\": true");
+        for (const k of Object.keys(t)) if (!THEN_KEYS.includes(k)) warn(T, `unknown field '${k}' (${THEN_KEYS.join(", ")})`);
+        if (typeof t.story !== "string" || !t.story) return err(T, "story: the id of the story that plays next");
+        if (t.furniture != null && (typeof t.furniture !== "string" || !t.furniture)) err(T, "furniture must be an OStim furniture type (bed, chair, table...)");
+        if (t.ref != null && !(typeof t.ref === "string" && FORM.test(t.ref))) err(T, `ref '${t.ref}' is not "<plugin>|<6 hex>" (a placed reference)`);
+        if (t.radius != null && !(typeof t.radius === "number" && t.radius > 0)) err(T, "radius must be a number above 0 (game units)");
+        if (t.fallback != null && (typeof t.fallback !== "string" || !t.fallback)) err(T, "fallback must be a story id");
+        if (mainOf2(t.story) === mainOf2(cur.scriptId)) err(T, `story '${t.story}' is this story: it can't lead to itself`);
+        const here = pairingSlots(s.pairing) ? sortedKey(s.pairing) : "";
+        const ids = (x) => { const m = mainOf2(x); return [m].concat(Object.keys(all).filter((k) => all[k] && all[k].versionOf === m)); };
+        // does some version of story x take these actors (the same pairing, any order)? null when it can't be told
+        const takes = (x) => { if (!here) return null; return ids(x).some((v) => { const e = effective(all, all[v]); return e.pairing == null || sortedKey(e.pairing) === here; }); };
+        const furnOf = (x) => { const st = effective(all, all[x]).setup; return st && st.furniture && typeof st.furniture === "object" ? st.furniture.type : ""; };
+        const sceneOn = (x, f, what) => {
+          // the next story's first scene against the furniture it will play on
+          const e = effective(all, all[x]), sid = startScene(e, sceneData), d = sid ? dataOf(sceneData, sid) : null;
+          if (!d || !("furniture" in d)) return;
+          const m = furnitureMismatch(f ? { type: f } : sfur, d.furniture);
+          if (m) warn(T, `${what} '${x}' starts in '${sid}', which ${m}`);
+        };
+        if (!all[t.story]) warn(T, `story '${t.story}' is not in this mod: it plays only when its pack is installed (else the fallback, else the scene ends)`);
+        else {
+          if (takes(t.story) === false) warn(T, `no version of '${t.story}' is for ${pairingName(s.pairing)}: in game the fallback plays, else the scene ends`);
+          const f = typeof t.furniture === "string" ? t.furniture : furnOf(t.story);
+          if (t.furniture && furnOf(t.story) && furnOf(t.story) !== t.furniture) warn(T, `furniture '${t.furniture}', but '${t.story}' is set up for a ${furnOf(t.story)}`);
+          sceneOn(t.story, f, "story");
+          const need = Object.entries(effective(all, all[t.story]).cast || {}).filter(([, c]) => c && c.id && c.id !== "player" && !c.optional).map(([, c]) => c.id);
+          const have = new Set(Object.values(s.cast || {}).map((c) => c && c.id).filter(Boolean));
+          need.filter((x) => !have.has(x)).forEach((x) => warn(T, `'${t.story}' needs the character ${x}, who is not in this story's cast: the same people play on`));
+        }
+        if (t.fallback != null && typeof t.fallback === "string" && t.fallback) {
+          if (!all[t.fallback]) warn(T, `fallback '${t.fallback}' is not in this mod`);
+          else {
+            if (takes(t.fallback) === false) warn(T, `no version of fallback '${t.fallback}' is for ${pairingName(s.pairing)}`);
+            sceneOn(t.fallback, "", "fallback");   // it plays where they are: on this story's furniture
+          }
+        }
+      }
       function sceneFit(B, sid, what) {
         furnitureFit(B, sid, what);
         const hit = findScene(sceneData, sid), d = hit && hit[1];
@@ -599,6 +644,7 @@
         edges[bid] = [];
         for (const k of Object.keys(b)) if (!BEAT_KEYS.includes(k)) warn(B, `unknown field '${k}' (a typo? ${BEAT_KEYS.join(", ")})`);
         if (b.prompt != null) checkText(`${B} prompt`, b.prompt, true);
+        if (b.then != null) checkThen(B, b);
         if (b.scene) sceneFit(B, b.scene, "scene");
         if (b.fallback != null) [].concat(b.fallback).forEach((x) => typeof x === "string" && x && sceneFit(B, x, "fallback"));
         // an id that looks like base OStim's but is not one of its scenes: most likely a typo (C2)

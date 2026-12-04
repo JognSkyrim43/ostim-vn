@@ -272,6 +272,28 @@
     state: () => clone(H.st),
     scripts: () => scripts(),
     play(a) { H.st.script = a.script || ""; H.st.offers = []; H.st.roles = rolesOf(scripts()[H.st.script], H.st.actors); setTimeout(() => push("state"), 50); log("play " + H.st.script); return {}; },
+    // a story's end with `then` (the DLL's Scene::Chain): the same scene moves to the furniture and plays the next story.
+    // The Studio has no furniture to find: it moves on as if one were near
+    chain(a) {
+      const all = scripts(), sc = all[a.script], t = sc && sc.beats && sc.beats[a.beat] && sc.beats[a.beat].then;
+      if (!t || !t.story) throw new Error("beat " + a.beat + " has no then");
+      H.st.script = ""; push("state");
+      const pickOf = (id) => (!all[id] ? { id: "", reason: "not in this mod" } : H.toSlots(H.sexes) ? H.pickVersion(id, H.sexes) : { id, reason: "" });
+      let pick = pickOf(t.story), how = t.furniture ? "moves to a " + t.furniture + " (in game OStim fades out and in)" : "stays where they are";
+      if (pick.reason && t.fallback) { log(`then: '${t.story}' can't play (${pick.reason}): the fallback '${t.fallback}'`, "error"); pick = pickOf(t.fallback); how = "stays where they are"; }
+      if (pick.reason || !pick.id) { log(`then: '${t.story}' can't play here (${pick.reason}): in game the scene ends`, "error"); stop("then: nothing to play"); return {}; }
+      const next = all[pick.id], scene = next && window.CheckCore ? CheckCore.startScene(next, Store.state.scenes || {}) : "";
+      log(`then: ${a.script} → ${pick.id}: ${how}`, "event");
+      const my = ++moveTok, st = H.st;
+      setTimeout(async () => {
+        if (scene && known(scene)) await show(scene, { speedIdx: 0 });
+        if (my !== moveTok || !st.active) return;
+        if (scene) setScene(scene, false);
+        st.script = pick.id; st.offers = []; st.roles = rolesOf(next, st.actors);
+        push("node");
+      }, 400);
+      return {};
+    },
     event(a) {
       const what = a.kind === "choice" ? `choice ${a.choice} at ${a.beat}` : a.kind === "end" ? `end at ${a.beat}${a.completed ? " (completed)" : " (not completed)"}` : `${a.kind} ${a.beat || ""}`;
       log("event: " + what, "event");

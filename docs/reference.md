@@ -172,6 +172,7 @@ Named roles. Keys are role names; values are role entries.
 | `choices` | list of choices (section 9b), at least 1 | none | see below | After the last line, the choices show |
 | `prompt` | text | `"What do you do?"` | `"What do you say?"` | The line over the choices |
 | `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops |
+| `then` | object | none | `{ "story": "mymod-by-the-fire", "furniture": "chair" }` | Only with `end`: instead of stopping, the same OStim scene moves to that furniture and plays the next story with the same people. Fields `story` (required), `furniture`, `ref`, `radius`, `fallback`: `docs/api.md` section 5, "Then" |
 | `speed` | integer ≥ 0 | none | `1` | OStim's speed when the beat shows |
 | `sets` | flags object | none | `{ "lydia.met": 1 }` | Applied when the beat shows going forward |
 | `test` | integer ≥ 0 | `0` | `1` | Dev tests (`OSVTest`, `?test=`): the choice index to take. Must be a valid index |
@@ -302,7 +303,8 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 1. The story starts at `start`. The Director moves OStim to the beat's `scene` (OStim's own move when one exists,
    else a jump), then shows the lines.
 2. Next shows the next line. Past the last line: `next` goes to that beat; `choices` shows the buttons; `end`
-   ends the story and stops the OStim scene.
+   ends the story and stops the OStim scene, unless the beat has `then`: the scene moves on to the next story
+   (`docs/api.md` section 5, "Then").
 3. Back shows the previous line. Before the first line it returns to the previous beat, and OStim goes back to that
    beat's scene.
 4. Each step sends a ModEvent (`OSV_Beat`, `OSV_Choice`, `OSV_Back`, `OSV_ScriptEnd`; `docs/api.md` section 7).
