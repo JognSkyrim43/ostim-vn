@@ -171,6 +171,7 @@ namespace OSV
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
 		void OnScriptEnd(const std::string& a_script, float a_finished);   // OSV_ScriptEnd: the playing start's end effects. Game thread
 		void OnMenu(std::uint64_t a_token, const std::string& a_story);    // the page's story menu: the player picked a story ("" = closed). Game thread
+		void CancelMenu(const char* a_why);                                 // UI mode ended under an open story menu: close it, nothing plays. Game thread
 	}
 
 	// A quest start's Transform effect (Transform.cpp, docs/quests.md): an actor turns into another form with a race

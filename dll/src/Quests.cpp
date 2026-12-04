@@ -739,4 +739,14 @@ namespace OSV::Quests
 		if (st == d->starts.end()) return;
 		Play(st->second, a_story, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor);
 	}
+
+	void CancelMenu(const char* a_why)
+	{
+		if (!g_menu) return;
+		// Magelight's Escape (or the cursor key) ended UI mode while the menu was up: without the cursor the player
+		// can't pick, so the menu closes as with Esc or Cancel (the page hides it; it doesn't answer)
+		logger::info("quests: the story menu loses the cursor ({})", a_why);
+		View::Send(R"({"type":"menuClose","data":{}})");
+		OnMenu(g_menu->token, "");
+	}
 }
