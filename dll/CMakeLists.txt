@@ -87,7 +87,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 
 if(NOT EXISTS "${OSV_COMMONLIB_DIR}/CMakeLists.txt")
-	message(FATAL_ERROR "CommonLibSSE-NG not found at ${OSV_COMMONLIB_DIR} (git submodule update --init --recursive, or set commonlib in local.config.json)")
+	message(FATAL_ERROR "CommonLibSSE-NG not found at ${OSV_COMMONLIB_DIR} (powershell -File tools/get-commonlib.ps1, or set commonlib in local.config.json)")
 endif()
 if(NOT EXISTS "${OSV_MAGELIGHT_INCLUDE}/MagelightUI_API.h")
 	message(FATAL_ERROR "MagelightUI_API.h not found in ${OSV_MAGELIGHT_INCLUDE}")

@@ -16,8 +16,9 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: CommonLibSSE-NG (pinned commit; OpenVR headers and lib only)
+        shell: pwsh
+        run: ./tools/get-commonlib.ps1
       - name: Version
         id: ver
         shell: pwsh

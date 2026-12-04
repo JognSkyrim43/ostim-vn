@@ -2,3 +2,5 @@
 	path = extern/commonlibsse-ng
 	url = https://github.com/alandtse/CommonLibVR.git
 	branch = ng
+	update = none
+	shallow = true
