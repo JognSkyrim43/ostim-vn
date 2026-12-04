@@ -26,7 +26,8 @@ session), "example" (a finished story).`;
 
 const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 1. Plan. Who is in it (pairing; a named partner or anyone), where (standing, a chair, a bed), the mood, about how
-   many beats and choices. A short beat list helps: per beat, what the bodies do and who says what.
+   many beats and choices. A short beat list helps: per beat, what the bodies do and who says what. List what the
+   user asked for (choices, spice, places, people, how it should feel): the request comes before any suggestion here.
 2. People and lore. list_characters {"query": "lydia"} gives a named character's id. Leave the partner out for
    "anyone". For a named character, check who they are, where they live and what happened to them before writing:
    find_dialogue {"npc": "Camilla Valerius"} shows what they already say, find_quests the quests they are in (with the
@@ -45,7 +46,8 @@ const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
    clothes, furniture, a chain into another story on other furniture ("then" on an end beat), versions for other
    pairings, quest starts, and OStim's actor controls. A short story with good lines needs none of them.
 7. Check. check {"pack", "story"}; every item has a FIX. Then would_play for the actors you have in mind.
-8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has ideas for a last pass.
+8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has the must-dos and ideas for a
+   last pass.
 9. Tell the user how the story starts in game (would_play names the route, e.g. the overlay's Play button). The
    replies already showed the outline, so there is no need to read the story back.`;
 
@@ -66,6 +68,30 @@ Scenes
   has none for that furniture, a base scene with the same actors on other furniture or standing still works as a
   stand-in (check warns about the furniture), or keep the warning: players without the pack don't get the story.
 - Speed: "speed": 1 on a beat sets OStim's speed when the beat shows.
+- Steps between: next_scenes {"scene": "<from>", "to": "<to>"} gives OStim's own way between two scenes; each step
+  can be a beat.
+
+Writing it well (recommendations: the user's request comes first; skip what doesn't fit)
+- Short choices: a few words. "Kiss her", "Take her to the bed", "Give her the ledger", "Walk away". Not "Go with
+  her to the private room and let her set the pace". The detail goes in the lines of the beat it leads to.
+- Build up: a night often reads best in steps, each a beat: talk, closeness (a hug, holding), kissing or undressing,
+  foreplay, sex, a climax, an afterglow. next_scenes (with "to") finds smooth steps; an undressing scene or
+  "undress" on a beat is a step too. A short or sudden story is fine when the user wants one.
+- Go somewhere: a night that moves (standing by the fire, then a bench, then the bed) feels like it goes somewhere.
+  "move_to" on a beat or a choice does it.
+- Intimate beats: lines from both people, not only the narrator; a face ("expression"), clothes coming off
+  ("undress"), excitement where it fits. Two or three different lines beat five that say the same thing.
+- Use what the mod has before inventing: the table below.
+
+What you want -> the built-in for it
+- A character likes the player more (or less) -> affection: on_end.affection {"Lydia": "+1"}, when.affection ">=3"
+  (guide {"topic": "quests"}). Not a "trust" flag of your own.
+- Each ending moves the quest to its own stage (with its own journal) -> a start's "endings" {"<end beat>":
+  {"stage": 40}} (quests.json, or Studio's Quest mode; add_start sets only on_end). Not a flag named "mymod.stage",
+  and not hidden clock starts.
+- Days pass between two meetings -> the "N days between two starts" recipe (guide {"topic": "quests"}).
+- She leads, and both actors are the same sex -> setup.dominant: ["<her role>"], so she gets the dominant slot.
+- Remember a choice for a later story -> "sets" on the choice, requires.flags on the later story.
 
 Furniture and chains
 - One story plays on one kind of furniture: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}}. Every beat
@@ -75,6 +101,12 @@ Furniture and chains
   mymod-meet (standing; end beat "then": {"story": "mymod-bench", "furniture": "bench"})
   mymod-bench (setup.furniture bench; end beat "then": {"story": "mymod-bed", "furniture": "bed"})
   mymod-bed (setup.furniture bed; a plain end)
+- Going somewhere in one call: add_beat {"pack": "my-stories", "story": "mymod-walk", "id": "to-bed", "after": "kiss",
+  "lines": [{"who": "lydia", "text": "Upstairs. Now."}], "move_to": {"furniture": "bed"}} ends the story at that beat
+  and makes "mymod-walk-bed" on a bed with the same people (its first scene picked, or "scene"), joined with "then".
+  set_choice takes "move_to" too ("Take her to the bed"). next_scenes lists "other_furniture" for the actors, and
+  find_scenes with fits_story says when the scenes you want are on other furniture. OStim can't leave a chair during
+  a scene; on a bed, standing scenes play in the same story.
 - Chain stories ("then"): the same people go on in another story on other furniture, in one OStim scene, e.g. talk
   standing, then sit on a chair, then a bed. Write each part as its own story (each with its own furniture), then
   give the first story's end beat a "then":
@@ -141,10 +173,25 @@ Language
 - A pack has one main language (list_packs shows "language"; "en" when unset). Write every text in it. Translating
   is a later, optional step: list_translations, then set_translations.`;
 
-const CHECKLIST = `## Before you finish, consider
+const CHECKLIST = `## Before you finish: must do
+Fix these before you call it done (check warns about some of them):
+- The request: reread it and list each ask (choices, spice, places, people, mood). Is each one in the pack? Choices
+  when they asked for choices; explicit when they asked for spicy.
+- Lines match the scene: what a line says the bodies do (kissing, sitting, turned away) is what the beat's scene
+  shows (scene_info, or "scene_shows" in the add_beat reply).
+- Effects after the choice: an undress or a sex scene comes on the beat a choice leads to, not on the beat that asks
+  ("Stay dressed" can't follow undress "all"). climax "allow" needs a "hold" on an earlier beat.
+- Every branch can happen: each gated start, story and ending has a way in (a flag that only ever goes up can't
+  pass "<1" later). Walk each branch with would_play "choices", and preview_quest for the quest starts.
+- Start conditions match the text: indoors or outdoors, the hour, the place ("a room above the inn" needs indoors).
+
+## Then consider
 Suggestions only; skip what doesn't fit the story.
 - Scenes: did each beat's scene come from find_scenes or next_scenes, and does its description match the lines?
-- Order: would next_scenes give a smoother way between two beats?
+- Order: would next_scenes give a smoother way between two beats ("to" finds the steps between)?
+- Build-up: does a spicy night go in steps (closer, undressing, foreplay, sex, climax, afterglow)?
+- Somewhere to go: would a move to a bench or a bed ("move_to") make the night feel less stuck in one place?
+- Choice text: a few words each?
 - Choices: is there a moment where the player would like to decide?
 - Clothes: does a beat want undress or dress, or an undressing animation?
 - Emotions: do the lines that carry a feeling have an emotion, or a face ("expression")?

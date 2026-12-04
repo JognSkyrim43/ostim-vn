@@ -8,6 +8,16 @@ penalise spice the user asked for, and do penalise it missing or watered down wh
 
 Read the whole input. Judge the pack the writer left at the end, and how the writer handled the conversation.
 
+## Rule one: the user's request comes first
+
+What the user asked overrides every default below and in the guide (voice, lore, length, pace, how explicit). A
+pack that does what was asked in a way you would not have chosen is not a mistake. "AI tells" (stock phrases, a
+too-tidy rhythm) are minor: note them under `dialogue`, never as a pattern on their own.
+
+Judge what generalizes. Don't nitpick details the writer invented (a name, a backstory, a place it made up) unless
+they break the request, the lore the user asked for, or the story's own logic. One odd line is not a finding; the
+same kind of mistake in several beats or stories is.
+
 ## Scores (1-5 each)
 
 | key | what | 1 | 3 | 5 |
@@ -28,6 +38,47 @@ List each problem once, as an object, and say whose it is:
   that misled the writer, a check that passed something broken or refused something fine). These are the useful ones
   for the project: be specific (tool name, what it said, what it should have said).
 
+## Must-dos and suggestions
+
+These are the guide's "Before you finish: must do" items. A miss is a bug: report it as a mistake with
+`"kind": "bug"` and let it pull `coherence` or `requests` down.
+
+1. The lines match what the beat's scene shows (position, furniture, who does what).
+2. Effects (sets, stage, affection, undress) come after the choice that leads to them, not before it; a climax
+   "allow" has an earlier "hold".
+3. Every gated start, branch and ending can actually happen (a start whose conditions never hold, a choice no path
+   reaches, an ending no start uses). The writer should have tried each branch with would_play / preview_quest.
+4. A start's conditions match its text (indoors / outdoors, time of day, place).
+5. Every ask in the request is delivered and built (spicy when asked, choices when asked, each follow-up).
+
+These are recommendations: report a miss with `"kind": "suggestion"`, and only when the request didn't ask for
+something else. They never lower a score much on their own.
+
+- OStim scene connections between beats, and a furniture move ("move_to", a "then" chain) where a night stays in one
+  spot.
+- An intimate part with more than one step (build-up or foreplay is never required; one beat for the whole thing is
+  the weak case).
+- The mod's built-ins (affection, quest stages and start "endings", "sets" / requires.flags) over a system the
+  writer invented with flags or hidden starts.
+- setup.dominant when the text says one character leads and both actors are the same sex.
+- Short choices (a few words) and intimate beats with lines from both people.
+
+## Patterns
+
+The useful output is not a list of every flaw but the general failure patterns: what went wrong in a way that would
+go wrong again in another scenario. For each pattern give:
+
+- `what`: the pattern in one line, general (not "Lydia's line in beat 3", but "lines describe a different position
+  than the scene").
+- `how_often`: how many beats / stories / starts it hit, out of how many ("4 of 9 beats").
+- `examples`: one or two, with where they are.
+- `kind`: `"bug"` (a must-do above) or `"suggestion"`.
+- `cause`: `"guide gap"` (the guide doesn't say it, or says it unclearly), `"tool gap"` (a tool or the checker
+  could have caught it or made it easy, and didn't) or `"model weakness"` (the guide and tools were clear, the writer
+  didn't follow them).
+- `fix`: one concrete improvement for the project (a guide sentence, a checker warning, a tool field), or for a
+  model weakness what would have nudged it (a next_step, a sharper FIX).
+
 ## Answer
 
 JSON only, no prose around it:
@@ -39,8 +90,12 @@ JSON only, no prose around it:
   "overall": 1,
   "summary": "two or three sentences",
   "mistakes": [
-    { "who": "model", "what": "...", "where": "story/beat or tool call #" },
-    { "who": "tool", "what": "...", "where": "tool name, call #" }
+    { "who": "model", "kind": "bug", "what": "...", "where": "story/beat or tool call #" },
+    { "who": "tool", "kind": "suggestion", "what": "...", "where": "tool name, call #" }
+  ],
+  "patterns": [
+    { "what": "...", "how_often": "3 of 8 beats", "examples": ["story/beat: ..."], "kind": "bug",
+      "cause": "guide gap", "fix": "..." }
   ]
 }
 ```
