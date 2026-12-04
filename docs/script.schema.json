@@ -44,6 +44,23 @@
       },
       "additionalProperties": false
     },
+    "clothesWhat": {
+      "description": "\"all\", one part, or a list of parts: head, top, bottom, hands, feet, or a biped slot number 30-61",
+      "oneOf": [
+        { "const": "all" },
+        { "enum": ["head", "top", "bottom", "hands", "feet"] },
+        { "type": "array", "minItems": 1, "items": { "oneOf": [
+          { "enum": ["head", "top", "bottom", "hands", "feet"] },
+          { "type": "integer", "minimum": 30, "maximum": 61 } ] } }
+      ]
+    },
+    "clothes": {
+      "description": "everyone (a bare value), or per person: player, partner, partner2..., a cast role, or everyone",
+      "oneOf": [
+        { "$ref": "#/$defs/clothesWhat" },
+        { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/clothesWhat" } }
+      ]
+    },
     "beat": {
       "type": "object",
       "required": ["say"],
@@ -77,7 +94,9 @@
         },
         "sets": { "$ref": "#/$defs/sets" },
         "test": { "type": "integer", "minimum": 0 },
-        "hold": { "type": "number", "minimum": 0 }
+        "hold": { "type": "number", "minimum": 0 },
+        "undress": { "$ref": "#/$defs/clothes", "description": "clothes OStim takes off when the beat shows (docs/reference.md section 9c)" },
+        "dress": { "$ref": "#/$defs/clothes", "description": "clothes OStim puts back on (what it took off in this scene) when the beat shows" }
       },
       "oneOf": [
         { "required": ["next"], "not": { "anyOf": [{ "required": ["choices"] }, { "required": ["end"] }] } },

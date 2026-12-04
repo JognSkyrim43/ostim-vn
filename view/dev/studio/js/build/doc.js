@@ -262,6 +262,69 @@
         b.choices ? num("test", 1, "Choice to take (0 = first)") : null, num("hold", 0.5, "Seconds to wait"));
     }
 
+    // ------------------------------------------------------------ clothes (undress / dress, view/js/clothes.js)
+    const PART_LABEL = { head: "Head", top: "Top", bottom: "Bottom", hands: "Hands", feet: "Feet" };
+    function clothesBlock(s, bid, b) {
+      const C = window.OsvClothes;
+      if (!C) return null;
+      const who = ["everyone", "player"].concat(Object.keys(s.cast || {}).filter((r) => r !== "player"), ["partner", "partner2"]);
+      const name = (w) => (w === "everyone" ? "Everyone" : whoLabel(w));
+      const rowsOf = (k) => { const v = b[k]; if (v == null) return []; return v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [["everyone", v]]; };
+      const write = (k, rows) => {
+        rows = rows.filter(([w]) => w);
+        if (!rows.length) delete b[k];
+        else if (rows.length === 1 && rows[0][0] === "everyone") b[k] = rows[0][1];
+        else { b[k] = {}; rows.forEach(([w, v]) => { b[k][w] = v; }); }
+        ctx.changed();
+      };
+      const summary = () => {
+        const bits = [];
+        if (b.dress != null) bits.push("put back on: " + C.describe(b.dress, name));
+        if (b.undress != null) bits.push("take off: " + C.describe(b.undress, name));
+        return bits.length ? "Clothes: " + bits.join(" · ") : "Clothes: as they are";
+      };
+      const sum = h("summary", { text: summary() });
+      const body = h("div", { class: "clothes" });
+      function field(k, label, help) {
+        const box = h("div", { class: "cl-field" });
+        function render() {
+          clear(box);
+          const rows = rowsOf(k);
+          box.append(h("div", { class: "set-lbl", text: label, title: help }));
+          rows.forEach((r, i) => {
+            const sel = h("select", { "aria-label": label + ": who", onchange: () => { rows[i][0] = sel.value; write(k, rows); sum.textContent = summary(); } },
+              who.concat(who.includes(r[0]) ? [] : [r[0]]).map((w) => h("option", { value: w, text: name(w), selected: w === r[0] })));
+            const all = r[1] === "all" || r[1] === true;
+            const list = all ? [] : [].concat(r[1]).map(String);
+            const mode = h("select", { "aria-label": label + ": what", onchange: () => { rows[i][1] = mode.value === "all" ? "all" : ["top"]; write(k, rows); sum.textContent = summary(); render(); } },
+              h("option", { value: "all", text: "everything", selected: all }), h("option", { value: "some", text: "some of it", selected: !all }));
+            const parts = all ? null : h("span", { class: "cl-parts" }, Object.keys(PART_LABEL).map((p) => {
+              const cb = h("input", { type: "checkbox", checked: list.includes(p), onchange: () => {
+                const cur = new Set(list); if (cb.checked) cur.add(p); else cur.delete(p);
+                const next = [...cur].filter(Boolean); if (!next.length) return render();
+                rows[i][1] = next.map((x) => (/^\d+$/.test(x) ? +x : x)); write(k, rows); sum.textContent = summary(); render();
+              } });
+              return h("label", { class: "chk" }, cb, PART_LABEL[p]);
+            }), list.filter((x) => !PART_LABEL[x]).length ? h("span", { class: "dim", text: "slots " + list.filter((x) => !PART_LABEL[x]).join(", ") }) : null);
+            box.append(h("div", { class: "row cl-row" }, sel, mode, parts,
+              h("button", { class: "x", text: "×", title: "Remove", "aria-label": "Remove", onclick: () => { rows.splice(i, 1); write(k, rows); sum.textContent = summary(); render(); } })));
+          });
+          box.append(h("button", { class: "add", text: rows.length ? "+ Someone else" : "+ " + label, onclick: () => {
+            const free = who.find((w) => !rows.some((r) => r[0] === w)) || "everyone";
+            rows.push([free, "all"]); write(k, rows); sum.textContent = summary(); render();
+          } }));
+        }
+        render();
+        return box;
+      }
+      body.append(...[
+        h("p", { class: "help", text: "When this scene step shows, OStim takes clothes off or puts them back on. It only takes off what its own settings allow, and puts everything back on when the scene ends. Going Back doesn't undo it." }),
+        field("undress", "Take off", "OStim's undressing: everything, or only some parts"),
+        field("dress", "Put back on", "Puts back on what OStim took off in this scene"),
+        (s.setup && s.setup.undress === false) ? h("p", { class: "help bad", text: "Clothes at the start is \"keep them on\": OStim then takes nothing off. Set it to OStim's setting in the story card." }) : null].filter(Boolean));
+      return h("details", { class: "bopts bclothes", open: b.undress != null || b.dress != null }, sum, body);
+    }
+
     // ------------------------------------------------------------ beat
     function beatSection(s, bid) {
       const b = s.beats[bid];
@@ -283,7 +346,7 @@
           h("span", { class: "grow" }),
           h("button", { class: "play", text: "Play from here", title: "Play mode, from this scene step (unsaved edits included)", onclick: () => Store.play(Store.state.scriptId, bid) }), menu),
         h("div", { class: "bprobs" }),
-        linesBlock(s, bid, b), endingBlock(s, bid, b), optionsBlock(b));
+        linesBlock(s, bid, b), endingBlock(s, bid, b), clothesBlock(s, bid, b), optionsBlock(b));
       sec.addEventListener("focusin", () => ctx.selectBeat(bid));
       sec.addEventListener("pointerdown", () => ctx.selectBeat(bid));
       return sec;

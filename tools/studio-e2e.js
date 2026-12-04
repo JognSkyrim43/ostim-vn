@@ -278,6 +278,22 @@ async function scenePicker(B) {
   await B.eval(`(() => { const m = document.querySelector('.sp select[aria-label="Mood"]'); m.value = ""; m.dispatchEvent(new Event("change")); BuildScenePick.close(); return true; })()`);
 }
 
+/** a scene step's Clothes row (docs/reference.md section 9c): Take off, some of it, the top; then removed again */
+async function clothesRow(B) {
+  const sec = `document.querySelector("section.beat .bclothes")`;
+  ok(await B.eval(`(() => { const d = ${sec}; return !!d && /Clothes: as they are/.test(d.querySelector("summary").textContent); })()`), "a scene step has a Clothes row: as they are");
+  await B.eval(`(() => { const d = ${sec}; d.open = true; [...d.querySelectorAll("button.add")].find((x) => x.textContent === "+ Take off").click(); return true; })()`);
+  await B.eval(`(() => { const m = ${sec}.querySelector('select[aria-label="Take off: what"]'); m.value = "some"; m.dispatchEvent(new Event("change")); return true; })()`);
+  const u = await B.eval(`JSON.stringify(Store.script().beats[Store.script().start].undress)`);
+  ok(u === JSON.stringify(["top"]), "Take off > some of it writes undress: [\"top\"] for everyone", u);
+  ok(await B.eval(`/take off: everyone: top/.test(${sec}.querySelector("summary").textContent)`), "the row's summary says it in words", await B.eval(`${sec}.querySelector("summary").textContent`));
+  await B.eval(`(() => { ${sec}.scrollIntoView({ block: "start" }); return true; })()`);
+  log("  shot " + path.relative(ROOT, await B.shot("06c-clothes")));
+  ok(!(await B.eval(`/null/.test(${sec}.textContent)`)), "no stray text in the row");
+  await B.eval(`(() => { ${sec}.querySelector(".cl-row button.x").click(); return true; })()`);
+  ok(await B.eval(`Store.script().beats[Store.script().start].undress === undefined`), "× removes it again");
+}
+
 async function handPath(B, stamp) {
   log("Home page and the By hand guide");
   await B.go(base() + "/dev/studio/");
@@ -322,6 +338,7 @@ async function handPath(B, stamp) {
   await scenePicker(B);
   // the scene, lines and choice are set the way the editor sets them (the same Store calls), the rest is clicked
   await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
+  await clothesRow(B);
   await atStep(B, "Write two lines");
   await ringIs(B, `[data-key="start:line:0"]`, "step 5 rings the empty first line, not the whole box", /Type the first line/);
   await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);

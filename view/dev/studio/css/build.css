@@ -206,6 +206,9 @@
 .doc .bopts[open] { padding: 6px 12px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .doc .bopts .set-lbl { width: auto; margin: 8px 0 3px; }
 .doc .bopts .set-row .set-lbl { width: 190px; margin: 0; }
+.doc .bclothes .cl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 3px 0; }
+.doc .bclothes .cl-parts { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; }
+.doc .bclothes .help { margin: 4px 0; }
 .doc .doc-end { padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* scene picker popover */

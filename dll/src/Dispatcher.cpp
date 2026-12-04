@@ -5,6 +5,7 @@
 //   jump {sceneId}            -> OStim NavigateToSearchResult (straight to any scene; the Director's fallback)
 //   speed {value}             -> OStim SetSpeed (clamped to the scene's speeds)
 //   auto {on}                 -> OStim auto mode
+//   clothes {list}            -> a beat's undress / dress: [{formId, dress, mask (0 = all)}] -> OStim's OActor functions
 //   stop                      -> OStim StopScene
 //   cursor {on}               -> take / give back the cursor (off = the mouse turns the camera again)
 //   open-characters           -> the Characters page in the default browser
@@ -49,6 +50,8 @@ namespace OSV::Dispatcher
 				ok = Scene::SetSpeed(args.value("value", 0), err);
 			} else if (op == "auto") {
 				ok = Scene::SetAuto(args.value("on", false), err);
+			} else if (op == "clothes") {
+				ok = Scene::Clothes(args.contains("list") ? args["list"] : json(), err);
 			} else if (op == "stop") {
 				ok = Scene::Stop(err);
 			} else if (op == "cursor") {

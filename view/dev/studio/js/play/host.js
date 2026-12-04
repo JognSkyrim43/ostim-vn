@@ -339,6 +339,13 @@
       else log("jump → " + id);
       const st = H.st, my = ++moveTok;
       st.speed = 0;
+      if (destOf(id)) {   // a transition (an undressing scene): it plays once, then OStim goes on to where it leads
+        const route = [id];
+        let x = id, guard = 0;
+        while (destOf(x) && guard++ < 8 && !route.includes(destOf(x))) { x = destOf(x); route.push(x); }
+        setTimeout(() => playRoute(route, my), 0);
+        return {};
+      }
       setTimeout(() => {
         if (my !== moveTok || !st.active) return;
         show(id, { speedIdx: 0 }).then(() => { if (my === moveTok && st.active) { setScene(id, false); push("node"); } });
@@ -350,6 +357,13 @@
       st.speed = Math.max(0, Math.min(st.maxSpeed, a.value | 0));
       if (stage) stage.setSpeedIdx(st.speed);
       setTimeout(() => push("state"), 50);
+      return {};
+    },
+    // a beat's undress / dress (the DLL calls OStim's OActor functions): the preview has no clothes, so it only logs
+    clothes(a) {
+      const name = (fid) => { const x = (H.st.actors || []).find((y) => y.formId === fid); return x ? x.name || (x.player ? "player" : "partner") : String(fid); };
+      const part = (m) => !m ? "everything" : (window.OsvClothes ? Object.keys(OsvClothes.PARTS).filter((k) => (OsvClothes.PARTS[k] & m) === OsvClothes.PARTS[k]) : []).join(", ") || "slots 0x" + (m >>> 0).toString(16);
+      (a.list || []).forEach((e) => log(`${e.dress ? "dress" : "undress"} ${name(e.formId)}: ${part(e.mask)} (in game OStim does it; the preview shows no clothes)`, "event"));
       return {};
     },
     auto(a) { setAuto(!!a.on); setTimeout(() => push("state"), 50); return {}; },

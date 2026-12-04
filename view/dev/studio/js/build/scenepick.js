@@ -1,7 +1,7 @@
 /* Build mode: the scene picker popover of a beat (search, reachability from the previous beat, stand-in scenes, speed).
    Each row shows the scene's actor slots; "fits this version" (on by default) keeps only scenes that fit the script's
-   pairing (or, without one, the start scene's actor count). Transition scenes are not offered: OStim moves on from
-   them by itself, so a beat can't stay in one.
+   pairing (or, without one, the start scene's actor count). Transition scenes (OStim's undressing scenes) are offered
+   only after the first scene step: one plays once, then OStim moves on to where it leads and the lines show there.
    BuildScenePick.open(anchor, { script, beatId, beat, changed(), done() }) */
 (function () {
   "use strict";
@@ -90,7 +90,7 @@
       const sd = SD(), N = Store.state.sceneNotes, md = sd ? mood : "";
       const rows = Object.entries(Store.state.scenes).filter(([id, s]) => !q || (sd ? sd.matches(s, N, q) : (id + " " + (s.name || "") + " " + (s.pack || "")).toLowerCase().includes(q)))
         .filter(([id, s]) => { if (!md || id === beat.scene) return true; const ok = !!s.intent && s.intent.split(",").some((x) => x.trim() === md || (md === "dom" && x.trim() === "femdom")); if (!ok) hiddenM++; return ok; })
-        .filter(([id, s]) => !s.destination || id === beat.scene)
+        .filter(([id, s]) => !s.destination || id === beat.scene || beatId !== script.start)
         .filter(([id]) => { if (!fitLabel || !fitOnly || id === beat.scene) return true; const f = BuildUtil.sceneFits(id, script, beatId); if (f === false) { hidden++; return false; } return true; })
         .filter(([id]) => { const want = furnSel.value; if (!want || id === beat.scene) return true; const df = BuildUtil.sceneFurniture(id);
           const ok = want === "none" ? !df : CheckCore.furnitureIs(df, want); if (!ok) hiddenF++; return ok; })
@@ -103,6 +103,7 @@
         BuildUtil.slotTag(id) ? h("span", { class: "tag slots" + (BuildUtil.sceneFits(id, script, beatId) === false ? " bad" : ""), title: "Who the scene is for, slot by slot", text: BuildUtil.slotTag(id) }) : null,
         r.label ? h("span", { class: "tag r-" + r.kind, title: r.tip || "", text: r.label }) : null,
         BuildUtil.sceneFurniture(id) ? h("span", { class: "tag furn", title: "The scene is on furniture", text: "on a " + BuildUtil.furnitureName(BuildUtil.sceneFurniture(id)) }) : null,
+        s.destination ? h("span", { class: "tag", title: "Plays once, then OStim moves on to " + BuildUtil.sceneName(s.destination) + ". The lines show there", text: (/undress/i.test(id) ? "undressing, " : "") + "plays once" }) : null,
         s.preview ? null : h("span", { class: "tag", text: "no preview" }),
         descLine(s) ? h("span", { class: "ds", text: descLine(s) }) : null,
         h("span", { class: "id", text: id }), h("span", { class: "pk", text: s.pack || "" }))));

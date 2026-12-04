@@ -495,6 +495,49 @@ namespace OSV::Scene
 		return true;
 	}
 
+	// A beat's clothes (docs/reference.md section 9, `undress` / `dress`): OStim's own OActor.Undress / UndressPartial /
+	// Redress / RedressPartial (Papyrus), so OStim keeps track of what it took off and puts it back on when the scene
+	// ends. a_list: [{ formId, dress: bool, mask: biped slot mask, 0 = everything }]. Only actors of the running scene.
+	// OStim does nothing while the thread has its "no undressing" flag (setup.undress false, OThreadBuilder.NoUndressing).
+	bool Clothes(const json& a_list, std::string& a_err)
+	{
+		if (!Ready(a_err)) return false;
+		if (!a_list.is_array()) {
+			a_err = "clothes: a list expected";
+			return false;
+		}
+		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		if (!vm) {
+			a_err = "no Papyrus VM";
+			return false;
+		}
+		const auto actors = Actors();
+		for (const auto& e : a_list) {
+			if (!e.is_object()) continue;
+			const auto formId = e.value("formId", std::uint32_t{ 0 });
+			const auto it = std::find_if(actors.begin(), actors.end(), [&](RE::Actor* a) { return a->GetFormID() == formId; });
+			if (it == actors.end()) {
+				logger::warn("clothes: {:08X} is not in the scene", formId);
+				continue;
+			}
+			const bool dress = e.value("dress", false);
+			const auto mask = static_cast<std::int32_t>(e.value("mask", std::uint32_t{ 0 }));
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+			RE::Actor* actor = *it;
+			bool sent;
+			if (mask == 0) {
+				const auto args = RE::MakeFunctionArguments(std::move(actor));
+				sent = vm->DispatchStaticCall("OActor", dress ? "Redress" : "Undress", args, none);
+			} else {
+				const auto args = RE::MakeFunctionArguments(std::move(actor), std::int32_t{ mask });
+				sent = vm->DispatchStaticCall("OActor", dress ? "RedressPartial" : "UndressPartial", args, none);
+			}
+			logger::info("clothes: {} {} {}{}", dress ? "dress" : "undress", ActorName(formId), mask ? fmt::format("slots {:08X}", static_cast<std::uint32_t>(mask)) : std::string("all"),
+				sent ? "" : " (OActor could not be called)");
+		}
+		return true;
+	}
+
 	bool SetAuto(bool a_on, std::string& a_err)
 	{
 		if (!Ready(a_err)) return false;

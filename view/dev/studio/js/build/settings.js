@@ -153,10 +153,10 @@
         const i = h("input", { class: "v", value: (get()[k] || []).join(", "), placeholder: ph, oninput: () => { const l = i.value.split(",").map((x) => x.trim()).filter(Boolean); put(k, l.length ? l : undefined); } });
         return row(label, i);
       };
-      const tri = (k, label) => {
+      const tri = (k, label, names) => {
         const v = get()[k];
-        const sel = h("select", { onchange: () => put(k, sel.value === "" ? undefined : sel.value === "true") },
-          [["", "OStim default"], ["true", "Yes"], ["false", "No"]].map(([val, t]) => h("option", { value: val, text: t, selected: String(v == null ? "" : v) === val })));
+        const sel = h("select", { "aria-label": label, onchange: () => put(k, sel.value === "" ? undefined : sel.value === "true") },
+          (names || [["", "OStim default"], ["true", "Yes"], ["false", "No"]]).map(([val, t]) => h("option", { value: val, text: t, selected: String(v == null ? "" : v) === val })));
         return row(label, sel);
       };
       const f = get().furniture;
@@ -175,7 +175,7 @@
       return sec("Scene setup", "How the OStim scene is built when this story starts it (quest and panel starts).",
         csv("positions", "Actor order", "player, lydia"), csv("dominant", "Dominant", "role names"),
         row("Furniture", fsel, ...fx),
-        tri("undress", "Undress"), tri("auto", "OStim auto mode"), tri("postDialogue", "OStim dialogue after"));
+        tri("undress", "Clothes at the start", [["", "OStim's setting"], ["true", "Take everything off"], ["false", "Keep them on (OStim takes nothing off, all scene)"]]), tri("auto", "OStim auto mode"), tri("postDialogue", "OStim dialogue after"));
     }
 
     function flags() {

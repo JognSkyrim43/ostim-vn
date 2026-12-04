@@ -165,7 +165,7 @@ Named roles. Keys are role names; values are role entries.
 
 | Field | Type | Default | Example | Behaviour |
 |---|---|---|---|---|
-| `scene` | OStim scene id | none | `"OStim2PStandingHugMF"` | The Director moves OStim there before the lines show: OStim's own move when one lands there, else a jump. No `scene`: the OStim scene stays as it is |
+| `scene` | OStim scene id | none | `"OStim2PStandingHugMF"` | The Director moves OStim there before the lines show: OStim's own move when one lands there, else a jump. No `scene`: the OStim scene stays as it is. A transition scene (one of OStim's undressing scenes, section 9c) plays once; the lines show where it leads. Not for the start beat |
 | `fallback` | scene id, or a list | none | `"OStim2PStandingHandHoldingLowMF"` | Used when `scene` is not installed. The first installed one wins. Needs `scene`. Use base OStim scenes |
 | `say` | list of lines (section 9a) | required | `[ { "who": "player", "text": "Hello." } ]` | The lines, in order. An empty list is allowed (warning `no lines`) |
 | `next` | beat id | none | `"walk"` | After the last line, Next goes there |
@@ -174,6 +174,8 @@ Named roles. Keys are role names; values are role entries.
 | `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops |
 | `then` | object | none | `{ "story": "mymod-by-the-fire", "furniture": "chair" }` | Only with `end`: instead of stopping, the same OStim scene moves to that furniture and plays the next story with the same people. Fields `story` (required), `furniture`, `ref`, `radius`, `fallback`: `docs/api.md` section 5, "Then" |
 | `speed` | integer ≥ 0 | none | `1` | OStim's speed when the beat shows |
+| `undress` | clothes (section 9c) | none | `{ "lydia": ["top"] }` | OStim takes these clothes off when the beat shows going forward |
+| `dress` | clothes (section 9c) | none | `"all"` | OStim puts back on what it took off in this scene, when the beat shows going forward |
 | `sets` | flags object | none | `{ "lydia.met": 1 }` | Applied when the beat shows going forward |
 | `test` | integer ≥ 0 | `0` | `1` | Dev tests (`OSVTest`, `?test=`): the choice index to take. Must be a valid index |
 | `hold` | number ≥ 0 | `3` | `2` | Dev tests: seconds to wait after the last line |
@@ -199,6 +201,34 @@ some path must reach an `end` beat. Loops are allowed when they have a way out.
 
 Choices are hidden while OStim's auto mode runs.
 
+### 9c. Clothes (`undress`, `dress`)
+
+OStim does the undressing. A story says when, and who:
+
+| Value | Means | Example |
+|---|---|---|
+| `"all"` | everyone, everything | `"undress": "all"` |
+| a part, or a list of parts | everyone, those parts: `head`, `top`, `bottom`, `hands`, `feet`, or a biped slot number 30–61 | `"undress": ["top", "feet"]` |
+| an object | per person: `player`, `partner`, `partner2`…, a cast role, or `everyone`; each takes `"all"` or parts | `"undress": { "lydia": "all", "player": ["top"] }` |
+
+- `undress` calls OStim's `OActor.Undress` (`"all"`) or `OActor.UndressPartial` (parts); `dress` calls `OActor.Redress` /
+  `RedressPartial`. On one beat `dress` runs first, then `undress`.
+- OStim takes off only what its own settings allow (its undressing slot list; wigs only with "undress wigs"). It
+  remembers what it took off and puts it all back on when the scene ends, also without `dress`. With OStim's "animate
+  redress" on, NPCs dress with an animation then.
+- `dress` puts back only what OStim took off in this scene. OStim's own undressing still runs: with its "undress mid
+  scene" / "partial undressing" settings on (the defaults), a later scene whose action needs it (sex, oral...) takes the
+  clothes off again.
+- Back doesn't undo clothes.
+- `setup.undress: false` sets OStim's "no undressing" on the scene: OStim then ignores `undress` too (checker warning).
+  To start dressed and undress on a beat, leave `setup.undress` out (OStim's own "undress at start" is off by default).
+- Animated undressing: a beat's `scene` may be one of OStim's undressing scenes (tag `undressing`, transitions: they play
+  once and move on). Base OStim has them for two people, MF, standing: `OStim2PUndressTop1MF`, `...Bottom1MF`,
+  `...Gloves1MF`, `...Head1MF`, `...Boots1MF` (the woman, slot 2) and `OStim2PUndressBottom0MF` (the man), between the hubs
+  `OStim2PUndressingHub0MF` / `Hub1MF`. Open Animations RE adds more (`OARE_StandingUndressingFemaleGloves`...). The
+  animation takes the clothes off itself (OStim's `OStimUndressPartial` annotations); find them with the Studio's scene
+  picker or `find_scenes {"tags": ["undressing"], "include_transitions": true}`.
+
 ## 10. `setup`
 
 Used by `StartScript`, `StartScriptWith` and `StartScriptNearby` (`dll/papyrus/OStimVN.psc`). `Start` with your own
@@ -212,7 +242,7 @@ Used by `StartScript`, `StartScriptWith` and `StartScriptNearby` (`dll/papyrus/O
 | `furniture.type` | string | required | `"chair"` | Any OStim furniture type (`bed`, `chair`, `bench`, `table`, ...) |
 | `furniture.radius` | number > 0 | `1500` | `2000` | Search radius in game units |
 | `furniture.required` | boolean | `false` | `true` | `true`: `CheckScript` returns `no-<type>` when none is near |
-| `undress` | boolean | OStim's setting | `false` | `false`: no undressing. `true`: undress |
+| `undress` | boolean | OStim's setting | `false` | `true`: everyone fully undressed at the start (`OThreadBuilder.UndressActors`). `false`: OStim undresses nobody all scene, not even for a beat's `undress` (`NoUndressing`). Unset: OStim's settings (by default dressed at the start, undressed as the scenes need it). In the Studio: "Clothes at the start" |
 | `auto` | boolean | OStim's setting | `false` | `false`: OStim's auto mode off |
 | `postDialogue` | boolean | OStim's setting | `false` | `false`: no OStim post-scene dialogue |
 

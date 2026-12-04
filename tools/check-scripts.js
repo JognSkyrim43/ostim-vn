@@ -13,7 +13,7 @@
 // the same answers); base OStim's ids come from OSTIM_SCENES (default: the instance's OStim Standalone), or the prefix
 // "OStim" when that folder is not there.
 // Pairing versions (docs/versions.md sections 2 and 3): `pairing` (letters or a list of slots with actor types), `versionOf` targets, and each beat's scene and
-// fallbacks against the pairing (actor count, slot sexes) for base OStim scenes; transition scenes as a beat's scene.
+// fallbacks against the pairing (actor count, slot sexes) for base OStim scenes; a transition scene as the first scene or a fallback.
 // A file that doesn't load, a pack.json without a name and a script id defined twice are reported, never thrown.
 // A pack's quests.json (docs/quests.md) is checked with the Studio's quest checker (js/quest-core.js) against the
 // pack's own stories; a pack with quests needs "api": 2 in pack.json.

@@ -5,7 +5,8 @@
    are not problems (the Studio's Translate screen lists them). texts[].main is the text's main language.
    `scenes` (optional): { sceneId: { actors: [{ intendedSex }], destination } } (Store.state.scenes, or base OStim's scene
    files in check-scripts.js). With it, the actor count and slot sexes of every beat's scene are checked against the
-   script's `pairing` (docs/versions.md section 2), and transition scenes are refused as a beat's scene.
+   script's `pairing` (docs/versions.md section 2). A transition scene (an undressing scene) may be a beat's scene: the
+   beat shows where it leads; it can't be the first scene or a fallback.
      { items: [{ level: "error"|"warn", where, msg, scriptId, beatId }], errors, warnings, texts: [{ where, t, main }], langs: Set }
    `scripts` is { scriptId: script }; `lines` is the trigger lines object (window.OSV_LINES), optional.
    `typo(sceneId)` (optional): for an id that looks like base OStim's ("OStim...") but is not a base scene, the closest
@@ -16,6 +17,8 @@
   else root.CheckCore = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
+  // a beat's undress / dress (view/js/clothes.js): the browser has it as OsvClothes, node requires it
+  const Clothes = typeof module === "object" && module.exports ? require("../../../js/clothes.js") : self.OsvClothes;
   const WHO = /^(player|partner\d*|narrator)$/;
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
   const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf"];
@@ -25,7 +28,7 @@
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
-  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold"];
+  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold", "undress", "dress"];
   const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback"];
   const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture", "where"];
   // requires.where: the kinds of place (each a Skyrim.esm location keyword, LocType*; js/quest-core.js PLACES and
@@ -617,7 +620,9 @@
         if (!d) return;
         // OStim finds an id in any letter case but reports its own spelling: the page would wait for the other one
         if (hit[0] !== sid) warn(B, `scene id case: use '${hit[0]}' (${what} '${sid}')`);
-        if (d.destination) err(B, `${what} '${sid}' is a transition (OStim moves on by itself${typeof d.destination === "string" && !/^\(/.test(d.destination) ? " to " + d.destination : ""}): use the scene it leads to`);
+        // a transition (OStim's undressing scenes) plays once and OStim moves on to where it leads: fine for a beat's
+        // scene (its lines show there), not as the first scene or a stand-in
+        if (d.destination && (what !== "scene" || cur.beatId === s.start)) err(B, `${what} '${sid}' is a transition (OStim moves on by itself${typeof d.destination === "string" && !/^\(/.test(d.destination) ? " to " + d.destination : ""}): ${what === "scene" ? "it can't be the first scene; " : ""}use the scene it leads to`);
         const sl = sceneSlots(d);
         if (!sl.length) return;
         if (count && sl.length !== count) {
@@ -682,6 +687,14 @@
         if (Array.isArray(b.say) && b.say.length && b.say.every((l) => l && opt(l.who)))
           warn(B, `every line is by an optional role (${[...new Set(b.say.map((l) => l.who))].join(", ")}): without that actor the beat shows no line`);
         checkSets(`${B} sets`, b.sets);
+        ["undress", "dress"].forEach((k) => {
+          if (b[k] == null || !Clothes) return;
+          const p = Clothes.parse(b[k]);
+          p.errors.forEach((e) => err(`${B} ${k}`, e));
+          p.entries.forEach((e) => { if (e.who !== Clothes.EVERYONE && !roleNames.has(e.who) && !/^(player|partner\d*)$/.test(e.who)) err(`${B} ${k}`, `'${e.who}' is not player, partner, partner2..., a cast role or everyone`); });
+          if (k === "undress" && p.entries.length && effective(all, s).setup && effective(all, s).setup.undress === false)
+            warn(`${B} undress`, "the story's Clothes at the start is \"keep them on\" (setup.undress false): OStim then blocks all undressing, this too. Leave it as OStim's setting instead");
+        });
         if (!(b.say || []).length) warn(B, "no lines");
       }
       cur.beatId = "";
@@ -753,7 +766,7 @@
     if (!df) return `has no furniture, but the story uses a ${want}` + (storyF.required ? "" : " when one is near");
     return `is on a ${df}, but the story uses a ${want}`;
   }
-  return { WHERE_PLACES, WHERE_WEATHERS, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
+  return { Clothes, WHERE_PLACES, WHERE_WEATHERS, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
     findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
     typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
 });
