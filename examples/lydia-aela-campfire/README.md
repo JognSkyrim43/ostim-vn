@@ -1,27 +1,34 @@
-# Example 3: Lydia and Aela by the campfire
+# Lydia and Aela: campfire
 
-> **TODO:** the plugin is not built yet, so this example can't be played. See `TODO.md`.
+Three actors in one story, made in the Studio. It merges the three-person recipe.
 
+```
+lydia-aela-campfire/
+  OSVEx_Campfire.esp                exported by the Studio from quests.json (ESL)
+  SEQ/OSVEx_Campfire.seq
+  OStimVN/scripts/lydia-aela-campfire/
+    pack.json, quests.json, campfire.json
+```
 
-Several characters, positions chosen by the modder. Lydia's topic "Let's sit by the fire." finds Aela nearby and
-starts a three-character scene with the script `lydia-aela-campfire`.
+The quest "Around the Fire": in the evening (18:00-04:00), talk to Lydia: **"Let's sit by the fire."** The story
+`lydia-aela-campfire` plays with the player, Lydia and Aela, then the quest completes.
 
-## Files
+- **Aela must be near.** The story's `requires.nearby: { "aela": 2000 }`: OStimVN.dll finds Aela within 2000 units
+  and adds her to the scene. Without her near, Lydia says "Aela isn't here. Another night."
+- **Positions.** `setup.positions` lists the cast in OStim's order (player, Lydia, Aela), `dominant` the dominant ones.
+- **An animation-pack scene with a fallback.** The second beat uses `OA3PP_3PStandingKissF1HoldF2Hand`, with base
+  OStim's `OStim3PStandingMFF` as its `fallback`.
+- **Three slots.** The pairing is `MFF`: the player and Lydia take two of them, Aela the third.
 
-| File | What |
-|---|---|
-| `OStimVN/scripts/lydia-aela-campfire/campfire.json` | cast `lydia` and `aela`, `setup.positions` / `dominant`, `requires.nearby` |
-| `Scripts/Source/TIF_OSVEx_Campfire.psc` | the topic fragment, with both ways to start: `StartScriptWith`, or OStim's `OThreadBuilder` plus `OStimVN.Start` |
-| `OSVEx_Campfire.esp` | **made in the Creation Kit**: the topic on Lydia and the `NoAelaTopic` line |
+## Requirements
 
-## Points
+Besides OStim VN and its requirements:
 
-- **Positions:** OStim takes the actors in the order given. `setup.positions` lists cast roles in that order, and
-  `dominant` names the dominant ones. With a start scene, OStim never asks the player "Who do you want to be?".
-- **Start scene:** the beats here name no scene, so OStim picks its own start for three actors and the script only adds
-  the dialogue. Give the first beat a three-actor `scene` (and every beat after it) to drive the scene as well.
-- **Roles, not slots:** the lines go to `lydia` and `aela` by character id, wherever OStim put them.
-- **Missing cast:** `CheckScript` returns `"nearby"` when Aela is farther than 2000 units, and `"cast"` when an actor
-  given doesn't fit the cast.
-- **Your own builder:** `OStimVN.Start(builderID, scriptId)` replaces `OThreadBuilder.Start` and leaves every other
-  OStim option to you (furniture, undressing, sequences, metadata).
+- Open Animations 3P Plus (no public download link) (optional): the second beat's scene; without it the base scene OStim3PStandingMFF plays (its fallback)
+
+`pack.json` lists them under `requires`; the Studio shows each under Start from an example ("Needs OCreatures (not detected)") and warns when a story uses a scene of a pack it doesn't detect.
+
+| Scene | Pack | Used by |
+|---|---|---|
+| `OA3PP_3PStandingKissF1HoldF2Hand` | Open Animations 3P Plus | lydia-aela-campfire |
+| `OStim3PStandingMFF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | lydia-aela-campfire, lydia-aela-campfire (fallback) |

@@ -209,6 +209,7 @@ async function handPath(B, stamp) {
   await atStep(B, "Your mod is made", 15000);
   console.log("  shot " + path.relative(ROOT, await B.shot("11-hand-done")));
   ok(await B.eval("!Store.state.dirty"), "export saved the mod");
+  ok(await B.eval(`!/\bnull\b/.test(document.querySelector(".md-mod").textContent)`), "the export report has no stray \"null\" line");
   await B.click(".tour-foot .primary", "Finish");
   ok(!(await B.step()), "Finish closes the guide");
 

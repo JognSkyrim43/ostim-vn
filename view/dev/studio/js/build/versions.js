@@ -194,7 +194,7 @@
           const count = h("span", { class: "dim vp-count", hidden: human, text: creatures.length ? creatures.length + " installed" : "none found: pick Other type" });
           const other = h("input", { placeholder: "OStim actor type, e.g. troll", spellcheck: false, hidden: true, class: "vp-other" });
           const hint = h("span", { class: "vp-hint" });
-          const showHint = () => { hint.textContent = known.has(r.type) ? "" : "Not in the installed creature list: used as typed."; };
+          const showHint = () => { hint.textContent = known.has(r.type) ? "" : (window.Requirements && Requirements.creatureNote(Store.state, r.type)) || "Not in the installed creature list: used as typed."; };
           const setType = (t) => { const was = r.type; r.type = t; if (t !== "npc") r.lastCreature = t; if ((was === "npc") !== (t === "npc")) r.sex = t === "npc" ? "M" : "*"; drawRows(); refresh(); };
           who.onchange = () => {
             if (who.value === "__other") { other.hidden = false; other.focus(); return; }

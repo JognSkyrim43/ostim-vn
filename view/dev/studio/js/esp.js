@@ -22,7 +22,7 @@
      DLVW  a dialogue view per quest (for the Creation Kit only)
      PERK  per quest with Interact starts: a hidden perk with one Activate entry per start (the prompt's word, Run
            Immediately + Replace Default, condition tab 1 = the actor with QuestCore.conditionsOf); OStimVN.dll gives
-           it to the player. The layout is examples/dog-petting's (houseCARL-made, tested in game)
+           it to the player. The layout is tests/fixtures/OSVEx_DogPetting.esp's (the old dog-petting example, houseCARL-made, tested in game)
      SPEL  per Interact start: the spell its entry casts on the actor (fire and forget, target actor, no cost)
      MGEF  per Interact start: that spell's effect (script archetype with no script, hidden): OStimVN.dll sees it
            applied (TESMagicEffectApplyEvent) and starts the story with the actor */
@@ -51,7 +51,7 @@
   const EPFT_SPELL = 4;
   // EPF3: Run Immediately (the spell runs on the press, no menu) + Replace Default (the prompt takes the place of Talk)
   const EPF3_FLAGS = 0x1 | 0x2;
-  // the magic effect of examples/dog-petting's OSVEx_DogPetEffect (DATA, 152 bytes): script archetype, fire and
+  // the magic effect of OSVEx_DogPetEffect in tests/fixtures/OSVEx_DogPetting.esp (DATA, 152 bytes): script archetype, fire and
   // forget, target actor, hidden in the UI, no magnitude, area or duration; it names no other form
   const MGEF_DATA = (() => {
     const d = new Uint8Array(152), v = new DataView(d.buffer);
@@ -61,8 +61,13 @@
     v.setUint32(80, 1, true); v.setUint32(84, 3, true); v.setInt32(88, -1, true);
     return d;
   })();
-  // SPIT of examples/dog-petting's spell: no cost (manual cost), a spell, fire and forget, target actor
+  // SPIT of the spell in tests/fixtures/OSVEx_DogPetting.esp: no cost (manual cost), a spell, fire and forget, target actor
   const SPIT = Uint8Array.from([0, 0, 0, 0, 0x01, 0x00, 0x20, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  // SPIT of a Cast a spell start: a lesser power (type 3), no cost, fire and forget, target actor (the actor the
+  // player aims at). The player gets it from OStimVN.dll while the quest runs
+  const SPIT_POWER = (() => { const d = SPIT.slice(); d[8] = 3; return d; })();
+  // the spell start's effect: as MGEF_DATA, but the magic menu may show it (not hidden in the UI)
+  const MGEF_DATA_POWER = (() => { const d = MGEF_DATA.slice(); new DataView(d.buffer).setUint32(0, 0x04008e10 & ~0x8000, true); return d; })();
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 
   // ---------------------------------------------------------------- bytes
@@ -122,6 +127,8 @@
     const want = (form) => { const p = String(form).split("|")[0]; if (!masters.some((x) => x.toLowerCase() === p.toLowerCase())) masters.push(p); };
     for (const n of Object.values(m.npcs)) { if (n && n.id) want(n.id); if (n && n.ref) want(n.ref); }
     for (const q of Object.values(m.quests)) for (const st of q.starts) for (const [k] of Object.entries((st.when && st.when.quests) || {})) if (!m.quests[k]) want(k);
+    // forms the conditions name (races, keywords, globals of the game or other mods)
+    for (const [qk, q] of Object.entries(m.quests)) for (const st of q.starts) for (const c of QC.conditionsOf(m, qk, st)) if (typeof c.param === "string" && QC.CHAR.test(c.param)) want(c.param);
     masters.sort((a, b) => {
       const ia = OFFICIAL.findIndex((x) => x.toLowerCase() === a.toLowerCase()), ib = OFFICIAL.findIndex((x) => x.toLowerCase() === b.toLowerCase());
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
@@ -167,6 +174,17 @@
           }
           return sub("CTDA", concat([u8(OPS[c.op] | (c.or ? 1 : 0)), new Uint8Array(3), f32(c.value), u16(fn), u16(0), u32(p1), u32(0), u32(RUN_ON[c.run] || 0), u32(0), i32(-1)]));
         });
+        if (QC.isSpell(st)) {
+          // Cast a spell: a lesser power the player casts at the actor; its effect carries the conditions
+          const word = String(st.spell || "");
+          const effEd = edid(base + "Effect"), spellEd = edid(base + "Spell");
+          effects.push(record("MGEF", mine(st.fids.effect), [sub("EDID", zstring(effEd)), sub("FULL", zstring(word)), sub("DATA", MGEF_DATA_POWER)]));
+          note("MGEF", st.fids.effect, effEd, `effect of the spell '${st.id}' (OStimVN.dll starts the story when it lands on the actor)`);
+          spells.push(record("SPEL", mine(st.fids.spell), [sub("EDID", zstring(spellEd)), sub("OBND", new Uint8Array(12)), sub("FULL", zstring(word)), sub("DESC", zstring("")),
+            sub("SPIT", SPIT_POWER), sub("EFID", u32(mine(st.fids.effect))), sub("EFIT", new Uint8Array(12)), ...ctda]));
+          note("SPEL", st.fids.spell, spellEd, `the power "${word}" (OStimVN.dll gives it to the player while the quest runs)`);
+          continue;
+        }
         if (QC.isInteract(st)) {
           // Interact: an effect and the spell that carries it; the quest's perk gets an Activate entry casting it
           const word = String(st.interact || "");
@@ -181,7 +199,7 @@
           continue;
         }
         const infoEd = edid(base + "Topic_L1"), topicEd = edid(base + "Topic"), branchEd = edid(base + "Branch");
-        const goodbye = st.story ? 1 : 0;
+        const goodbye = QC.storiesOf(st).length ? 1 : 0;
         const trdt = concat([u32(0), u32(50), u32(0), u8(1), new Uint8Array(3), u32(0), u8(0), new Uint8Array(3)]);
         const info = record("INFO", mine(st.fids.info), [sub("EDID", zstring(infoEd)), sub("ENAM", concat([u16(goodbye), u16(0)])), sub("CNAM", u8(0)), sub("TRDT", trdt),
           sub("NAM1", zstring(st.reply)), sub("NAM2", zstring("")), sub("NAM3", zstring("")), ...ctda, sub("RNAM", zstring(st.say))]);
@@ -189,7 +207,7 @@
           sub("QNAM", u32(qid)), sub("DATA", concat([u8(0), u8(0), u16(0)])), sub("SNAM", ascii4("CUST")), sub("TIFC", u32(1))]);
         dials.push(dial, group(mine(st.fids.topic), 7, [info]));
         note("DIAL", st.fids.topic, topicEd, `topic "${st.say}"`);
-        note("INFO", st.fids.info, infoEd, `reply of '${st.id}'` + (st.story ? `, then story ${st.story}` : ""));
+        note("INFO", st.fids.info, infoEd, `reply of '${st.id}'` + (QC.storiesOf(st).length ? `, then story ${QC.storiesOf(st).join(" / ")}` : ""));
         branches.push(record("DLBR", mine(st.fids.branch), [sub("EDID", zstring(branchEd)), sub("QNAM", u32(qid)), sub("TNAM", u32(0)), sub("DNAM", u32(1)), sub("SNAM", u32(mine(st.fids.topic)))]));
         note("DLBR", st.fids.branch, branchEd, `top-level branch of '${st.id}'`);
         branchIds.push(mine(st.fids.branch));

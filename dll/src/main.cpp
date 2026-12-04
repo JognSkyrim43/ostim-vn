@@ -49,6 +49,7 @@ namespace
 			case SKSE::MessagingInterface::kDataLoaded:
 				OSV::Scripts::Load();
 				OSV::Quests::Register();
+				OSV::Transform::Register();
 				OSV::View::Init();
 				OSV::View::RegisterInput();   // the cursor key (OStimVN.ini CursorKey / the MCM)
 				OSV::Scene::Init();
@@ -76,6 +77,7 @@ namespace
 				// OStim knows every scene now: swap in fallbacks for missing animation packs; the page reloads the scripts
 				if (OSV::Scripts::ResolveFallbacks() && OSV::View::Ready()) OSV::View::Send(R"({"type":"scripts"})");
 				OSV::Quests::OnGameLoaded();
+				OSV::Transform::OnGameLoaded();
 				Notice();
 				break;
 			default:

@@ -129,6 +129,8 @@
     if (!scenario || !scenario.state || !scenario.state.options) opts();
     if (testDef) st.options = [];   // a script moves by its own steps
     const push = (type) => emit(type, JSON.parse(JSON.stringify(st)));
+    // a scenario with `menu`: the story menu of a quest start opens (js/menu.js)
+    if (scenario && scenario.menu) setTimeout(() => emit("menu", JSON.parse(JSON.stringify(scenario.menu))), 300);
     if (!scenario || scenario.script) setInterval(() => { st.actors.forEach((a) => { a.excitement = Math.min(100, a.excitement + 1 + st.speed); if (a.excitement >= 100) { a.excitement = 0; a.climaxes++; } }); push("state"); }, 1000);
     return {
       call(op, a) {
@@ -136,7 +138,7 @@
           case "ready": case "state": return Promise.resolve(JSON.parse(JSON.stringify(st)));
           case "scripts": return Promise.resolve(window.OSV_SCRIPTS || {});
           case "play": st.script = a.script || ""; st.offers = []; setTimeout(() => push("state"), 50); return Promise.resolve({});
-          case "event": console.log("mock " + op, a); return Promise.resolve({});
+          case "event": case "menu": console.log("mock " + op, a); return Promise.resolve({});
           case "sets": {   // the DLL returns each flag's value before the change (the Director's Back restores them)
             mockFlags = mockFlags || {};
             const before = {};

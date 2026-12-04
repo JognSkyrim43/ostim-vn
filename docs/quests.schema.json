@@ -43,8 +43,9 @@
     "start": {
       "type": "object",
       "required": ["id", "npc"],
-      "description": "Talk to (say + reply: a dialogue line) or Interact (interact: a prompt on the actor). A creature has no dialogue menu: its starts are Interact",
-      "oneOf": [{ "required": ["say", "reply"], "not": { "required": ["interact"] } }, { "required": ["interact"] }],
+      "description": "Talk to (say + reply: a dialogue line), Cast a spell (spell: a lesser power the player casts at the actor) or Interact (interact: a prompt on the actor). A creature has no dialogue menu: its starts are spells or prompts",
+      "oneOf": [{ "required": ["say", "reply"], "not": { "anyOf": [{ "required": ["interact"] }, { "required": ["spell"] }] } },
+                { "required": ["spell"], "not": { "required": ["interact"] } }, { "required": ["interact"], "not": { "required": ["spell"] } }],
       "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/$defs/key" },
@@ -52,7 +53,10 @@
         "say": { "type": "string", "minLength": 1, "description": "Talk to: the player's line in the dialogue menu" },
         "reply": { "type": "string", "minLength": 1, "maxLength": 1000, "description": "Talk to: what the actor answers" },
         "interact": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Interact: the word of the activate prompt on the actor, e.g. \"Pet\" (a perk entry in the plugin)" },
+        "spell": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Cast a spell: the lesser power's name, e.g. \"Pet\" (SPEL + MGEF in the plugin, the conditions on the effect); the player has it while the quest runs" },
         "story": { "type": "string", "description": "a story id of this pack (its version for the player and the actor plays)" },
+        "stories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "several stories instead of story: the first that can play now, or a menu (pick)" },
+        "pick": { "enum": ["first", "menu"], "description": "with stories: \"first\" (default) plays the first that can play; \"menu\" lets the player choose from those that can (the overlay's story menu)" },
         "refuse": { "type": "string", "description": "what the actor says (a notification) when the story can't play now" },
         "when": {
           "type": "object",
@@ -63,6 +67,8 @@
             "hour": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 24 }, "minItems": 2, "maxItems": 2, "description": "[from, to]; wraps past midnight when from > to" },
             "follower": { "type": "boolean" },
             "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmp" } },
+            "globals": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<plugin>|<6 hex>\": \">=1\" }: a global of the game or another mod" },
+            "form": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "description": "the actor's current form: \"human\" or a creature form (\"werewolf\"); a Transform changes it" },
             "pairing": { "enum": ["any", "MF", "FF", "MM", "M", "F"], "description": "with a human actor: any, MF, FF, MM (the pair); with a creature actor: any, M, F (the player's sex)" }
           }
         },
@@ -74,7 +80,27 @@
             "stage": { "type": "integer" },
             "complete": { "type": "boolean" },
             "quests": { "type": "object", "additionalProperties": { "type": "integer" } },
-            "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/set" } }
+            "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/set" } },
+            "transform": {
+              "type": "object", "required": ["npc", "into"], "additionalProperties": false,
+              "description": "Then <npc> turns into <into> (OStimVN.dll: the change effect, then a race switch); back: turns back when their next story ends",
+              "properties": {
+                "npc": { "$ref": "#/$defs/key" },
+                "into": { "type": "string", "description": "\"werewolf\", or a race's form id" },
+                "as": { "type": "string", "description": "the OStim actor type in that form, when into is a form id" },
+                "back": { "type": "boolean" },
+                "requires": {
+                  "type": "object", "additionalProperties": false,
+                  "properties": {
+                    "quests": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmps" } },
+                    "globals": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmps" } },
+                    "property": { "type": "object", "required": ["quest", "script", "name"], "additionalProperties": false,
+                      "properties": { "quest": { "$ref": "#/$defs/form" }, "script": { "type": "string" }, "name": { "type": "string" }, "value": { "type": ["boolean", "number"] } } }
+                  }
+                }
+              }
+            },
+            "turnBack": { "oneOf": [{ "$ref": "#/$defs/key" }, { "type": "array", "items": { "$ref": "#/$defs/key" } }], "description": "Then <npc> turns back" }
           }
         },
         "fids": {
@@ -96,9 +122,15 @@
       "propertyNames": { "$ref": "#/$defs/key" },
       "additionalProperties": {
         "type": "object",
-        "required": ["id"],
+        "anyOf": [{ "required": ["id"] }, { "required": ["match"] }],
         "properties": {
           "id": { "$ref": "#/$defs/form", "description": "the base NPC" },
+          "match": { "type": "object", "additionalProperties": false, "description": "anyone of a kind instead of one character (no id, no marker)",
+            "properties": {
+              "races": { "type": "array", "items": { "$ref": "#/$defs/form" } },
+              "keywords": { "type": "array", "items": { "$ref": "#/$defs/form" } },
+              "except": { "type": "array", "items": { "$ref": "#/$defs/key" } },
+              "followers": { "type": "boolean", "description": "followers count too (default: not)" } } },
           "ref": { "$ref": "#/$defs/form", "description": "the placed reference (map markers point at it)" },
           "name": { "type": "string" },
           "female": { "type": "boolean" },

@@ -136,6 +136,20 @@ story plays to the end and completes the quest at stage 40. **Not tested yet:** 
 topics stay hidden from a male player and outside 18:00-04:00. houseCARL's checks pass (no dangling references,
 dialogue wiring and CK subrecords OK).
 
+## Rebuilt in the Studio?
+
+Not without losing something, so this example keeps its hand-made plugin. The Studio has the talk starts, the hours,
+the female-player condition (a pairing), the stage gates, the journal and the objectives with markers. What it can't do
+yet:
+
+- **An end that depends on a flag.** The quest ends at stage 40 when `jenassa.trust` >= 2 and at 45 otherwise. A
+  Studio start has one "after the story"; two ends would need a condition on the end, or two starts with the same
+  line.
+- **A stage set when the story starts.** The quest goes to 30 when chapter 1 starts (and stays there if the scene ends
+  early). A Studio start changes the quest only when the story reaches its end.
+- **Its notices per reason.** `StartEvening` says a different line for `busy` and `sexes`; a Studio start has one
+  refusal line.
+
 ## Checks
 
 ```
@@ -147,3 +161,25 @@ because no base scene takes "a woman and anyone" (`docs/recipes.md` recipe 11).
 
 In a browser, `tools\ui-serve.ps1` and `index.html?test=jenassa-showcase` plays chapter 1 by itself with timed reading
 against the mock (each choice beat's `test` index picks the path: ask, the best, kiss).
+
+## Requirements
+
+Besides OStim VN and its requirements:
+
+- [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) (optional): the standing and bench scenes; the bench chapter falls back to base OStim scenes, the standing version has no fallback
+
+`pack.json` lists them under `requires`; the Studio shows each under Start from an example ("Needs OCreatures (not detected)") and warns when a story uses a scene of a pack it doesn't detect.
+
+| Scene | Pack | Used by |
+|---|---|---|
+| `OARE_BenchBothSittingFaceEachother` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase-hearth |
+| `OARE_BenchBothSittingKiss` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase-hearth |
+| `OARE_BenchIdleBothSitting` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase-hearth |
+| `OARE_Standing` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase, jenassa-showcase-hearth-standing |
+| `OARE_StandingEmbraceKiss` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase, jenassa-showcase-hearth-standing |
+| `OARE_StandingHandHolding` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase |
+| `OARE_StandingHolding` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase-hearth-standing |
+| `OARE_StandingKiss` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase |
+| `OARE_StandingTwoHandsHolding` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | jenassa-showcase, jenassa-showcase-hearth-standing |
+| `OStim2PStandingCloseFF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | jenassa-showcase, jenassa-showcase (fallback), jenassa-showcase-business |
+| `OStimBench2PBothSittingFF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | jenassa-showcase-hearth, jenassa-showcase-hearth (fallback) |

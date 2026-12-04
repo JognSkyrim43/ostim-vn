@@ -18,6 +18,7 @@ namespace OSV::Scripts
 		constexpr std::uint32_t kUid = 'OSVN';
 		constexpr std::uint32_t kFlags = 'FLAG';
 		constexpr std::uint32_t kChoices = 'CHOI';
+		constexpr std::uint32_t kTransforms = 'TRNS';   // Transform.cpp: actors in another form
 		constexpr std::uint32_t kVersion = 1;
 
 		std::filesystem::path Root() { return GameRelative("Data/OStimVN/scripts"); }
@@ -112,6 +113,7 @@ namespace OSV::Scripts
 
 		void Save(SKSE::SerializationInterface* a_intfc)
 		{
+			Transform::Save(a_intfc, kTransforms, kVersion);
 			std::scoped_lock l(g_lock);
 			auto write = [a_intfc](const std::string& s) {
 				const auto n = static_cast<std::uint32_t>(s.size());
@@ -148,7 +150,13 @@ namespace OSV::Scripts
 				return n == 0 || a_intfc->ReadRecordData(s.data(), n) == n;
 			};
 			std::uint32_t type = 0, version = 0, length = 0;
+			Transform::Revert();
 			while (a_intfc->GetNextRecordInfo(type, version, length)) {
+				if (type == kTransforms) {
+					Transform::Load(a_intfc);
+					continue;
+				}
+				if (type != kFlags && type != kChoices) continue;   // a newer record this build doesn't know
 				std::uint32_t n = 0;
 				if (a_intfc->ReadRecordData(&n, sizeof(n)) != sizeof(n)) continue;
 				for (std::uint32_t i = 0; i < n; ++i) {
@@ -169,6 +177,7 @@ namespace OSV::Scripts
 
 		void Revert(SKSE::SerializationInterface*)
 		{
+			Transform::Revert();
 			std::scoped_lock l(g_lock);
 			g_flags.clear();
 			g_choices.clear();

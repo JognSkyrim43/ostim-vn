@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tests the quest model and the plugin writer (docs/quests.md): view/dev/studio/js/quest-core.js and esp.js.
-//   - the known-good plugins in examples/ (made with houseCARL, tested in game) parse, pass the lint and serialize back
+//   - the known-good plugins (examples/jenassa-showcase and tests/fixtures, made with houseCARL, tested in game) parse, pass the lint and serialize back
 //     to the same bytes, so the reader and the lint are right about real files;
 //   - a quest model's plugin passes the lint (record and group sizes, the record count, masters, the light range, the
 //     next object id, subrecord order, the dialogue wiring, aliases) and round-trips byte for byte;
@@ -9,7 +9,7 @@
 //   - the checks catch broken models; the simulation (start -> story -> stage -> journal) does what the plugin does;
 //   - creature actors and Interact starts: the pairings that fit a creature, the version the DLL would pick (type and
 //     sex per slot), the prompt's conditions, and the perk / spell / effect records, compared with
-//     examples/dog-petting's hand-made "Pet" perk (layout and bytes);
+//     the hand-made "Pet" perk of tests/fixtures/OSVEx_DogPetting.esp (layout and bytes);
 //   - every examples/*/OStimVN/scripts/*/quests.json checks clean and its committed plugin matches a fresh build.
 //   node tools/test-quests.js        exit 0 when every step passes
 "use strict";
@@ -28,7 +28,7 @@ const errs = (l) => l.filter((x) => x.level === "error");
 const show = (l) => l.map((x) => `${x.level} ${x.where}: ${x.msg}`).join("\n");
 
 console.log("known-good plugins");
-for (const f of ["examples/jenassa-showcase/OSVEx_JenassaShowcase.esp", "examples/dog-petting/OSVEx_DogPetting.esp", "mcm/OStimVN.esp"]) {
+for (const f of ["examples/jenassa-showcase/OSVEx_JenassaShowcase.esp", "tests/fixtures/OSVEx_DogPetting.esp", "mcm/OStimVN.esp"]) {
   const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, f)));
   const p = Esp.parse(bytes);
   ok(!p.errors.length, `${f}: parses`, p.errors.join("\n"));
@@ -290,20 +290,20 @@ const cModel = {
   const refused = QC.talk(cModel, s, "friends", "pet", "refused");
   ok(refused.log.some((l) => /Meeko backs away/.test(l)), "a refusal says the start's line");
 
-  // the plugin: a perk with an Activate entry per prompt, a spell and an effect each (examples/dog-petting's layout)
+  // the plugin: a perk with an Activate entry per prompt, a spell and an effect each (the layout of tests/fixtures/OSVEx_DogPetting.esp)
   const cb = Esp.build(cModel, { description: "creatures" });
   const cp = Esp.parse(cb.bytes);
   const cl = Esp.lint(cp, { light: true });
   ok(!cp.errors.length && !cl.length, "the creature plugin parses and lints clean, no warnings", show(cl));
   ok(same(Esp.serialize(cp), cb.bytes), "and serializes back to the same bytes");
   ok(JSON.stringify(cp.top.map((g) => g.label)) === JSON.stringify(["GLOB", "MGEF", "SPEL", "DIAL", "QUST", "PERK", "DLBR", "DLVW"]), "top groups in the game's order", cp.top.map((g) => g.label).join(" "));
-  const dog = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/dog-petting/OSVEx_DogPetting.esp"))));
+  const dog = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "tests/fixtures/OSVEx_DogPetting.esp"))));
   const dogOf = (t) => dog.records.find((x) => x.type === t), mineOf = (t) => cp.records.find((x) => x.type === t);
   for (const t of ["PERK", "SPEL", "MGEF"]) {
     const want = Esp.layout(dogOf(t)).filter((x) => x !== "VMAD").join(" "), have = Esp.layout(mineOf(t)).join(" ");
     // the creature plugin's perk has two entries: its layout is the dog's entry twice
     const want2 = t === "PERK" ? want.replace(/(PRKE.*PRKF)/, "$1 $1") : want;
-    ok(have === want2, `${t} has the layout of examples/dog-petting's (without its script)`, `${have}\nvs ${want2}`);
+    ok(have === want2, `${t} has the layout of tests/fixtures/OSVEx_DogPetting.esp (without its script)`, `${have}\nvs ${want2}`);
   }
   const subOf = (r, t) => r.subs.find((x) => x.type === t).data;
   ok(same(subOf(mineOf("MGEF"), "DATA"), subOf(dogOf("MGEF"), "DATA")), "the effect's DATA is the dog's byte for byte (script archetype, fire and forget, target actor, hidden)");

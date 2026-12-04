@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+// Every example is a test (docs/examples-plan.md). Runs on any machine, no game:
+//   - each example has a README.md and a TEST.md (the in-game steps), and a pack.json the home page can show:
+//     category, summary, order, and a "requires" list (name, link, detect) that the README names too;
+//   - each pack's stories pass the checker (the Studio MCP's check tool);
+//   - each quest example is walked through the Studio's quest preview (preview_quest, the same simulation as Play
+//     mode's) and the versions that play and the end effects are asserted, among them Farkas's transform changing
+//     which version of the next story plays, and Meeko's menu start;
+//   - the exported plugins carry the spells (lesser powers) and the conditions of "anyone of a kind";
+//   - the requirement words are the same everywhere ("Needs OCreatures (not detected)").
+// Usage: node tools/test-examples.js
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const ROOT = path.join(__dirname, "..");
+const { callTool } = require("./studio-mcp/server.js");
+const Esp = require(path.join(ROOT, "view/dev/studio/js/esp.js"));
+const Req = require(path.join(ROOT, "view/dev/studio/js/requirements.js"));
+
+let passed = 0, failed = 0;
+function ok(cond, what, detail) {
+  if (cond) { passed++; console.log("  ok   " + what); }
+  else { failed++; console.log("  FAIL " + what + (detail ? "\n       " + String(detail).split("\n").join("\n       ") : "")); }
+}
+const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+const json = (f) => JSON.parse(read(f));
+async function tool(name, args) {
+  const r = await callTool(name, args);
+  const t = r.content.map((c) => c.text).join("\n");
+  if (r.isError) throw new Error(`${name}: ${t}`);
+  return JSON.parse(t);
+}
+
+const CATEGORIES = ["Showcase", "Tutorials", "Recipes", "Examples", "For modders"];
+// the set of docs/examples-plan.md, by folder
+const SET = ["tutorial-first-story", "jenassa-showcase", "farkas-blood-of-the-wolf", "meeko-a-good-dog", "lydia-chapters", "lydia-aela-campfire",
+  "custom-follower", "open-animations-walk", "recipe-two-person", "recipe-versions", "recipe-branching", "recipe-flags", "recipe-translation", "recipe-quest-start"];
+const OCR_WORDS = "Requires OCreatures";
+
+function packsOf(ex) {
+  const d = path.join(ROOT, "examples", ex, "OStimVN", "scripts");
+  return fs.existsSync(d) ? fs.readdirSync(d).map((p) => `examples/${ex}/OStimVN/scripts/${p}`) : [];
+}
+/** a preview walk: the step after each talk */
+async function walk(pack, opts, talks) {
+  const r = await tool("preview_quest", Object.assign({ pack, talk: talks }, opts));
+  return r.steps;
+}
+const line = (step, start) => step.lines.find((l) => l.start === start);
+
+(async () => {
+  console.log("the set");
+  const have = fs.readdirSync(path.join(ROOT, "examples")).filter((x) => fs.statSync(path.join(ROOT, "examples", x)).isDirectory()).sort();
+  ok(JSON.stringify(have) === JSON.stringify(SET.slice().sort()), "examples/ is exactly the plan's set", have.join(", "));
+
+  console.log("files and pack.json");
+  for (const ex of SET) {
+    ok(fs.existsSync(path.join(ROOT, "examples", ex, "README.md")), `${ex}: README.md`);
+    ok(fs.existsSync(path.join(ROOT, "examples", ex, "TEST.md")), `${ex}: TEST.md`);
+    const packs = packsOf(ex);
+    ok(packs.length === 1, `${ex}: one story pack`, packs.join(", "));
+    if (!packs.length) continue;
+    const meta = json(packs[0] + "/pack.json");
+    ok(CATEGORIES.includes(meta.category) && typeof meta.summary === "string" && meta.summary && Number.isInteger(meta.order), `${ex}: category, summary, order`, JSON.stringify(meta));
+    ok(Array.isArray(meta.requires) && meta.requires.every((r) => r && r.name && (r.link === null || /^https:\/\//.test(r.link)) && r.detect && (r.detect.plugin || r.detect.type || r.detect.scene)),
+      `${ex}: requires is a list of { name, link, detect }`, JSON.stringify(meta.requires));
+    const readme = fs.existsSync(path.join(ROOT, "examples", ex, "README.md")) ? read(`examples/${ex}/README.md`) : "";
+    for (const r of meta.requires || []) ok(readme.includes(r.name), `${ex}: the README names ${r.name}`);
+    const creature = (meta.requires || []).some((r) => r.name === Req.OCREATURES);
+    if (creature) {
+      ok(meta.summary.includes(OCR_WORDS), `${ex}: the summary says "${OCR_WORDS}"`);
+      ok(readme.includes(OCR_WORDS) && read(`examples/${ex}/TEST.md`).includes(OCR_WORDS), `${ex}: README and TEST.md say "${OCR_WORDS}"`);
+    }
+    const chk = await tool("check", { pack: packs[0] });
+    ok(chk.errors === 0, `${ex}: the stories check clean`, JSON.stringify(chk.items.filter((i) => i.level === "error")));
+  }
+
+  console.log("requirements: the same words everywhere");
+  const ocr = { name: "OCreatures", detect: { plugin: "OCreaturesReforged.esp", type: "canine", scene: "OCr" } };
+  ok(Req.label({ scenes: { OStim2PStandingApartMF: { actors: [{}, {}] } } }, ocr) === "Needs OCreatures (not detected)", "a scan without creature scenes: Needs OCreatures (not detected)");
+  ok(Req.label({ scenes: { OCrCanineIdleFM: { actors: [{ type: "npc" }, { type: "Canine" }] } } }, ocr) === "Needs OCreatures (installed)", "with OCreatures' scenes: installed");
+  ok(Req.label({}, ocr) === "Needs OCreatures", "no scan: no claim either way");
+  ok(Req.creatureNote({ scenes: { OStim2PStandingApartMF: { actors: [{}, {}] } } }, "werewolf") === "OCreatures not detected: creature stories won't play", "a creature actor without the creature type: OCreatures not detected: creature stories won't play");
+  const meekoMeta = json(packsOf("meeko-a-good-dog")[0] + "/pack.json");
+  const warn = Req.sceneWarnings(json(packsOf("meeko-a-good-dog")[0] + "/meeko.json"), meekoMeta, { scenes: { OStim1PStandingM: { actors: [{}] } } });
+  ok(warn.length && warn.every((w) => w.level === "warn" && /Needs OCreatures \(not detected\)/.test(w.msg)), "the checker warns about a scene from a pack that isn't detected", JSON.stringify(warn));
+  for (const f of ["README.md", "docs/player-guide.md"]) ok(read(f).includes("OCreatures") && read(f).includes("https://www.loverslab.com/files/file/49059-ocreatures/"), `${f} lists OCreatures as optional, with its link`);
+
+  console.log("Meeko: a good dog");
+  const meeko = packsOf("meeko-a-good-dog")[0];
+  let s = await walk(meeko, { player_sex: "F" }, [{ quest: "good-dog", start: "pet-meeko", choose: "meeko-belly" }]);
+  const pm = line(s[0], "pet-meeko");
+  ok(pm.how === "spell" && pm.spell === "Pet" && pm.shown, "Pet is a spell, cast at Meeko at stage 10", JSON.stringify(pm));
+  ok(JSON.stringify(pm.menu) === JSON.stringify(["A belly rub (meeko-belly)", "A game of fetch (meeko-fetch-f)"]), "a woman gets the menu: a belly rub, a game of fetch (her version)", JSON.stringify(pm.menu));
+  ok(s[1].plays === "meeko-belly" && s[1].log.includes("the player picks 'meeko-belly' from the menu"), "picking the belly rub plays it", JSON.stringify(s[1]));
+  ok(s[1].log.includes("flag meeko.pets = 1") && s[1].journal[0].stage === 20 && s[1].journal[0].completed, "then stage 20, the quest completes, meeko.pets = 1", JSON.stringify(s[1].log));
+  s = await walk(meeko, { player_sex: "M" }, [{ quest: "good-dog", start: "pet-meeko" }, { quest: "good-dog", start: "pet-dog" }]);
+  ok(!line(s[0], "pet-meeko").menu && line(s[0], "pet-meeko").plays === "meeko-fetch", "a man: only fetch fits, so it plays without a menu", JSON.stringify(line(s[0], "pet-meeko")));
+  ok(line(s[0], "pet-dog").how === "spell" && line(s[0], "pet-dog").spell === "Pet a dog" && line(s[0], "pet-dog").actor === "Any dog", "Pet a dog works on any dog (anyone of a kind)");
+  ok(s[2].plays === "dog-meet-m" && s[2].log.includes("flag meeko.dogs = 1"), "a man and a dog: the man's version, meeko.dogs = 1", JSON.stringify(s[2]));
+  const mp = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/meeko-a-good-dog/OSVEx_Meeko.esp"))));
+  const spells = mp.records.filter((r) => r.type === "SPEL");
+  ok(spells.length === 2 && Esp.describe(mp).filter((x) => x.type === "SPEL").map((x) => x.name).join("|") === "Pet|Pet a dog", "the plugin has two spells: Pet, Pet a dog");
+  ok(spells.every((r) => r.subs.find((x) => x.type === "SPIT").data[8] === 3), "both are lesser powers (SPIT type 3)");
+  const dogC = spells[1].subs.filter((x) => x.type === "CTDA").map((x) => Esp.ctda(x.data));
+  const races = dogC.filter((c) => c.fn === "GetIsRace");
+  ok(races.length === 10 && races.slice(0, -1).every((c) => c.or) && !races[races.length - 1].or, "any dog: ten races, OR'd together", dogC.map((c) => c.fn).join(" "));
+  ok(dogC.some((c) => c.fn === "GetIsID" && c.p1 === 0x0d95e9 && c.value === 0) && dogC.some((c) => c.fn === "GetPlayerTeammate" && c.value === 0), "not Meeko (he has his own Pet), not a follower");
+  ok(JSON.stringify(mp.tes4.header.masters) === JSON.stringify(["Skyrim.esm", "Dawnguard.esm"]), "masters: Skyrim and Dawnguard only (no hard OCreatures master)", mp.tes4.header.masters.join(", "));
+  ok(!Esp.lint(mp, { light: true }).length, "the plugin lints clean");
+
+  console.log("Farkas: Blood of the Wolf");
+  const farkas = packsOf("farkas-blood-of-the-wolf")[0];
+  const DONE = { "Skyrim.esm|06E803": 200 }, BLOOD = { "Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true };
+  const all = [{ quest: "blood", start: "meet" }, { quest: "blood", start: "show" }, { quest: "blood", start: "wolf" }];
+  s = await walk(farkas, { player_sex: "F", hour: 22 }, []);
+  ok(!line(s[0], "meet").shown && line(s[0], "meet").why_not.some((w) => /06E803/.test(w)), "before Proving Honor is done, Farkas has no line", JSON.stringify(line(s[0], "meet").why_not));
+  s = await walk(farkas, { player_sex: "F", hour: 22, game: Object.assign({}, DONE, BLOOD) }, all);
+  ok(s[1].plays === "farkas-meet" && s[2].plays === "farkas-show", "a woman: farkas-meet, then at night farkas-show");
+  ok(s[2].log.some((l) => /Farkas turns into a werewolf/.test(l)) && line(s[2], "wolf").form === "werewolf", "at the end of farkas-show he turns into a werewolf", JSON.stringify(s[2].log));
+  ok(line(s[2], "wolf").how === "spell" && line(s[2], "wolf").spell === "Call the wolf" && line(s[2], "wolf").plays === "farkas-wolf", "Call the wolf is a spell and now plays the werewolf version (farkas-wolf)", JSON.stringify(line(s[2], "wolf")));
+  ok(!line(s[2], "show").shown, "the talk starts are for his human form only (a werewolf can't talk)");
+  ok(s[3].log.some((l) => /Farkas turns back/.test(l)) && s[3].journal[0].completed, "after the werewolf story he turns back, and the quest completes", JSON.stringify(s[3].log));
+  s = await walk(farkas, { player_sex: "F", hour: 22, game: DONE }, all);
+  ok(s[2].log.some((l) => /Farkas doesn't turn: .*FarkasHasBeastBlood/.test(l)) && !s[2].lines.find((l) => l.start === "wolf").form, "without beast blood (cured) he doesn't turn", JSON.stringify(s[2].log));
+  ok(s[3].plays === "farkas-wolf-human", "so the same start plays the human version (farkas-wolf-human): the transform picked the version", s[3].plays);
+  s = await walk(farkas, { player_sex: "M", hour: 22, game: Object.assign({}, DONE, BLOOD) }, all);
+  ok(s[1].plays === "farkas-meet-mm" && s[3].plays === "farkas-watch", "a man: the MM versions, and with the werewolf the solo fallback farkas-watch", `${s[1].plays} ${s[3].plays}`);
+  s = await walk(farkas, { player_sex: "F", hour: 12, game: Object.assign({}, DONE, BLOOD) }, [all[0]]);
+  ok(!line(s[1], "show").shown && line(s[1], "show").why_not.some((w) => /20:00|hour|time/i.test(w)), "stage 20 only at night", JSON.stringify(line(s[1], "show").why_not));
+  const fq = json(farkas + "/quests.json").quests.blood.starts.find((x) => x.id === "show").onEnd.transform;
+  ok(fq.back === true && fq.requires.quests["Skyrim.esm|06E803"] === ">=200" && fq.requires.property.name === "FarkasHasBeastBlood", "the transform turns back after the story and is gated on Proving Honor and his beast blood");
+  const fp = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/farkas-blood-of-the-wolf/OSVEx_Farkas.esp"))));
+  const dialC = fp.records.filter((r) => r.type === "INFO").flatMap((r) => r.subs.filter((x) => x.type === "CTDA").map((x) => Esp.ctda(x.data)));
+  ok(dialC.some((c) => c.fn === "GetIsRace" && c.p1 === 0x0cdd84 && c.value === 0), "the talk lines carry \"not a werewolf\" (GetIsRace WerewolfBeastRace == 0)");
+  ok(dialC.some((c) => c.fn === "GetStage" && c.p1 === 0x06e803 && c.value === 200), "and Proving Honor at stage 200 or more");
+  ok(!Esp.lint(fp, { light: true }).length, "the plugin lints clean");
+
+  console.log("Lydia: chapters");
+  const lydia = packsOf("lydia-chapters")[0];
+  s = await walk(lydia, { player_sex: "M", hour: 20, followers: ["Lydia"] }, [{ quest: "trust", start: "word" }, { quest: "trust", start: "evening" }, { quest: "trust", start: "rest" }]);
+  ok(s[1].plays === "lydia-word" && s[2].plays === "lydia-evening" && s[3].plays === "lydia-rest", "three chapters in order", s.map((x) => x.plays).join(" "));
+  ok(s[1].log.includes("flag lydia.talks = 1") && s[3].journal[0].completed, "chapter 1 sets lydia.talks; the last completes the quest");
+  s = await walk(lydia, { player_sex: "F", hour: 12, followers: ["Lydia"] }, [{ quest: "trust", start: "word" }]);
+  ok(s[1].plays === "lydia-word-ff" && !line(s[1], "evening").shown, "a woman: the FF version; the evening chapter waits for the evening", JSON.stringify(line(s[1], "evening")));
+  const rest = json(lydia + "/chapters.json")["lydia-rest"];
+  ok(rest.setup.furniture.type === "bed" && rest.setup.furniture.required, "the rest chapter needs a bed");
+  const more = json(lydia + "/lydia-more.json");
+  ok(Object.values(more).every((x) => x.trigger === "manual"), "the Play-button stories need no plugin (trigger manual)");
+
+  console.log("Lydia and Aela: campfire");
+  const fire = packsOf("lydia-aela-campfire")[0];
+  s = await walk(fire, { player_sex: "M", hour: 21 }, [{ quest: "campfire", start: "fire" }]);
+  ok(s[1].plays === "lydia-aela-campfire" && s[1].journal[0].completed, "an evening talk with Lydia plays the three-person story and completes the quest");
+  const trio = json(fire + "/campfire.json")["lydia-aela-campfire"];
+  ok(trio.pairing === "MFF" && trio.requires.nearby.aela === 2000 && Object.values(trio.beats).some((b) => /^OA3PP_/.test(b.scene) && b.fallback), "three actors, Aela must be near, an animation-pack scene with a base fallback");
+
+  console.log(`${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log("FAIL " + (e && e.stack)); process.exit(1); });

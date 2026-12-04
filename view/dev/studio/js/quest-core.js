@@ -13,7 +13,8 @@
                           flags: { "x.y": ">=1" }, pairing: "any"|"MF"|"FF"|"MM" (a human actor) | "M"|"F" (a creature) },
                   onEnd: { stage: 20, complete: true, quests: { other: 10 }, flags: { "x.y": "+1" } },
                   fids: { topic, info, branch, gate } },
-                { id, npc: "meeko", interact: "Pet", story, ..., fids: { effect, spell, gate } }],
+                { id, npc: "meeko", interact: "Pet", story, ..., fids: { effect, spell, gate } },
+                { id, npc: "dog", spell: "Pet", stories: ["a", "b"], pick: "first" | "menu", ..., fids: { effect, spell } }],
        fids: { quest, view, perk }, aliases: { jenassa: 0 } } } }
 
    The npcs are the quests' actors (the key stays "npcs"). An actor is a human unless it has `type`: OStim's actor type
@@ -21,6 +22,19 @@
    quest is about his beast form). A start is "Talk to" (say + reply: a dialogue line) or "Interact" (`interact`: the
    word of an activate prompt on the actor, like "Pet"; a perk entry in the plugin). Creatures have no dialogue menu,
    so a creature's starts are Interact.
+   A third kind is "Cast a spell" (`spell`: the spell's name, like "Pet"): the player gets a lesser power while the quest
+   runs and casts it at the actor; the start's conditions sit on the spell's effect. It can't clash with other mods'
+   activate prompts the way an Interact start can.
+
+   An actor with `match` is anyone of a kind instead of one character: { races: [ids], keywords: [ids], except:
+   [actor keys], followers: false } ("Pet" on any dog that isn't a follower). It has no `id` and no map marker.
+   A start plays `story`, or one of `stories`: `pick` "first" (default: the first that can play now, in order, so the
+   last one is the fallback) or "menu" (the player picks from those that can play now; the overlay shows the list).
+   when.form: the actor's current form ("human", or a creature type such as "werewolf": GetIsRace on the form's race).
+   when.globals: { "<plugin>|<id>": ">=1" } (a global of the game or another mod).
+   onEnd.transform: { npc, into: "werewolf" | "<plugin>|<race id>", back: true (turn back after their next story),
+     requires: { quests: {id: cmp}, globals: {id: cmp}, property: { quest, script, name, value } } }; onEnd.turnBack:
+   an actor key. OStimVN.dll does the change (dll/src/Transform.cpp); the plugin needs no record for it.
 
    The `fids` (local form ids in the plugin, 6 hex digits), the objectives' `index` and the quests' `aliases` are given
    once by assignIds (the plugin export) and kept, so a save keeps pointing at the same records after a re-export.
@@ -48,6 +62,9 @@
   const FOLLOWER_FACTION = "Skyrim.esm|05C84E";
   // the ESL range of local form ids: 0x800 to 0xFFF
   const FIRST_ID = 0x800, LAST_ID = 0xfff;
+  // the race of a form an actor can take (Transform, when.form); confirmed in Skyrim.esm (EDID WerewolfBeastRace)
+  const FORM_RACES = { werewolf: "Skyrim.esm|0CDD84" };
+  const FORM_WORDS = { human: "Human" };
 
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -79,8 +96,28 @@
   const isCreature = (n) => actorType(n) !== "npc";
   /** an Interact start (an activate prompt on the actor) rather than a Talk to start (a dialogue line) */
   const isInteract = (st) => isObj(st) && st.interact != null;
-  /** the pairings a start with this actor can have */
-  const pairingsFor = (n) => (isCreature(n) ? CREATURE_PAIRINGS : PAIRINGS);
+  /** a Cast a spell start (the player casts a lesser power at the actor) */
+  const isSpell = (st) => isObj(st) && st.spell != null && st.interact == null;
+  /** "talk" | "interact" | "spell" */
+  const kindOf = (st) => (isInteract(st) ? "interact" : isSpell(st) ? "spell" : "talk");
+  /** a start with no dialogue line: a prompt (Interact) or a spell */
+  const isPrompt = (st) => isInteract(st) || isSpell(st);
+  /** the word the player sees: the line, the prompt's word or the spell's name */
+  const wordOf = (st) => (isInteract(st) ? st.interact : isSpell(st) ? st.spell : st.say);
+  /** the stories a start can play, in order */
+  const storiesOf = (st) => (!isObj(st) ? [] : Array.isArray(st.stories) ? st.stories.filter((x) => typeof x === "string" && x) : typeof st.story === "string" && st.story ? [st.story] : []);
+  const pickOf = (st) => (isObj(st) && st.pick === "menu" ? "menu" : "first");
+  /** an actor that is anyone of a kind (races, keywords), not one character */
+  const isGroup = (n) => isObj(n) && isObj(n.match);
+  /** the race id of a form ("werewolf" or a race id), or "" */
+  const formRace = (f) => (typeof f === "string" && CHAR.test(f) ? f : FORM_RACES[String(f || "").toLowerCase()] || "");
+  /** the OStim type an actor counts as in a form: "human" -> "npc", a race id -> "npc" unless known */
+  const formType = (f) => { const t = String(f || "").toLowerCase(); return !t || t === "human" || t === "npc" ? "npc" : CHAR.test(f) ? (Object.keys(FORM_RACES).find((k) => FORM_RACES[k].toLowerCase() === t) || "npc") : t; };
+  /** the pairings a start with this actor can have (st: the start, whose when.form may make the actor a creature) */
+  const pairingsFor = (n, st) => (startCreature(n, st) ? CREATURE_PAIRINGS : PAIRINGS);
+  /** the OStim type the actor has at this start: the form the start asks for, else the actor's kind */
+  const startType = (n, st) => { const f = isObj(st) && isObj(st.when) ? st.when.form : null; return f != null && f !== "" ? formType(f) : actorType(n); };
+  const startCreature = (n, st) => startType(n, st) !== "npc";
   // in the Studio, the installed spelling ("MockWolf" -> "Mock wolf") when the page knows it
   const spelled = () => (typeof Store !== "undefined" && Store.state && Store.state.typeSpelling) || undefined;
   const typeWords = (t) => { try { return checkCore().typeName(t, spelled()); } catch (e) { return t; } };
@@ -102,6 +139,8 @@
     const t = typeWords(actorType(n));
     return name.toLowerCase().includes(t.toLowerCase()) ? name : `${name} (${t.toLowerCase()})`;
   }
+  /** a form in words: "Human", "Werewolf", or a race id */
+  function formWords(f) { const t = formType(f); return t === "npc" ? (CHAR.test(String(f)) ? String(f) : "Human") : typeWords(t); }
   /** the comparisons of a `when.stage` / `when.quests` value: a string, a number or a list of them */
   const cmpList = (v) => list(v).map((x) => String(x).replace(/\s+/g, ""));
   function parseCmp(c) {
@@ -124,16 +163,24 @@
     const out = [], w = (st && st.when) || {};
     const add = (c) => out.push(Object.assign({ op: "==", value: 1, or: false, run: "subject" }, c));
     const npc = m.npcs[st.npc];
-    const interact = isInteract(st);
-    // a perk entry shows whatever its quest does; a dialogue line only while its quest runs
+    const interact = isPrompt(st);
+    // a perk entry or a spell works whatever its quest does; a dialogue line only while its quest runs
     if (interact) add({ fn: "GetQuestRunning", param: { quest: qk }, label: "the quest is running" });
     if (npc && npc.id) add({ fn: "GetIsID", param: npc.id, label: `${interact ? "the actor" : "the speaker"} is ${npcName(m, st.npc)}` });
+    if (isGroup(npc)) {
+      // anyone of a kind: one of the races or keywords (an OR group), not the excepted actors, not a follower
+      const kinds = list(npc.match.races).filter((x) => CHAR.test(x)).map((r) => ({ fn: "GetIsRace", param: r, label: `of race ${r}` }))
+        .concat(list(npc.match.keywords).filter((x) => CHAR.test(x)).map((k) => ({ fn: "HasKeyword", param: k, label: `with keyword ${k}` })));
+      kinds.forEach((c, i) => add(Object.assign(c, { or: i < kinds.length - 1, label: (i ? "or " : `${npcName(m, st.npc)}: `) + c.label })));
+      for (const k of list(npc.match.except)) if (m.npcs[k] && m.npcs[k].id) add({ fn: "GetIsID", param: m.npcs[k].id, value: 0, label: `not ${npcName(m, k)}` });
+      if (npc.match.followers !== true) add({ fn: "GetPlayerTeammate", value: 0, label: "not the player's follower" });
+    }
     if (interact) {
       add({ fn: "GetDead", value: 0, label: `${npcName(m, st.npc)} is alive` });
       add({ fn: "IsInCombat", value: 0, label: `${npcName(m, st.npc)} is not fighting` });
     }
     const p = w.pairing || "any";
-    if (isCreature(npc)) {
+    if (startCreature(npc, st)) {
       // the creature is itself: only the player's sex is a condition (the story's version checks the creature's)
       if (p === "M" || p === "F") add({ fn: "GetPCIsSex", param: p === "F" ? 1 : 0, label: `the player is ${p === "F" ? "female" : "male"}` });
     } else if (p === "FF" || p === "MM") {
@@ -164,6 +211,13 @@
       add({ fn: "GetPlayerTeammate", or: true, label: `${npcName(m, st.npc)} follows the player` });
       add({ fn: "GetFactionRank", param: FOLLOWER_FACTION, op: ">=", value: 0, label: "or is in the follower faction" });
     }
+    if (w.form != null && w.form !== "") {
+      const t = formType(w.form), race = formRace(t === "npc" ? "" : w.form);
+      if (t === "npc") for (const r of Object.values(FORM_RACES)) add({ fn: "GetIsRace", param: r, value: 0, label: `${npcName(m, st.npc)} is in human form` });
+      else if (race) add({ fn: "GetIsRace", param: race, label: `${npcName(m, st.npc)} is a ${formWords(w.form).toLowerCase()} now` });
+    }
+    for (const [g, v] of Object.entries(isObj(w.globals) ? w.globals : {}))
+      for (const c of cmpList(v)) { const x = parseCmp(c); add({ fn: "GetGlobalValue", param: g, op: x.op, value: x.value, label: `global ${g} is ${stageWords(c)}` }); }
     if (isObj(w.flags) && Object.keys(w.flags).length)
       add({ fn: "GetGlobalValue", param: { gate: true }, label: "the flags pass: " + Object.entries(w.flags).map(([k, v]) => `${k} ${String(v).match(/^[<>=!]/) ? v : "== " + v}`).join(", ") });
     return out;
@@ -205,12 +259,62 @@
       const e = cc.effective(scripts, scripts[id]);
       if (e.pairing == null || e.pairing === "") return { id, why: "" };
       const sl = cc.pairingSlots(e.pairing);
-      if (!sl || sl.length !== 2) continue;
+      if (!sl || sl.length < 2) continue;
       // a slot takes an actor of its type; "*" fits either sex (docs/versions.md, sections 2 and 3)
       const fit = (a, b) => a.type === b.type && (a.sex === "*" || b.sex === "*" || a.sex === b.sex);
-      if ((fit(sl[0], have[0]) && fit(sl[1], have[1])) || (fit(sl[0], have[1]) && fit(sl[1], have[0]))) return { id, why: "" };
+      // three or more: the player and the actor take two of the slots, the story's other cast (requires.nearby)
+      // the rest, which the game checks when it starts the story
+      for (let i = 0; i < sl.length; i++) for (let j = 0; j < sl.length; j++) if (i !== j && fit(sl[i], have[0]) && fit(sl[j], have[1])) return { id, why: "" };
     }
     return { id: "", why: "sexes" };
+  }
+
+  /** can this story play now for the player and the actor (the simulation of OStimVN.CheckScript): a version that
+      fits their types and sexes, the cast (a role with an id binds only that character), the story's flag
+      requirements. A story for the player alone (one slot) plays without the actor. -> { id, why, solo } */
+  function storyFits(scripts, storyId, ctx) {
+    const cc = checkCore();
+    const s = scripts && scripts[storyId];
+    if (!isObj(s)) return { id: "", why: "unknown-script" };
+    const e = cc.effective(scripts, s);
+    const flags = (ctx && ctx.flags) || {};
+    for (const [k, c] of Object.entries(ctx && ctx.anyFlags ? {} : (isObj(e.requires) && isObj(e.requires.flags) && e.requires.flags) || {})) {
+      const x = parseCmp(c);
+      if (!compare(+flags[k] || 0, x.op, x.value)) return { id: "", why: "flags" };
+    }
+    const cast = isObj(e.cast) ? e.cast : {};
+    const ids = Object.values(cast).filter((r) => isObj(r) && typeof r.id === "string" && r.id !== "player" && !r.optional).map((r) => r.id.toLowerCase());
+    const sl = cc.pairingSlots(e.pairing);
+    if (sl && sl.length === 1) {
+      // the player alone: the actor stays out of the scene
+      const v = versionFor1(scripts, storyId, ctx.playerSex);
+      return v ? { id: v, why: "", solo: true } : { id: "", why: "sexes" };
+    }
+    if (ids.length && !(ctx.npcId && ids.includes(String(ctx.npcId).toLowerCase()))) return { id: "", why: "cast" };
+    return versionFor(scripts, storyId, ctx.playerSex, ctx.npcSex, ctx.npcType);
+  }
+  /** the version of a story for the player alone */
+  function versionFor1(scripts, storyId, playerSex) {
+    const cc = checkCore();
+    const s = scripts[storyId], main = typeof s.versionOf === "string" && scripts[s.versionOf] ? s.versionOf : storyId;
+    const ids = main !== storyId ? [storyId] : [main].concat(Object.keys(scripts).filter((k) => isObj(scripts[k]) && scripts[k].versionOf === main));
+    for (const id of ids) {
+      const sl = cc.pairingSlots(cc.effective(scripts, scripts[id]).pairing);
+      if (sl && sl.length === 1 && sl[0].type === "npc" && (sl[0].sex === "*" || sl[0].sex === playerSex)) return id;
+    }
+    return "";
+  }
+  /** a start's stories that can play now, in order: { list: [{ story, id (the version), title, solo }], why (the
+      first story's reason when none can) } */
+  function storiesNow(scripts, st, ctx) {
+    const out = [];
+    let why = "";
+    for (const sid of storiesOf(st)) {
+      const r = storyFits(scripts, sid, ctx);
+      if (r.id) out.push({ story: sid, id: r.id, solo: !!r.solo, title: txt(scripts[sid] && scripts[sid].title) || sid });
+      else if (!why) why = r.why;
+    }
+    return { list: out, why };
   }
 
   // ---------------------------------------------------------------- checks
@@ -229,9 +333,17 @@
       const w = `actor '${k}'`;
       if (!KEY.test(k)) add("error", w, "the name is not a short key: lower-case letters, digits, - and _, starting with a letter");
       if (!isObj(n)) { add("error", w, "is not an object { id, name }"); continue; }
-      if (typeof n.id !== "string" || !CHAR.test(n.id)) add("error", w, `id '${n.id == null ? "" : n.id}' is not a character id "<plugin>|<6 hex digits>" (pick the actor from the list)`);
+      if (isGroup(n)) {
+        const mt = n.match, races = list(mt.races), kws = list(mt.keywords);
+        if (n.id != null) add("warn", w, "is anyone of a kind (match): its id is not used");
+        if (!races.length && !kws.length) add("error", w, "match has no races and no keywords: give at least one (e.g. the dog races)");
+        for (const x of races.concat(kws)) if (!(typeof x === "string" && CHAR.test(x))) add("error", w, `match: '${x}' is not a form id "<plugin>|<6 hex digits>"`);
+        for (const k of list(mt.except)) if (!m.npcs[k] || isGroup(m.npcs[k])) add("error", w, `match.except: '${k}' is not one of the actors (one character)`);
+        if (mt.followers != null && typeof mt.followers !== "boolean") add("error", w, "match.followers is not true or false");
+        for (const k of Object.keys(mt)) if (!["races", "keywords", "except", "followers"].includes(k)) add("warn", w, `match: unknown field '${k}'`);
+      } else if (typeof n.id !== "string" || !CHAR.test(n.id)) add("error", w, `id '${n.id == null ? "" : n.id}' is not a character id "<plugin>|<6 hex digits>" (pick the actor from the list)`);
       if (n.ref != null && !(typeof n.ref === "string" && CHAR.test(n.ref))) add("error", w, `ref '${n.ref}' is not a placed reference "<plugin>|<6 hex digits>"`);
-      if (n.ref == null && n.unique === false) add("warn", w, "is not a unique character and has no placed reference: the map marker can't find them. Pick a named, unique character");
+      if (!isGroup(n) && n.ref == null && n.unique === false) add("warn", w, "is not a unique character and has no placed reference: the map marker can't find them. Pick a named, unique character");
       if (n.type != null && !(typeof n.type === "string" && /^[a-z0-9_ -]{1,64}$/i.test(n.type))) add("error", w, `type ${JSON.stringify(n.type)} is not an OStim actor type name (leave it out for a human, or e.g. "canine", "werewolf")`);
     }
     const usedNpcs = new Set();
@@ -264,6 +376,7 @@
           if (!isObj(o)) { add("error", wo, "is not an object { text, target }", qk); continue; }
           formCount += 0;
           if (!(typeof o.text === "string" && o.text.trim())) add("error", wo, "has no text (what the player should do)", qk);
+          if (o.target != null && isGroup(m.npcs[o.target])) add("error", wo, `target '${o.target}' is anyone of a kind, not one character: a map marker needs one character`, qk);
           if (o.target != null && !m.npcs[o.target]) add("error", wo, `target '${o.target}' is not one of the actors (${Object.keys(m.npcs).join(", ") || "none yet"})`, qk);
           if (o.target == null) add("warn", wo, "has no target: the compass and map show no marker for it", qk);
           if (o.target) usedNpcs.add(o.target);
@@ -280,27 +393,47 @@
       for (const [i, st] of q.starts.entries()) {
         const wst = `${wq} start '${isObj(st) && st.id ? st.id : "#" + i}'`;
         if (!isObj(st)) { add("error", wst, "is not an object", qk); continue; }
-        formCount += (isInteract(st) ? 2 : 3) + (isObj(st.when) && isObj(st.when.flags) && Object.keys(st.when.flags).length ? 1 : 0);
+        formCount += (isPrompt(st) ? 2 : 3) + (isObj(st.when) && isObj(st.when.flags) && Object.keys(st.when.flags).length ? 1 : 0);
         if (typeof st.id !== "string" || !KEY.test(st.id)) add("error", wst, "has no id (a short key: lower-case letters, digits, - and _)", qk, st.id);
         else if (sids.has(st.id)) add("error", wst, "the id is used twice in this quest", qk, st.id);
         sids.add(st.id);
-        const interact = isInteract(st), actor = isObj(m.npcs[st.npc]) ? m.npcs[st.npc] : null;
+        const interact = isPrompt(st), actor = isObj(m.npcs[st.npc]) ? m.npcs[st.npc] : null;
+        const type = startType(actor, st), creature = type !== "npc";
+        if (isInteract(st) && st.spell != null) add("warn", wst, "has both a prompt (interact) and a spell: the prompt is used", qk, st.id);
         if (!st.npc) add("error", wst, interact ? "has no actor to interact with" : "has no actor to talk to", qk, st.id);
         else if (!m.npcs[st.npc]) add("error", wst, `actor '${st.npc}' is not one of the actors (${Object.keys(m.npcs).join(", ") || "none yet"})`, qk, st.id);
         else usedNpcs.add(st.npc);
-        if (interact) {
+        if (isInteract(st)) {
           if (!(typeof st.interact === "string" && st.interact.trim())) add("error", wst, 'has no word for the prompt (what the player presses, e.g. "Pet")', qk, st.id);
           else if (st.interact.length > 40) add("warn", wst, "the prompt's word is long: the activate prompt shows a word or two", qk, st.id);
           if (st.say != null || st.reply != null) add("warn", wst, "an Interact start has no dialogue: its line and reply are not used", qk, st.id);
+        } else if (isSpell(st)) {
+          if (!(typeof st.spell === "string" && st.spell.trim())) add("error", wst, 'has no name for the spell (what the player casts, e.g. "Pet")', qk, st.id);
+          else if (st.spell.length > 40) add("warn", wst, "the spell's name is long: the magic menu shows a few words", qk, st.id);
+          if (st.say != null || st.reply != null) add("warn", wst, "a spell start has no dialogue: its line and reply are not used", qk, st.id);
         } else {
-          if (actor && isCreature(actor)) add("error", wst, `${actorLabel(m, st.npc)} is a creature: creatures have no dialogue menu in Skyrim, so the line never shows. Make it an Interact start`, qk, st.id);
+          if (actor && isCreature(actor)) add("error", wst, `${actorLabel(m, st.npc)} is a creature: creatures have no dialogue menu in Skyrim, so the line never shows. Make it a spell or an Interact start`, qk, st.id);
+          else if (actor && creature) add("error", wst, `${npcName(m, st.npc)} as a ${formWords(st.when.form).toLowerCase()} has no dialogue menu, so the line never shows. Make it a spell or an Interact start`, qk, st.id);
           if (!(typeof st.say === "string" && st.say.trim())) add("error", wst, "has no line for the player to pick", qk, st.id);
           else if (st.say.length > 80) add("warn", wst, "the player's line is long: the dialogue menu shows about 80 characters", qk, st.id);
           if (!(typeof st.reply === "string" && st.reply.trim())) add("error", wst, "has no reply (what the actor answers)", qk, st.id);
           else if (st.reply.length > 1000) add("error", wst, "the reply is longer than 1000 characters", qk, st.id);
         }
         const w = st.when || {};
-        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
+        if (w.form != null) {
+          if (typeof w.form !== "string" || !w.form.trim()) add("error", wst, 'when.form is not a form: "human", a creature type such as "werewolf", or a race id', qk, st.id);
+          else if (formType(w.form) !== "npc" && !formRace(w.form)) add("error", wst, `when.form '${w.form}': the Studio doesn't know the race of that form (it knows ${Object.keys(FORM_RACES).join(", ")}): give the race id "<plugin>|<6 hex>"`, qk, st.id);
+          else if (actor && formType(w.form) !== actorType(actor) && !Object.values(m.quests).some((q2) => isObj(q2) && (q2.starts || []).some((s2) => isObj(s2) && isObj(s2.onEnd) && isObj(s2.onEnd.transform) && s2.onEnd.transform.npc === st.npc)))
+            add("warn", wst, `nothing in this mod turns ${npcName(m, st.npc)} into a ${formWords(w.form).toLowerCase()} (a start's "Then ... turns into"): unless the game or another mod does, it never shows`, qk, st.id);
+        }
+        if (w.globals != null) {
+          if (!isObj(w.globals)) add("error", wst, 'when.globals is not { "<plugin>|<6 hex>": ">=1" }', qk, st.id);
+          else for (const [k, v] of Object.entries(w.globals)) {
+            if (!CHAR.test(k)) add("error", wst, `when.globals: '${k}' is not a form id "<plugin>|<6 hex>"`, qk, st.id);
+            for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `when.globals '${k}': '${c}' is not a comparison`, qk, st.id);
+          }
+        }
+        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
         for (const c of list(w.stage)) {
           if (!CMP.test(String(c))) add("error", wst, `when.stage '${c}' is not a comparison like ">=20", "<40" or 10`, qk, st.id);
           else { const x = parseCmp(c); if (x.op === "==" && !seen.has(x.value)) add("warn", wst, `when.stage ${x.value}: the quest has no stage ${x.value}, so the line never shows`, qk, st.id); }
@@ -322,54 +455,98 @@
           if (!isObj(w.flags)) add("error", wst, 'when.flags is not { "<flag>": ">=1" }', qk, st.id);
           else for (const [k, v] of Object.entries(w.flags)) if (!CMP.test(String(v))) add("error", wst, `when.flags '${k}': '${v}' is not a comparison like ">=1" or 1`, qk, st.id);
         }
-        const pairs = pairingsFor(actor);
+        const pairs = pairingsFor(actor, st);
         if (w.pairing != null && !pairs.includes(w.pairing))
-          add("error", wst, actor && isCreature(actor) ? `when.pairing '${w.pairing}': ${actorLabel(m, st.npc)} is a creature, so Who is the player's sex: any, M or F`
+          add("error", wst, actor && creature ? `when.pairing '${w.pairing}': ${actorLabel(m, st.npc)} is a creature, so Who is the player's sex: any, M or F`
             : CREATURE_PAIRINGS.includes(w.pairing) ? `when.pairing '${w.pairing}': ${actor ? npcName(m, st.npc) : "the actor"} is a human, so Who is one of ${PAIRINGS.join(", ")}`
             : `when.pairing '${w.pairing}' is not one of ${pairs.join(", ")}`, qk, st.id);
-        else if (w.pairing && w.pairing !== "any" && !isCreature(actor) && isObj(m.npcs[st.npc]) && typeof m.npcs[st.npc].female === "boolean" && !pairSexes(w.pairing).includes(m.npcs[st.npc].female ? "F" : "M"))
+        else if (w.pairing && w.pairing !== "any" && !creature && !isGroup(actor) && isObj(m.npcs[st.npc]) && typeof m.npcs[st.npc].female === "boolean" && !pairSexes(w.pairing).includes(m.npcs[st.npc].female ? "F" : "M"))
           add("error", wst, `${npcName(m, st.npc)} is ${m.npcs[st.npc].female ? "a woman" : "a man"}, so "${PAIRING_WORDS[w.pairing]}" never happens with them: the line never shows`, qk, st.id);
-        // the story, its versions and the pairing
-        if (st.story != null && st.story !== "") {
-          const s = scripts[st.story];
-          if (!isObj(s)) add("error", wst, `story '${st.story}' is not in this pack` + (Object.keys(scripts).length ? ` (${Object.keys(scripts).slice(0, 12).join(", ")})` : ""), qk, st.id);
-          else if (cc) {
-            const e = cc.effective(scripts, s);
-            const trig = e.trigger == null ? ["manual"] : list(e.trigger);
-            if (trig.length && trig.every((t) => t === "test")) add("error", wst, `story '${st.story}' is a dev test (trigger "test"): a quest can't start it`, qk, st.id);
-            const npc = m.npcs[st.npc];
+        // the stories, their versions and the pairing
+        if (st.stories != null && st.story != null) add("error", wst, 'has both "story" and "stories": keep one (a list in "stories")', qk, st.id);
+        if (st.stories != null && !(Array.isArray(st.stories) && st.stories.every((x) => typeof x === "string" && x))) add("error", wst, "stories is not a list of story ids", qk, st.id);
+        if (Array.isArray(st.stories) && !st.stories.length) add("warn", wst, "stories is an empty list: no story plays", qk, st.id);
+        if (Array.isArray(st.stories) && new Set(st.stories).size !== st.stories.length) add("warn", wst, "a story is in the list twice", qk, st.id);
+        if (st.pick != null && !["first", "menu"].includes(st.pick)) add("error", wst, `pick '${st.pick}' is not "first" (the first that can play) or "menu" (the player picks)`, qk, st.id);
+        if (st.pick === "menu" && storiesOf(st).length < 2) add("warn", wst, "a menu with one story: the story plays without one", qk, st.id);
+        const plays = storiesOf(st);
+        for (const sid of plays) {
+          const s = scripts[sid];
+          if (!isObj(s)) { add("error", wst, `story '${sid}' is not in this pack` + (Object.keys(scripts).length ? ` (${Object.keys(scripts).slice(0, 12).join(", ")})` : ""), qk, st.id); continue; }
+          if (!cc) continue;
+          const e = cc.effective(scripts, s);
+          const trig = e.trigger == null ? ["manual"] : list(e.trigger);
+          if (trig.length && trig.every((t) => t === "test")) add("error", wst, `story '${sid}' is a dev test (trigger "test"): a quest can't start it`, qk, st.id);
+          const cast = isObj(e.cast) ? e.cast : {};
+          const ids = Object.values(cast).filter((r) => isObj(r) && typeof r.id === "string" && r.id !== "player" && !r.optional).map((r) => r.id.toLowerCase());
+          const solo = (() => { const sl = cc.pairingSlots(e.pairing); return !!sl && sl.length === 1; })();
+          if (!solo && actor && ids.length && !(actor.id && ids.includes(actor.id.toLowerCase()))) {
+            if (plays.length === 1) add("error", wst, `story '${sid}' is written for ${ids.join(", ")} (its cast), not ${npcName(m, st.npc)}${actor.id ? ` (${actor.id})` : ""}`, qk, st.id);
+            else add("warn", wst, `story '${sid}' is written for ${ids.join(", ")} (its cast): it never plays with ${npcName(m, st.npc)}`, qk, st.id);
+          }
+          // the rest of the cast comes along when it is near the player (OStimVN.dll looks for it); without
+          // requires.nearby the story can't say how near, and the player isn't told why it doesn't play
+          const near = isObj(e.requires) && isObj(e.requires.nearby) ? e.requires.nearby : {};
+          const loose = Object.entries(cast).filter(([r, x]) => isObj(x) && typeof x.id === "string" && x.id !== "player" && !x.optional && !(actor && actor.id && x.id.toLowerCase() === actor.id.toLowerCase()) && !(r in near)).map(([r]) => r);
+          if (ids.length > 1 && loose.length) add("warn", wst, `story '${sid}' also needs ${loose.join(", ")} (its cast): the start brings ${npcName(m, st.npc)}, and the others play only when near the player. Give the story requires.nearby for them, so it says why it can't play`, qk, st.id);
+        }
+        if (cc && plays.length && plays.every((x) => isObj(scripts[x])) && actor) {
+          // each player the start shows for should find a story with a version for them and this actor (its form here)
+          const npcSex = actor.female === true ? "F" : actor.female === false ? "M" : "";
+          const sexWord = (x) => (x === "M" ? "male" : "female");
+          const fits = (ps, ns) => plays.some((sid) => storyFits(scripts, sid, { playerSex: ps, npcSex: ns || "*", npcType: type, npcId: actor.id, anyFlags: true }).id);
+          const one = plays.length === 1 ? `story '${plays[0]}' has no` : "none of the stories has a";
+          if (creature) {
+            const tw = typeWords(type).toLowerCase(), label = isCreature(actor) ? actorLabel(m, st.npc) : `${npcName(m, st.npc)} as a ${tw}`;
+            const ps = w.pairing === "M" || w.pairing === "F" ? [w.pairing] : ["M", "F"];
+            const miss = ps.filter((x) => !fits(x, npcSex));
+            if (miss.length === ps.length) add("warn", wst, `${one} version for ${ps.length === 1 ? `a ${sexWord(ps[0])} player` : "a player"} with ${label} (a ${npcSex ? sexWord(npcSex) + " " : ""}${tw}): it would not play. Add a version (Stories, Who: Human + ${typeWords(type)}) or change Who`, qk, st.id);
+            else if (miss.length === 1) add("warn", wst, `${one} version for a ${sexWord(miss[0])} player with ${label}: the ${interact ? (isSpell(st) ? "spell works" : "prompt shows") : "line shows"} for them, but no story would play. Set Who, or add a version`, qk, st.id);
+          } else {
             const sexes = pairSexes(w.pairing || "any");
-            const npcSex = npc && npc.female === true ? "F" : npc && npc.female === false ? "M" : "";
-            const sexWord = (x) => (x === "M" ? "male" : "female");
-            if (npc && isCreature(npc)) {
-              // the player (of the sex Who says, or either) with this creature, as the DLL seats them
-              const type = actorType(npc), tw = typeWords(type).toLowerCase();
-              const ps = w.pairing === "M" || w.pairing === "F" ? [w.pairing] : ["M", "F"];
-              const miss = ps.filter((x) => !versionFor(scripts, st.story, x, npcSex || "*", type).id);
-              if (miss.length === ps.length) add("warn", wst, `story '${st.story}' has no version for ${ps.length === 1 ? `a ${sexWord(ps[0])} player` : "a player"} with ${actorLabel(m, st.npc)} (a ${npcSex ? sexWord(npcSex) + " " : ""}${tw}): it would not play. Add a version (Stories, Who: Human + ${typeWords(type)}) or change Who`, qk, st.id);
-              else if (miss.length === 1) add("warn", wst, `story '${st.story}' has no version for a ${sexWord(miss[0])} player with ${actorLabel(m, st.npc)}: the prompt shows for them, but the story would not play. Set Who, or add a version`, qk, st.id);
-            } else if (sexes) {
+            if (sexes) {
               const player = sexes.length === 2 && npcSex ? (sexes[0] === npcSex ? sexes[1] : sexes[1] === npcSex ? sexes[0] : null) : sexes[0];
-              // a pairing the actor can't be in is reported above
               if (!(npcSex && player == null)) {
                 const tries = player ? [[player, npcSex]] : [[sexes[0], sexes[1]], [sexes[1], sexes[0]]];
-                if (!tries.some(([a, b]) => versionFor(scripts, st.story, a, b).id)) add("warn", wst, `story '${st.story}' has no version for ${PAIRING_WORDS[w.pairing].toLowerCase()}: it would not play. Add a version (Stories, Who) or change Who`, qk, st.id);
+                if (!tries.some(([a, b]) => fits(a, b))) add("warn", wst, `${one} version for ${PAIRING_WORDS[w.pairing].toLowerCase()}: it would not play. Add a version (Stories, Who) or change Who`, qk, st.id);
               }
             } else {
-              // anyone: each player sex should find a version with this NPC
-              const miss = ["M", "F"].filter((ps) => !versionFor(scripts, st.story, ps, npcSex || "*").id);
-              if (miss.length === 1) add("warn", wst, `story '${st.story}' has no version for a ${sexWord(miss[0])} player with ${npcName(m, st.npc)}: the ${interact ? "prompt" : "line"} shows for them, but the story would not play. Set Who, or add a version`, qk, st.id);
-              else if (miss.length === 2 && npc) add("warn", wst, `story '${st.story}' has no version for a player with ${npcName(m, st.npc)} as a human: it would not play. If ${npcName(m, st.npc)} is a creature or in a creature form here, set the actor's kind (Actors)`, qk, st.id);
+              const miss = ["M", "F"].filter((ps) => !fits(ps, npcSex));
+              if (miss.length === 1) add("warn", wst, `${one} version for a ${sexWord(miss[0])} player with ${npcName(m, st.npc)}: the ${interact ? (isSpell(st) ? "spell works" : "prompt shows") : "line shows"} for them, but no story would play. Set Who, or add a version`, qk, st.id);
+              else if (miss.length === 2) add("warn", wst, `${one} version for a player with ${npcName(m, st.npc)} as a human: it would not play. If ${npcName(m, st.npc)} is a creature or in a creature form here, set the actor's kind (Actors) or the start's form`, qk, st.id);
             }
-            // a cast role that names another character can't bind to this NPC
-            const cast = isObj(e.cast) ? e.cast : {};
-            const ids = Object.values(cast).filter((r) => isObj(r) && typeof r.id === "string" && r.id !== "player" && !r.optional).map((r) => r.id.toLowerCase());
-            if (npc && npc.id && ids.length && !ids.includes(npc.id.toLowerCase())) add("error", wst, `story '${st.story}' is written for ${ids.join(", ")} (its cast), not ${npcName(m, st.npc)} (${npc.id})`, qk, st.id);
-            if (ids.length > 1) add("warn", wst, `story '${st.story}' has ${ids.length} named actors in its cast: a start brings only ${npcName(m, st.npc)}`, qk, st.id);
           }
         }
         const e = st.onEnd || {};
-        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
+        if (e.transform != null) {
+          const t = e.transform;
+          if (!isObj(t)) add("error", wst, 'onEnd.transform is not { "npc": "<actor>", "into": "werewolf" }', qk, st.id);
+          else {
+            if (!m.npcs[t.npc]) add("error", wst, `onEnd.transform: '${t.npc}' is not one of the actors`, qk, st.id);
+            else if (isGroup(m.npcs[t.npc])) add("error", wst, `onEnd.transform: '${t.npc}' is anyone of a kind: only one character can turn`, qk, st.id);
+            else if (isCreature(m.npcs[t.npc])) add("error", wst, `onEnd.transform: ${actorLabel(m, t.npc)} is a creature already: give the actor the kind Human, and the start that needs the beast form "Only as a ${typeWords(actorType(m.npcs[t.npc])).toLowerCase()}"`, qk, st.id);
+            if (typeof t.into !== "string" || !t.into || formType(t.into) === "npc" && !CHAR.test(t.into)) add("error", wst, `onEnd.transform.into '${t.into == null ? "" : t.into}' is not a form: ${Object.keys(FORM_RACES).join(", ")} or a race id "<plugin>|<6 hex>"`, qk, st.id);
+            else if (!formRace(t.into)) add("error", wst, `onEnd.transform.into '${t.into}': the Studio doesn't know its race (it knows ${Object.keys(FORM_RACES).join(", ")}): give the race id`, qk, st.id);
+            if (t.back != null && typeof t.back !== "boolean") add("error", wst, "onEnd.transform.back is not true or false", qk, st.id);
+            if (t.as != null && !(typeof t.as === "string" && /^[a-z0-9_ -]{1,64}$/i.test(t.as))) add("error", wst, "onEnd.transform.as is not an OStim actor type", qk, st.id);
+            const rq = t.requires;
+            if (rq != null) {
+              if (!isObj(rq)) add("error", wst, "onEnd.transform.requires is not { quests, globals, property }", qk, st.id);
+              else {
+                for (const k of Object.keys(rq)) if (!["quests", "globals", "property"].includes(k)) add("error", wst, `onEnd.transform.requires: unknown field '${k}'`, qk, st.id);
+                for (const part of ["quests", "globals"]) for (const [k, v] of Object.entries(isObj(rq[part]) ? rq[part] : {})) {
+                  if (!CHAR.test(k) && !(part === "quests" && m.quests[k])) add("error", wst, `onEnd.transform.requires.${part}: '${k}' is not a form id "<plugin>|<6 hex>"`, qk, st.id);
+                  for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `onEnd.transform.requires.${part} '${k}': '${c}' is not a comparison`, qk, st.id);
+                }
+                const pr = rq.property;
+                if (pr != null && !(isObj(pr) && CHAR.test(String(pr.quest)) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(pr.script)) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(pr.name)) && ["boolean", "number"].includes(typeof (pr.value === undefined ? true : pr.value))))
+                  add("error", wst, 'onEnd.transform.requires.property is not { "quest": "<plugin>|<6 hex>", "script": "ScriptName", "name": "Property", "value": true }', qk, st.id);
+              }
+            }
+          }
+        }
+        for (const k of list(e.turnBack)) if (!m.npcs[k]) add("error", wst, `onEnd.turnBack: '${k}' is not one of the actors`, qk, st.id);
         if (e.stage != null) {
           if (!Number.isInteger(e.stage) || !seen.has(e.stage)) add("error", wst, `onEnd.stage ${e.stage} is not a stage of this quest (${[...seen].join(", ")})`, qk, st.id);
           else setBy.add(e.stage);
@@ -386,9 +563,9 @@
           if (!isObj(e.flags)) add("error", wst, 'onEnd.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, st.id);
           else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `onEnd.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, st.id);
         }
-        if (!st.story && e.stage == null && !e.complete && !e.quests && !e.flags) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
+        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "story", "refuse", "when", "onEnd", "fids"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "story", "stories", "pick", "refuse", "when", "onEnd", "fids"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null) setBy.add(st.onEnd.quests[qk]);
@@ -438,7 +615,7 @@
         if (!isObj(st)) continue;
         st.fids = isObj(st.fids) ? st.fids : {};
         // a start that changed kind keeps the ids it had (unused), so a save never sees them on other records
-        for (const k of isInteract(st) ? ["effect", "spell"] : ["topic", "info", "branch"]) if (!(typeof st.fids[k] === "string" && FID.test(st.fids[k]))) st.fids[k] = alloc();
+        for (const k of isPrompt(st) ? ["effect", "spell"] : ["topic", "info", "branch"]) if (!(typeof st.fids[k] === "string" && FID.test(st.fids[k]))) st.fids[k] = alloc();
         const gated = isObj(st.when.flags) && Object.keys(st.when.flags).length;
         if (gated && !(typeof st.fids.gate === "string" && FID.test(st.fids.gate))) st.fids.gate = alloc();
       }
@@ -468,7 +645,9 @@
   function initial(model, opts) {
     const m = normalize(model);
     opts = opts || {};
-    const state = { quests: {}, flags: clone(opts.flags || {}), hour: opts.hour == null ? 12 : opts.hour, playerSex: opts.playerSex || "M", followers: clone(opts.followers || {}), log: [] };
+    const state = { quests: {}, flags: clone(opts.flags || {}), hour: opts.hour == null ? 12 : opts.hour, playerSex: opts.playerSex || "M", followers: clone(opts.followers || {}),
+      external: clone(opts.external || {}), forms: {}, turnBack: {}, log: [] };
+    for (const [k, n] of Object.entries(m.npcs)) state.forms[k] = actorType(n);
     for (const [qk, q] of Object.entries(m.quests)) {
       state.quests[qk] = { running: false, stage: 0, done: [], completed: false };
       if (q.startsWithGame !== false && firstStage(q) != null) setStage(m, state, qk, firstStage(q), "the quest starts with the game");
@@ -483,12 +662,42 @@
     state.log.push(`${txt(q.title) || qk}: stage ${n}` + (why ? ` (${why})` : "") + (s && s.journal ? `: journal "${s.journal}"` : ""));
     if (s && s.complete && !qs.completed) { qs.completed = true; state.log.push(`${txt(q.title) || qk}: completed`); }
   }
+  /** the OStim type an actor has now: its kind, or the form a Transform gave it */
+  function formOf(state, k, m) { return state.forms && state.forms[k] ? state.forms[k] : actorType(m && m.npcs[k]); }
+  const propertyKey = (p) => `${p.quest}:${p.script}.${p.name}`;
+  /** a transform's requirements (a quest's stage, a global, a script property) against the game in the simulation
+      (state.external: { "<plugin>|<id>": value, "<quest id>:<Script>.<property>": value }) -> [what failed] */
+  function requiresFailed(req, state) {
+    const failed = [], ext = (state && state.external) || {};
+    if (!isObj(req)) return failed;
+    for (const [k, v] of Object.entries(isObj(req.quests) ? req.quests : {})) for (const c of cmpList(v)) {
+      const x = parseCmp(c), qs = state.quests[k], have = qs ? qs.stage : +ext[k] || 0;
+      if (!compare(have, x.op, x.value)) failed.push(`needs quest ${k} at stage ${stageWords(c)}`);
+    }
+    for (const [k, v] of Object.entries(isObj(req.globals) ? req.globals : {})) for (const c of cmpList(v)) {
+      const x = parseCmp(c);
+      if (!compare(+ext[k] || 0, x.op, x.value)) failed.push(`needs global ${k} ${stageWords(c)}`);
+    }
+    if (isObj(req.property)) {
+      const p = req.property, want = p.value === undefined ? true : p.value, have = ext[propertyKey(p)];
+      const ok = have !== undefined && (typeof want === "boolean" ? !!have === want : +have === +want);
+      if (!ok) failed.push(`needs ${p.script}.${p.name} to be ${JSON.stringify(want)}`);
+    }
+    return failed;
+  }
   /** the value a condition reads in the simulation */
   function condValue(m, state, qk, st, c) {
     const npc = m.npcs[st.npc] || {};
     const npcSex = state.npcSex && state.npcSex[st.npc] ? state.npcSex[st.npc] : npc.female === true ? "F" : npc.female === false ? "M" : "F";
     switch (c.fn) {
-      case "GetIsID": return 1;
+      case "GetIsID": return npc.id && String(c.param).toLowerCase() === String(npc.id).toLowerCase() ? 1 : isGroup(npc) ? 0 : 1;
+      case "GetIsRace": {
+        // anyone of a kind is whichever of its races the player meets; one actor's race follows its form
+        if (isGroup(npc) && list(npc.match.races).includes(c.param)) return 1;
+        const now = formOf(state, st.npc, m), race = formRace(now === "npc" ? "" : now);
+        return race && race.toLowerCase() === String(c.param).toLowerCase() ? 1 : 0;
+      }
+      case "HasKeyword": return isGroup(npc) && list(npc.match.keywords).includes(c.param) ? 1 : 0;
       case "GetQuestRunning": { const k = isObj(c.param) ? c.param.quest : c.param; return state.quests[k] && state.quests[k].running ? 1 : 0; }
       case "GetDead": case "IsInCombat": return 0;
       case "GetPCIsSex": return (state.playerSex === "F" ? 1 : 0) === c.param ? 1 : 0;
@@ -497,7 +706,7 @@
       case "GetCurrentTime": return +state.hour || 0;
       case "GetPlayerTeammate": return state.followers && state.followers[st.npc] ? 1 : 0;
       case "GetFactionRank": return state.followers && state.followers[st.npc] ? 0 : -1;
-      case "GetGlobalValue": return gateValue(st, state.flags);
+      case "GetGlobalValue": return isObj(c.param) && c.param.gate ? gateValue(st, state.flags) : isObj(state.external) && state.external[c.param] != null ? +state.external[c.param] : 0;
       default: return 0;
     }
   }
@@ -513,13 +722,18 @@
         const qs = state.quests[qk];
         const r = qs && qs.running ? evalConditions(conditionsOf(m, qk, st), (c) => condValue(m, state, qk, st, c)) : { ok: false, failed: ["the quest is not running"] };
         const npc = m.npcs[st.npc] || {};
-        const type = actorType(npc);
+        const type = formOf(state, st.npc, m);
         const npcSex = npc.female === true ? "F" : npc.female === false ? "M" : type === "npc" ? "F" : "*";
-        let version = null;
-        if (st.story && ctx.scripts) { const v = versionFor(ctx.scripts, st.story, state.playerSex, npcSex, type); version = v.id ? { id: v.id } : { id: "", why: v.why }; }
-        const interact = isInteract(st);
-        out.push({ quest: qk, start: st.id, how: interact ? "interact" : "talk", npc: st.npc, npcName: npcName(m, st.npc), npcType: type, npcSex,
-          say: interact ? st.interact : st.say, reply: interact ? "" : st.reply, story: st.story || "", shown: r.ok, why: r.failed, version });
+        const stories = storiesOf(st);
+        let version = null, choices = [];
+        if (stories.length && ctx.scripts) {
+          const now = storiesNow(ctx.scripts, st, { playerSex: state.playerSex, npcSex, npcType: type, npcId: npc.id, flags: state.flags });
+          choices = now.list;
+          version = now.list.length ? { id: now.list[0].id, story: now.list[0].story, solo: now.list[0].solo } : { id: "", why: now.why };
+        }
+        const kind = kindOf(st);
+        out.push({ quest: qk, start: st.id, how: kind, npc: st.npc, npcName: npcName(m, st.npc), npcType: type, npcSex,
+          say: wordOf(st), reply: kind === "talk" ? st.reply : "", story: stories[0] || "", stories, pick: pickOf(st), choices, shown: r.ok, why: r.failed, version });
       }
     }
     return out;
@@ -528,23 +742,52 @@
       ended first), "refused" (the story can't play: the actor says `refuse`). A start without a story applies its end
       at once.
       -> the new state (a copy); state.log gets what happened */
-  function talk(model, state0, qk, startId, result) {
+  function talk(model, state0, qk, startId, result, story) {
     const m = normalize(model), state = clone(state0);
+    if (!isObj(state.forms)) state.forms = {};
+    if (!isObj(state.turnBack)) state.turnBack = {};
     const q = m.quests[qk];
     const st = q && q.starts.find((x) => isObj(x) && x.id === startId);
     if (!st) throw new Error(`no start '${startId}' in quest '${qk}'`);
     if (isInteract(st)) state.log.push(`player: ${st.interact} (${npcName(m, st.npc)})`);
+    else if (isSpell(st)) state.log.push(`player casts ${st.spell} at ${npcName(m, st.npc)}`);
     else state.log.push(`player: "${st.say}"`, `${npcName(m, st.npc)}: "${st.reply}"`);
-    if (st.story) {
-      if (result === "refused") { state.log.push(`${npcName(m, st.npc)}: "${st.refuse || "Not now."}" (the story can't play now; nothing changes)`); return state; }
-      if (result === "stopped") { state.log.push(`the story '${st.story}' stopped before its end: nothing changes, the line shows again`); return state; }
-      state.log.push(`the story '${st.story}' plays to its end`);
+    const stories = storiesOf(st);
+    if (stories.length) {
+      const sid = story && stories.includes(story) ? story : stories[0];
+      if (result === "refused") { state.log.push(`${npcName(m, st.npc)}: "${st.refuse || "Not now."}" (no story can play now; nothing changes)`); return state; }
+      if (pickOf(st) === "menu") state.log.push(`the player picks '${sid}' from the menu`);
+      if (result === "stopped") { state.log.push(`the story '${sid}' stopped before its end: nothing changes, the ${isPrompt(st) ? (isSpell(st) ? "spell works" : "prompt shows") : "line shows"} again`); turnBackAfter(m, state, st.npc); return state; }
+      state.log.push(`the story '${sid}' plays to its end`);
+      turnBackAfter(m, state, st.npc);
     }
     applyEnd(m, state, qk, st);
     return state;
   }
+  /** a story with this actor is over: an actor that was to turn back after it does */
+  function turnBackAfter(m, state, k) {
+    if (!state.turnBack[k]) return;
+    delete state.turnBack[k];
+    state.forms[k] = actorType(m.npcs[k]);
+    state.log.push(`${npcName(m, k)} turns back (${formWords(state.forms[k]).toLowerCase()})`);
+  }
   function applyEnd(m, state, qk, st) {
     const e = st.onEnd || {};
+    if (!isObj(state.forms)) state.forms = {};
+    if (!isObj(state.turnBack)) state.turnBack = {};
+    if (isObj(e.transform) && m.npcs[e.transform.npc]) {
+      const t = e.transform, failed = requiresFailed(t.requires, state);
+      if (failed.length) state.log.push(`${npcName(m, t.npc)} doesn't turn: ${failed.join("; ")}`);
+      else {
+        state.forms[t.npc] = t.as ? String(t.as).toLowerCase() : formType(t.into);
+        if (t.back) state.turnBack[t.npc] = true; else delete state.turnBack[t.npc];
+        state.log.push(`${npcName(m, t.npc)} turns into a ${formWords(t.into).toLowerCase()}` + (t.back ? " (turns back after the next story with them)" : ""));
+      }
+    }
+    for (const k of list(e.turnBack)) if (m.npcs[k] && state.forms[k] !== actorType(m.npcs[k])) {
+      state.forms[k] = actorType(m.npcs[k]); delete state.turnBack[k];
+      state.log.push(`${npcName(m, k)} turns back (${formWords(state.forms[k]).toLowerCase()})`);
+    }
     if (isObj(e.flags)) for (const [k, v] of Object.entries(e.flags)) {
       const mm = typeof v === "string" && /^([+-])(\d+)$/.exec(v);
       state.flags[k] = mm ? (+state.flags[k] || 0) + (mm[1] === "-" ? -1 : 1) * +mm[2] : v;
@@ -596,8 +839,18 @@
     if (e.complete) then.push("the quest completes");
     if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) then.push(`${k} stage ${n}`);
     if (isObj(e.flags)) then.push("flags " + Object.entries(e.flags).map(([k, v]) => `${k} ${v}`).join(", "));
-    const head = isInteract(st) ? `Interact with ${actorLabel(m, st.npc)}: ${st.interact || "(no word yet)"}` : `Talk to ${npcName(m, st.npc)}`;
-    return head + (bits.length ? ` (${bits.join(", ")})` : "") + (st.story ? `: story ${st.story}` : "") + (then.length ? `, then ${then.join(", ")}` : "");
+    if (isObj(e.transform)) then.push(transformWords(m, e.transform));
+    for (const k of list(e.turnBack)) then.push(`${npcName(m, k)} turns back`);
+    if (w.form) bits.push(formType(w.form) === "npc" ? "in human form" : `as a ${formWords(w.form).toLowerCase()}`);
+    if (isObj(w.globals) && Object.keys(w.globals).length) bits.push("globals " + Object.entries(w.globals).map(([k, v]) => `${k} ${v}`).join(", "));
+    const head = isInteract(st) ? `Interact with ${actorLabel(m, st.npc)}: ${st.interact || "(no word yet)"}` : isSpell(st) ? `Cast ${st.spell || "(no name yet)"} at ${actorLabel(m, st.npc)}` : `Talk to ${npcName(m, st.npc)}`;
+    const ss = storiesOf(st);
+    const story = !ss.length ? "" : ss.length === 1 ? `: story ${ss[0]}` : pickOf(st) === "menu" ? `: the player picks ${ss.join(", ")}` : `: the first that can play of ${ss.join(", ")}`;
+    return head + (bits.length ? ` (${bits.join(", ")})` : "") + story + (then.length ? `, then ${then.join(", ")}` : "");
+  }
+  /** "Farkas turns into a werewolf (and turns back after the story)" */
+  function transformWords(m, t) {
+    return `${npcName(m, t.npc)} turns into a ${formWords(t.into).toLowerCase()}` + (t.back ? " and turns back after the story" : "");
   }
   /** the editor ids a plugin gets: a prefix from the plugin's name (letters and digits) */
   function edidPrefix(plugin) {
@@ -606,7 +859,8 @@
   }
   const camel = (k) => String(k).split(/[-_]+/).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("");
 
-  return { PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, actorType, isCreature, isInteract, pairingsFor, actorLabel, guessType,
+  return { PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, FORM_RACES, actorType, isCreature, isInteract, isSpell, isPrompt, kindOf, wordOf, storiesOf, pickOf, isGroup,
+    formRace, formType, formWords, formOf, transformWords, requiresFailed, propertyKey, storyFits, storiesNow, pairingsFor, actorLabel, guessType,
  KEY, CHAR, CMP, FID, PLUGIN, FOLLOWER_FACTION, FIRST_ID, LAST_ID,
     empty, normalize, stagesOf, firstStage, stageOf, parseCmp, compare, conditionsOf, evalConditions, gateValue, versionFor, pairSexes,
     check, assignIds, initial, available, talk, setStage, applyEnd, objectiveState, journal, describe, edidPrefix, camel, npcName, hex6 };

@@ -140,64 +140,54 @@ on port 8781; `--app` starts the desktop app's server instead, `--previews` make
 `node tools/studio-e2e.js` drives both tutorials, the home page and the MCP link in headless Chrome and saves
 screenshots in `out/studio-e2e/`; `--app` runs it against the app's server, `--opencode` adds a real OpenCode session.
 
-## 6. Next: every example can be made in the Studio
+## 6. Every example can be made in the Studio
 
-Partly built. Goal: each example mod can be recreated in the Studio, with no hand-written JSON, no Creation Kit and
-no Papyrus. That makes the examples teaching material for the Studio, and shows what the Studio still lacks.
+Mostly built. Goal: each example mod can be recreated in the Studio, with no hand-written JSON, no Creation Kit and
+no Papyrus. That makes the examples teaching material for the Studio, and shows what the Studio still lacks. The set
+and what each tests: `examples-plan.md`. `node tools/test-examples.js` walks every quest example through the quest
+preview, so a Studio change that breaks one fails there.
 
 What the Studio can express today, per feature:
 
 | Feature | In the Studio today |
 |---|---|
-| Papyrus or a Creation Kit topic starts the story | No. The Quests screen covers the common case (a line or a prompt on an actor starts a story, a quest stage after it) with a generated plugin; custom Papyrus does not exist in the Studio |
-| Perk with an Activate entry (e.g. "Pet" on a dog) | Yes, on one actor: a quest start set to Interact ("Pet" on Meeko) is an Activate entry of the quest's perk (dog-petting's layout); the DLL gives the perk and starts the story (not built or tested in game yet). Not on every actor of a race or keyword ("Pet" on any dog) |
+| Papyrus or a Creation Kit topic starts the story | Covered for the common cases by the Quests screen (a talk line, a spell, a prompt; a quest stage after it), with a generated plugin. Custom Papyrus does not exist in the Studio (`recipe-quest-start` is for modders who write it) |
+| A spell or a prompt on an actor ("Pet") | Yes: a start set to **Cast a spell** (a lesser power, the conditions on its effect) or **Interact** (an Activate entry of the quest's perk). On one actor, or on **anyone of a kind** (races, keywords, who it leaves out, followers or not) |
+| Several stories for one start | Yes: **Then the story** takes a list: the first that can play (with a solo fallback), or **Let the player choose** (the overlay's story menu) |
+| An actor's form, and turning | Yes: "Only in human form" / "Only as a werewolf" on a start (the current-type condition), and the end effect "Then Farkas turns into a werewolf" (Turn back after the story, Only if a quest's stage, a global, a script's property) and "Then Farkas turns back" |
+| The base game's state | Yes: a quest's stage or a global by form id on a start; a script's property on a transform |
 | Translations | Yes: the Language selector, Export / Import text |
-| Three actors | Stories: yes (Who with three rows, Actor order in Scene setup). Quest starts: no (their Who is anyone, MF, FF or MM) |
-| Creature | Yes: Who takes a creature type; a quest's actor is a human or a creature type (Meeko, Farkas in werewolf form), and its starts are Interact |
+| Three actors | Stories: yes (Who with three rows, Actor order in Scene setup). Quest starts: yes, the start brings one actor and the story's other cast joins when near (`requires.nearby`) |
+| Creature | Yes: Who takes a creature type; a quest's actor is a human, a creature type or anyone of a kind; a creature's starts are spells (or prompts) |
 | Pairing versions | Yes: "Who is in this story", + Add a version |
 | Flags | Yes: a story's flags, a choice's flags, Only if, a quest start's flags and what it sets |
+| Requirements | Yes: `pack.json` `requires`; "Needs OCreatures (not detected)" under Start from an example, "OCreatures not detected: creature stories won't play" on a creature actor or version, a checker warning for a scene of a pack that isn't detected |
 | Portraits | Partly: a line's emotion, yes; the portrait images are files you add by hand |
 | Furniture | Yes: Scene setup > Furniture nearby |
+| A new NPC | No: an actor record is Creation Kit work |
 
-Per example (from the example's files; each row still needs a try in the Studio to confirm):
+Per example (each quest example was built with the Studio's quest tools and is walked by `tools/test-examples.js`):
 
-| Example | Papyrus / CK start | Perk entry | Translations | Three | Creature | Versions | Flags | Portraits | Furniture | Made in the Studio today |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Jenassa: a showcase | yes | | | | | yes | yes | yes | yes | Stories yes; the plugin's start and the images no |
-| Quest editor demo | (Quests screen) | | | | | yes | yes | | | Yes (it was made there) |
-| Quest with creatures (Meeko and Farkas) | (Quests screen) | yes | | | yes | | | | | Yes (it was made with the quest tools) |
-| My first pack (tutorial) | | | | | | yes | | | | Yes |
-| Recipe: two-person story | | | | | | | | | | Yes |
-| Recipe: versions | | | | | | yes | | | | Yes |
-| Recipe: branching choice | | | | | | | | | | Yes |
-| Recipe: flags across stories | | | | | | | yes | | | Yes |
-| Recipe: translation | | | yes | | | | | | | Yes |
-| Recipe: three-person story | | | | yes | | | | | | Yes |
-| Recipe: creature story | | | | | yes | | | | | Yes |
-| Recipe: story started from Papyrus | yes | | | | | | | | | No (Quests can stand in, but it is not the recipe) |
-| Recipe: portrait pack | | | | | | | | yes | | No (images) |
-| Dog petting | yes | yes | | | yes | yes | yes | | | Mostly: the stories, and "Pet" on Meeko with a quest (Interact start). Missing: "Pet" on any dog (race or keyword conditions, and not on a teammate), trying several stories in order and the solo stand-in when none fits (its effect script), a perk given without a quest |
-| Lydia: more to say | | | yes | | | | | | | Yes |
-| Lydia: not on the floor | yes | | yes | | | | | | yes | Stories yes; the CK topic no |
-| Lydia: courtship | yes | | | | | | | | | Stories yes; the Papyrus quest no |
-| Lydia and Aela by the campfire | yes | | | yes | | | | | | Stories yes; the CK topic no |
-| Open Animations walk | | | yes | | | yes | | | | Yes |
-| Custom follower | | | | | | | yes | yes | | Stories yes; the images no |
+| Example | Start | Spell / prompt | Menu | Transform | Translations | Three | Creature | Versions | Flags | Portraits | Furniture | Made in the Studio |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Jenassa: Coin and Company | hand-made plugin | | | | | | | yes | yes | yes | yes | Stories yes; the plugin no, kept: an end that depends on a flag (stage 40 or 45), a stage set when the story starts, a notice per refusal reason |
+| Farkas: Blood of the Wolf | talk, spell | spell | | yes | | | yes | yes | | | | Yes |
+| Meeko: a good dog | spell | spell (one actor, any dog) | yes | | | | yes | yes | yes | | | Yes |
+| Lydia: chapters | talk | | | | yes | | | yes | yes | | yes | Yes |
+| Lydia and Aela: campfire | talk | | | | | yes | | | | | | Yes |
+| Ingrid: a follower of her own | Papyrus | | | | | | | | yes | yes | | Stories and the portrait pack yes; the NPC no (`TODO.md`) |
+| An evening walk | Play button | | | | yes | | | yes | | | | Yes |
+| Tutorial: first story | Play button | | | | | | | yes | | | | Yes |
+| Recipes: two-person, versions, branching, flags, translation | console / Play | | | | yes | | | yes | yes | | | Yes |
+| For modders: a story started from Papyrus | Papyrus | | | | | | | | | | | No, on purpose: it shows the Papyrus (`TODO.md`: its plugin) |
 
-To close the gaps, in order of how many examples they unblock:
+Still missing, in order of how many examples they would unblock:
 
-1. **Plugin-made starts beyond a dialogue line**: a quest start on a topic with conditions, and a story started
-   from a quest stage (covers the Papyrus recipe, courtship, not on the floor, the campfire).
+1. **An end that depends on a flag, and an effect when the story starts** (Jenassa's stage 40 / 45, stage 30 at the
+   start). Then Jenassa can be rebuilt without loss.
 2. **Portrait images**: add, crop and name the images per emotion in Mod settings.
-3. **Activate entries on a whole kind** ("Pet" on any dog): an Interact start that targets a race, a keyword or an
-   actor type instead of one actor, and a list of stories tried in order with a fallback (dog petting's effect
-   script). Interact starts on one actor are done.
-4. **Three actors in quest starts**: Who with three rows, as in stories.
-
-Redundant examples (kept; candidates to fold together):
-
-- *Lydia: more to say*, *Lydia: not on the floor* and *Lydia: courtship* each start Lydia dialogue in a different
-  way; *Lydia: more to say* (no plugin) is the one the Studio can make whole.
-- *Recipe: story started from Papyrus* and *Lydia: courtship* both drive stories from a Papyrus quest.
-- *Recipe: three-person story* and *Lydia and Aela by the campfire* are both three-person scenes with Lydia and Aela.
-- *Recipe: creature story* and *Dog petting* are both creature stories (Dog petting adds the perk and versions).
+3. **A notice per refusal reason** ("busy", "sexes") instead of one refusal line.
+4. **A new NPC** (Ingrid): out of scope for the Studio; the Creation Kit makes it.
+5. **More forms for Transform** than the werewolf (a vampire lord, any race by form id with its own effect), and a
+   transform at the start of a story.
+6. **Quest starts with three Who rows** (the third actor's sex in the start's conditions).

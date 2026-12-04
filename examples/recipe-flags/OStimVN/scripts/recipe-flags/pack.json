@@ -5,5 +5,6 @@
   "description": "docs/recipes.md, recipe 6: chapter 1 sets flags, chapter 2 reads them.",
   "category": "Recipes",
   "summary": "Chapter 1 sets flags, chapter 2 reads them.",
-  "order": 4
+  "order": 4,
+  "requires": []
 }

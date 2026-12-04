@@ -83,6 +83,10 @@ pub fn packs(l: &Layout) -> Value {
                     e[k] = v.clone();
                 }
             }
+            // what the example needs besides OStim VN (OCreatures for the creature stories)
+            if let Some(v) = meta.get("requires").filter(|v| v.is_array()) {
+                e["requires"] = v.clone();
+            }
             out.push(e);
         }
     }

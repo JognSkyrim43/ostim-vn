@@ -4,4 +4,4 @@ The story pack and the Papyrus sources are written, but the plugin is missing, s
 
 - OSVEx_Ingrid.esp: the NPC Ingrid (000801) and her quest (000802); the portraits are keyed to that NPC
 
-Build it with houseCARL the way `examples/jenassa-showcase` and `examples/dog-petting` were built (their READMEs list every record), test it in game, then delete this file. `tools/release.ps1` leaves out every example that has a TODO.md.
+Build it with houseCARL the way `examples/jenassa-showcase` was built (its README lists every record), test it in game, then delete this file. `tools/release.ps1` leaves out every example that has a TODO.md.

@@ -82,3 +82,5 @@
 .pl-ended .pl-why { color: var(--dim); overflow-wrap: anywhere; }
 .pl-ended button[hidden] { display: none; }
 .pl-place { color: var(--dim); white-space: nowrap; }
+.pl-qmenu { flex-wrap: wrap; gap: 4px; align-items: center; }
+.pl-qgame label { font-size: 12px; }

@@ -1,0 +1,82 @@
+{
+  "meeko-belly": {
+    "title": "A belly rub",
+    "trigger": ["manual", "quest"],
+    "pairing": [{ "sex": "F" }, { "type": "canine", "sex": "M" }],
+    "cast": { "meeko": { "id": "Skyrim.esm|0D95E9" } },
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "start": "hello",
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFM",
+        "say": [
+          { "who": "narrator", "text": "{meeko} flops over at your feet, paws in the air, belly up." },
+          { "who": "player", "text": "Is that a hint, Meeko?", "emotion": "happy" }
+        ],
+        "next": "rub"
+      },
+      "rub": {
+        "say": [
+          {
+            "who": "narrator",
+            "text": "A back leg starts to thump all by itself. Total trust, zero dignity."
+          },
+          { "who": "player", "text": "Good boy. The best boy.", "emotion": "happy" }
+        ],
+        "end": true
+      }
+    }
+  },
+  "meeko-fetch": {
+    "title": "A game of fetch",
+    "trigger": ["manual", "quest"],
+    "pairing": "M",
+    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "start": "throw",
+    "beats": {
+      "throw": {
+        "scene": "OStim1PStandingM",
+        "say": [
+          { "who": "narrator", "text": "You find a stick. Meeko finds it far more interesting than you do." },
+          { "who": "player", "text": "Ready? Go get it!", "emotion": "happy" }
+        ],
+        "next": "back"
+      },
+      "back": {
+        "say": [
+          {
+            "who": "narrator",
+            "text": "He brings it back, drops it on your boot and waits. Again. And again."
+          },
+          { "who": "player", "text": "One more. Then we're done. Probably." }
+        ],
+        "end": true
+      }
+    }
+  },
+  "meeko-fetch-f": {
+    "versionOf": "meeko-fetch",
+    "pairing": "F",
+    "start": "throw",
+    "beats": {
+      "throw": {
+        "scene": "OStim1PStandingF",
+        "say": [
+          { "who": "narrator", "text": "You find a stick. Meeko finds it far more interesting than you do." },
+          { "who": "player", "text": "Ready? Go get it!", "emotion": "happy" }
+        ],
+        "next": "back"
+      },
+      "back": {
+        "say": [
+          {
+            "who": "narrator",
+            "text": "He brings it back, drops it on your boot and waits. Again. And again."
+          },
+          { "who": "player", "text": "One more. Then we're done. Probably." }
+        ],
+        "end": true
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "osvex-meeko",
+  "name": "Meeko: a good dog",
+  "author": "OStim VN examples",
+  "version": "1.0.0",
+  "description": "Made in the Studio, no Papyrus: two Cast a spell starts (Pet on Meeko, Pet a dog on any dog by race), a menu start, flags, a version per player sex and a solo fallback. Requires OCreatures.",
+  "category": "Showcase",
+  "summary": "Cast Pet at Meeko and pick a belly rub or a game of fetch from a menu; Pet a dog works on any dog. Requires OCreatures.",
+  "order": 3,
+  "requires": [
+    {
+      "name": "OCreatures",
+      "link": "https://www.loverslab.com/files/file/49059-ocreatures/",
+      "detect": {
+        "plugin": "OCreaturesReforged.esp",
+        "type": "canine",
+        "scene": "OCr"
+      },
+      "for": "the canine actor type and the scenes OCrCanineIdleFM and OCrCanineIdleFwM: without it only the solo stories play"
+    }
+  ],
+  "api": 2
+}

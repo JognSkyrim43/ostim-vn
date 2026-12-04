@@ -13,6 +13,7 @@
      endArmed  true: End has been clicked once (it asks before it ends the scene)
      page      the page of the line on screen (a long line split into pages)
      labels    true: the button labels under the top icons show (the first scenes show them); default off
+     menu      a quest start's story menu opens (js/menu.js): { token, title, who, scene, items: [{ story, title }] }
      script    instead of a frozen state: start in that script's first scene, live, so the Director plays it */
 (function () {
   "use strict";
@@ -36,6 +37,12 @@
   ];
 
   window.OSV_SCENARIOS = {
+    "story-menu": {
+      title: "A quest start's story menu (several stories can play: the player picks one)",
+      state: { active: false, actors: [] },
+      menu: { token: 1, title: "Which story do you want to play?", who: "Meeko", scene: false,
+        items: [{ story: "meeko-belly", title: "A belly rub" }, { story: "meeko-fetch", title: "A game of fetch" }] },
+    },
     "play": {
       title: "Play the scripted scene (click Next to go on)",
       script: "osvdev-basic",

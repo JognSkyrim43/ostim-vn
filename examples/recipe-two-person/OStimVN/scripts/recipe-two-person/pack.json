@@ -5,5 +5,6 @@
   "description": "docs/recipes.md, recipe 1: a man and a woman, any partner.",
   "category": "Recipes",
   "summary": "The smallest story: a man and a woman, any partner.",
-  "order": 1
+  "order": 1,
+  "requires": []
 }
