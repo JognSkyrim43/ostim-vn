@@ -3,6 +3,10 @@
 ## Unreleased
 
 Fixed
+- Camera: when a story moves the scene to other furniture (a chain's `then`, or furniture picked in OStim's menu),
+  OStim restarts its scene camera and the view dropped to the player's head (black or blurred with Cinematic OStim
+  Camera). OStim VN now puts the camera back as it was before the move (third person and its zoom). Nothing changes
+  when the camera wasn't moved. Tested in game with Cinematic OStim Camera (chair and bed moves).
 - Quests: a quest with **startsAfter** (another mod's quest stage) never started: CommonLib's `TESQuest::IsRunning()`
   is true for a quest that never ran. The DLL now reads the quest's enabled flag.
 - Quests: a Talk to start of a quest that isn't running at load (startsAfter) was dropped ("is not in the plugin"):
