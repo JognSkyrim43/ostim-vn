@@ -427,6 +427,11 @@ const FIXTURE_NOTE = "the fixture list (tools/lib/game-fixture.json): no load or
 /** the source of the machine's load order (tools/lib/config.js), or null when none is set */
 function sourceOf(config) {
   if (process.env.OSV_INDEX === "fixture") return null;
+  // OSV_INDEX_MODS + OSV_INDEX_MODLIST (or OSV_INDEX_DATA): read this load order instead of the configured one (the
+  // mock's fake game with a real index: tools/studio-mock.js --real-index). Read-only.
+  const E = process.env;
+  if ((E.OSV_INDEX_MODS && E.OSV_INDEX_MODLIST) || E.OSV_INDEX_DATA)
+    config = { mods: E.OSV_INDEX_MODS, modlist: E.OSV_INDEX_MODLIST, gameRoot: E.OSV_INDEX_DATA ? path.dirname(E.OSV_INDEX_DATA) : null };
   const src = { mods: config.mods, modlist: config.modlist, data: config.gameRoot ? path.join(config.gameRoot, "Data") : null,
     cacheDir: process.env.OSV_INDEX_CACHE || path.join(path.resolve(__dirname, "..", ".."), "out", "cache") };
   return (src.mods && src.modlist && fs.existsSync(src.modlist)) || (src.data && fs.existsSync(src.data)) ? src : null;

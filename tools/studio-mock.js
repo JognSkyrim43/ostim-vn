@@ -6,12 +6,14 @@
      out/mock-game/Data/           the same files laid out like the game's Data folder (the app's "Data folder" setup)
      out/mock-game/local.config.json   the paths, so the user's own local.config.json is not read
    Everything is made up here (names, ids, numbers); no game file is copied or read.
-   usage: node tools/studio-mock.js [--app] [--previews] [--port N] [--no-launch] [--clean]
+   usage: node tools/studio-mock.js [--app] [--previews] [--real-index] [--port N] [--no-launch] [--clean]
      (default)   the dev server (python3 tools/ui-serve.py) on http://127.0.0.1:8781/dev/studio/
      --app       the desktop app built from studio-app (its release or debug build; CARGO_TARGET_DIR is honoured),
                  dev mode on this checkout, its own state in out/mock-game/app-state
      --serve     with --app: the app's server only, no window (for a browser or the tests)
      --previews  also the 3D preview fixture (tools/anim-fixture.py -> out/anim-fixture), so scenes fx_* animate
+     --real-index characters, places, quests and dialogue from this machine's real load order (read-only), not
+                 the fixture list (tools/lib/game-fixture.json); the scenes and packs stay fake
      --no-launch build the folders and print the environment, start nothing (tools/studio-e2e.js uses this)
      --clean     delete out/mock-game first
    The Studio's new mods still go to out/studio/ (dev mode). Stop with Ctrl+C. */
@@ -121,6 +123,16 @@ function build() {
 function env(cfg) {
   const e = { OSV_CONFIG: path.join(OUT, "local.config.json"), OSV_MO2: cfg.mo2, OSV_PROFILE: cfg.profile, MO2_MODS: cfg.mods, MO2_MODLIST: cfg.modlist, OSTIM_SCENES: cfg.ostimScenes };
   if (flag("--previews") || fs.existsSync(path.join(ROOT, "out", "anim-fixture", "index.json"))) e.OSV_ANIM = path.join(ROOT, "out", "anim-fixture");
+  // characters, places, quests and dialogue: the fixture list (tools/lib/game-fixture.json), not the fake plugin;
+  // --real-index reads them (read-only) from this machine's real load order (local.config.json), so tests can look up
+  // real places and quests while the scenes and packs stay fake
+  if (flag("--real-index")) {
+    const real = require("./lib/config.js").load();
+    if (real.mods && real.modlist) Object.assign(e, { OSV_INDEX_MODS: real.mods, OSV_INDEX_MODLIST: real.modlist });
+    else if (real.gameRoot) e.OSV_INDEX_DATA = path.join(real.gameRoot, "Data");
+    else console.warn("--real-index: no load order in local.config.json, using the fixture list");
+  }
+  if (!e.OSV_INDEX_MODS && !e.OSV_INDEX_DATA) e.OSV_INDEX = "fixture";
   return e;
 }
 
