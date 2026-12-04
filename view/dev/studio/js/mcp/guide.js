@@ -25,9 +25,10 @@ starts in detail), "checklist" (ideas to go over before you finish), "rules" (th
 session), "example" (a finished story).`;
 
 const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
-1. Plan. Who is in it (pairing; a named partner or anyone), where (standing, a chair, a bed), the mood, about how
-   many beats and choices. A short beat list helps: per beat, what the bodies do and who says what. List what the
-   user asked for (choices, spice, places, people, how it should feel): the request comes before any suggestion here.
+1. Plan. Who is in it (pairing; a named partner or anyone), where (mostly no furniture; each place the user names),
+   the mood, about how many beats and choices (no length given: a fuller night, under Writing it well). A short beat
+   list helps: per beat, what the bodies do and who says what. List what the user asked for (choices, spice, places,
+   people, how it should feel): the request comes before any suggestion here.
 2. People and lore. list_characters {"query": "lydia"} gives a named character's id. Leave the partner out for
    "anyone". For a named character, check who they are, where they live and what happened to them before writing:
    find_dialogue {"npc": "Camilla Valerius"} shows what they already say, find_quests the quests they are in (with the
@@ -76,11 +77,14 @@ Scenes
 Writing it well (recommendations: the user's request comes first; skip what doesn't fit)
 - Short choices: a few words. "Kiss her", "Take her to the bed", "Give her the ledger", "Walk away". Not "Go with
   her to the private room and let her set the pace". The detail goes in the lines of the beat it leads to.
-- Build up: a night often reads best in steps, each a beat: talk, closeness (a hug, holding), kissing or undressing,
-  foreplay, sex, a climax, an afterglow. next_scenes (with "to") finds smooth steps; an undressing scene or
-  "undress" on a beat is a step too. A short or sudden story is fine when the user wants one.
-- Go somewhere: a night that moves (standing by the fire, then a bench, then the bed) feels like it goes somewhere.
-  "move_to" on a beat or a choice does it.
+- A fuller night (when the user doesn't say how long): build-up (kiss, touch, undress) -> foreplay (1-2 steps: hands,
+  oral) -> two or more positions joined by OStim's own moves (next_scenes) -> a climax -> an afterglow where they
+  talk (it's a visual novel: lines after, not just a fade). A short or sudden story is fine when the user wants one.
+- Variety: each step shows something new (an action, a position, a face); each line says what changes, not the same
+  mood again.
+- Furniture in moderation: players often have none nearby. Mostly no furniture; a chair or a bed sometimes; a table,
+  wall, shelf, bench or cooking pot only when the user asks or the place is clearly a home. Installed scenes (7672):
+  none 6933, chair 175, bed about 159, table 145, wall 116, bench 89. A bed story plays standing scenes too.
 - Intimate beats: lines from both people, not only the narrator; a face ("expression"), clothes coming off
   ("undress"), excitement where it fits. Two or three different lines beat five that say the same thing.
 - Use what the mod has before inventing: the table below.
@@ -99,7 +103,8 @@ Furniture and chains
 - One story plays on one kind of furniture: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}}. Every beat
   then uses scenes for it (standing scenes also play on a bed). find_scenes {"furniture": "chair"} finds them.
   new_story on a furniture scene sets it for you; a bench or bed scene in a story without it is an error.
-- Standing, then a bench, then a bed is three stories joined with "then", not one story:
+- Several places named (standing, then a chair, then a bed): chain them; it works, never answer that it can't.
+  Standing, then a bench, then a bed is three stories joined with "then", not one story:
   mymod-meet (standing; end beat "then": {"story": "mymod-bench", "furniture": "bench"})
   mymod-bench (setup.furniture bench; end beat "then": {"story": "mymod-bed", "furniture": "bed"})
   mymod-bed (setup.furniture bed; a plain end)
@@ -107,8 +112,9 @@ Furniture and chains
   "lines": [{"who": "lydia", "text": "Upstairs. Now."}], "move_to": {"furniture": "bed"}} ends the story at that beat
   and makes "mymod-walk-bed" on a bed with the same people (its first scene picked, or "scene"), joined with "then".
   set_choice takes "move_to" too ("Take her to the bed"). next_scenes lists "other_furniture" for the actors, and
-  find_scenes with fits_story says when the scenes you want are on other furniture. OStim can't leave a chair during
-  a scene; on a bed, standing scenes play in the same story.
+  find_scenes with fits_story says when the scenes you want are on other furniture. From a chair the story can't go
+  back to standing scenes; it can still move on to a bed or a bench with move_to. On a bed, standing scenes play in
+  the same story.
 - Chain stories ("then"): the same people go on in another story on other furniture, in one OStim scene, e.g. talk
   standing, then sit on a chair, then a bed. Write each part as its own story (each with its own furniture), then
   give the first story's end beat a "then":
@@ -201,8 +207,8 @@ Fix these before you call it done (check warns about some of them):
 Suggestions only; skip what doesn't fit the story.
 - Scenes: did each beat's scene come from find_scenes or next_scenes, and does its description match the lines?
 - Order: would next_scenes give a smoother way between two beats ("to" finds the steps between)?
-- Build-up: does a spicy night go in steps (closer, undressing, foreplay, sex, climax, afterglow)?
-- Somewhere to go: would a move to a bench or a bed ("move_to") make the night feel less stuck in one place?
+- A fuller night (unless the user wants it short): build-up, foreplay, two or more positions, a climax, an afterglow
+  where they talk? Does each step show something new?
 - Choice text: a few words each?
 - Choices: is there a moment where the player would like to decide?
 - Clothes: does a beat want undress or dress, or an undressing animation?
@@ -210,7 +216,8 @@ Suggestions only; skip what doesn't fit the story.
 - Excitement and climax: would a beat want excitement set, a climax held ("hold") or let go, or an onClimax beat?
 - Objects and sound: an equip object (a light, a book, a strap-on), or mute for a quiet moment?
 - Sequences: would an OStim sequence play a stretch of the story better than single scenes?
-- Furniture: would the story fit a chair or a bed, or a chain ("then" on an end beat) into another story?
+- Furniture: only where the user asks or the place calls for it (mostly none)? Each place the user named, chained
+  with move_to / "then"?
 - Fallbacks: does each animation-pack scene have a base OStim fallback?
 - Lore: do the names, places and events match the character's own (find_dialogue, find_quests)? When extending a
   mod, do the new lines sound like that mod's?

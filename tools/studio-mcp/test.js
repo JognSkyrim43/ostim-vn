@@ -586,6 +586,27 @@ async function readingHints() {
   ok(its.every((x) => x.level === "warn"), "all of them are warnings", r.text);
   await call("edit_story", { pack: PACK, story: "osvtest-read-ff", delete: true });
   await call("edit_story", { pack: PACK, story: "osvtest-read", delete: true });
+  // a fuller night: no build-up, one position; the same people on a bed with no "then" between
+  const f = { "osvtest-full": { title: "Full", pairing: "MF", start: "a", beats: {
+      a: { scene: "OStim2PCowgirlHoldingBodyMF", say: [{ who: "partner", text: "Now." }], climax: "now", next: "b" },
+      b: { say: [{ who: "partner", text: "Again tomorrow." }], end: true } } },
+    "osvtest-full-bed": { title: "Bed", pairing: "MF", trigger: "quest", setup: { furniture: { type: "bed" } }, start: "a", beats: {
+      a: { scene: "OStimDoubleBedLeft2PBothSittingKissMF", say: [{ who: "partner", text: "Here." }], end: true } } } };
+  r = await call("write_story", { pack: PACK, file: "full.json", scripts: f });
+  ok(good(r) && r.json.check.errors === 0, "fuller night: the stories are written", r.text);
+  r = await call("check", { pack: PACK });
+  const fi = ((r.json && r.json.items) || []).filter((x) => /^osvtest-full/.test(x.story || "")), fh = (re) => fi.find((x) => x.level === "warn" && re.test(x.msg));
+  ok(fh(/^no build-up before the first sex step 'a'/) && /add_beat/.test(fh(/^no build-up/).fix), "a sex step with nothing before it: a hint with a fix", r.text);
+  ok(fh(/^only one sex position/) && /next_scenes/.test(fh(/^only one sex position/).fix), "one sex position: a hint", r.text);
+  ok(fh(/^same people as 'osvtest-full'/) && /"then"/.test(fh(/^same people as/).fix), "same people on a bed with no then: a hint", r.text);
+  ok(/the night could have more/.test(r.json.next_step || ""), "check's next_step suggests more", r.json && r.json.next_step);
+  r = await call("edit_beat", { pack: PACK, story: "osvtest-full", beat: "a", set: { end: true } });
+  ok(/\(sex\) ends the story\. What can follow/.test((r.json && r.json.next_step) || ""), "edit_beat: the sex step ends the story, next_step says what can follow", r.text);
+  r = await call("edit_beat", { pack: PACK, story: "osvtest-full", beat: "a", set: { end: true, then: { story: "osvtest-full-bed", furniture: "bed" } } });
+  r = await call("check", { pack: PACK });
+  ok(!((r.json && r.json.items) || []).some((x) => /^same people as/.test(x.msg)), "joined with then: no hint", r.text);
+  await call("edit_story", { pack: PACK, story: "osvtest-full", delete: true });
+  await call("edit_story", { pack: PACK, story: "osvtest-full-bed", delete: true });
 }
 
 // a pack whose main language is German: the texts are plain German strings; English and French are translations

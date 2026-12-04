@@ -529,7 +529,7 @@
         }
       }
       // a big jump: from a scene with little contact straight into foreplay or sex, with no OStim move between them
-      const said = new Set();
+      const said = new Set(), bigInto = new Set();
       for (const [a, list] of Object.entries(edges)) for (const n of list) {
         const from = at[a], to = beats[n] && beats[n].scene;
         if (!from || !to || from === to || said.has(from + ">" + to)) continue;
@@ -537,12 +537,34 @@
         if (!da || !db || da.destination || db.destination) continue;   // a transition (undressing) is a step between
         const la = sceneLevel(da), lb = sceneLevel(db);
         if (la == null || lb == null || lb < 3 || lb - la < 2 || moveBetween(sceneData, from, to)) continue;
-        said.add(from + ">" + to);
+        said.add(from + ">" + to); bigInto.add(n);
         cur.beatId = n;
         warn(`${W} beat '${n}'`, `a big step: scene '${to}' (${LEVEL_WORDS[lb]}) comes right after '${from}' (${LEVEL_WORDS[la]}) in beat '${a}', with nothing between. ` +
           "A beat between (closer, kissing, undressing, foreplay) makes it smoother; keep it if the jump is wanted");
       }
       const lvAt = (bid) => (at[bid] ? sceneLevel(dataOf(sceneData, at[bid])) : null);
+      // another story leads into this one ("then"), or this one leads on: the build-up or more of the night is there
+      const chainedIn = Object.values(all).some((x) => x && typeof x === "object" && x.beats && typeof x.beats === "object" &&
+        Object.values(x.beats).some((b) => b && b.then && typeof b.then === "object" && b.then.story === cur.scriptId));
+      const leadsOn = Object.values(beats).some((b) => b && b.then);
+      const autoStart = s.trigger === "scene" || s.trigger === "test";
+      // a spicy story with nothing before its first sex step (no kiss, touching, undressing or foreplay): a hint
+      if (!chainedIn && !autoStart) {
+        const isSex = (k) => (lvAt(k) || 0) >= 4;
+        const warm = (k) => { const b = beats[k] || {}, d = at[k] && dataOf(sceneData, at[k]); return (lvAt(k) || 0) >= 2 || !!(d && d.destination) || (b.undress != null && b.undress !== false); };
+        const seen = new Set([s.start]), q = [s.start];
+        let firstSex = null, warmed = false;
+        while (q.length) {
+          const k = q.shift();
+          if (isSex(k)) { if (!firstSex) firstSex = k; continue; }
+          if (warm(k)) warmed = true;
+          for (const n of edges[k] || []) if (!seen.has(n)) { seen.add(n); q.push(n); }
+        }
+        if (firstSex && !warmed && !bigInto.has(firstSex)) {
+          cur.beatId = firstSex;
+          warn(`${W} beat '${firstSex}'`, `no build-up before the first sex step '${firstSex}': a beat or two before it (a kiss, touching, undressing, then foreplay such as hands or oral) makes a fuller night. Keep it if the user wants it sudden`);
+        }
+      }
       // an effect before the choice that should decide it: clothes off before "stay dressed", sex before "only foreplay"
       for (const [bid, b] of Object.entries(beats)) {
         if (!b || !Array.isArray(b.choices)) continue;
@@ -581,11 +603,14 @@
             `Release on the sex beat (move the climax and the finishing line there), or use onClimax on the sex beat to go to this beat as the afterglow`);
         }
         // the sex is one scene step at the very end: no climax, no afterglow
-        const sex =Object.keys(beats).filter((k) => at[k] && (lvAt(k) || 0) >= 4);
+        const sex = Object.keys(beats).filter((k) => at[k] && (lvAt(k) || 0) >= 4);
         const climaxes = s.onClimax != null || Object.values(beats).some((b) => b && (b.onClimax != null || vals(b).length));
-        if (sex.length === 1 && beats[sex[0]].end && !climaxes) {
+        if (sex.length === 1 && beats[sex[0]].end && !beats[sex[0]].then && !climaxes) {
           cur.beatId = sex[0];
-          warn(`${W} beat '${sex[0]}'`, "the sex is a single scene step that ends the story: a few steps (sex, a climax, an afterglow) read better, e.g. \"climax\": \"hold\" here and an onClimax beat after. Keep it short if the story wants that");
+          warn(`${W} beat '${sex[0]}'`, "the sex is a single scene step that ends the story: a few steps (another position, a climax, an afterglow where they talk) read better, e.g. \"climax\": \"hold\" here and an onClimax beat after. Keep it short if the story wants that");
+        } else if (sex.length && new Set(sex.map((k) => at[k])).size === 1 && !leadsOn && !chainedIn && !autoStart) {
+          cur.beatId = sex[0];
+          warn(`${W} beat '${sex[0]}'`, `only one sex position ('${at[sex[0]]}'): two or more, linked with OStim's own moves (next_scenes), make a fuller night. Keep one if the user wants it short`);
         }
       }
       // two people of the same sex and a scene with a dominant slot: who takes it is open unless setup.dominant pins it.
@@ -985,6 +1010,30 @@
         const fewer = shared.filter((k) => mb[k] && vb[k] && Array.isArray(mb[k].choices) && (Array.isArray(vb[k].choices) ? vb[k].choices.length : 0) < mb[k].choices.length);
         if (missing.length || fewer.length)
           warn(`script '${ids[i]}'`, `this version has ${[missing.length ? `no beat${missing.length > 1 ? "s" : ""} ${missing.map((k) => `'${k}'`).join(", ")}` : "", fewer.length ? `fewer choices in ${fewer.map((k) => `'${k}'`).join(", ")}` : ""].filter(Boolean).join(" and ")} that the main story '${main}' has: players of this pairing miss ${missing.length + fewer.length > 1 ? "those branches" : "that branch"}. Copy ${missing.length + fewer.length > 1 ? "them" : "it"} over, or keep it shorter on purpose`);
+      }
+    }
+    // two stories with the same people on other furniture that look like one night (one id is the other's plus
+    // "-<word>", as move_to names them, and the second has no conditions of its own) but no "then" joins them: a hint
+    {
+      const mains = Object.keys(scripts).filter((k) => scripts[k] && typeof scripts[k] === "object" && typeof scripts[k].versionOf !== "string");
+      const furnOf = (x) => { const st = effective(all, all[x]).setup; return st && st.furniture && typeof st.furniture === "object" && typeof st.furniture.type === "string" ? st.furniture.type.toLowerCase() : "none"; };
+      const castKey = (x) => { const e = effective(all, all[x]); return pairingKey(e.pairing) + "|" + Object.values(castOf(e)).map((c) => c && c.id).filter(Boolean).sort().join(","); };
+      const adj = {};
+      const link = (a, b) => { if (typeof b !== "string" || !b) return; (adj[a] = adj[a] || new Set()).add(b); (adj[b] = adj[b] || new Set()).add(a); };
+      for (const k of Object.keys(scripts)) {
+        const bs = scripts[k] && scripts[k].beats;
+        if (bs && typeof bs === "object") for (const b of Object.values(bs)) if (b && b.then && typeof b.then === "object") { link(k, b.then.story); link(k, b.then.fallback); }
+      }
+      const joined = (a, b) => { const seen = new Set([a]), q = [a]; while (q.length) for (const n of adj[q.shift()] || []) { if (n === b) return true; if (!seen.has(n)) { seen.add(n); q.push(n); } } return false; };
+      for (const b of mains) for (const a of mains) {
+        if (a === b || !b.startsWith(a + "-")) continue;
+        const fa = furnOf(a), fb = furnOf(b);
+        const rq = effective(all, all[b]).requires;   // conditions of its own: a meeting of its own
+        if (fa === fb || castKey(a) !== castKey(b) || joined(a, b) || (rq && typeof rq === "object" && Object.keys(rq).length)) continue;
+        const lab = (f) => (f === "none" ? "standing" : "on a " + f);
+        cur = { scriptId: b, beatId: "" };
+        warn(`script '${b}'`, `same people as '${a}' (${lab(fa)}), here ${lab(fb)}, but no "then" joins them: if they are one night, end '${a}' with "then": {"story": "${b}", "furniture": "${fb}"}. Keep them apart if they are separate meetings`);
+        break;
       }
     }
     // scripts that start by scene: two in the same scene need a cast, requires or priority to tell them apart

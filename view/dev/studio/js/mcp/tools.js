@@ -17,7 +17,7 @@ const CHECKLIST_SHORT = [
   "Must: do the lines match each beat's scene (scene_info), and each start's conditions its text (indoors, time, place)?",
   "Must: undress and sex scenes come after the choice that leads to them; climax \"allow\" only after a \"hold\"",
   "Must: can every branch, gated start and ending happen? Walk them with would_play \"choices\" / preview_quest",
-  "Then consider (optional): choices, emotions, next_scenes order, base fallbacks, other pairings, how it starts (guide {\"topic\": \"checklist\"})",
+  "Then consider (optional): a fuller night (build-up, foreplay, 2+ positions, climax, an afterglow with talk), choices, emotions, next_scenes order, base fallbacks, other pairings, how it starts (guide {\"topic\": \"checklist\"})",
 ];
 
 const { UserError } = D;
@@ -158,6 +158,9 @@ function fixFor(it) {
     [/^only narrator lines/, () => `add a line from someone in the scene: add_line {${ref}, "beat": "${b}", "who": "<partner or a cast role>", "text": "...", "expression": "moan"}; optional extras: edit_beat {${ref}, "beat": "${b}", "set": {"excitement": {"<role>": 60}, "undress": "all"}}`],
     [/^"(now|allow)" on a beat whose scene .* has no sex/, (x) => `keep any "hold" on the earlier beats (the user may want it held till the end). Move the release to the sex beat: edit_beat {${ref}, "beat": "<the sex beat>", "set": {"climax": {"player": "${x[1]}"}}} and edit_beat {${ref}, "beat": "${b}", "remove": ["climax"]} (move the finishing line too: add_line); or go here when it happens: edit_beat {${ref}, "beat": "<the sex beat>", "set": {"onClimax": {"player": "${b}"}}}`],
     [/^a big step: scene '(.*?)' .* after '(.*?)' .*in beat '(.*?)'/, (x) => `steps between: next_scenes {"scene": "${x[2]}", "to": "${x[1]}", "fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}; add one: add_beat {${ref}, "id": "closer", "after": "${x[3]}", "scene": "<a step>", "lines": [...]} (kissing, undressing ("undress": "all", or find_scenes {"tags": ["undressing"], "include_transitions": true}), foreplay). Or keep it: the jump may be wanted`],
+    [/^no build-up before the first sex step '(.*?)'/, (x) => `a step before it: next_scenes {"scene": "<a calmer scene>", "to": "<the sex scene>", "fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}} or find_scenes {"fits_story": {...}, "actions_any": ["kissing", "handjob", "blowjob", "cunnilingus"]}; add it with add_beat {${ref}, "id": "foreplay", "after": "<the beat before '${x[1]}'>", "scene": "<id>", "lines": [...]} (when '${x[1]}' is the start beat: add_beat without "after" and "next": "${x[1]}", then edit_story {"set": {"start": "<the new beat>"}}). Or keep it: a sudden start may be wanted`],
+    [/^the sex is a single scene step|^only one sex position \('(.*?)'\)/, (x) => `another position: next_scenes {"scene": "${x[1] || "<the sex scene>"}", "fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then add_beat {${ref}, "after": "${b}", "id": "more", "scene": "<id>", "lines": [...]}; then a climax ("climax": "now", or onClimax to an afterglow beat) and an afterglow where they talk. Or keep it short when the user wants that`],
+    [/^same people as '(.*?)' .*"then": \{"story": "(.*?)", "furniture": "(.*?)"\}/, (x) => `join them: edit_beat {"pack": "${pk}", "story": "${x[1]}", "beat": "<its last beat>", "set": {"end": true, "then": {"story": "${x[2]}", "furniture": "${x[3]}"}}}. Or keep them apart (separate meetings)`],
     [/^this version has/, () => `read_story {"pack": "${pk}", "story": "${it.scriptId}"} shows both; copy the missing beats into the version with add_beat / set_choice {"pack": "${pk}", "story": "${it.scriptId}", ...} (scenes for its actors: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}), or keep the version shorter on purpose`],
     [/start beat '(.*)' does not exist/, (x) => `set "start" to a beat that exists: edit_story {${ref}, "set": {"start": "<beat id>"}}, or add_beat {"id": "${x[1]}"}`],
     [/has none of next \/ choices \/ end/, () => `give it an ending: edit_beat {${ref}, "beat": "${b}", "set": {"end": true}} or {"set": {"next": "<beat>"}}`],
@@ -195,6 +198,16 @@ function fixFor(it) {
   ];
   for (const [re, f] of R) { const x = re.exec(m); if (x) return f(x); }
   return "see guide {\"topic\": \"rules\"}";
+}
+
+/** the story's one sex step when it ends the story (no "then"): what could follow it, as a next_step; else null */
+function afterSex(S, s, id, pack) {
+  const cc = D.CheckCore(), beats = (s && s.beats) || {};
+  const lv = (k) => { const sc = isObj(beats[k]) && beats[k].scene; return sc ? cc.sceneLevel(S.checkMap[sc]) : null; };
+  const sex = Object.keys(beats).filter((k) => (lv(k) || 0) >= 4);
+  if (sex.length !== 1 || !beats[sex[0]].end || beats[sex[0]].then) return null;
+  const k = sex[0];
+  return `'${k}' (sex) ends the story. What can follow (unless the user wants it short): another position (next_scenes {"scene": "${beats[k].scene}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then add_beat {"after": "${k}", ...}), a climax ("climax": "now" on the last sex beat, or onClimax to the next beat), an afterglow where they talk (add_beat with a cuddling or lying scene and lines from both). When done: check {"pack": "${pack.rel}", "story": "${id}"}`;
 }
 
 /** check-core over a pack's scripts, plus two hints only this server gives (warnings: not installed here, TODO text) */
@@ -600,7 +613,7 @@ function clothes(v, field, ex) {
 
 // ---------------------------------------------------------------- going somewhere (a chain to other furniture)
 
-const MOVE = { type: "object", description: 'go somewhere: this beat ends the story here and the same people go on in a new story on that furniture ' +
+const MOVE = { type: "object", description: 'another place (when the user names one): this beat ends the story here and the same people go on in a new story on that furniture ' +
   '(a chain, "then"; one OStim scene, OStim walks them there). {"furniture": "bed"} (or chair, bench, table, wall...). Optional: "story" (the new story\'s id, ' +
   'default "<story>-<furniture>"; a story that exists is linked, not made), "scene" (its first scene; default a calm one on that furniture), "lines" ' +
   '(its first lines), "title", "fallback" (a story that plays where they are when no such furniture is near)',
@@ -679,7 +692,7 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
   "Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
   'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
-  'Go somewhere: "move_to": {"furniture": "bed"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: "Take her to the bed"). Also chair, bench, table, wall...\n' +
+  'Another place (when the user names one): "move_to": {"furniture": "bed"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: "Take her to the bed"). Also chair, bench...\n' +
   BEAT_EXTRAS,
   { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows (it takes over that beat's next or end)" }, scene: SCENE,
     fallback: FALLBACK, lines: LINES, next: { type: "string", description: "the beat after this one (must exist)" }, end: { type: "boolean", description: "true: this beat ends the story" },
@@ -731,7 +744,7 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       const shows = [b.scene].concat(mv ? Object.values(mv.changed).map((x) => x.beats && x.beats[x.start] && x.beats[x.start].scene) : []);
       if (mv) return { changed: Object.assign({ [id]: s }, mv.changed), did: did.concat(mv.did), focus: [id].concat(Object.keys(mv.changed)), file: pack.owner[id], next: mv.next, beats: [bid], shows };
       const sc = b.scene || (a.after && beats[a.after] && beats[a.after].scene);
-      const nx = b.end ? `another beat: ${sc ? `next_scenes {"scene": "${sc}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then ` : ""}add_beat {"after": "${bid}", ...}; a branch: set_choice {"beat": "${bid}", ...}; go somewhere: add_beat {"after": "${bid}", ..., "move_to": {"furniture": "bed"}}; when done: check {"pack": "${pack.rel}", "story": "${id}"}` : null;
+      const nx = !b.end ? null : afterSex(S, s, id, pack) || `another beat: ${sc ? `next_scenes {"scene": "${sc}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then ` : ""}add_beat {"after": "${bid}", ...}; a branch: set_choice {"beat": "${bid}", ...}; when done: check {"pack": "${pack.rel}", "story": "${id}"}`;
       return { changed: { [id]: s }, did, focus: [id], next: nx, shows };
     });
   });
@@ -804,7 +817,8 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         did.push(`renamed '${bid}' to '${nb}'` + (refs.length ? ` (links from ${refs.join(", ")} follow)` : ""));
       }
       if (!did.length) throw new UserError("nothing to change", 'give "set", "remove", "rename" or "delete"', ex);
-      return { changed: { [id]: s }, did, focus: [id], shows: a.set && a.set.scene ? [b.scene] : [] };
+      const nx = a.set && (a.set.scene || a.set.end) ? afterSex(S, scripts[id], id, pack) : null;
+      return { changed: { [id]: s }, did, focus: [id], shows: a.set && a.set.scene ? [b.scene] : [], next: nx || undefined };
     });
   });
 
@@ -836,7 +850,7 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
 tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "text": "Hug her", "next": "hug", "new_beat": {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}\n' +
   '"index": 1 changes choice 1; "remove": 1 removes it (the beat ends when no choice is left). "prompt" sets the question over the choices. "sets": {"mymod.hugged": 1} sets a flag when picked.\n' +
-  'Keep the choice text to a few words ("Kiss her", "Take her to the bed"); the lines carry the detail. Go somewhere: "move_to": {"furniture": "bed"} with a new beat makes that beat move them to a bed and go on in a new story there.',
+  'Keep the choice text to a few words ("Kiss her", "Take her to the bed"); the lines carry the detail. Another place (when the user names one): "move_to": {"furniture": "bed"} with a new beat makes that beat move them to a bed and go on in a new story there.',
   { pack: P, story: STORY, beat: BEAT, text: TEXT, next: { type: "string", description: "the beat the choice goes to (made when missing)" }, sets: SETS,
     index: { type: "integer", description: "change the choice with this index" }, remove: { type: "integer", description: "remove the choice with this index" }, prompt: TEXT,
     new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
@@ -928,8 +942,9 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     for (const [f, e] of Object.entries(pack.broken)) its.unshift({ level: "error", where: `${pack.rel}/${f}`, msg: "does not load: " + e + " (the game skips this file)", scriptId: "", beatId: "" });
     const errors = its.filter((x) => x.level === "error").length;
     const ref = a.story ? `"pack": "${pack.rel}", "story": "${a.story}"` : `"pack": "${pack.rel}", "story": "<story>"`;
+    const more = its.find((x) => /^(the sex is a single scene step|only one sex position|no build-up before the first sex step)/.test(x.msg));
     const next_step = errors ? "fix each item with its FIX, then check again"
-      : `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Ideas for a last pass: guide {"topic": "checklist"}`;
+      : (more ? `the night could have more (a hint; the user's request wins): ${withFix(more).fix}. Then ` : "") + `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Ideas for a last pass: guide {"topic": "checklist"}`;
     // a passing check: the checklist in short, in the reply (the whole one: guide {"topic": "checklist"})
     const before_you_finish = errors ? undefined : CHECKLIST_SHORT;
     return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), before_you_finish, next_step }, null, 1) };
