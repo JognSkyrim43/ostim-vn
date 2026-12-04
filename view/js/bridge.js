@@ -167,6 +167,20 @@
           case "jump": st.sceneId = st.name = a.sceneId; st.speed = 0; st.transition = false; setTimeout(() => push("node"), 150); return Promise.resolve({});
           case "speed": st.speed = Math.max(0, Math.min(st.maxSpeed, a.value | 0)); setTimeout(() => push("state"), 50); return Promise.resolve({});
           case "auto": st.auto = !!a.on; setTimeout(() => push("state"), 50); return Promise.resolve({});
+          case "actors":   // faces, excitement, climax, objects, moans (js/actions.js): excitement and climaxes change, the rest logs
+            (a.list || []).forEach((e) => {
+              const x = st.actors.find((y) => y.formId === e.formId);
+              if (!x) return;
+              if (e.act === "excitement") x.excitement = Math.max(0, Math.min(100, +e.value || 0));
+              if (e.act === "climax") { x.climaxes++; x.excitement = 0; }
+              console.log("mock actors", x.name, e.act, e.value == null ? "" : e.value);
+            });
+            setTimeout(() => push("state"), 50);
+            return Promise.resolve({});
+          case "sequence":   // a beat's sequence: runs for a few seconds
+            st.sequence = true; setTimeout(() => push("state"), 50);
+            setTimeout(() => { st.sequence = false; push("state"); }, 3000);
+            return Promise.resolve({});
           case "stop": st.active = false; setTimeout(() => push("end"), 200); return Promise.resolve({});
           case "settings": {   // the DLL keeps them (Settings.cpp); the mock keeps them in the page's storage
             let s = {};

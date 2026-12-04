@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+// The overlay's Director (view/js/director.js) with what a beat does to the people (view/js/actions.js,
+// docs/reference.md section 9d), run in a Node sandbox with a stub bridge: no browser, no game.
+//   - the ops a beat sends (faces, excitement, climax, objects, moans) and their order; a line's face;
+//   - Back restores each actor's excitement as it was when that beat was entered;
+//   - a climax follows the beat's onClimax, else the story's; not while a scene move is under way;
+//   - a beat's sequence: Next waits while it runs, the story goes on when it ends, and Next unlocks when it never starts;
+//   - a story without the new fields sends none of the new ops (old stories play the same).
+// Usage: node tools/test-director.js
+"use strict";
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const ROOT = path.join(__dirname, "..");
+const A = require(path.join(ROOT, "view/js/actions.js"));
+
+let passed = 0, failed = 0;
+function ok(cond, what, detail) {
+  if (cond) { passed++; console.log("  ok   " + what); }
+  else { failed++; console.log("  FAIL " + what + (detail ? "\n       " + String(detail) : "")); }
+}
+
+// ---------------------------------------------------------------- actions.js
+{
+  const actors = [{ formId: 20, player: true }, { formId: 0x1234 }];
+  const slotOf = (w) => (w === "lydia" ? "partner" : w);
+  const ops = A.ops({ climax: { lydia: "now", player: "hold" }, expression: "kiss", excitement: { lydia: 60 }, equip: { lydia: "strapon" }, unequip: { player: ["light"] }, mute: { lydia: true } }, actors, slotOf);
+  ok(ops.map((o) => o.act).join(",") === "mute,unequip,equip,excitement,stall,expression,expression,climax", "ops run in order: mute, objects, excitement, hold, faces, climax now", JSON.stringify(ops));
+  ok(ops[0].formId === 0x1234 && ops[3].value === 60 && ops[2].value === "strapon" && ops[7].formId === 0x1234, "per person: a cast role finds its actor", JSON.stringify(ops));
+  ok(A.lineOps({ who: "lydia", text: "x", expression: "Moan" }, actors, slotOf)[0].value === "moan" && !A.lineOps({ who: "narrator", text: "x", expression: "moan" }, actors, slotOf).length,
+    "a line's face plays on its speaker (lower case); not on a narrator line");
+  ok(A.climaxTarget({ lydia: "a", everyone: "b" }, 0x1234, actors, slotOf) === "a" && A.climaxTarget({ lydia: "a", everyone: "b" }, 20, actors, slotOf) === "b" && A.climaxTarget({ lydia: "a" }, 20, actors, slotOf) === "",
+    "onClimax: the person's own entry first, then everyone");
+  ok(A.parse("excitement", 120).errors.length === 1 && A.parse("climax", { x: "later" }).errors.length === 1 && A.parse("mute", {}).errors.length === 1 && A.parse("equip", []).errors.length === 1,
+    "bad values are errors: excitement out of range, an unknown climax word, nobody, an empty list");
+  ok(A.describe("climax", { lydia: "hold" }, (w) => w[0].toUpperCase() + w.slice(1)) === "Lydia: climax held off" && A.describe("mute", true) === "everyone: muted", "describe in words");
+}
+
+// ---------------------------------------------------------------- the Director in a sandbox
+function sandbox() {
+  const calls = [], timers = [];
+  let now = 1000;
+  const st = { sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
+    actors: [{ formId: 20, player: true, excitement: 10, climaxes: 0 }, { formId: 0x1234, excitement: 25, climaxes: 0 }], options: [] };
+  const ctx = {
+    console: { log() {} },
+    URLSearchParams, location: { search: "" },
+    Date: { now: () => now },
+    setTimeout: (fn, ms) => { timers.push({ at: now + (ms || 0), fn }); return timers.length; },
+    clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+    I18n: { text: (t) => t },
+    VN: { load() {}, setRoles() {}, setAuto() {}, refresh() {}, caughtUp: () => true },
+    Panel: { canStep: () => false, progress() {}, render() {}, toast() {} },
+    Bridge: {
+      call(op, args) {
+        calls.push({ op, args: JSON.parse(JSON.stringify(args || {})) });
+        if (op === "actors") (args.list || []).forEach((e) => { const a = st.actors.find((x) => x.formId === e.formId); if (a && e.act === "excitement") a.excitement = e.value; if (a && e.act === "climax") a.climaxes++; });
+        if (op === "jump" || op === "navigate") st.sceneId = args.sceneId;
+        return Promise.resolve(op === "sets" ? { before: {} } : {});
+      },
+      log() {},
+    },
+  };
+  ctx.window = ctx; ctx.self = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "view/js/actions.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "view/js/director.js"), "utf8"), ctx);
+  const D = ctx.Director;
+  const push = () => D.onState(JSON.parse(JSON.stringify(st)));
+  const tick = (ms) => { now += ms; timers.filter((t) => t.at <= now).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); }); };
+  const ops = (op) => calls.filter((c) => c.op === op);
+  return { ctx, D, st, calls, push, tick, ops, clear: () => { calls.length = 0; } };
+}
+
+const STORY = {
+  title: "T", start: "a", cast: { lydia: {} }, mute: { lydia: true }, onClimax: { everyone: "after" },
+  beats: {
+    a: { scene: "S1", say: [{ who: "lydia", text: "Hi.", expression: "kiss" }], excitement: { lydia: 40 }, next: "b" },
+    b: { say: [{ who: "player", text: "More." }], excitement: { lydia: 80, player: 50 }, climax: { player: "hold" }, onClimax: { lydia: "c" }, next: "c" },
+    c: { say: [{ who: "narrator", text: "After." }], climax: { player: "allow" }, next: "seq" },
+    seq: { say: [{ who: "narrator", text: "They move." }], sequence: "OCR_FM_CaressHug", next: "after" },
+    after: { say: [{ who: "narrator", text: "The end." }], end: true },
+  },
+};
+
+(async () => {
+  {
+    const T = sandbox();
+    T.ctx.OSV_SCRIPTS = { t: JSON.parse(JSON.stringify(STORY)) };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
+    await null;
+    const first = T.ops("actors");
+    ok(first.length === 2 && first[0].args.list[0].act === "mute" && first[0].args.list[0].formId === 0x1234, "the story's mute applies when it starts (Lydia)", JSON.stringify(first));
+    ok(first[1].args.list[0].act === "excitement" && first[1].args.list[0].value === 40, "the start beat sets Lydia's excitement to 40", JSON.stringify(first));
+    T.D.lineShown(STORY.beats.a.say[0]);
+    ok(T.ops("actors").length === 3 && T.ops("actors")[2].args.list[0].value === "kiss", "a line's expression plays on Lydia when it shows");
+    T.push();
+    T.st.actors[1].excitement = 55; T.push();   // it rose while she read
+    T.clear();
+    T.D.forward();   // -> b
+    ok(T.D.beatId === "b" && T.ops("actors")[0].args.list.map((o) => o.act + ":" + (o.value == null ? "" : o.value)).join(",") === "excitement:80,excitement:50,stall:",
+      "b: excitement 80 / 50 and the player's climax held", JSON.stringify(T.ops("actors")));
+    T.push();
+    T.clear();
+    T.D.back();      // -> a: excitement back to what it was on entering a (Lydia 40, the player 10)
+    const back = T.ops("actors")[0];
+    ok(T.D.beatId === "a" && back && back.args.list.some((o) => o.formId === 0x1234 && o.value === 40) && back.args.list.some((o) => o.formId === 20 && o.value === 10),
+      "Back restores each actor's excitement as it was when the earlier beat was entered", JSON.stringify(T.ops("actors")));
+    T.push();
+    T.D.forward();   // -> b again
+    T.push();
+    T.clear();
+    T.st.actors[1].climaxes = 1; T.push();   // Lydia climaxes: b's onClimax -> c
+    ok(T.D.beatId === "c" && T.D.path.join(",") === "a,b", "Lydia's climax on b goes to b's onClimax (c), as a step forward", T.D.beatId + " " + T.D.path);
+    T.D.back();
+    ok(T.D.beatId === "b", "Back from the climax step returns to b");
+    T.push();
+    T.st.actors[0].climaxes = 1; T.push();   // the player climaxes on b: b's onClimax names only Lydia; the story's everyone -> after
+    ok(T.D.beatId === "after", "a climax b's onClimax doesn't name follows the story's onClimax", T.D.beatId);
+  }
+  {
+    const T = sandbox();
+    T.ctx.OSV_SCRIPTS = { t: JSON.parse(JSON.stringify(STORY)) };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
+    T.D.goTo("c");
+    T.push();
+    T.D.forward();   // -> seq
+    await null;
+    ok(T.D.beatId === "seq" && T.ops("sequence").length === 1 && T.ops("sequence")[0].args.id === "OCR_FM_CaressHug", "a sequence beat asks OStim to play it");
+    ok(!T.D.canForward() && !T.D.canBack(), "Next and Back wait while the sequence runs");
+    T.st.sequence = true; T.push(); T.tick(1000); T.push();
+    ok(T.D.beatId === "seq", "still on the beat while it runs");
+    T.st.sequence = false; T.push();
+    ok(T.D.beatId === "after", "when the sequence ends the story goes on by itself", T.D.beatId);
+  }
+  {
+    const T = sandbox();
+    T.ctx.OSV_SCRIPTS = { t: JSON.parse(JSON.stringify(STORY)) };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
+    T.D.goTo("c");
+    T.push();
+    T.D.forward();   // -> seq; it never starts
+    T.tick(6000);
+    ok(T.D.beatId === "seq" && T.D.canForward(), "a sequence that never starts unlocks Next after 5 s");
+  }
+  {
+    // an old story: none of the new ops; Back sends no excitement
+    const T = sandbox();
+    T.ctx.OSV_SCRIPTS = { old: { title: "Old", start: "a", beats: { a: { scene: "S1", say: [{ who: "player", text: "x" }], next: "b" }, b: { say: [{ who: "player", text: "y" }], end: true } } } };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "old" });
+    T.push(); T.D.forward(); T.push(); T.D.back();
+    T.st.actors[1].climaxes = 3; T.push();
+    ok(!T.ops("actors").length && !T.ops("sequence").length && T.D.beatId === "a", "an old story sends no new ops and a climax changes nothing", JSON.stringify(T.calls.map((c) => c.op)));
+  }
+  {
+    // a climax while the scene moves to a beat: handled on arrival
+    const T = sandbox();
+    const s = JSON.parse(JSON.stringify(STORY));
+    s.beats.b.scene = "S2";
+    T.ctx.OSV_SCRIPTS = { t: s };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
+    T.push();
+    T.D.forward();   // -> b, moving to S2
+    const moving = T.D.moving;
+    T.st.sceneId = "S1"; T.st.actors[1].climaxes = 1; T.push();   // the climax arrives before the move does
+    ok(moving && T.D.beatId === "b" && T.D.moving, "a climax while moving waits");
+    T.st.sceneId = "S2"; T.push();
+    ok(T.D.beatId === "c", "... and on arrival goes to onClimax's beat", T.D.beatId);
+  }
+  console.log(`${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log("FAIL " + (e && e.stack)); process.exit(1); });

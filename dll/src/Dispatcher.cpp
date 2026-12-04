@@ -6,6 +6,8 @@
 //   speed {value}             -> OStim SetSpeed (clamped to the scene's speeds)
 //   auto {on}                 -> OStim auto mode
 //   clothes {list}            -> a beat's undress / dress: [{formId, dress, mask (0 = all)}] -> OStim's OActor functions
+//   actors {list}             -> faces, excitement, climax, equip objects, moans: [{formId, act, value}] -> OStim's OActor functions
+//   sequence {id}             -> OStim OThread.PlaySequence (a beat's `sequence`)
 //   stop                      -> OStim StopScene
 //   cursor {on}               -> take / give back the cursor (off = the mouse turns the camera again)
 //   open-characters           -> the Characters page in the default browser
@@ -52,6 +54,10 @@ namespace OSV::Dispatcher
 				ok = Scene::SetAuto(args.value("on", false), err);
 			} else if (op == "clothes") {
 				ok = Scene::Clothes(args.contains("list") ? args["list"] : json(), err);
+			} else if (op == "actors") {
+				ok = Scene::ActorOps(args.contains("list") ? args["list"] : json(), err);
+			} else if (op == "sequence") {
+				ok = Scene::PlaySequence(args.value("id", std::string()), err);
 			} else if (op == "stop") {
 				ok = Scene::Stop(err);
 			} else if (op == "cursor") {
@@ -103,7 +109,7 @@ namespace OSV::Dispatcher
 				err = "unknown op '" + op + "'";
 			}
 
-			if (ok && (op == "navigate" || op == "jump" || op == "speed" || op == "auto")) {
+			if (ok && (op == "navigate" || op == "jump" || op == "speed" || op == "auto" || op == "actors" || op == "sequence")) {
 				// OStim applies these on its own task: refresh once it has
 				SKSE::GetTaskInterface()->AddTask([]() { Scene::Push("after op", true); });
 			}

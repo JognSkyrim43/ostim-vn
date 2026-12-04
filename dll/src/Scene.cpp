@@ -538,6 +538,92 @@ namespace OSV::Scene
 		return true;
 	}
 
+	// What a beat does to the people in it (docs/reference.md section 9d, view/js/actions.js): OStim's own OActor
+	// functions (Papyrus). a_list: [{ formId, act, value }], act: expression (value: an expression event, "none" clears),
+	// excitement (0-100), stall, permit, climax (ignores a stall), equip / unequip (value: an equip object type), mute,
+	// unmute. Only actors of the running scene. OStim takes equip objects off and unmutes at the scene's end.
+	bool ActorOps(const json& a_list, std::string& a_err)
+	{
+		if (!Ready(a_err)) return false;
+		if (!a_list.is_array()) {
+			a_err = "actors: a list expected";
+			return false;
+		}
+		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		if (!vm) {
+			a_err = "no Papyrus VM";
+			return false;
+		}
+		const auto actors = Actors();
+		for (const auto& e : a_list) {
+			if (!e.is_object()) continue;
+			const auto formId = e.value("formId", std::uint32_t{ 0 });
+			const auto act = e.value("act", std::string());
+			const auto it = std::find_if(actors.begin(), actors.end(), [&](RE::Actor* a) { return a->GetFormID() == formId; });
+			if (it == actors.end()) {
+				logger::warn("actors: {:08X} is not in the scene ({})", formId, act);
+				continue;
+			}
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+			RE::Actor*  actor = *it;
+			std::string text = e.contains("value") && e["value"].is_string() ? e["value"].get<std::string>() : std::string();
+			bool        sent = false, known = true;
+			if (act == "expression") {
+				if (text.empty() || text == "none") {
+					auto args = RE::MakeFunctionArguments(std::move(actor));
+					sent = vm->DispatchStaticCall("OActor", "ClearExpression", args, none);
+				} else {
+					auto args = RE::MakeFunctionArguments(std::move(actor), RE::BSFixedString(text));
+					sent = vm->DispatchStaticCall("OActor", "PlayExpression", args, none);
+				}
+			} else if (act == "excitement") {
+				const auto v = e.contains("value") && e["value"].is_number() ? std::clamp(e["value"].get<float>(), 0.0f, 100.0f) : 0.0f;
+				text = fmt::format("{}", v);
+				auto args = RE::MakeFunctionArguments(std::move(actor), float{ v });
+				sent = vm->DispatchStaticCall("OActor", "SetExcitement", args, none);
+			} else if (act == "stall" || act == "permit" || act == "mute" || act == "unmute") {
+				const char* fn = act == "stall" ? "StallClimax" : act == "permit" ? "PermitClimax" : act == "mute" ? "Mute" : "Unmute";
+				auto        args = RE::MakeFunctionArguments(std::move(actor));
+				sent = vm->DispatchStaticCall("OActor", fn, args, none);
+			} else if (act == "climax") {
+				auto args = RE::MakeFunctionArguments(std::move(actor), bool{ true });
+				sent = vm->DispatchStaticCall("OActor", "Climax", args, none);
+			} else if ((act == "equip" || act == "unequip") && !text.empty()) {
+				auto args = RE::MakeFunctionArguments(std::move(actor), RE::BSFixedString(text));
+				sent = vm->DispatchStaticCall("OActor", act == "equip" ? "EquipObject" : "UnequipObject", args, none);
+			} else {
+				known = false;
+			}
+			if (!known) logger::warn("actors: unknown act '{}'", act);
+			else logger::info("actors: {} {}{}{}", act, ActorName(formId), text.empty() ? "" : " " + text, sent ? "" : " (OActor could not be called)");
+		}
+		return true;
+	}
+
+	// A beat's sequence: OThread.PlaySequence (navigate to its first scene when OStim can, else warp there). OStim does
+	// nothing when it has no such sequence or the actors don't fit it; the page sees state.sequence stay false.
+	bool PlaySequence(const std::string& a_id, std::string& a_err)
+	{
+		if (!Ready(a_err)) return false;
+		if (a_id.empty()) {
+			a_err = "sequence: no id";
+			return false;
+		}
+		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		if (!vm) {
+			a_err = "no Papyrus VM";
+			return false;
+		}
+		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+		auto args = RE::MakeFunctionArguments(static_cast<std::int32_t>(g_threadId.load()), RE::BSFixedString(a_id), bool{ true }, bool{ false });
+		if (!vm->DispatchStaticCall("OThread", "PlaySequence", args, none)) {
+			a_err = "OThread.PlaySequence could not be called";
+			return false;
+		}
+		logger::info("sequence -> {}", a_id);
+		return true;
+	}
+
 	bool SetAuto(bool a_on, std::string& a_err)
 	{
 		if (!Ready(a_err)) return false;

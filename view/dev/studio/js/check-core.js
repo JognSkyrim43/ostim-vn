@@ -19,16 +19,19 @@
   "use strict";
   // a beat's undress / dress (view/js/clothes.js): the browser has it as OsvClothes, node requires it
   const Clothes = typeof module === "object" && module.exports ? require("../../../js/clothes.js") : self.OsvClothes;
+  // faces, excitement, climax, equip objects, moans, onClimax (view/js/actions.js), the same way
+  const Actions = typeof module === "object" && module.exports ? require("../../../js/actions.js") : self.OsvActions;
   const WHO = /^(player|partner\d*|narrator)$/;
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
-  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf"];
+  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "mute", "onClimax"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
   const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets"];
   const TRIGGERS = ["scene", "manual", "quest", "test"];
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
-  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold", "undress", "dress"];
+  const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold", "undress", "dress",
+    "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence"];
   const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback"];
   const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture", "where"];
   // requires.where: the kinds of place (each a Skyrim.esm location keyword, LocType*; js/quest-core.js PLACES and
@@ -433,6 +436,10 @@
       if (!WHO.test(l.who || "") && !roleNames.has(l.who)) err(where, `who '${l.who}' is not player, partner, partner2..., narrator, or a cast role`);
       else if (others != null && partnerIndex(l.who) > others) err(where, `who '${l.who}': ${nobody()}: the line would show with no name. Give it to ${others ? "someone in the scene" : "the player or the narrator"}`);
       if (l.emotion != null && typeof l.emotion !== "string") err(where, "emotion must be a string");
+      if (l.expression != null) {
+        if (typeof l.expression !== "string" || !(Actions ? Actions.NAME : /./).test(l.expression)) err(where, `expression: use an OStim expression event (${Actions ? Actions.EXPRESSIONS.join(", ") : "kiss, moan"}, or one a mod adds)`);
+        else if ((l.who || "narrator") === "narrator") warn(where, "expression on a narrator line: the narrator has no face; give the line to someone, or set the face on the scene step");
+      }
       checkText(where, l.text, true);
     }
     function checkSets(where, sets) {
@@ -512,6 +519,16 @@
       const s = effective(all, s0);
       const beats = s.beats || {};
       const triggers = checkScriptFields(W, s);
+      // the story's moans and onClimax (view/js/actions.js)
+      const whoOk = (where, who) => { if (who !== "everyone" && !roleNames.has(who) && !/^(player|partner\d*)$/.test(who)) err(where, `'${who}' is not player, partner, partner2..., a cast role or everyone`); };
+      const onClimax = (where, v) => {
+        if (v == null || !Actions) return;
+        const p = Actions.parseOnClimax(v);
+        p.errors.forEach((e) => err(where, e));
+        p.entries.forEach((e) => { whoOk(where, e.who); if (!beats[e.beat]) err(where, `${e.who}: beat '${e.beat}' does not exist`); });
+      };
+      if (s0.mute != null && Actions) { const p = Actions.parse("mute", s0.mute); p.errors.forEach((e) => err(W + " mute", e)); p.entries.forEach((e) => whoOk(W + " mute", e.who)); }
+      onClimax(W + " onClimax", s0.onClimax);
       if (!s.title) warn(W, "no title"); else if (!isVersion || s0.title != null) checkText(W + " title", s.title, false);
       if (!beats[s.start]) { err(W, `start beat '${s.start}' does not exist`); continue; }
       const sc = beats[s.start].scene;
@@ -695,6 +712,21 @@
           if (k === "undress" && p.entries.length && effective(all, s).setup && effective(all, s).setup.undress === false)
             warn(`${B} undress`, "the story's Clothes at the start is \"keep them on\" (setup.undress false): OStim then blocks all undressing, this too. Leave it as OStim's setting instead");
         });
+        if (Actions) {
+          Actions.FIELDS.forEach((k) => {
+            if (b[k] == null) return;
+            const p = Actions.parse(k, b[k]);
+            p.errors.forEach((e) => err(`${B} ${k}`, e));
+            p.entries.forEach((e) => whoOk(`${B} ${k}`, e.who));
+          });
+          onClimax(`${B} onClimax`, b.onClimax);
+          if (b.onClimax != null && Actions.parseOnClimax(b.onClimax).entries.some((e) => e.beat === bid)) warn(`${B} onClimax`, "names this same scene step: nothing happens");
+          if (b.sequence != null) {
+            if (typeof b.sequence !== "string" || !Actions.NAME.test(b.sequence)) err(`${B} sequence`, "use an OStim sequence id (a file name in SKSE/Plugins/OStim/sequences, without .json)");
+            if (b.scene) err(B, "has a scene and a sequence: the sequence moves the scene itself; drop the scene (or put the scene on the step before)");
+            if (b.choices) err(B, "has a sequence and choices: when the sequence ends the story goes on by itself; use next or end");
+          }
+        }
         if (!(b.say || []).length) warn(B, "no lines");
       }
       cur.beatId = "";
@@ -766,7 +798,7 @@
     if (!df) return `has no furniture, but the story uses a ${want}` + (storyF.required ? "" : " when one is near");
     return `is on a ${df}, but the story uses a ${want}`;
   }
-  return { Clothes, WHERE_PLACES, WHERE_WEATHERS, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
+  return { Clothes, Actions, WHERE_PLACES, WHERE_WEATHERS, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
     findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
     typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
 });

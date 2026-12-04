@@ -235,7 +235,7 @@ text is then written in it).
 ```json
 {"pack": "doc-session", "story": "mymod-lydia-walk", "set": {"trigger": ["manual", "quest"], "setup": {"furniture": false}}}
 ```
-Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start`, `pairing`, `versionOf`;
+Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start`, `pairing`, `versionOf`, `mute`, `onClimax`;
 `"remove": ["priority"]`; `"delete": true`. Reply: like `new_story`.
 
 ### add_beat
@@ -251,21 +251,23 @@ Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start
 ```
 `after` inserts the beat behind another and hands it that beat's ending, so the story stays valid. Also `fallback`,
 `next`, `end`, `speed`, `prompt`, `sets`, `hold`, `undress`, `dress` (clothes: `"all"`, parts like `["top", "feet"]`, or
-per person `{"lydia": "all"}`; `docs/reference.md` section 9c).
+per person `{"lydia": "all"}`; `docs/reference.md` section 9c), `expression`, `excitement`, `climax`, `equip`,
+`unequip`, `mute` (each a bare value for everyone or per person `{"lydia": 60}`), `onClimax` (`{"lydia": "after"}`)
+and `sequence` (an OStim sequence id; section 9d).
 
 ### edit_beat
 ```json
 {"pack": "doc-session", "story": "mymod-lydia-walk", "beat": "talk", "set": {"speed": 1}}
 ```
 `set` takes any beat field (`scene`, `fallback`, `speed`, `say`, `next`, `end`, `choices`, `prompt`, `sets`, `test`,
-`hold`, `undress`, `dress`); setting `next`, `end` or `choices` drops the other two. `"remove": [...]`, `"rename": "new-id"` (links
+`hold`, `undress`, `dress`, `expression`, `excitement`, `climax`, `equip`, `unequip`, `mute`, `onClimax`, `sequence`); setting `next`, `end` or `choices` drops the other two. `"remove": [...]`, `"rename": "new-id"` (links
 follow), `"delete": true` (refused while a beat links to it).
 
 ### add_line
 ```json
 {"pack": "doc-session", "story": "mymod-lydia-walk", "beat": "hug", "who": "lydia", "text": "Then think a little longer."}
 ```
-`"lines": [...]` adds several; `"at": 0` inserts; `"replace": 1` / `"remove": 1` change one line. A wrong speaker:
+`"expression": "moan"` gives the line a face in game. `"lines": [...]` adds several; `"at": 0` inserts; `"replace": 1` / `"remove": 1` change one line. A wrong speaker:
 ```
 ERROR: line 0: who 'lyda' is not a speaker of this story
 FIX: use one of: player, partner, partner2, narrator, lydia. To add a named character, add a cast role: edit_story {"set": {"cast": {"lyda": {"id": "<plugin>|<6 hex>"}}}} (list_characters gives the id)
