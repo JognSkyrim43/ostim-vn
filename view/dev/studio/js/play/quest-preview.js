@@ -35,7 +35,11 @@
     const npc = m.npcs[st.npc] || {};
     pending = { quest: a.quest, start: a.start, story: c.id, picked: c.story };
     H.sexes = c.solo ? [{ type: "npc", sex: opts.playerSex }] : slotsFor(a, npc, c.id);
-    if (H.names) { const s = Store.scripts()[c.id] || {}, cast = isObj(s.cast) ? Object.keys(s.cast) : []; for (const r of cast) if (r !== "player") H.names[r] = npc.name || H.names[r]; }
+    // the actor of the start plays the story's partner: its cast roles, or "partner" for a story with no cast
+    if (H.names && npc.name) {
+      const s = Store.scripts()[c.id] || {}, cast = isObj(s.cast) ? Object.keys(s.cast).filter((r) => r !== "player" && !(isObj(s.cast[r]) && s.cast[r].id === "player")) : [];
+      for (const r of cast.length ? cast : ["partner"]) H.names[r] = npc.name;
+    }
     render();
     Store.play(c.id, "");
   }
@@ -90,9 +94,10 @@
     if (forms.length) body.append(h("p", { class: "dim", text: forms.map(([k, t]) => `${QC.npcName(m, k)} is a ${QC.formWords(t).toLowerCase()} now${state.turnBack && state.turnBack[k] ? " (turns back after the next story)" : ""}`).join(". ") }));
     syncIn();
     if (pending) {
-      const done = h("button", { class: "primary", text: "It reached its end" }), stop = h("button", { text: "It stopped early" });
-      done.onclick = () => ended(true); stop.onclick = () => ended(false);
-      body.append(h("div", { class: "pl-qwait" }, h("p", { text: `Playing '${pending.story}'. When it reaches its end the start's "after the story" applies. If the page can't get there, say what happened:` }), h("div", { class: "row" }, done, stop)));
+      // the story's end is seen from the page (its end event, or the scene ending first): nothing to report by hand
+      const s = Store.scripts()[pending.story], title = (s && s.title && (typeof s.title === "object" ? s.title.en || Object.values(s.title)[0] : s.title)) || pending.story;
+      body.append(h("div", { class: "pl-qwait", role: "status" }, h("p", {}, h("b", { text: "Playing " }), h("span", { text: `"${title}"` })),
+        h("p", { class: "dim", text: "When it ends, the quest moves on here. If the scene ends first, nothing changes." })));
     }
     body.append(h("h4", { text: "Lines to pick, spells to cast, and prompts on actors" }));
     const av = QC.available(m, state, { scripts: Store.scripts() });

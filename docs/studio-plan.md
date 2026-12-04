@@ -176,8 +176,18 @@ Store.conflicts()        // files changed here and on disk that don't merge
 - Map: top-down (start at the top, choices side by side under their beat, loops routed up the right-hand side around
   the beats), centred; rows wrap to the pane's width, so it only scrolls vertically.
 - Play toolbar: Story, Start at, Who (the version switch: Man / Woman combinations for every actor count the story's
-  versions have, so a story with a solo version and a pair one offers "Man alone" next to "Man + Woman"), Place, Restart, End scene, the cast, "Would it play?", "Use
-  stand-in scenes", Flags, Camera, Log.
+  versions have, so a story with a solo version and a pair one offers "Man alone" next to "Man + Woman"), Restart,
+  Talk (the quests as a new game), the status, and More: Place, the cast, "Would it play?", "Use stand-in scenes",
+  Flags, Camera, Log, End scene (a red dot on More when the game wouldn't play the story or the log has an error).
+- Play's view: a side panel (Talk, Would it play?, Flags on the left, the log on the right) takes its strip and the
+  overlay page fills the rest, so the dialogue box is never under a panel; under 760 px the panel is the top half and
+  the page the bottom half. A mod with no story shows an empty state (no scene, no page). A scene step the page can't
+  go on from (no lines and no choices, or no next / choices / end) shows a note with Go on (when it can), Write the
+  lines, End the scene. The quest preview applies a start's "after the story" from the page's end event by itself.
+  In the overlay page, `html.studio` (set by bridge.js in Play only) keeps a readable text size and anchors the
+  dialogue box to the bottom of the iframe.
+- Narrow windows (under 900 px): the top bar wraps (Home, the mod, Save; the steps; the rest); under 760 px each
+  mode's side column stacks above its editor.
 
 ## Undo / redo (js/build/history.js)
 

@@ -5,6 +5,10 @@
      2. home page and the first-launch choice; the "By hand" guide, step by step, to its end
      3. the "With an AI assistant" guide: this script plays the AI app, calling the tools over POST /mcp, and checks
         that each change shows in the page (the activity list, one undo step named "AI: ...", the open mod)
+     3b. Play's states and the layout: a mod with no story (an empty state, no scene), a quest's Talk (the start's
+        actor plays the partner, the dialogue box beside the panel, the quest moves on by itself), a choice that leads
+        to a scene step with no lines (a note with a way on), the toolbar's More menu, and the top bar, the steps and
+        the editors at 1280x720 and 390x844
    Screenshots go to out/studio-e2e/. The mods it makes (out/studio/e2e-*) are deleted at the end.
      4. (--opencode) a real OpenCode session: `opencode run` with the Studio's link in opencode.json makes one tool
         call, and the page shows it
@@ -116,6 +120,8 @@ async function launchChrome() {
     async type(sel, value) {
       await B.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.focus(); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
     },
+    /** the viewport size (CSS px) */
+    async size(w, h) { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(300); },
     step: () => B.eval(`(() => { const c = document.querySelector(".tour-card:not([hidden])"); return c ? { n: c.querySelector(".tour-n").textContent, title: c.querySelector("h3").textContent } : null; })()`),
     close() { try { ws.close(); } catch (e) { /* closed */ } proc.kill(); setTimeout(() => fs.rmSync(profile, { recursive: true, force: true }), 800); },
   };
@@ -308,6 +314,105 @@ async function aiPath(B, stamp) {
   return dir;
 }
 
+/** Play's states and the layout at small sizes, on two mods written to disk here: one with no story, one with a
+    quest whose start (Serana) plays a story with a choice that leads to a scene step with no lines */
+async function playAndLayout(B, stamp) {
+  console.log("Play: empty state, Talk, a scene step with no lines, More; the layout at 1280x720 and 390x844");
+  const mk = (name, meta, files) => {
+    const d = path.join(ROOT, "out", "studio", name);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, "pack.json"), JSON.stringify(Object.assign({ id: name, author: "e2e", version: "1.0.0" }, meta), null, 2));
+    for (const [f, j] of Object.entries(files)) fs.writeFileSync(path.join(d, f), JSON.stringify(j, null, 2));
+    return "out/studio/" + name;
+  };
+  const empty = mk(`e2e-play-empty-${stamp}`, { name: "E2E no stories" }, { "scripts.json": {} });
+  const full = mk(`e2e-play-${stamp}`, { name: "E2E Serana by the fire, a mod with a name too long for the top bar" }, {
+    "scripts.json": { "e2e-fire": { title: "By the fire", pairing: "MF", start: "start", beats: {
+      start: { scene: "fx_stand", say: [{ who: "partner", text: "You came back. I was starting to think the cold had taken you." }, { who: "player", text: "Not yet." }],
+        prompt: "What now?", choices: [{ text: "Sit with her", next: "sit" }, { text: "Kiss her", next: "beat1" }] },
+      sit: { scene: "fx_sit", say: [{ who: "partner", text: "Sit. The fire is warm." }], end: true },
+      beat1: { say: [], end: true } } } },
+    "quests.json": { plugin: "OSVQ_E2EFire.esp", npcs: { serana: { id: "Dawnguard.esm|002B6C", name: "Serana", female: true } },
+      quests: { fire: { title: "By the fire", type: "side", startsWithGame: true,
+        stages: [{ stage: 10, journal: "Serana waits by the fire.", objectives: [{ text: "Talk to Serana", target: "serana", index: 10 }] }, { stage: 20, journal: "We sat by the fire.", complete: true, objectives: [] }],
+        starts: [{ id: "talk", npc: "serana", say: "Sit with me?", reply: "Gladly.", story: "e2e-fire", when: { stage: 10 }, onEnd: { stage: 20 } }] } } },
+  });
+  await B.size(1280, 720);
+  await B.go(BASE + "/dev/studio/");
+  const open = async (dir, mode) => { await B.eval(`Store.loadPacks().then(() => Store.loadPack(${JSON.stringify(dir)})).then(() => { Store.setMode(${JSON.stringify(mode)}); return true; })`); await sleep(600); };
+
+  // a mod with no story: an empty state, no scene and no stray lines behind it
+  await open(empty, "play");
+  await waitFor(() => B.eval(`!document.querySelector(".pl-empty").hidden`), 8000, "the empty state");
+  ok(await B.eval(`!PlayMode.frame() && !PlayMode.host.st && /no stories yet/.test(document.querySelector(".pl-empty").textContent)`), "Play on a mod with no story shows an empty state, with no overlay page or scene");
+  console.log("  shot " + path.relative(ROOT, await B.shot("21-play-empty")));
+
+  // the toolbar: Story, Restart and Talk in sight; the rest under More
+  await open(full, "play");
+  await waitFor(() => B.eval(`!!PlayMode.frame() && !!PlayMode.frame().contentWindow.Director && PlayMode.frame().contentWindow.Director.active`), 15000, "the story to play");
+  const bar = await B.eval(`(() => { const vis = (e) => !!e && e.getClientRects().length > 0 && !e.closest("details:not([open])");
+    const k = (n) => document.querySelector('#play [data-k="' + n + '"]');
+    return { main: ["script", "restart", "questbtn"].every((n) => vis(k(n))), more: ["flagsbtn", "cam", "logbtn", "check", "standins"].every((n) => !vis(k(n)) && k(n).closest(".pl-more")) }; })()`);
+  ok(bar.main && bar.more, "the Play toolbar shows Story, Restart and Talk; Flags, Camera, Log, Would it play? and stand-ins are under More", bar);
+  await B.eval(`(() => { document.querySelector(".pl-more").open = true; return true; })()`);
+  console.log("  shot " + path.relative(ROOT, await B.shot("22-play-more")));
+  await B.eval(`(() => { document.querySelector(".pl-more").open = false; return true; })()`);
+
+  // a quest's start: the actor of the start is the partner, the dialogue box is beside the panel, nothing to grade
+  await B.eval(`(() => { PlayQuest.open(); return true; })()`);
+  await B.click(".pl-qline button", "Talk");
+  await waitFor(() => B.eval(`(() => { const D = PlayMode.frame() && PlayMode.frame().contentWindow.Director; return !!D && D.active && D.name === "e2e-fire"; })()`), 15000, "the start's story to play");
+  await sleep(800);
+  const lay = await B.eval(`(() => { const panel = document.querySelector(".pl-quest").getBoundingClientRect(), f = PlayMode.frame(), fr = f.getBoundingClientRect();
+    const box = f.contentDocument.getElementById("vnDlg").getBoundingClientRect(), say = f.contentDocument.querySelector("#vnDlg .say, #vnDlg [class*=say]");
+    const partner = document.querySelector('.pl-cast input[data-role="partner"]');
+    return { frameLeft: fr.left, panelRight: panel.right, boxLeft: fr.left + box.left, boxRight: fr.left + box.right, boxBottom: fr.top + box.bottom, frameRight: fr.right, frameBottom: fr.bottom,
+      font: say ? parseFloat(getComputedStyle(say).fontSize) : 0, partner: partner ? partner.value : null,
+      grade: [...document.querySelectorAll(".pl-quest button")].some((b) => /reached its end|stopped early/i.test(b.textContent)), who: f.contentDocument.querySelector("#vnDlg").textContent }; })()`);
+  ok(lay.frameLeft >= lay.panelRight - 1 && lay.boxLeft >= lay.panelRight && lay.boxRight <= lay.frameRight + 1 && lay.boxBottom <= lay.frameBottom + 1, "the dialogue box is beside the Talk panel, fully in view", lay);
+  ok(lay.font >= 16, "the dialogue text reads at 1280x720 (16 px or more)", lay.font);
+  ok(lay.partner === "Serana" && /Serana/.test(lay.who), "the start's actor (Serana) plays the partner, in the toolbar and the dialogue", { partner: lay.partner, who: lay.who });
+  ok(!lay.grade, "Play doesn't ask whether the story reached its end");
+  console.log("  shot " + path.relative(ROOT, await B.shot("23-play-talk")));
+
+  // a choice to a scene step with no lines: a note says so and goes on; the quest moves on by itself
+  await B.eval(`(() => { const D = PlayMode.frame().contentWindow.Director; D.choose(1); return true; })()`);
+  await waitFor(() => B.eval(`!document.querySelector(".pl-note").hidden`), 10000, "the no-lines note");
+  ok(await B.eval(`/has no lines yet/.test(document.querySelector(".pl-note").textContent) && !document.querySelector('.pl-note [data-k="noteGo"]').hidden`), "a scene step with no lines shows a note with Go on");
+  console.log("  shot " + path.relative(ROOT, await B.shot("24-play-no-lines")));
+  await B.click('.pl-note [data-k="noteGo"]');
+  await waitFor(() => B.eval(`/stage 20, completed/.test(document.querySelector(".pl-quest-body").textContent)`), 8000, "the quest to move on").then(() => ok(true, "Go on ends the story and the quest moves on by itself"), () => ok(false, "Go on ends the story and the quest moves on by itself"));
+  ok(await B.eval(`document.querySelector(".pl-note").hidden`), "the note goes when the story ends");
+
+  // the layout at 390x844: the top bar's buttons and the steps in view, the editors stacked, no sideways scroll
+  for (const [w, hgt] of [[1280, 720], [390, 844]]) {
+    await B.size(w, hgt);
+    for (const mode of ["quest", "build", "play"]) {
+      await B.eval(`(() => { Store.setMode(${JSON.stringify(mode)}); return true; })()`);
+      await sleep(700);
+      const r = await B.eval(`(() => { const W = innerWidth, H = innerHeight, inView = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= W + 1 && r.top >= -1 && r.bottom <= H + 1; };
+        const top = ["homeBtn", "save", "aiBtn", "guideBtn"].map((id) => document.getElementById(id)).concat([...document.querySelectorAll("#steps button")]);
+        const pane = document.getElementById(${JSON.stringify(mode)}), side = pane.querySelector(".bl-side, .qm-side"), main = pane.querySelector(".bl-main, .qm-main");
+        return { top: top.filter((e) => !inView(e)).map((e) => e.id || e.textContent.trim()), scroll: document.scrollingElement.scrollWidth > W + 1 || document.scrollingElement.scrollTop !== 0,
+          paneTop: pane.getBoundingClientRect().top, barBottom: document.getElementById("top").getBoundingClientRect().bottom,
+          mainW: main ? main.getBoundingClientRect().width : W, sideW: side ? side.getBoundingClientRect().width : 0 }; })()`);
+      ok(!r.top.length && !r.scroll && r.paneTop >= r.barBottom - 1, `${w}x${hgt} ${mode}: Home, the steps, Save, AI and Guide are in view, under them the pane, no sideways scroll`, r);
+      if (w < 600 && mode !== "play") ok(r.mainW >= w - 2 && r.sideW >= w - 2, `${w}x${hgt} ${mode}: the side column stacks above the editor at full width`, r);
+      console.log("  shot " + path.relative(ROOT, await B.shot(`25-layout-${w}-${mode}`)));
+    }
+  }
+  await B.size(390, 844);
+  await B.eval(`(() => { Store.setMode("play"); PlayMode.restart(); PlayQuest.open(); return true; })()`);
+  await waitFor(() => B.eval(`!!PlayMode.frame() && !PlayMode.frame().hidden && !!PlayMode.frame().contentWindow.Director && PlayMode.frame().contentWindow.Director.active`), 15000, "the story to play again");
+  await sleep(800);
+  const narrow = await B.eval(`(() => { const p = document.querySelector(".pl-quest").getBoundingClientRect(), f = PlayMode.frame(); if (!f) return { frame: false };
+    const fr = f.getBoundingClientRect(); return { panelBottom: p.bottom, frameTop: fr.top, frameH: fr.height }; })()`);
+  ok(narrow.frameTop >= narrow.panelBottom - 1 && narrow.frameH > 200, "390 px: the Talk panel is above the overlay page, not over it", narrow);
+  console.log("  shot " + path.relative(ROOT, await B.shot("26-play-390-talk")));
+  await B.size(1440, 900);
+  return [empty, full];
+}
+
 /** a real AI app: OpenCode, configured as the Connect window says, asked for one read-only tool call */
 async function openCode(B) {
   console.log("A real OpenCode session");
@@ -355,6 +460,7 @@ async function main() {
     const stamp = Date.now().toString(36);
     made.push(await handPath(B, stamp));
     made.push(await aiPath(B, stamp));
+    made.push(...await playAndLayout(B, stamp));
     if (argv.includes("--opencode")) { await B.eval("OsvMcpBridge.panel(true)"); await openCode(B); }
     const errs = B.errors.filter((e) => !/favicon|anim\/index\.json|Failed to load resource|WebGL context could not be created/i.test(String(e)));
     ok(!errs.length, "no errors in the page", errs.slice(0, 5));

@@ -27,25 +27,36 @@
         <label title="The story to play">Story <select data-k="script"></select></label>
         <label title="The scene step the story starts at">Start at <select data-k="beat"></select></label>
         <label title="Who the actors are, in actor order (setup.positions): men, women, or a creature a version is written for. The version of the story that fits them plays, as in game; the mannequins follow (blue for men, warm for women, grey-green with a label for creatures).">Who <select data-k="pairing"></select></label>
-        <span class="pl-place" data-k="place" title="Where the story happens (Place in the story card, setup.furniture). The 3D preview draws a scene's furniture as a box."></span>
-        <button type="button" data-k="restart" title="Start the script again (unsaved edits included)">Restart</button>
-        <button type="button" data-k="end" title="End the scene from outside the page, as OStim would">End scene</button>
-        <span class="pl-cast" data-k="cast" title="The actors in the scene, by cast role. Clear a name to leave that actor out; type another character's name to test the cast check."></span>
-        <button type="button" class="pl-verdict" data-k="check" aria-pressed="false" title="Would the game play this script with these actors and this game state? (the DLL's checks)">Would it play?</button>
-        <label title="A scene step whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
+        <button type="button" data-k="restart" title="Start the story again (unsaved edits included)">Restart</button>
+        <button type="button" data-k="questbtn" aria-pressed="false" title="Talk to the mod's actors as a new game has them: pick a line, play its story, see the journal (Quests makes them)">Talk</button>
         <span class="pl-status" data-k="status"></span>
-        <button type="button" data-k="flagsbtn" aria-pressed="false" title="OStim VN flags written by sets in this session; they carry over to the next play">Flags</button>
-        <button type="button" data-k="questbtn" aria-pressed="false" title="The mod's quests as a new game has them: pick a line, play its story, see the journal (Quests makes them)">Quests</button>
-        <button type="button" data-k="cam" title="Reset the camera">Camera</button>
-        <button type="button" data-k="logbtn" aria-pressed="false">Log</button>
+        <details class="pl-more" data-k="more">
+          <summary title="The actors, the game's checks, flags, the camera and the log">More <span class="pl-dot" data-k="moreDot" hidden></span><span class="caret" aria-hidden="true">▾</span></summary>
+          <div class="pl-more-list">
+            <span class="pl-place" data-k="place" title="Where the story happens (Place in the story card, setup.furniture). The 3D preview draws a scene's furniture as a box."></span>
+            <div class="pl-more-cast"><span class="pl-more-h">Actors</span><span class="pl-cast" data-k="cast" title="The actors in the scene, by cast role. Clear a name to leave that actor out; type another character's name to test the cast check."></span></div>
+            <button type="button" class="pl-verdict" data-k="check" aria-pressed="false" title="Would the game play this script with these actors and this game state? (the DLL's checks)">Would it play?</button>
+            <label title="A scene step whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
+            <div class="pl-more-row">
+              <button type="button" data-k="flagsbtn" aria-pressed="false" title="OStim VN flags written by sets in this session; they carry over to the next play">Flags</button>
+              <button type="button" data-k="cam" title="Reset the camera">Camera</button>
+              <button type="button" data-k="logbtn" aria-pressed="false">Log</button>
+              <button type="button" data-k="end" title="End the scene from outside the page, as OStim would">End scene</button>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="pl-view" data-k="view">
         <div class="pl-stage" data-k="stage"></div>
+        <div class="pl-empty" data-k="empty" hidden><p class="pl-empty-t" data-k="emptyText">This mod has no stories yet.</p><p class="pl-empty-s" data-k="emptySub"></p>
+          <div class="pl-empty-row"><button type="button" class="primary" data-k="emptyWrite">Write a story</button> <button type="button" data-k="emptyTalk" hidden>Talk</button></div></div>
+        <div class="pl-note" data-k="note" hidden role="status"><p class="pl-note-t" data-k="noteText"></p><p class="pl-note-s" data-k="noteSub"></p>
+          <div class="pl-note-row"><button type="button" class="primary" data-k="noteGo">Go on</button> <button type="button" data-k="noteEdit">Write the lines</button> <button type="button" data-k="noteEnd">End the scene</button></div></div>
         <div class="pl-cursor" data-k="cursorHint" hidden>The mouse turns the camera. <button type="button" data-k="cursorBack">Back to the page</button> <span>(Esc)</span></div>
         <div class="pl-ended" data-k="ended" hidden><p data-k="endedText">The scene ended.</p><p class="pl-why" data-k="endedWhy" hidden></p>
           <button type="button" data-k="restart2">Restart</button> <button type="button" data-k="anyway" hidden>Play anyway</button> <button type="button" data-k="whyBtn" hidden>Game state</button></div>
         <aside class="pl-check" data-k="checkPanel" hidden><div class="pl-log-head">Would it play? <button type="button" data-k="checkClose" aria-label="Close">×</button></div><div class="pl-check-body" data-k="checkBody"></div></aside>
-        <aside class="pl-quest" data-k="quest" hidden><div class="pl-log-head">Quests (a new game) <button type="button" data-k="questClose" aria-label="Close">×</button></div><div class="pl-quest-body" data-k="questBody"></div></aside>
+        <aside class="pl-quest" data-k="quest" hidden><div class="pl-log-head">Talk (a new game) <button type="button" data-k="questClose" aria-label="Close">×</button></div><div class="pl-quest-body" data-k="questBody"></div></aside>
         <aside class="pl-flags" data-k="flags" hidden><div class="pl-log-head">Flags (this session) <button type="button" data-k="flagsreset">Reset</button></div><div class="pl-log-body" data-k="flagsbody"></div></aside>
         <aside class="pl-log" data-k="log" hidden><div class="pl-log-head">Log <button type="button" data-k="logclear">Clear</button></div><div class="pl-log-body" data-k="logbody"></div></aside>
       </div>`;
@@ -68,7 +79,7 @@
     const html = mains.map((id) => {
       const ps = versionsOf(id).map(pairingOf).filter((p) => p != null).map(pairName);
       return `<option value="${esc(id)}" title="Story id: ${esc(id)}">${all[id] && all[id].title ? esc(text(all[id].title)) : esc(id)}${ps.length ? " (" + esc(ps.join(", ")) + ")" : ""}</option>`;
-    }).join("") || `<option value="">(no stories: trigger lines only)</option>`;
+    }).join("") || `<option value="">(no stories yet)</option>`;
     if ($.script.innerHTML !== html) $.script.innerHTML = html;
     $.script.value = all[cur] ? cur : mains[0] || "";
     fillPairing(); fillBeats();
@@ -151,8 +162,9 @@
   function renderCast(id) {
     id = id || H.scriptId || $.script.value;
     const s = actorScript(id), list = H.order(s);
-    const key = id + "|" + list.join(",") + "|" + (H.toSlots(H.sexes) ? CheckCore.pairingKey(H.toSlots(H.sexes)) : "");
+    const key = id + "|" + list.join(",") + "|" + (H.toSlots(H.sexes) ? CheckCore.pairingKey(H.toSlots(H.sexes)) : "") + "|" + list.map((r) => nameFor(s, r)).join(",");
     if (castFor === key && $.cast.children.length) return;
+    if ($.cast.contains(document.activeElement)) return;
     castFor = key;
     $.cast.innerHTML = list.map((r) => {
       const c = s && s.cast && s.cast[r], tip = r === "player" ? "The player" : c && c.id ? `Cast role '${r}': the character ${c.id}${c.optional ? " (optional)" : ""}` : `Cast role '${r}': any actor`;
@@ -218,6 +230,7 @@
     $.check.textContent = !v ? "Would it play?" : v.ok ? "Would play" : `Off in game: ${v.reason}`;
     $.check.title = !v ? "" : v.ok ? "The game would play it with these actors and this game state" : `In game: "${v.reason}" (${reasonText(v.reason)}): ${v.detail}`;
     if (!$.checkPanel.hidden) renderCheckPanel();
+    renderMoreDot();
     // the "would not play" box follows the game state as it changes
     if (!$.ended.hidden && blockedId && v && v.storyId === blockedId) {
       if (v.ok) { $.endedText.textContent = `In game '${v.storyId}' would play now.`; $.endedWhy.hidden = true; $.anyway.hidden = true; $.whyBtn.hidden = true; $.restart2.hidden = false; }
@@ -327,11 +340,19 @@
     if (level === "error") console.warn("play:", msg);
     if (!$.log.hidden) renderLog();
     $.logbtn.textContent = "Log" + (logs.some((l) => l.level === "error" && !l.seen) ? " !" : "");
+    renderMoreDot();
+  }
+  /** the More menu's dot: the game wouldn't play the story, or the log has an error not seen yet */
+  function renderMoreDot() {
+    const bad = !!(verdict && !verdict.ok), err = logs.some((l) => l.level === "error" && !l.seen);
+    $.moreDot.hidden = !bad && !err;
+    $.moreDot.title = bad ? `Off in game: ${verdict.reason}` : err ? "The log has an error" : "";
   }
   function renderLog() {
     $.logbody.innerHTML = logs.slice(-200).map((l) => { l.seen = true; return `<div class="${esc(l.level)}"><time>${l.t}</time> ${esc(l.msg)}</div>`; }).join("");
     $.logbody.scrollTop = $.logbody.scrollHeight;
     $.logbtn.textContent = "Log";
+    renderMoreDot();
   }
 
   // ---------------------------------------------------------------- sessions
@@ -348,14 +369,38 @@
     $.anyway.hidden = false; $.whyBtn.hidden = false; $.restart2.hidden = true;
     renderStatus();
   }
+  /** no story to play: say so (and what to do), with no scene and no page behind it */
+  function showEmpty(on) {
+    $.empty.hidden = !on;
+    $.view.classList.toggle("is-empty", on);
+    for (const k of ["script", "beat", "pairing", "restart"]) $[k].disabled = on;
+    if (!on) return;
+    const m = Store.quests ? Store.quests(false) : null, quests = !!(m && Object.keys(m.quests || {}).length);
+    $.emptyText.textContent = Store.state.pack ? "This mod has no stories yet." : "No mod is open.";
+    $.emptySub.textContent = !Store.state.pack ? "Open a mod on the home page, then play its stories here."
+      : quests ? "Write a story in Stories to see it play here. Talk tries the quests' lines now." : "Write a story in Stories, then play it here as in game.";
+    $.emptyWrite.hidden = !Store.state.pack;
+    $.emptyTalk.hidden = !quests || !window.PlayQuest;
+  }
   async function start(scriptId, beatId, force) {
     await stageReady;
-    $.ended.hidden = true; lastBeat = ""; editedHint = false;
+    $.ended.hidden = true; lastBeat = ""; editedHint = false; hideNote();
     $.anyway.hidden = true; $.whyBtn.hidden = true; $.restart2.hidden = false; $.endedWhy.hidden = true;
     blockedId = "";
     H.drop();
     if (frame) { frame.remove(); frame = null; }
     await H.loadCharNames();
+    if (!scriptId) { fillScripts(); scriptId = $.script.value; }
+    if (!scriptId || !Store.scripts()[scriptId]) {
+      // nothing to play: no scene, no page, no trigger lines from an empty thread
+      H.scriptId = ""; H.startBeat = "";
+      verdict = null; renderVerdict(); fillScripts(); renderStatus();
+      showEmpty(true);
+      stageReady.then((s) => s && s.setVisible(false));
+      return;
+    }
+    showEmpty(false);
+    stageReady.then((s) => s && s.setVisible(Store.state.mode === "play"));
     if (scriptId) { renderCast(scriptId); const v = check(scriptId); if (v && !v.ok && !force) { log(`would not play in game: ${v.reason}: ${v.detail} (Play anyway plays it)`, "error"); fillScripts(); blocked(scriptId, v); return; } }
     if (force) log("play anyway: the game's checks are skipped");
     const st = await H.start(scriptId, beatId, force);
@@ -384,11 +429,57 @@
     $.flagsbody.textContent = "";
     $.flagsbody.append(flagEditor([]));
   }
+  // ---------------------------------------------------------------- a scene step the page can't go on from
+  /** a line with words in any language */
+  const hasText = (l) => !!l && l.text != null && (typeof l.text === "object" ? Object.values(l.text).some((v) => String(v == null ? "" : v).trim()) : String(l.text).trim() !== "");
+  let noteBeat = "";
+  function hideNote() { $.note.hidden = true; noteBeat = ""; }
+  /** the page shows a beat: with no lines and no choices its text box stays empty and Next never shows, and a beat
+      with no next, no choices and no end leaves the player with nowhere to go. In game the story would hang there, so
+      say what happened and offer the way on the page can't */
+  function checkBeat(id) {
+    hideNote();
+    const s = H.scripts()[H.scriptId], b = s && s.beats && s.beats[id];
+    if (!b) return;
+    const choices = Array.isArray(b.choices) && b.choices.length > 0, lines = (b.say || []).some(hasText);
+    const goesOn = !!b.end || (b.next != null && b.next !== "");
+    if (choices) return;
+    if (!lines) {
+      $.noteText.textContent = `This scene step ("${id}") has no lines yet.`;
+      $.noteSub.textContent = goesOn ? "In game the text box stays empty here and the player can't go on. Write a line for it, or go on to see the rest." : "In game the story stops here: the text box stays empty and nothing comes next.";
+      $.noteGo.hidden = !goesOn; $.noteGo.textContent = b.end ? "Go on to the end" : "Go on";
+      $.noteEdit.textContent = "Write the lines";
+    } else if (!goesOn) {
+      $.noteText.textContent = `The story can't go on after "${id}".`;
+      $.noteSub.textContent = "This scene step has no next step, no choices, and doesn't end the story, so in game the player is stuck after its last line.";
+      $.noteGo.hidden = true;
+      $.noteEdit.textContent = "Edit the scene step";
+    } else return;
+    noteBeat = id;
+    $.note.hidden = false;
+  }
+  function noteGo() {
+    const D = frame && frame.contentWindow && frame.contentWindow.Director;
+    if (D && D.active && D.canForward()) D.forward();
+  }
+  function noteEdit() {
+    const sid = H.scriptId, bid = noteBeat;
+    if (!sid) return;
+    Store.select(sid, bid);
+    Store.setMode("build");
+  }
+
   const hooks = {
     log: (msg, level) => { log(msg, level); if (/^sets: |^flags reset/.test(msg)) renderFlags(); },
     changed: renderStatus,
-    onEvent(a) { if (a.kind === "beat") lastBeat = a.beat || ""; renderStatus(); if (window.PlayQuest) PlayQuest.onEvent(a); },
+    onEvent(a) {
+      if (a.kind === "beat") { lastBeat = a.beat || ""; checkBeat(lastBeat); }
+      if (a.kind === "end" || a.kind === "choice") hideNote();
+      renderStatus();
+      if (window.PlayQuest) PlayQuest.onEvent(a);
+    },
     ended() {
+      hideNote();
       if (window.PlayQuest) PlayQuest.onEnded();
       $.ended.hidden = false;
       $.endedText.textContent = lastBeat ? `The scene ended (last scene step: ${lastBeat}).` : "The scene ended.";
@@ -441,11 +532,30 @@
       $.logclear.onclick = () => { logs.length = 0; renderLog(); };
       $.cast.addEventListener("input", (e) => { const r = e.target.dataset && e.target.dataset.role; if (r) { H.rename(r, e.target.value); check(); } });
       $.cursorBack.onclick = () => H.setCursor(true);
+      $.noteGo.onclick = noteGo;
+      $.noteEdit.onclick = noteEdit;
+      $.noteEnd.onclick = () => { hideNote(); H.stop("studio: End scene"); };
+      $.emptyWrite.onclick = () => Store.setMode("build");
+      $.emptyTalk.onclick = () => { if (window.PlayQuest) PlayQuest.open(); };
+      // the More menu: a button in it does its thing and closes it; a click outside closes it
+      $.more.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && $.more.contains(b)) $.more.open = false; });
+      document.addEventListener("pointerdown", (e) => { if ($.more.open && !$.more.contains(e.target)) $.more.open = false; });
+      addEventListener("keydown", (e) => { if (e.key === "Escape" && $.more.open) { $.more.open = false; $.more.querySelector("summary").focus(); } });
+      // a side panel (Talk, Would it play?, Flags on the left; the log on the right) takes its strip of the view, and
+      // the overlay page fills the rest, so the dialogue box is never under a panel
+      const sides = () => {
+        const left = [$.quest, $.checkPanel, $.flags].some((x) => !x.hidden), right = !$.log.hidden;
+        $.view.classList.toggle("side-l", left); $.view.classList.toggle("side-r", right);
+      };
+      new MutationObserver(sides).observe($.view, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+      sides();
       addEventListener("keydown", (e) => { if (e.key === "Escape" && Store.state.mode === "play" && H.st && !H.st.cursor) H.setCursor(true); });
 
       Store.on("mode", (m) => {
-        stageReady.then((s) => s && s.setVisible(m === "play"));
+        stageReady.then((s) => s && s.setVisible(m === "play" && $.empty.hidden));
         if (m === "play" && !H.st && Store.state.pack) schedule(Store.state.scriptId, "");
+        else if (m === "play" && !Store.state.pack) showEmpty(true);
+        if (m !== "play") $.more.open = false;
       });
       Store.on("play", (p) => {
         // "Play" on a version: set the pairing switch so that version is the one the game would pick

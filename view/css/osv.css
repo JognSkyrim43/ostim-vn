@@ -226,3 +226,21 @@ body.hidden .band, body.hidden .stage { display: none; }
 .story-menu .mn-cancel:hover { color: var(--frost); }
 /* a menu with no scene running: only the menu shows */
 body.menu-only .band, body.menu-only .stage, body.menu-only .show { visibility: hidden; }
+
+/* ---------------------------------------------------------------- the Studio's Play mode (bridge.js adds html.studio)
+   There the page fills part of a window, often a few hundred pixels high, where 1vh sizes leave the text too small to
+   read. The text keeps a readable floor, and the dialogue box is anchored to the bottom so a taller box never runs
+   off the page; the choices sit just above it. The game never has this class. */
+html.studio body {
+  font-size: max(calc(var(--u) * 1.7), 12px);
+  --st-say: max(calc(var(--u) * 2.4 * var(--text, 1)), 17px);
+  --st-who: max(calc(var(--u) * 2.1), 17px);
+  --st-dlg: calc(var(--st-who) + var(--st-say) * 2.8 + var(--u) * 2.5 + 2px);
+}
+html.studio .meter .nm, html.studio .scene { font-size: max(calc(var(--u) * 1.55), 11.5px); }
+html.studio .dlg { top: auto; bottom: calc(var(--u) * 5); width: min(calc(var(--u) * 118), max(66vw, calc(100vw - 32px))); }
+html.studio .line .who { font-size: max(calc(var(--u) * 1.6), 12.5px); height: var(--st-who); line-height: var(--st-who); }
+html.studio .line .say { font-size: var(--st-say); min-height: calc(var(--st-say) * 2.8); }
+html.studio .choices { bottom: calc(var(--u) * 5 + var(--st-dlg) + max(calc(var(--u) * 1.5), 8px)); max-height: calc(100vh - var(--u) * 5 - var(--st-dlg) - var(--top) - 24px); }
+html.studio .choices .k { font-size: max(calc(var(--u) * 2), 14px); min-width: min(calc(var(--u) * 34), 80vw); max-width: min(calc(var(--u) * 90), 90vw); }
+html.studio .choices .ask, html.studio .choices .wait { font-size: max(calc(var(--u) * 1.6), 12.5px); }

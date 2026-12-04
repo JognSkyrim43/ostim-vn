@@ -1,5 +1,6 @@
-/* Build mode (js/build/*). Uses the tokens of studio.css. The dialogue is set in Georgia, as the overlay shows it. */
-.bl { --serif: Georgia, "Times New Roman", serif; --w0: #8fb3de; --w1: #9cc79c; --w2: #d9a0b4; --w3: #b4a5e0; --w4: #c9c3a0;
+/* Build mode (js/build/*). Uses the tokens of studio.css. Every field is set in the one UI font: --serif is
+   the text fields' font, kept equal to the body's so a line and the fields around it never mix serif and sans. */
+.bl { --serif: system-ui, sans-serif; --w0: #8fb3de; --w1: #9cc79c; --w2: #d9a0b4; --w3: #b4a5e0; --w4: #c9c3a0;
   --side: 264px; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); height: 100%; min-height: 0; }
 .bl > * { min-height: 0; min-width: 0; }
 .bl .dim, .bl-dim { color: var(--dim); }
@@ -233,7 +234,7 @@
 /* map */
 .bl-map .graph { color: var(--dim); display: block; margin: 0 auto; }
 .bl-map .edge.back { stroke-dasharray: 2 3; }
-.bl-map .elabel { font: italic 11.5px Georgia, serif; }
+.bl-map .elabel { font: italic 11.5px system-ui, sans-serif; }
 .bl-map .elabel.hot { fill: var(--acc); }
 .bl-map .elabel-bg { fill: var(--bg); opacity: .92; }
 .bl-map .node:focus { outline: none; } .bl-map .node:focus-visible rect { stroke: var(--acc); stroke-width: 2; }
@@ -250,7 +251,7 @@
 .bl-map .node.start .nid { fill: var(--acc); }
 .bl-map .nid { fill: var(--text); font-size: 12.5px; font-weight: 600; }
 .bl-map .nsc, .bl-map .ntag { fill: var(--dim); font-size: 11px; }
-.bl-map .nln { fill: #b9bdc6; font: italic 12px Georgia, serif; }
+.bl-map .nln { fill: #b9bdc6; font: italic 12px system-ui, sans-serif; }
 
 @media (max-width: 1400px) {
   .bl { --side: 228px; }
@@ -367,3 +368,31 @@ input.pairing { text-transform: uppercase; letter-spacing: .08em; width: 70px; }
 .bl .tag.furn.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 55%, transparent); }
 .sp-filters { display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: center; }
 .sp-filters select { padding: 2px 6px; }
+
+/* the versions strip never takes more than a third of the pane, so the story card stays in view under it */
+.bl-who { max-height: 34vh; }
+
+/* narrow windows and phones: the stories and scene steps above the document (scrolling on their own), the document
+   at full width, each line's speaker above its text */
+@media (max-width: 760px) {
+  .bl { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .bl-side { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  .bl-scripts { max-height: none; }
+  .bl-bar { flex-wrap: wrap; padding: 6px 10px; gap: 6px; }
+  .bl-bar > .grow { display: none; }
+  .who { padding: 8px 12px; }
+  .bl-who { max-height: 26vh; }
+  .doc { padding: 12px 10px 80px; }
+  .doc .card { padding: 12px; }
+  .doc .beat { padding: 10px 8px; }
+  .doc .ln { grid-template-columns: 12px minmax(0, 1fr) auto 26px; }
+  .doc .ln > .who { grid-column: 2 / 4; justify-self: start; max-width: 100%; }
+  .doc .ln > .tf { grid-column: 2 / 3; }
+  .doc .add-line, .doc .empty-lines { margin-left: 18px; }
+  .doc .ending { margin-left: 4px; padding-left: 8px; }
+  .doc .choices { padding-left: 16px; }
+  .doc .bsel { max-width: 100%; }
+  .set-row .help { padding-left: 0; }
+  .vp-row { grid-template-columns: minmax(0, 1fr); }
+  .vp-hint { grid-column: 1; }
+}
