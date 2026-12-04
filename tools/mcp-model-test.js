@@ -36,10 +36,14 @@ function apiKey() {
 }
 
 /** the MCP server over stdio, on the fake game; characters from the fixture list (no game reachable) */
-function startServer() {
-  const cfg = mock.build();
-  const env = Object.assign({}, process.env, mock.env(cfg), { OSV_GAME_URL: "http://127.0.0.1:9", OSV_SERVE_URL: "http://127.0.0.1:9" });
-  const srv = cp.spawn(process.execPath, [path.join(__dirname, "studio-mcp", "server.js")], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
+function startServer(args) {
+  let env = process.env;
+  if (!args) {
+    const cfg = mock.build();
+    env = Object.assign({}, process.env, mock.env(cfg), { OSV_GAME_URL: "http://127.0.0.1:9", OSV_SERVE_URL: "http://127.0.0.1:9" });
+  }
+  // args: another stdio server (tools/mcp-bench/proxy.js and its options) instead of the plain one on the fake game
+  const srv = cp.spawn(process.execPath, args || [path.join(__dirname, "studio-mcp", "server.js")], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
   let buf = "", next = 1;
   const waiting = new Map();
   srv.stdout.setEncoding("utf8");
@@ -61,11 +65,11 @@ function startServer() {
   return { rpc, notify: (method) => srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", method }) + "\n"), stop: () => srv.kill() };
 }
 
-async function chat(key, messages, tools) {
+async function chat(key, messages, tools, model, maxTokens) {
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST", signal: AbortSignal.timeout(300000),
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "X-Title": "OStim VN MCP model test" },
-    body: JSON.stringify({ model: MODEL, messages, tools, tool_choice: "auto", max_tokens: MAX_TOKENS, usage: { include: true } }),
+    body: JSON.stringify({ model: model || MODEL, messages, tools, tool_choice: "auto", max_tokens: maxTokens || MAX_TOKENS, usage: { include: true } }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(`OpenRouter ${r.status}: ${JSON.stringify(j.error || j).slice(0, 500)}`);
@@ -138,4 +142,5 @@ async function main() {
   } finally { S.stop(); }
 }
 
-main().catch((e) => { console.error(e.message); process.exit(1); });
+module.exports = { startServer, chat, apiKey };
+if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });

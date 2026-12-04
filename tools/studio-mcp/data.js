@@ -244,7 +244,19 @@ async function gameIndex(kind, a) { return GI.query(process.env.OSV_INDEX === "f
 
 // ---------------------------------------------------------------- packs
 
+// OSV_STUDIO_DIR (a folder under out/, repo-relative or absolute): an isolated Studio for one run (tools/mcp-bench).
+// New packs go there, it is the only folder list_packs shows, and the only one writes may go to.
+const STUDIO_DIR = () => {
+  const d = process.env.OSV_STUDIO_DIR;
+  if (!d) return "out/studio";
+  return (path.isAbsolute(d) ? path.relative(ROOT, d) : d).split(path.sep).join("/").replace(/\/+$/, "");
+};
+const ISOLATED = () => !!process.env.OSV_STUDIO_DIR;
+/** "out/studio/x" means the isolated Studio's folder when there is one */
+const studioPath = (rel) => ISOLATED() && /^out\/studio\//.test(rel) ? STUDIO_DIR() + rel.slice("out/studio".length) : rel;
+
 const PACK_ROOTS = () => {
+  if (ISOLATED()) return [[STUDIO_DIR(), true]];
   const out = [["scripts", true]];
   const ex = path.join(ROOT, "examples");
   if (fs.existsSync(ex)) for (const m of fs.readdirSync(ex).sort()) out.push([`examples/${m}/OStimVN/scripts`, true]);
@@ -273,6 +285,7 @@ function listPacks() {
 function writable(abs) {
   const rel = relOf(abs);
   if (rel.startsWith("..") || path.isAbsolute(rel)) return false;
+  if (ISOLATED()) return rel.startsWith(STUDIO_DIR() + "/");
   return /^(scripts|out|tests\/packs)\/[^/]/.test(rel) || /^examples\/[^/]+\/OStimVN\/scripts\/[^/]/.test(rel);
 }
 
@@ -281,7 +294,7 @@ function findPack(arg) {
   if (typeof arg !== "string" || !arg.trim()) return null;
   const a = arg.trim().replace(/\\/g, "/").replace(/\/+$/, "");
   if (a.includes("/")) {
-    const abs = path.resolve(ROOT, a);
+    const abs = path.resolve(ROOT, studioPath(a));
     return isPackDir(abs) || (fs.existsSync(abs) && fs.statSync(abs).isDirectory() && fs.readdirSync(abs).some((f) => f.endsWith(".json"))) ? abs : null;
   }
   for (const d of listPacks()) {
@@ -309,7 +322,7 @@ function loadPack(dir) {
 
 /** a new pack folder with pack.json, like the Studio's New pack (POST /api/studio/new) */
 function createPack(abs, name, author) {
-  if (!writable(abs)) throw new UserError(`can't make a pack at '${relOf(abs)}': packs are made under scripts/, out/ or tests/packs/ inside the repo`, `use a plain id like "my-story" (made in out/studio/my-story) or a path like "out/studio/my-story"`);
+  if (!writable(abs)) throw new UserError(`can't make a pack at '${relOf(abs)}': packs are made under ${ISOLATED() ? STUDIO_DIR() + "/" : "scripts/, out/ or tests/packs/ inside the repo"}`, `use a plain id like "my-story" (made in out/studio/my-story) or a path like "out/studio/my-story"`);
   if (fs.existsSync(abs) && fs.readdirSync(abs).length && !isPackDir(abs)) throw new UserError(`'${relOf(abs)}' exists and is not a pack (no pack.json)`, "pick another pack name");
   fs.mkdirSync(abs, { recursive: true });
   if (!fs.existsSync(path.join(abs, "pack.json"))) {
@@ -408,7 +421,7 @@ function parseJsonSafe(t) { try { return t == null ? {} : parseJson(t) || {}; } 
 /** write changed scripts into a loaded pack: each into the file that holds it, new ones into `newFile`. Refuses when a
     file changed on disk since it was loaded. -> [file names written] */
 function savePack(pack, changed, newFile) {
-  if (!writable(pack.dir)) throw new UserError(`the pack '${pack.rel}' is outside the folders this server writes (scripts/, out/, tests/packs/, examples/<mod>/OStimVN/scripts/)`, "copy the story into a pack under out/studio/ with write_story");
+  if (!writable(pack.dir)) throw new UserError(`the pack '${pack.rel}' is outside the folders this server writes (${ISOLATED() ? STUDIO_DIR() + "/" : "scripts/, out/, tests/packs/, examples/<mod>/OStimVN/scripts/"})`, "copy the story into a pack under out/studio/ with write_story");
   const byFile = {};
   for (const [id, v] of Object.entries(changed)) {
     const f = pack.owner[id] || newFile;
@@ -432,7 +445,7 @@ function savePack(pack, changed, newFile) {
 // ---------------------------------------------------------------- the rest of the tools' host (js/mcp/tools.js, quest-tools.js)
 
 /** the folder a new pack goes to: a plain name -> out/studio/<name>, a path -> that folder in the repo */
-const newPackDir = (p) => path.resolve(ROOT, p.includes("/") ? p : "out/studio/" + p);
+const newPackDir = (p) => path.resolve(ROOT, p.includes("/") ? studioPath(p) : STUDIO_DIR() + "/" + p);
 const questFile = (dir) => path.join(dir, "quests.json");
 const hasQuests = (dir) => fs.existsSync(questFile(dir));
 const packMeta = (dir) => readJson(path.join(dir, "pack.json"));
@@ -458,6 +471,7 @@ function saveQuests(dir, model) {
 /** the mod folder a pack's plugin goes to: <mod>/OStimVN/scripts/<pack> -> <mod>, else out/studio-mods/<pack id> */
 function modRootAbs(dir, pack) {
   if (path.basename(path.dirname(dir)).toLowerCase() === "scripts" && path.basename(path.resolve(dir, "..", "..")).toLowerCase() === "ostimvn") return path.resolve(dir, "..", "..", "..");
+  if (ISOLATED()) return path.join(ROOT, STUDIO_DIR(), "..", "studio-mods", pack.id);
   return path.join(ROOT, "out", "studio-mods", pack.id);
 }
 const modRoot = (dir, pack) => relOf(modRootAbs(dir, pack));
