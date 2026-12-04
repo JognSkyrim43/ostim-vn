@@ -8,7 +8,7 @@
 **Play OStim scenes like a visual novel.** A dialogue box with names and character portraits sits over the scene. You
 read at your own pace, and in a story your choices move the scene along.
 
-[![Latest release](https://img.shields.io/github/v/release/JognSkyrim43/ostim-vn?include_prereleases&label=download&sort=semver)](https://github.com/JognSkyrim43/ostim-vn/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/JognSkyrim43/ostim-vn?label=download&sort=semver&color=8a5cf5)](https://github.com/JognSkyrim43/ostim-vn/releases/latest)
 
 - A dialogue box with names and portraits whose expressions change with the scene
 - Branching stories: click to read on, pick choices, and the scene follows the story (furniture scenes too)
