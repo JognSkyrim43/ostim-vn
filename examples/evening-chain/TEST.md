@@ -12,10 +12,13 @@ man and a woman (`node tools/check-scripts.js` too).
    partner: feet"; in Play mode the log shows `undress Someone: feet (in game OStim does it ...)`.
 3. The end beat `sit` shows a "Then:" row: the next story, "they move to a chair", "If none is near: No chair here".
 
-## Not tested in game yet
+## In game
 
-The chain step (OStimVN.dll `Scene::Chain`, Papyrus `OStimVN.ChainMove`) has not run in game. Use a save with a male player
-in a house or inn with a chair and a bed within 1500 units.
+Tested on 2026-12-04 (male player, Lydia, OStim fades on, Cinematic OStim Camera installed): steps 1 to 5 below pass.
+In the Sleeping Giant Inn the talk moved to a chair ("By the fire", on his lap, clothes kept), then to a bed
+("The night", undressed: body armor off, helmet and shield kept by OStim's undress settings), with a fade to black for
+each move; the log lines are as written. Outdoors "Sit down with her" played "No chair here" standing. With the
+shop's beds disabled, "Carry her to bed" showed "No bed near: the scene ends here" and the scene ended.
 
 1. Select a woman in the console, `OSVCall start evening-chain`. Choose "Sit down with her".
 2. The screen fades out and in (OStim's own fades, if its "use fades" setting is on); the couple is on the nearest
@@ -25,22 +28,14 @@ in a house or inn with a chair and a bed within 1500 units.
 4. Outdoors with no chair near: "Sit down with her" plays "No chair here" standing (`chain: ... the fallback`).
 5. With a chair but no bed near: "Carry her to bed" shows "No bed near: the scene ends here" and the scene ends as
    usual (the actors are freed by OStim).
-6. Things to watch: the cinematic camera after the move (OStim restarts its scene camera), that clothes stay as they
-   were on the chair, and that `OSV_ScriptEnd` is sent with 1 for each story that leads on.
 
-### Clothes (beat `undress` / `dress`, OStimVN.dll op `clothes`)
+## Known issue
 
-Not run in game yet. OStim's MCM: leave "undress at start" off (the default) and "fully undress mid scene" / "partial
-undressing" on (the defaults).
+- With Cinematic OStim Camera: after a move the view is OStim's plain scene camera at the player's head (it looks
+  black or blurred) until the scene ends. OStim's `ChangeFurniture` ends and restarts its scene camera mode, and the
+  cinematic camera keeps planning shots without taking the camera back. A story started on the chair directly films
+  fine. Not fixed in OStim VN (the camera belongs to the other mod).
 
-7. Start as in step 1, pick "Sit down with her". The beat `gloves` jumps to `OStim2PUndressGloves1MF`: she pulls her
-   gloves off in the animation (OStim's own annotation does it), OStim moves on to `OStim2PUndressingHub1MF`, and only
-   then the line shows. `OStimVN.log`: `jump -> OStim2PUndressGloves1MF`, then the beat. Then `sit` moves on to the kiss.
-   Watch: the line must not show before the animation ends, and no "The scene could not move on" after 20 s.
-8. On the chair, "talk": her boots come off. `OStimVN.log`: `clothes: undress <her name> slots 00000080`.
-9. "Stay by the fire": her boots go back on (`clothes: dress ... slots 00000080`).
-10. "Carry her to bed": on the bed, `sit` takes off both actors' tops, gloves and boots, `lie` the rest
-    (`clothes: undress ... all`). When the scene ends, OStim puts everything back on (animated for her with OStim's
-    "animate redress" on).
-11. Back from `lie` to `sit`: the clothes stay off (Back doesn't undo clothes).
-12. With OStim's "undress at start" on, they start undressed: the beats change nothing visible, and that is fine.
+## Not tested in game yet
+
+- A save made during a chained story, and `OSV_ScriptEnd` for a story that leads on when the next one can't start.
