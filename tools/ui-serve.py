@@ -1189,4 +1189,12 @@ port = int(sys.argv[1]) if len(sys.argv) > 1 else 8777
 handler = functools.partial(Handler, directory=VIEW)
 print(f"UI harness: http://127.0.0.1:{port}/dev/harness.html   Characters page: http://127.0.0.1:{port}/characters.html", flush=True)
 print("Scene previews (/anim/): " + ANIM_DIR, flush=True)
-http.server.ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever()
+
+
+class Server(http.server.ThreadingHTTPServer):
+    # the Studio loads ~50 scripts at once; the default backlog (5) drops some on Windows, and the page then fails
+    request_queue_size = 128
+    daemon_threads = True
+
+
+Server(("127.0.0.1", port), handler).serve_forever()

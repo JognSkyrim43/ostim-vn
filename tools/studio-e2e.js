@@ -265,6 +265,17 @@ async function handPath(B, stamp) {
   console.log("  shot " + path.relative(ROOT, await B.shot("11b-quest-creature")));
   ok(await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(), t = [...c.querySelectorAll(".qm-how button")].find((b) => b.textContent === "Talk to");
     return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest svg").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
+
+  // the actor search: Enter picks the first one found, also when pressed before the search has answered
+  await B.click(".qm-actors button.add, button.add", "+ Add actor");
+  await waitFor(() => B.eval(`!!document.querySelector('.md input[aria-label="Character name"]')`), 3000, "the actor search");
+  await B.type('.md input[aria-label="Character name"]', "lyd");
+  await B.key("Enter");
+  await waitFor(() => B.eval(`!document.querySelector('.md input[aria-label="Character name"]')`), 4000, "Enter to pick").catch(() => {});
+  ok(await B.eval(`!document.querySelector('.md input[aria-label="Character name"]') && Object.values(Store.quests(false).npcs).some((n) => n.name === "Lydia")`), "in the actor search, Enter picks the first one found");
+  // saved, so the next page load has no "unsaved changes" prompt
+  await B.eval(`(document.getElementById("save").click(), true)`);
+  await waitFor(() => B.eval(`!Store.state.dirty`), 8000, "the save").catch(() => ok(false, "the mod saves after the actor search"));
   return dir;
 }
 
@@ -276,11 +287,12 @@ const SANE = `(() => {
   const card = document.querySelector(".tour-card"), pill = document.querySelector(".tour-pill"), ring = document.querySelector(".tour-ring");
   const shown = vis(card) ? card : vis(pill) ? pill : null, top = document.getElementById("top");
   const t = Tour.active(), step = t && OsvTourSteps[t.path][t.i];
-  let ringOn = null, cover = 0, avoid = 0;
+  let ringOn = null, ringAt = null, cover = 0, avoid = 0;
   if (vis(ring)) {
     // where the ring goes (its style), not where its slide is now: headless Chrome may not run the transition
     const st = ring.style, r = { left: parseFloat(st.left), top: parseFloat(st.top), width: parseFloat(st.width), height: parseFloat(st.height) };
     r.right = r.left + r.width; r.bottom = r.top + r.height;
+    ringAt = [r.left, r.top, r.width, r.height, innerWidth, innerHeight].map(Math.round).join(",");
     // what is under the ring: something real, not the page's background
     ring.style.visibility = "hidden"; if (shown) shown.style.visibility = "hidden";
     const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -291,14 +303,14 @@ const SANE = `(() => {
   if (shown && step && step.avoid) for (const el of step.avoid(t.ctx) || []) if (el && el.getClientRects && vis(el)) avoid += over(R(shown), R(el));
   return { title: t && !t.hidden ? (typeof step.title === "function" ? step.title(t.ctx) : step.title) : null, topY: R(top).top,
     scroll: document.documentElement.scrollTop + document.body.scrollTop, shown: shown === card ? "card" : shown === pill ? "pill" : null,
-    ring: vis(ring), ringOn, cover, avoid, overTop: shown ? over(R(shown), R(top)) : 0 };
+    ring: vis(ring), ringOn, ringAt, cover, avoid, overTop: shown ? over(R(shown), R(top)) : 0 };
 })()`;
 async function sane(B, what) {
   const s = await B.eval(SANE);
   const bad = [];
   if (s.topY < 0 || s.scroll) bad.push(`the page scrolled (top bar at ${s.topY}, scroll ${s.scroll})`);
   if (!s.shown) bad.push("no card and no pill");
-  if (s.ring && !s.ringOn) bad.push("the ring points at nothing");
+  if (s.ring && !s.ringOn) bad.push(`the ring points at nothing (x,y,w,h,window: ${s.ringAt})`);
   if (s.cover) bad.push(`the card covers its target (${s.cover} px²)`);
   if (s.avoid) bad.push(`the card covers the fields the step asks for (${s.avoid} px²)`);
   if (s.overTop) bad.push("the card covers the top bar");
@@ -330,12 +342,21 @@ async function carelessPath(B, stamp) {
   console.log("  shot " + path.relative(ROOT, await B.shot("21b-careless-narrow")));
   await B.viewport(1280, 720);
 
+  // Resume later, then the Guide window: its Continue says which guide and which step
+  await sleep(600);
+  await B.mouse('.tour-foot button', "Resume later");
+  await B.mouse("#guideBtn");
+  const cont = await B.eval(`(() => { const b = document.querySelector('.md-guide [data-tour="continue"]'); return b ? b.textContent : ""; })()`);
+  ok(cont === "Continue the By hand guide (step 2 of 9)", "the Guide window's Continue names the guide and the step", cont);
+  await B.mouse('.md-guide [data-tour="continue"]');
+  await atStep(B, "Quests: a line that starts it");
+
   // wandering off mid-step: every section, the home page, the menus
   for (const [sel, name] of [['#steps [data-mode="build"]', "Stories"], ['#steps [data-mode="play"]', "Play"], ["#homeBtn", "Home"], ['#steps [data-mode="quest"]', "Quests"]]) {
     await B.mouse(sel); await sleep(900);
     const s = await sane(B, `on ${name} mid-step: same step, the ring on something real, nothing covered`);
     ok(s.title === "Quests: a line that starts it", `on ${name} the step stays`, s.title);
-    if (name === "Home") ok(/Click 1 Quests at the top/.test(await text(B)), "on Home it says where to go", await text(B));
+    if (name === "Home") ok(/Click Quests at the top/.test(await text(B)), "on Home it says where to go", await text(B));
   }
   await B.mouse("#packMenu summary"); await sleep(500);
   await sane(B, "with the Mod menu open the card leaves it free");
@@ -447,6 +468,7 @@ async function carelessPath(B, stamp) {
   ok(!(await B.step()), "Finish closes the guide");
   await B.mouse("#guideBtn");
   ok(await B.eval(`!!document.querySelector(".md-guide") && !document.querySelector('.md-guide [data-guide="skip"]')`), "the Guide window doesn't offer \"Skip, just open the Studio\"");
+  ok(await B.eval(`!document.querySelector('.md-guide [data-tour="continue"]')`), "after Finish the Guide window has nothing to continue");
   await B.key("Escape");
 
   // the AI path without an AI app: switch to By hand, keeping the mod; skipped to the end, it never says done
@@ -499,6 +521,10 @@ async function aiPath(B, stamp) {
   ok(await B.eval(`document.querySelector(".tour-card .cn-code pre").textContent.includes('"type": "remote"')`), "the OpenCode config is offered");
   ok(await B.eval(`/Adult stories/.test(document.querySelector(".tour-card .cn-note").textContent) && !!document.querySelector(".tour-card .cn-get a[href^='https://opencode.ai']")`), "the content note and a link to get the app are on the Connect step");
   ok(await B.eval(`!!document.querySelector('.tour-card [data-tour="no-ai"]')`), "\"I don't have an AI app\" is offered");
+  await B.click('.tour-card [data-client="claude-code"]');
+  ok(await B.eval(`(() => { const t = document.querySelector(".tour-card .cn-code pre").textContent; return t.startsWith("claude mcp add --scope user --transport http ostimvn http") && t.endsWith("/mcp"); })()`), "Claude Code's command adds the link for every folder (--scope user)",
+    await B.eval(`document.querySelector(".tour-card .cn-code pre").textContent`));
+  await B.click('.tour-card [data-client="opencode"]');
 
   // this script is the AI app from here on
   await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "studio-e2e", version: "1" } });

@@ -55,8 +55,8 @@
       return [
         get("https://docs.claude.com/en/docs/claude-code/setup", "Install Claude Code"),
         p("Run this once in a terminal:"),
-        code(`claude mcp add --transport http ostimvn ${url()}`),
-        dim("Then start claude and ask for your story; /mcp shows the link."),
+        code(`claude mcp add --scope user --transport http ostimvn ${url()}`),
+        dim("Then start claude in any folder and ask for your story. /mcp shows the link."),
       ];
     } },
     { id: "cursor", name: "Cursor", body() {

@@ -111,7 +111,7 @@
     all(...sels) { const out = []; for (const s of sels) for (const el of document.querySelectorAll(s)) if (el.getClientRects().length) out.push(el); return out; },
     byText(sel, text) { return [...document.querySelectorAll(sel)].find((el) => el.textContent.trim().startsWith(text) && el.getClientRects().length) || null; },
     step: (m) => lib.pick(`#steps [data-mode="${m}"]`),
-    stepName: (m) => ({ quest: "1 Quests", build: "2 Stories", play: "3 Play" })[m],
+    stepName: (m) => ({ quest: "Quests", build: "Stories", play: "Play" })[m],
     /** the start card the tutorial works on: the first one that still needs something, else the first */
     startCard() {
       const all = lib.starts(), st = (all.find(([, s]) => lib.startNeeds(s)) || all[0] || [])[1];
