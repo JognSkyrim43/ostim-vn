@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Changed
+- Studio MCP guidance: shorter add_beat, edit_beat and add_start descriptions (the optional extras one line each, the
+  details in the guide); a "first story" path at the top of the guide and a "quests" topic; the extras marked
+  optional; the "then" chain in the workflow and features with an example; a passing check lists a short checklist;
+  better fixes for a missing base fallback (when base OStim has none for that furniture) and for a quest start with no
+  version for the player (add a version).
+
 Fixed
 - Camera: when a story moves the scene to other furniture (a chain's `then`, or furniture picked in OStim's menu),
   OStim restarts its scene camera and the view dropped to the player's head (black or blurred with Cinematic OStim
