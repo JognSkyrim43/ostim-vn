@@ -223,6 +223,18 @@ async function notDone(B) {
   await B.settle(); await sleep(750);
   return B.eval("!!Tour.active() && !Tour.active().ctx.justDone");
 }
+/** waits until the guide's ring is on the element sel (its style: headless Chrome may skip the slide) and its text
+    matches re */
+async function ringIs(B, sel, what, re) {
+  const look = () => B.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}), ring = document.querySelector(".tour-ring"), c = document.querySelector(".tour-card:not([hidden]) .tour-text");
+    const txt = c ? c.textContent : "";
+    if (!e || ring.hidden) return { on: false, txt };
+    const r = e.getBoundingClientRect(), st = ring.style;
+    return { on: Math.abs(parseFloat(st.left) + 6 - r.left) < 2 && Math.abs(parseFloat(st.top) + 6 - r.top) < 2 && Math.abs(parseFloat(st.width) - 12 - r.width) < 2, txt }; })()`);
+  let s;
+  for (const t0 = Date.now(); ;) { s = await look(); if ((s.on && (!re || re.test(s.txt))) || Date.now() - t0 > 4000) break; await sleep(100); }
+  ok(s.on && (!re || re.test(s.txt)), what, JSON.stringify(s));
+}
 /** waits until the guide shows the step with this title */
 async function atStep(B, title, ms) {
   return waitFor(async () => { const s = await B.step(); return s && s.title === title ? s : null; }, ms || 8000, `the step "${title}"`).catch(async (e) => { ok(false, `reach the step "${title}"`, (await B.step()) || "no guide card"); throw e; });
@@ -311,16 +323,40 @@ async function handPath(B, stamp) {
   // the scene, lines and choice are set the way the editor sets them (the same Store calls), the rest is clicked
   await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Write two lines");
+  await ringIs(B, `[data-key="start:line:0"]`, "step 5 rings the empty first line, not the whole box", /Type the first line/);
   await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Add a choice that branches");
   log("  shot " + path.relative(ROOT, await B.shot("07-hand-choice")));
-  await B.eval(`(() => { const s = Store.script(); delete s.beats.start.end;
+  // step 6, one control at a time: the ring is on the control the card names, an example to copy where you type,
+  // and the ring stays on a field while you type in it
+  await ringIs(B, `#beat-start .ending [role="radio"]:nth-child(2)`, "step 6 rings Player chooses", /click Player chooses/);
+  await B.click(`#beat-start .ending [role="radio"]`, "Player chooses");
+  await ringIs(B, `[data-key="start:choice:0"]`, "then the first choice's field, with an example", /first choice.*copy and paste: Sit by the fire/);
+  await B.type(`[data-key="start:choice:0"]`, "Sit by the fire");
+  await sleep(800);
+  await ringIs(B, `[data-key="start:choice:0"]`, "the ring stays on the choice while you type it", /first choice/);
+  await B.key("Enter");
+  await ringIs(B, `[data-key="start:choice:1"]`, "Enter adds the second choice: its field, with an example", /second choice.*copy and paste: Hold her close/);
+  await B.type(`[data-key="start:choice:1"]`, "Hold her close");
+  await B.eval(`(document.activeElement.blur(), true)`);
+  await ringIs(B, `#beat-start li.ch[data-i="1"] select`, "both choices go to one scene step: the ring is on choice 2's list", /both go to scene step/);
+  await B.eval(`(() => { const sel = document.querySelector('#beat-start li.ch[data-i="1"] select'); sel.value = "\u0000new"; sel.dispatchEvent(new Event("change")); return true; })()`);
+  const branch = await B.eval(`Store.script().beats.start.choices[0].next`);
+  await ringIs(B, `#beat-${branch} .add-line`, "an empty branch: the ring is on its Add line", /has no lines yet\. Click Add line there/);
+  await B.click(`#beat-${branch} .add-line`);
+  await ringIs(B, `[data-key="${branch}:line:0"]`, "then on its new line, with an example", /copy and paste: Then sit\./);
+  await B.eval(`(() => { const s = Store.script(); delete s.beats.start.end; for (const k of Object.keys(s.beats)) if (k !== "start") delete s.beats[k];
     s.beats.talk = { scene: "fx_sit", say: [{ who: "partner", text: "Tell me a story." }], end: true };
     s.beats.close = { scene: "mk_embrace", say: [{ who: "partner", text: "Come here." }], end: true };
     s.beats.start.choices = [{ text: "Sit and talk", next: "talk" }, { text: "Hold her close", next: "close" }];
     Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Back to Quests: play the story");
   await B.click('#steps [data-mode="quest"]');
+  ok(await B.eval(`OsvTourSteps.hand[0].text(Tour.active().ctx)`) === `Your mod is "E2E Hand ${stamp}".`, "step 1's text once the mod is made says so (no \"Go to the home page\")");
+  await B.eval(`(() => { const q = Object.values(Store.quests(false).quests)[0]; q.starts[0].story = Object.keys(Store.scripts())[0]; Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
+  await B.settle();
+  await B.eval(`(() => { const l = [...document.querySelectorAll(".qm-start label.qm-check")].find((x) => /Complete the quest/.test(x.textContent)); if (l) l.setAttribute("data-e2e", "complete"); return !!l; })()`);
+  await ringIs(B, `[data-e2e="complete"]`, "step 7 rings Complete the quest (a new quest's stage list has only its own stage)", /tick Complete the quest/);
   await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0], st = Object.keys(Store.scripts())[0];
     q.starts[0].story = st; if (!q.stages.some((x) => x.stage === 20)) q.stages.push({ stage: 20, journal: "", objectives: [], complete: true });
     q.starts[0].onEnd = { stage: 20 }; Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
@@ -564,9 +600,10 @@ async function carelessPath(B, stamp) {
   // both choices to one new, empty scene step: not a branch, and it would get stuck in game
   await B.eval(`(() => { const s = Store.script(); delete s.beats.start.end; s.beats.beat1 = { end: true };
     s.beats.start.choices = [{ text: "Kiss her", next: "beat1" }, { text: "Talk", next: "beat1" }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
-  ok(await notDone(B) && (await B.step()).title === "Add a choice that branches" && /own scene step/.test(await text(B)), "two choices into one step don't finish it, and it says why", await text(B));
+  ok(await notDone(B) && (await B.step()).title === "Add a choice that branches" && /both go to scene step "beat1"/.test(await text(B)), "two choices into one step don't finish it, and it says why", await text(B));
   await B.eval(`(() => { const s = Store.script(); s.beats.beat2 = { end: true }; s.beats.start.choices[1].next = "beat2"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
-  ok(await notDone(B) && (await B.step()).title === "Add a choice that branches" && /Write a line in scene step/.test(await text(B)), "branches with no lines don't finish it (they get stuck in game)", await text(B));
+  ok(await notDone(B) && (await B.step()).title === "Add a choice that branches" && /scene step "beat1", which has no lines yet/.test(await text(B)), "branches with no lines don't finish it (they get stuck in game)", await text(B));
+  await sane(B, "step 6 on an empty branch: the ring is on its Add line, the card leaves its lines free");
   await B.click("#packMenu summary"); await B.click("#exportMod");
   ok(await B.eval(`!!document.querySelector(".md .osv-stuck")`), "Export as mod warns about a story that can get stuck");
   await sane(B, "with the Export window open the card leaves it free");
