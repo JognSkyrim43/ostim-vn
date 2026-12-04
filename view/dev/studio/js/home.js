@@ -219,10 +219,17 @@
     d.box.classList.add("md-guide");
     return d;
   }
+  /** "Continue the By hand guide (step 3 of 9)": which guide, since the choices below start either one again */
+  function continueText(saved, act) {
+    const path = (act && act.path) || (saved && saved.path), i = (act ? act.i : saved && saved.step) || 0;
+    const total = (saved && saved.total) || (window.OsvTourSteps && OsvTourSteps[path] ? OsvTourSteps[path].filter((s) => !s.final).length : 0);
+    const name = path === "ai" ? "AI" : "By hand";
+    return `Continue the ${name} guide (step ${i + 1}${total ? " of " + total : ""})`;
+  }
   function openGuide() {
     const saved = window.Tour && Tour.saved(), act = window.Tour && Tour.active();
     const d = U().dialog("Guide", h("div", { class: "md-col" },
-      saved || act ? h("button", { class: "primary", text: `Continue where you left off (step ${((act ? act.i : saved.step) || 0) + 1})`, onclick: () => { d.close(); Tour.resume(); } }) : null,
+      saved || act ? h("button", { class: "primary", "data-tour": "continue", text: continueText(saved, act), onclick: () => { d.close(); Tour.resume(); } }) : null,
       h("p", { class: "dim", text: saved || act ? "Or start again:" : "The guide builds a real mod with you, step by step." }),
       guideChoices(() => d.close(), true)), [h("span", { class: "grow" }), h("button", { text: "Close", onclick: () => d.close() })]);
     d.box.classList.add("md-guide");

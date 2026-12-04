@@ -55,14 +55,17 @@
       const m = Store.quests(true);
       const q = h("input", { placeholder: "Type a name, e.g. Lydia or Meeko", "aria-label": "Character name" });
       const list = h("div", { class: "qm-found", role: "list" }), note = h("p", { class: "dim" });
-      let result = "", timer = 0;
+      let result = "", timer = 0, searching = null, shown = null;
       const d = U().dialog("Add an actor", h("div", { class: "md-col" }, q, note, list), [h("span", { class: "grow" }), h("button", { text: "Cancel", onclick: () => d.close() })], () => resolve(result));
-      const search = async () => {
+      const search = () => (searching = (async () => {
+        const asked = q.value.trim();
         U().clear(list); note.textContent = "Searching…";
         let found = [];
-        try { found = await Store.api("/api/characters?q=" + encodeURIComponent(q.value.trim()) + "&limit=40"); } catch (e) { note.textContent = "No character list: " + e.message; return; }
+        try { found = await Store.api("/api/characters?q=" + encodeURIComponent(asked) + "&limit=40"); } catch (e) { note.textContent = "No character list: " + e.message; return; }
+        if (asked !== q.value.trim()) return;   // typed on while this one ran: the newer search fills the list
+        shown = asked;
         found = (Array.isArray(found) ? found : []).filter((c) => c && typeof c.id === "string" && QC.CHAR.test(c.id));
-        note.textContent = found.length ? "Pick one. Named characters (unique) work best: the map marker finds them." : "Nobody with that name. Start the game for every character, or try another spelling.";
+        note.textContent = found.length ? "Pick one, or press Enter for the first. Named characters (unique) work best: the map marker finds them." : "Nobody with that name. Start the game for every character, or try another spelling.";
         for (const c of found) {
           const kind = c.creature ? (c.female ? "female" : "male") : c.female ? "woman" : "man";
           const b = h("button", { class: "qm-pick", role: "listitem" }, h("b", { text: c.name || c.id }), h("span", { class: "dim", text: ` ${kind}${c.race ? ", " + c.race : ""}${c.unique === false ? ", not unique" : ""}` }));
@@ -84,8 +87,26 @@
           };
           list.append(b);
         }
-      };
+      })());
       q.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 250); };
+      // Enter picks the first one found (searching first if the list is not for what is typed); the arrows move
+      // through the list
+      q.addEventListener("keydown", async (e) => {
+        if (e.key === "ArrowDown") { const f = list.querySelector(".qm-pick"); if (f) { e.preventDefault(); f.focus(); } return; }
+        if (e.key !== "Enter" || e.isComposing) return;
+        e.preventDefault();
+        if (shown !== q.value.trim()) { clearTimeout(timer); await search(); }
+        else await searching;
+        const f = list.querySelector(".qm-pick");
+        if (f && q.isConnected) f.click();
+      });
+      list.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+        const all = [...list.querySelectorAll(".qm-pick")], i = all.indexOf(document.activeElement);
+        if (i < 0) return;
+        e.preventDefault();
+        if (e.key === "ArrowUp" && i === 0) q.focus(); else (all[i + (e.key === "ArrowDown" ? 1 : -1)] || all[i]).focus();
+      });
       q.focus(); search();
     });
   }

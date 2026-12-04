@@ -87,7 +87,7 @@ Claude Desktop (Settings > Developer > Edit Config, `claude_desktop_config.json`
 ```
 
 (with the browser version: `"command": "npx", "args": ["-y", "mcp-remote", "http://127.0.0.1:8777/mcp"]`, needs
-Node.js). Claude Code: `claude mcp add --transport http ostimvn http://127.0.0.1:8777/mcp`. Cursor
+Node.js). Claude Code: `claude mcp add --scope user --transport http ostimvn http://127.0.0.1:8777/mcp`. Cursor
 (`~/.cursor/mcp.json`): `{ "mcpServers": { "ostimvn": { "url": "http://127.0.0.1:8777/mcp" } } }`. Any other MCP app:
 the address, or the command `OStimVNStudio.exe --mcp`.
 
