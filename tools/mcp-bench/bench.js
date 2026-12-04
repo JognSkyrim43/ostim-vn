@@ -4,6 +4,7 @@
    usage:
      node tools/mcp-bench/bench.js --adapter codex --model gpt-6-luna --effort low --scenario lydia-quest
      node tools/mcp-bench/bench.js --adapter claude --model haiku --all
+     node tools/mcp-bench/bench.js --adapter opencode --model opencode-go/deepseek-v4-pro --scenario aela-jorrvaskr
      node tools/mcp-bench/bench.js --adapter openrouter --model deepseek/deepseek-v4-flash --scenario creature --budget 0.05
      node tools/mcp-bench/bench.js --score out/mcp-bench/<run>          score a finished run again (no model calls)
      node tools/mcp-bench/bench.js --follow-up <run>/<scenario> "and make her smirk"
@@ -24,6 +25,7 @@
      --max-calls N    openrouter: tool calls per turn (default 60)
      --timeout MIN    minutes per turn for the CLI adapters (default 30)
      --codex-exe PATH the Codex CLI (default: CODEX_EXE, else "codex" on PATH)
+     --opencode-exe PATH the OpenCode CLI (default: OPENCODE_EXE, else "opencode" on PATH); --effort is its #variant
      --claude-exe PATH the Claude Code CLI (default: CLAUDE_EXE, else "claude" on PATH)
    Output: out/mcp-bench/<run>/<scenario>/ (calls.jsonl, transcript.json, score.json, judge-input.md, the adapter's
    raw output, studio/ with the packs the model made: each scenario has its own Studio folder (OSV_STUDIO_DIR), so
@@ -125,6 +127,46 @@ function codexAdapter(o, resume) {
       const failed = ev.find((e) => e.type === "turn.failed" || e.type === "error");
       const reply = fs.existsSync(last) ? fs.readFileSync(last, "utf8") : "";
       return { reply, usage: u, error: r.code ? `exit ${r.code}: ${(failed && JSON.stringify(failed)) || r.err.slice(-500)}` : null };
+    },
+  };
+}
+
+function opencodeAdapter(o, resume) {
+  // OpenCode CLI (e.g. the OpenCode Go plan: --model opencode-go/deepseek-v4-pro). A private server per turn
+  // (--standalone), its own config (OPENCODE_CONFIG): only the bench MCP server, the system note as instructions,
+  // no shell, edits or web, so the model works through the Studio tools like the other adapters.
+  const exe = o.opencodeExe || process.env.OPENCODE_EXE || "opencode";
+  let session = null, n = 0;
+  if (resume) ({ session, n } = savedSession(resume, "opencode", (ev) => { const e = ev.find((x) => x.sessionID); return e && e.sessionID; }));
+  if (resume && !session) throw new Error("no saved OpenCode session in " + rel(resume) + " (opencode-run<n>.jsonl)");
+  return {
+    name: `opencode ${o.model}${o.effort ? "#" + o.effort : ""}`,
+    async turn(dir, msg) {
+      n++;
+      const work = path.join(dir, "work"); fs.mkdirSync(work, { recursive: true });
+      const note = path.join(dir, "opencode-system.md"), cfg = path.join(dir, "opencode.json");
+      fs.writeFileSync(note, SYSTEM + "\n");
+      writeJson(cfg, { $schema: "https://opencode.ai/config.json", instructions: [fwd(note)],
+        permission: { edit: "deny", bash: "deny", webfetch: "deny", websearch: "deny" },
+        mcp: { servers: { osvbench: { type: "local", command: [fwd(process.execPath), ...proxyArgs(dir)], timeout: 300000 } } } });
+      const args = ["run", "--standalone", "--format", "json", "--auto", "-m", o.model + (o.effort ? "#" + o.effort : "")];
+      if (session) args.push("-s", session);
+      args.push(msg);
+      const r = await runCli(exe, args, { cwd: work, timeoutMs: o.timeoutMs, env: { ...process.env, OPENCODE_CONFIG: cfg } });
+      fs.writeFileSync(path.join(dir, `opencode-run${n}.jsonl`), r.out);
+      if (r.err) fs.writeFileSync(path.join(dir, `opencode-err${n}.txt`), r.err);
+      const ev = jsonLines(r.out);
+      const sid = ev.find((e) => e.sessionID);
+      if (sid && !session) session = sid.sessionID;
+      const u = { tokens_in: 0, tokens_cached: 0, tokens_out: 0, cost_usd: 0, requests: 0 };
+      for (const e of ev) if (e.type === "step_finish" && e.part && e.part.tokens) {
+        const t = e.part.tokens, c = t.cache || {};
+        u.tokens_in += (t.input || 0) + (c.read || 0) + (c.write || 0); u.tokens_cached += c.read || 0;
+        u.tokens_out += (t.output || 0) + (t.reasoning || 0); u.cost_usd += Number(e.part.cost || 0); u.requests++;
+      }
+      const reply = ev.filter((e) => e.type === "text" && e.part && e.part.text).map((e) => e.part.text).pop() || "";
+      const failed = ev.find((e) => e.type === "error");
+      return { reply, usage: u, error: r.code || failed ? `exit ${r.code}: ${(failed && JSON.stringify(failed).slice(0, 500)) || r.err.slice(-500)}` : null };
     },
   };
 }
@@ -393,7 +435,7 @@ function judgeInput(sc, dir, packDir, s, transcript) {
 // ------------------------------------------------------------------ the run
 function summaryMd(run, rows) {
   const L = [`# MCP bench: ${run.name}`, "", `Adapter ${run.adapter}, model ${run.model}${run.effort ? ", effort " + run.effort : ""}, data ${run.data}, index ${run.index}, ${run.date}.`, "",
-    "| scenario | built | check E/W | checklist | would_play | preview | tool calls (errors) | tokens in (cached) / out | cost US$ | min |", "|---|---|---|---|---|---|---|---|---|---|"];
+    "| scenario | built | check E/W | checklist | would_play | preview | tool calls (errors) | model requests | tokens in (cached) / out | cost US$ | min |", "|---|---|---|---|---|---|---|---|---|---|---|"];
   let cost = 0, costKnown = true;
   for (const r of rows) {
     const s = r.score || {};
@@ -401,7 +443,7 @@ function summaryMd(run, rows) {
     const pv = s.preview ? (s.preview.complete ? "complete" : `played ${s.preview.played}`) : "-";
     const ce = s.check ? `${s.check.errors != null ? s.check.errors : "?"}/${s.check.warnings != null ? s.check.warnings : "?"}` : "-";
     if (r.usage.cost_usd == null) costKnown = false; else cost += r.usage.cost_usd;
-    L.push(`| ${r.scenario} | ${s.built ? "yes" : "no"} | ${ce} | ${s.checklist_passed || 0}/${s.checklist_total || 0} | ${wp} | ${pv} | ${s.tool_calls || 0} (${s.tool_errors || 0}) | ${r.usage.tokens_in} (${r.usage.tokens_cached || 0}) / ${r.usage.tokens_out} | ${r.usage.cost_usd == null ? "-" : r.usage.cost_usd.toFixed(4)} | ${(r.ms / 60000).toFixed(1)} |`);
+    L.push(`| ${r.scenario} | ${s.built ? "yes" : "no"} | ${ce} | ${s.checklist_passed || 0}/${s.checklist_total || 0} | ${wp} | ${pv} | ${s.tool_calls || 0} (${s.tool_errors || 0}) | ${r.usage.requests || "-"} | ${r.usage.tokens_in} (${r.usage.tokens_cached || 0}) / ${r.usage.tokens_out} | ${r.usage.cost_usd == null ? "-" : r.usage.cost_usd.toFixed(4)} | ${(r.ms / 60000).toFixed(1)} |`);
   }
   L.push("", `Total cost: ${costKnown ? "US$" + cost.toFixed(4) : "not reported by the adapter (tokens above)"}.`, "");
   for (const r of rows) {
@@ -451,7 +493,7 @@ async function main() {
   const unknown = ids.filter((i) => !SCEN.some((s) => s.id === i));
   if (!ids.length || unknown.length) { console.error(unknown.length ? "unknown scenario: " + unknown.join(", ") : "name --scenario <id> or --all (--list shows them)"); process.exit(2); }
   const o = { model, effort: opt("--effort"), budget: Number(opt("--budget", "0.25")), reasoning: opt("--reasoning"), maxCalls: Number(opt("--max-calls", "60")),
-    timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe") };
+    timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe"), opencodeExe: opt("--opencode-exe") };
   const date = new Date();
   const stamp = date.toISOString().slice(0, 16).replace(/[-:T]/g, "");
   const run = { name: opt("--run", `${stamp}-${adapterName}-${model.replace(/[^\w.-]+/g, "_")}${o.effort ? "-" + o.effort : ""}`), adapter: adapterName, model, effort: o.effort || null,
@@ -472,7 +514,7 @@ async function main() {
     const studio = path.join(dir, "studio");
     writeJson(path.join(dir, "env.json"), Object.assign({}, env, { OSV_STUDIO_DIR: rel(studio) }));
     const pack = `bench-${sc.id}`;
-    const adapter = adapterName === "codex" ? codexAdapter(o) : adapterName === "claude" ? claudeAdapter(o) : adapterName === "openrouter" ? openrouterAdapter(o) : null;
+    const adapter = adapterName === "codex" ? codexAdapter(o) : adapterName === "claude" ? claudeAdapter(o) : adapterName === "openrouter" ? openrouterAdapter(o) : adapterName === "opencode" ? opencodeAdapter(o) : null;
     if (!adapter) { console.error("unknown adapter " + adapterName); process.exit(2); }
     const t0 = Date.now();
     const turns = [], usage = { tokens_in: 0, tokens_cached: 0, tokens_out: 0, cost_usd: adapterName === "codex" ? null : 0 };
@@ -484,7 +526,7 @@ async function main() {
         const r = await adapter.turn(dir, msg);
         const callsNow = readJsonl(path.join(dir, "calls.jsonl")).length - before;
         turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error });
-        for (const k of ["tokens_in", "tokens_cached", "tokens_out"]) usage[k] += r.usage[k] || 0;
+        for (const k of ["tokens_in", "tokens_cached", "tokens_out", "requests"]) usage[k] = (usage[k] || 0) + (r.usage[k] || 0);
         if (usage.cost_usd != null) usage.cost_usd = r.usage.cost_usd == null ? null : usage.cost_usd + r.usage.cost_usd;
         console.log(`  turn ${turns.length}: ${callsNow} tool calls${r.error ? ", ERROR " + r.error.slice(0, 200) : ""}\n    > ${(r.reply || "").replace(/\s+/g, " ").slice(0, 300)}`);
         if (r.error && /budget/.test(r.error)) break;
@@ -509,8 +551,8 @@ async function followUp() {
   const runDir = path.dirname(dir), run = JSON.parse(fs.readFileSync(path.join(runDir, "run.json"), "utf8"));
   const t = JSON.parse(fs.readFileSync(path.join(dir, "transcript.json"), "utf8"));
   const o = { model: run.model, effort: run.effort || undefined, budget: Number(opt("--budget", run.budget != null ? run.budget : "0.25")), reasoning: opt("--reasoning", run.reasoning || undefined),
-    maxCalls: Number(opt("--max-calls", run.max_calls || "60")), timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe") };
-  const make = { codex: codexAdapter, claude: claudeAdapter, openrouter: openrouterAdapter }[run.adapter];
+    maxCalls: Number(opt("--max-calls", run.max_calls || "60")), timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe"), opencodeExe: opt("--opencode-exe") };
+  const make = { codex: codexAdapter, claude: claudeAdapter, openrouter: openrouterAdapter, opencode: opencodeAdapter }[run.adapter];
   if (!make) { console.error("unknown adapter " + run.adapter); process.exit(2); }
   const adapter = make(o, dir);
   const t0 = Date.now(), before = readJsonl(path.join(dir, "calls.jsonl")).length;
@@ -519,7 +561,7 @@ async function followUp() {
   try { r = await adapter.turn(dir, msg); } finally { if (adapter.stop) adapter.stop(); }
   const callsNow = readJsonl(path.join(dir, "calls.jsonl")).length - before;
   t.turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error, follow_up: true });
-  for (const k of ["tokens_in", "tokens_cached", "tokens_out"]) t.usage[k] = (t.usage[k] || 0) + (r.usage[k] || 0);
+  for (const k of ["tokens_in", "tokens_cached", "tokens_out", "requests"]) t.usage[k] = (t.usage[k] || 0) + (r.usage[k] || 0);
   if (t.usage.cost_usd != null) t.usage.cost_usd = r.usage.cost_usd == null ? null : t.usage.cost_usd + r.usage.cost_usd;
   t.ms = (t.ms || 0) + (Date.now() - t0);
   // a pack made only now
