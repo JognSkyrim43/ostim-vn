@@ -149,7 +149,15 @@ function fixFor(it) {
   if (/^quests\.json/.test(it.where || "")) return it.start ? `change the start: add_start {"quest": "${it.quest}", "id": "${it.start}", ..., "replace": true}` : `change the quest: edit_quest {"quest": "${it.quest || "<quest>"}", ...} (list_quests shows it)`;
   if (/"api": 2/.test(m)) return `export_esp or any quest tool sets it; or add "api": 2 to pack.json`;
   if (/a cast role or everyone/.test(m) && !/\b(undress|dress)$/.test(it.where || "")) return `who: player, partner, partner2, a cast role (edit_story {${ref}, "set": {"cast": ...}}), or everyone`;
+  const ci = (/choice (\d+)$/.exec(it.where || "") || [])[1], li = (/line (\d+)$/.exec(it.where || "") || [])[1];
   const R = [
+    // how the story reads (warnings: each optional)
+    [/^choice text is/, () => `set_choice {${ref}, "beat": "${b}", "index": ${ci || 0}, "text": "<a few words, e.g. Take her to the bed>"}; move the detail into a line: add_line {${ref}, "beat": "<the beat it leads to>", "at": 0, ...}`],
+    [/^line is \d+ characters/, () => `split it: add_line {${ref}, "beat": "${b}", "replace": ${li || 0}, "lines": ["<who>: <first sentence>", "<who>: <the rest>"]}`],
+    [/say nearly the same thing/, () => `drop the repeat: add_line {${ref}, "beat": "${b}", "remove": ${(/and (\d+) say/.exec(m) || [])[1] || 1}}, or replace it with a line that moves things on ("replace" instead of "remove")`],
+    [/^only narrator lines/, () => `add a line from someone in the scene: add_line {${ref}, "beat": "${b}", "who": "<partner or a cast role>", "text": "...", "expression": "moan"}; optional extras: edit_beat {${ref}, "beat": "${b}", "set": {"excitement": {"<role>": 60}, "undress": "all"}}`],
+    [/^a big step: scene '(.*?)' .* after '(.*?)' .*in beat '(.*?)'/, (x) => `steps between: next_scenes {"scene": "${x[2]}", "to": "${x[1]}", "fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}; add one: add_beat {${ref}, "id": "closer", "after": "${x[3]}", "scene": "<a step>", "lines": [...]} (kissing, undressing ("undress": "all", or find_scenes {"tags": ["undressing"], "include_transitions": true}), foreplay). Or keep it: the jump may be wanted`],
+    [/^this version has/, () => `read_story {"pack": "${pk}", "story": "${it.scriptId}"} shows both; copy the missing beats into the version with add_beat / set_choice {"pack": "${pk}", "story": "${it.scriptId}", ...} (scenes for its actors: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}), or keep the version shorter on purpose`],
     [/start beat '(.*)' does not exist/, (x) => `set "start" to a beat that exists: edit_story {${ref}, "set": {"start": "<beat id>"}}, or add_beat {"id": "${x[1]}"}`],
     [/has none of next \/ choices \/ end/, () => `give it an ending: edit_beat {${ref}, "beat": "${b}", "set": {"end": true}} or {"set": {"next": "<beat>"}}`],
     [/use exactly one of next \/ choices \/ end/, () => `keep one: edit_beat {${ref}, "beat": "${b}", "remove": ["end"]} (or "next" / "choices")`],
@@ -272,6 +280,9 @@ async function edit(args, example, fn, opt) {
   const touchedBeats = new Set(res.beats || []);
   const fb = warns.filter((x) => /from an animation pack|no fallback is a base OStim scene/.test(x.msg) && (!touchedBeats.size || touchedBeats.has(x.beatId)));
   if (fb.length) reply.fallback = { note: "players without the animation pack get no story unless a base OStim scene stands in", beats: fb.map((x) => `${x.story || x.scriptId}/${x.beatId}: ${x.msg}`), fix: fixFor(fb[0]) };
+  // what the scenes this edit set show: write the lines to it (a kiss in the text needs a kiss in the scene)
+  const shows = [...new Set((res.shows || []).filter(Boolean))].map((x) => D.sceneOf(S, x)).filter(Boolean);
+  if (shows.length && S.notes && SD()) reply.scene_shows = Object.fromEntries(shows.map((x) => [x.id, SD().short(x, S.notes, null, 200)]));
   if (res.next) reply.next_step = res.next;
   return { text: j(reply, null, 1) };
 }
@@ -294,18 +305,19 @@ function sceneShort(S, s, descLen) {
 const SD = () => D.SceneDesc || (typeof self !== "undefined" && self.OsvSceneDesc);
 const lowList = (v) => [].concat(v == null ? [] : v).map((x) => String(x).toLowerCase().trim()).filter(Boolean);
 /** what a story needs of a scene: its seated pairing (or start scene's count) and its furniture */
-function storyFilter(S, scripts, id, beat) {
+function storyFilter(S, scripts, id, beat, anyFurniture) {
   const cc = D.CheckCore(), s0 = scripts[id], s = cc.effective(scripts, s0);
   const ps = cc.seatedSlots(scripts, s0, S.checkMap, beat);
   let count = ps ? ps.length : 0;
   if (!ps) { const st = s.beats && s.beats[s.start] && D.sceneOf(S, s.beats[s.start].scene); count = st ? st.actors.length : 0; }
-  const fur = s.setup ? s.setup.furniture : undefined;
+  // unset is no furniture, as the checker reads it (a scene on furniture there is an error)
+  const fur = s.setup && s.setup.furniture != null ? s.setup.furniture : false;
   return (sc) => {
     if (sc.destination) return false;
     const sl = cc.sceneSlots(sc);
     if (ps) { if (sl.length !== ps.length || !ps.every((w, i) => cc.slotFits(w, sl[i]))) return false; }
     else if (count && sl.length !== count) return false;
-    return cc.furnitureMismatch(fur, sc.furniture) === "";
+    return anyFurniture || cc.furnitureMismatch(fur, sc.furniture) === "";
   };
 }
 /** a scene's moves, a transition followed to where it leads: [{ id, via? }] */
@@ -582,14 +594,92 @@ function clothes(v, field, ex) {
   return v;
 }
 
+// ---------------------------------------------------------------- going somewhere (a chain to other furniture)
+
+const MOVE = { type: "object", description: 'go somewhere: this beat ends the story here and the same people go on in a new story on that furniture ' +
+  '(a chain, "then"; one OStim scene, OStim walks them there). {"furniture": "bed"} (or chair, bench, table, wall...). Optional: "story" (the new story\'s id, ' +
+  'default "<story>-<furniture>"; a story that exists is linked, not made), "scene" (its first scene; default a calm one on that furniture), "lines" ' +
+  '(its first lines), "title", "fallback" (a story that plays where they are when no such furniture is near)',
+  properties: { furniture: { type: "string" }, story: { type: "string" }, scene: { type: "string" }, lines: LINES, title: TEXT, fallback: { type: "string" } } };
+/** the furniture key a scene list groups by: a bed's sub-types count as "bed" */
+const furnKey = (f) => { const cc = D.CheckCore(), x = String(f || "").toLowerCase(); return !x ? "none" : cc.furnitureChildOf(x, "bed") ? "bed" : x; };
+/** the furniture kinds that scenes for these slots (in this order) are on: [{ furniture, scenes, first }], most first */
+function furnitureFor(S, slots, except) {
+  const cc = D.CheckCore(), n = {};
+  for (const s of S.list) {
+    if (s.destination || !s.furniture) continue;
+    const sl = cc.sceneSlots(s);
+    if (slots && !(sl.length === slots.length && sl.every((x, i) => cc.slotFits(slots[i], x)))) continue;
+    const k = furnKey(s.furniture);
+    if (k === except) continue;
+    n[k] = (n[k] || 0) + 1;
+  }
+  return Object.entries(n).sort((x, y) => y[1] - x[1]).map(([k, c]) => ({ furniture: k, scenes: c, first: cc.furnitureScene(S.checkMap, k, slots, (id) => S.base.has(id)) || undefined }));
+}
+/** a beat `b` (beat id bid of story id) that moves on to other furniture: it ends the story, and its `then` leads to a
+    story on that furniture (made here unless mv.story exists). -> { changed, did, next, newId } */
+function moveTo(scripts, pack, S, id, bid, b, mv, ex) {
+  const cc = D.CheckCore();
+  const mex = Object.assign({}, ex, { move_to: { furniture: "bed" } });
+  if (!isObj(mv)) throw new UserError('move_to must be {"furniture": "bed", ...}', MOVE.description, mex);
+  const f = String(mv.furniture || "").trim().toLowerCase();
+  const s = cc.effective(scripts, scripts[id]) || {};
+  const here = s.setup && isObj(s.setup.furniture) && typeof s.setup.furniture.type === "string" ? s.setup.furniture.type.toLowerCase() : "";
+  if (!f) throw new UserError("move_to needs a furniture", 'bed, chair, bench, table, wall... (find_scenes {"furniture": "<type>"} shows what there is)', mex);
+  if (["none", "standing", "stand", "floor"].includes(f)) {
+    throw new UserError("standing up is no move", here && cc.furnitureChildOf(here, "none")
+      ? `on a ${here} standing scenes play in this same story: add_beat with a standing scene (find_scenes {"fits_story": {"pack": "${pack.rel}", "story": "${id}"}, "furniture": "none"})`
+      : here ? `OStim can't leave a ${here} during a scene: end the story there, or let the next story start where they are ("then" without furniture)` : "the story plays standing already: add_beat with a standing scene", mex);
+  }
+  const kinds = new Set(S.list.filter((x) => x.furniture).map((x) => String(x.furniture).toLowerCase()));
+  if (!kinds.has(f) && ![...kinds].some((k) => cc.furnitureChildOf(k, f))) throw new UserError(`no installed scene is on a '${f}'`, `use one of: ${[...new Set([...kinds].map(furnKey))].sort().join(", ")}`, mex);
+  if (here && cc.furnitureChildOf(f, here)) throw new UserError(`the story plays on a ${here} already`, `use scenes for it in this story (find_scenes {"fits_story": {"pack": "${pack.rel}", "story": "${id}"}})`, mex);
+  const main = scripts[id] && scripts[id].versionOf ? scripts[id].versionOf : id, did = [], changed = {};
+  let nid = mv.story ? String(mv.story).trim() : "";
+  if (nid && !STORY_ID.test(nid)) throw new UserError(`move_to.story '${nid}' is not a story id`, "lower-case letters, digits and -", mex);
+  if (!nid) { nid = `${main}-${f}`; for (let n = 2; scripts[nid]; n++) nid = `${main}-${f}-${n}`; }
+  if (nid === main || nid === id) throw new UserError("move_to.story is this story", "give the id of another story (or leave it out: a new one is made)", mex);
+  let firstScene = scripts[nid] ? cc.startScene(cc.effective(scripts, scripts[nid]), S.checkMap) : null;
+  if (scripts[nid]) did.push(`'${bid}' leads on to the story '${nid}' (it exists: not changed)`);
+  else {
+    const slots = cc.seatedSlots(scripts, scripts[id], S.checkMap);
+    let scene = null;
+    if (mv.scene) {
+      scene = sceneId(S, mv.scene, "move_to.scene", mex);
+      const sf = S.checkMap[scene] && S.checkMap[scene].furniture;
+      if (!sf || !cc.furnitureChildOf(String(sf).toLowerCase(), f)) throw new UserError(`move_to.scene '${scene}' is ${sf ? "on a " + sf : "not on furniture"}, not on a ${f}`, `pick one with find_scenes {"furniture": "${f}", "pairing": ...}, or leave it out`, mex);
+    } else {
+      scene = cc.furnitureScene(S.checkMap, f, slots, (x) => S.base.has(x));
+      if (!scene) throw new UserError(`no scene on a ${f} fits these actors (in their slot order)`, `find_scenes {"furniture": "${f}", "pairing": "${cc.pairingName(s.pairing)}"}; or another furniture`, mex);
+      did.push(`the new story starts in ${scene} (picked: give move_to.scene to choose)`);
+    }
+    const tmp = Object.assign({}, scripts, { [nid]: { cast: s.cast } });
+    const say = lines(tmp, nid, mv.lines, mex);
+    if (!say.length) say.push({ who: "narrator", text: "TODO: write the first line there." });
+    changed[nid] = cc.chainStory(scripts, id, f, { scene, say, title: mv.title });
+    firstScene = scene;
+    did.push(`made the story '${nid}' on a ${f} (the same people; trigger "quest": only this move starts it, never a Play button)`);
+  }
+  delete b.next; delete b.choices; delete b.prompt;
+  b.end = true;
+  b.then = { story: nid, furniture: f };
+  if (mv.fallback) b.then.fallback = String(mv.fallback).trim();
+  did.push(`'${bid}' ends this story and they move to a ${f}: '${nid}' goes on there` + (mv.fallback ? "" : ' (no such furniture near: the scene ends; "fallback" names a story for that)'));
+  const vs = Object.keys(scripts).filter((k) => isObj(scripts[k]) && scripts[k].versionOf === main);
+  const next = `go on there: add_beat {"pack": "${pack.rel}", "story": "${nid}", "id": "<next>", "after": "${(changed[nid] || cc.effective(scripts, scripts[nid]) || {}).start || "start"}", ...} (next_scenes {"scene": "${firstScene || "<its scene>"}", "fits_story": {"pack": "${pack.rel}", "story": "${nid}"}})` +
+    (vs.length ? `; the versions (${vs.join(", ")}) need the same move: add_beat {"story": "<version>", ..., "move_to": {"furniture": "${f}", "story": "${nid}"}} and a version of '${nid}' for their pairing (new_story {"version_of": "${nid}", ...})` : "");
+  return { changed, did, next, newId: nid };
+}
+
 tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. " +
   "Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
   'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
+  'Go somewhere: "move_to": {"furniture": "bed"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: "Take her to the bed"). Also chair, bench, table, wall...\n' +
   BEAT_EXTRAS,
   { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows (it takes over that beat's next or end)" }, scene: SCENE,
     fallback: FALLBACK, lines: LINES, next: { type: "string", description: "the beat after this one (must exist)" }, end: { type: "boolean", description: "true: this beat ends the story" },
-    speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, allow_errors: ALLOW, dry_run: DRY },
+    speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "id"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", id: "talk", after: "meet", scene: "OStim2PStandingHoldingMF", lines: [{ who: "player", text: "Just thinking." }] };
@@ -613,6 +703,9 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       if (a.onClimax != null) b.onClimax = onClimax(a.onClimax, Object.assign({ [bid]: b }, beats), ex);
       if (a.sequence != null) { if (a.scene != null) throw new UserError("give scene or sequence, not both", "the sequence moves the scene itself", ex); b.sequence = sequenceId(a.sequence, ex); }
       if (a.next != null && a.end) throw new UserError("give next or end, not both", 'drop one: "next": "<beat>" or "end": true', ex);
+      if (a.move_to != null && a.next != null) throw new UserError("give next or move_to, not both", "a move ends this story here and goes on in the story on the new furniture", ex);
+      if (a.move_to != null && a.after != null && isObj(beats[a.after]) && beats[a.after].next)
+        throw new UserError(`'${a.after}' goes on to '${beats[a.after].next}': a move after it would cut that off`, `add the move after the story's last beat, or as a choice: set_choice {"beat": "...", "text": "Take her to the bed", "next": "<new beat>", "move_to": {"furniture": "bed"}}`, ex);
       if (a.next != null) { if (!beats[a.next] && a.next !== bid) throw new UserError(`next '${a.next}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}; or leave next out and add that beat later with "after": "${bid}"`, ex); b.next = a.next; }
       if (a.after != null) {
         const p = beats[a.after];
@@ -627,11 +720,15 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       }
       if (a.end) b.end = true;
       beats[bid] = b;
+      let mv = null;
+      if (a.move_to != null) mv = moveTo(scripts, pack, S, id, bid, b, a.move_to, ex);
       if (!b.say.length) did.push(`'${bid}' has no lines: add_line {"beat": "${bid}"}`);
       did.unshift(`added the beat '${bid}'`);
+      const shows = [b.scene].concat(mv ? Object.values(mv.changed).map((x) => x.beats && x.beats[x.start] && x.beats[x.start].scene) : []);
+      if (mv) return { changed: Object.assign({ [id]: s }, mv.changed), did: did.concat(mv.did), focus: [id].concat(Object.keys(mv.changed)), file: pack.owner[id], next: mv.next, beats: [bid], shows };
       const sc = b.scene || (a.after && beats[a.after] && beats[a.after].scene);
-      const nx = b.end ? `another beat: ${sc ? `next_scenes {"scene": "${sc}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then ` : ""}add_beat {"after": "${bid}", ...}; a branch: set_choice {"beat": "${bid}", ...}; when done: check {"pack": "${pack.rel}", "story": "${id}"}` : null;
-      return { changed: { [id]: s }, did, focus: [id], next: nx };
+      const nx = b.end ? `another beat: ${sc ? `next_scenes {"scene": "${sc}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then ` : ""}add_beat {"after": "${bid}", ...}; a branch: set_choice {"beat": "${bid}", ...}; go somewhere: add_beat {"after": "${bid}", ..., "move_to": {"furniture": "bed"}}; when done: check {"pack": "${pack.rel}", "story": "${id}"}` : null;
+      return { changed: { [id]: s }, did, focus: [id], next: nx, shows };
     });
   });
 
@@ -703,7 +800,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         did.push(`renamed '${bid}' to '${nb}'` + (refs.length ? ` (links from ${refs.join(", ")} follow)` : ""));
       }
       if (!did.length) throw new UserError("nothing to change", 'give "set", "remove", "rename" or "delete"', ex);
-      return { changed: { [id]: s }, did, focus: [id] };
+      return { changed: { [id]: s }, did, focus: [id], shows: a.set && a.set.scene ? [b.scene] : [] };
     });
   });
 
@@ -734,10 +831,11 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
 
 tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "text": "Hug her", "next": "hug", "new_beat": {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}\n' +
-  '"index": 1 changes choice 1; "remove": 1 removes it (the beat ends when no choice is left). "prompt" sets the question over the choices. "sets": {"mymod.hugged": 1} sets a flag when picked.',
+  '"index": 1 changes choice 1; "remove": 1 removes it (the beat ends when no choice is left). "prompt" sets the question over the choices. "sets": {"mymod.hugged": 1} sets a flag when picked.\n' +
+  'Keep the choice text to a few words ("Kiss her", "Take her to the bed"); the lines carry the detail. Go somewhere: "move_to": {"furniture": "bed"} with a new beat makes that beat move them to a bed and go on in a new story there.',
   { pack: P, story: STORY, beat: BEAT, text: TEXT, next: { type: "string", description: "the beat the choice goes to (made when missing)" }, sets: SETS,
     index: { type: "integer", description: "change the choice with this index" }, remove: { type: "integer", description: "remove the choice with this index" }, prompt: TEXT,
-    new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, allow_errors: ALLOW, dry_run: DRY },
+    new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", text: "Hug her", next: "hug", new_beat: { scene: "OStim2PStandingHugMF", lines: [{ who: "player", text: "About this." }] } };
@@ -770,17 +868,27 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
         if (nb.scene) x.scene = sceneId(S, nb.scene, "new_beat.scene", ex);
         if (nb.fallback) x.fallback = Array.isArray(nb.fallback) ? nb.fallback.map((y) => sceneId(S, y, "new_beat.fallback", ex)) : sceneId(S, nb.fallback, "new_beat.fallback", ex);
         x.say = lines(scripts, id, nb.lines, ex);
-        if (nb.next) { if (!beats[nb.next]) throw new UserError(`new_beat.next '${nb.next}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}`, ex); x.next = nb.next; } else x.end = true;
+        if (nb.next) { if (a.move_to != null) throw new UserError("give new_beat.next or move_to, not both", "a move ends the story in that beat", ex); if (!beats[nb.next]) throw new UserError(`new_beat.next '${nb.next}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}`, ex); x.next = nb.next; } else x.end = true;
         beats[c.next] = x;
+        if (a.move_to != null) res.move = moveTo(scripts, pack, S, id, c.next, x, a.move_to, ex);
         did.push(`made the beat '${c.next}' (${x.end ? "ends the story" : "goes on to " + x.next})` + (x.say.length ? "" : `: add its lines with add_line {"beat": "${c.next}"}`));
         if (x.end) res.next = `continue this branch: add_beat {"after": "${c.next}", ...}; or add another choice: set_choice {"beat": "${bid}", ...}`;
       } else if (a.new_beat) did.push(`'${c.next}' exists, so new_beat was not used`);
+      if (a.move_to != null && !res.move) {
+        const t = beats[c.next];
+        if (!isObj(t) || !t.end) throw new UserError(`'${c.next}' exists and ${isObj(t) && t.next ? "goes on to '" + t.next + "'" : "does not end the story"}: only an end beat moves on`, `give the choice a new beat ("next": "<new id>") for the move`, ex);
+        res.move = moveTo(scripts, pack, S, id, c.next, t, a.move_to, ex);
+      }
       if (b.next || b.end) did.push(`'${bid}' now ends in choices (it had ${b.next ? "next '" + b.next + "'" : "end"})`);
       delete b.next; delete b.end;
       if (cur) ch[a.index] = c; else ch.push(c);
       b.choices = ch;
       did.unshift(cur ? `changed choice ${a.index} of '${bid}'` : `added choice ${ch.length - 1} to '${bid}': "${short(txt(c.text), 40)}" -> ${c.next}`);
-      return { changed: { [id]: s }, did, focus: [id], next: res.next };
+      const long = txt(c.text, mainOf(pack)).trim().length;
+      if (long > D.CheckCore().CHOICE_MAX) did.push(`note: the choice text is ${long} characters; a few words read best ("Take her to the bed"), the lines carry the detail`);
+      const shows = [beats[c.next] && a.new_beat && a.new_beat.scene ? beats[c.next].scene : null].concat(res.move ? Object.values(res.move.changed).map((x) => x.beats && x.beats[x.start] && x.beats[x.start].scene) : []);
+      if (res.move) return { changed: Object.assign({ [id]: s }, res.move.changed), did: did.concat(res.move.did), focus: [id].concat(Object.keys(res.move.changed)), file: pack.owner[id], next: res.move.next, shows };
+      return { changed: { [id]: s }, did, focus: [id], next: res.next, shows };
     });
   });
 
@@ -882,6 +990,15 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
       add("fits_story", storyFilter(S, pack.scripts, id, r.beat));
     }
     const hits = S.list.filter((s) => fs_.every((f) => f(s)));
+    let elsewhere = null;
+    if (a.fits_story) {
+      // scenes that fit everything but the story's furniture: reached with a move (move_to on add_beat / set_choice)
+      const r = a.fits_story, pack = await D.loadPack(await packDir(r, ex)), id = storyOf(pack, r, ex), i = names.indexOf("fits_story");
+      const loose = storyFilter(S, pack.scripts, id, r.beat, true), kinds = {};
+      for (const s of S.list) if (s.furniture && fs_.every((f, k) => k === i || f(s)) && loose(s) && !fs_[i](s)) { const k = furnKey(s.furniture); kinds[k] = (kinds[k] || 0) + 1; }
+      const first = Object.keys(kinds).sort((x, y) => kinds[y] - kinds[x])[0];
+      if (first) elsewhere = { other_furniture: kinds, move: `more scenes like these are on other furniture: a beat can take them there and go on in a new story with the same people: add_beat {"pack": "${pack.rel}", "story": "${id}", "id": "to-${first}", "after": "<beat>", "lines": [...], "move_to": {"furniture": "${first}"}} (or set_choice with "move_to")` };
+    }
     hits.sort((x, y) => (S.base.has(y.id) - S.base.has(x.id)) || (x.id < y.id ? -1 : 1));
     const limit = Math.max(1, Math.min(500, a.limit || 50)), off = Math.max(0, a.offset || 0);
     const byPack = {};
@@ -891,6 +1008,7 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
     const out = { total: hits.length, shown: Math.max(0, Math.min(limit, hits.length - off)), offset: off, installed: S.list.length, by_pack: Object.fromEntries(top), scenes: hits.slice(off, off + limit).map((s) => sceneShort(S, s, dl)) };
     if (hits.length > off + limit) out.more = `${hits.length - off - limit} more: repeat with "offset": ${off + limit}`;
     if (hits.length) out.tip = `scene_info {"scene": "<id>"} for the whole description; next_scenes {"scene": "<id>"} for OStim's smooth moves from it`;
+    if (elsewhere) Object.assign(out, elsewhere);
     if (!hits.length) {
       out.hint = "nothing fits: drop a filter (furniture, actions, intent, text) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture. \"without\": how many scenes fit with only that filter left out";
       // which single filter to drop: how many scenes fit without each one, and the furniture there is for the rest
@@ -927,8 +1045,9 @@ tool("scene_info", "Everything about one or more scenes: what it shows (descript
   });
 
 tool("next_scenes", "Where OStim can move from a scene by itself, each with a short description (its own moves; a transition is followed to where it leads). Use it to pick the next beat's scene: following OStim's moves gives smooth transitions. A story may also jump to any other scene with the same actors and furniture.\n" +
-  'Example: {"scene": "OStim2PStandingHoldingMF"} or {"scene": "OStim2PStandingHoldingMF", "fits_story": {"pack": "my-stories", "story": "mymod-evening-walk"}}',
-  { scene: { type: "string", description: "the scene to move from (usually the previous beat's scene)" }, fits_story: STORYREF }, ["scene"],
+  '"to": a scene you want to reach: OStim\'s shortest way there, each step a possible beat between (a hug, a kiss, undressing, foreplay before sex). "other_furniture": the furniture these actors have scenes on; a beat can move them there (add_beat "move_to").\n' +
+  'Example: {"scene": "OStim2PStandingHoldingMF"} or {"scene": "OStim2PStandingHoldingMF", "to": "OStim2PStandingKissMF", "fits_story": {"pack": "my-stories", "story": "mymod-evening-walk"}}',
+  { scene: { type: "string", description: "the scene to move from (usually the previous beat's scene)" }, to: { type: "string", description: "a scene to reach: the steps between, by OStim's moves" }, fits_story: STORYREF }, ["scene"],
   async (a) => {
     const ex = { scene: "OStim2PStandingHoldingMF" };
     const S = await D.scenes();
@@ -937,7 +1056,17 @@ tool("next_scenes", "Where OStim can move from a scene by itself, each with a sh
     if (a.fits_story) { const pack = await D.loadPack(await packDir(a.fits_story, ex)); ok = storyFilter(S, pack.scripts, storyOf(pack, a.fits_story, ex), a.fits_story.beat); }
     const moves = movesOf(S, s).map((m) => Object.assign(D.sceneOf(S, m.id) ? sceneShort(S, D.sceneOf(S, m.id), 90) : { id: m.id, pack: "?", slots: "", furniture: "none", actions: [], moves: 0 }, m.via ? { via: m.via } : {})).filter((m) => ok(D.sceneOf(S, m.id) || { actors: [] }));
     const back = (S.incoming.get(s.id.toLowerCase()) || []).map((x) => D.sceneOf(S, x)).filter((x) => x && ok(x)).map((x) => x.id);
-    return { text: jl({ scene: s.id, moves_to: moves, moves_from: back }) };
+    const out = { scene: s.id, moves_to: moves, moves_from: back };
+    const cc = D.CheckCore(), lvOf = (x) => { const l = cc.sceneLevel(S.checkMap[x]); return l == null ? undefined : cc.LEVEL_WORDS[l]; };
+    if (a.to) {
+      const to = sceneId(S, a.to, "to", ex), p = cc.scenePath(S.checkMap, s.id, to, 6);
+      out.path_to = p ? { to, steps: p.map((x) => ({ id: x, level: lvOf(x) })), note: p.length > 1 ? "each step before the last can be a beat between" : "OStim moves there directly" }
+        : { to, steps: null, note: 'OStim has no short way between them: pick a step yourself (find_scenes with fits_story and "actions_any": ["kissing"], or an undressing scene: "tags": ["undressing"], "include_transitions": true), or keep the jump' };
+    }
+    // other furniture for these actors (in this scene's slot order): a move there is a chain (add_beat "move_to")
+    const of = furnitureFor(S, cc.sceneSlots(s), furnKey(s.furniture)).slice(0, 6);
+    if (of.length) { out.other_furniture = of; out.move = 'a beat can move them to one of these and go on in a new story there: add_beat {..., "move_to": {"furniture": "<furniture>"}} (or set_choice with "move_to")'; }
+    return { text: jl(out) };
   });
 
 tool("scene_words", "The words the installed scenes use, with how many scenes use each: action types, scene tags, actor tags, positions and moods (intents). Use the real names in find_scenes filters.\n" +

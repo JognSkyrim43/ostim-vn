@@ -33,6 +33,7 @@ function record(id, j, pack, mod) {
     // the first speed's animation (a scene without an OStimNet description takes the one of the scene it shares it with)
     anim0: typeof j.anim0 === "string" ? j.anim0.toLowerCase() : Array.isArray(j.speeds) && j.speeds[0] && typeof j.speeds[0].animation === "string" ? j.speeds[0].animation.toLowerCase() : "",
     preview: false,
+    noActions: !Array.isArray(j.actions),   // the source had no actions (an animation export, a scene list without them)
   };
 }
 /** the index over a list of records (the first of an id, in any case, wins): { list, byLower, base, incoming, checkMap, source, ids } */
@@ -42,9 +43,10 @@ function index(records, base, source) {
   const list = [...byLower.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const incoming = new Map();
   for (const s of list) for (const n of s.navigations) { const k = n.toLowerCase(); if (!incoming.has(k)) incoming.set(k, []); incoming.get(k).push(s.id); }
-  // the map check-core takes: { id: { actors, destination, furniture } }
+  // the map check-core takes: { id: { actors, destination, furniture, navigations, actions } } (actions: their types;
+  // none when the scene list had none: then the checker's story hints leave the scene alone)
   const checkMap = {};
-  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture };
+  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture, navigations: s.navigations, actions: s.noActions ? undefined : s.actions.map((a) => a.type) };
   return { list, byLower, base: base || new Set(), incoming, checkMap, source, ids: list.map((s) => s.id) };
 }
 const sceneOf = (S, id) => (typeof id === "string" ? S.byLower.get(id.toLowerCase()) || null : null);

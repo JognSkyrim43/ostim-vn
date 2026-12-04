@@ -80,6 +80,8 @@ function modSub(m, parts) { let d = path.join(MO2_MODS, m); for (const p of part
 
 let SCENES = null;   // { list, byLower: Map, base: Set(ids), source }
 const sceneRecord = SC.record;
+// a scene file on disk: no "actions" there means it has none (not that they are unknown, as in the animation export)
+const fileRecord = (id, j, pack, mod) => Object.assign(SC.record(id, j, pack, mod), { noActions: false });
 function walkJson(d, cb) {
   let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
   for (const e of ents) {
@@ -104,14 +106,14 @@ async function scenes(opt) {
       const j = readJson(f);
       if (!j || typeof j !== "object") return;
       const top = path.relative(d, path.dirname(f)).split(path.sep)[0];
-      add(sceneRecord(id, j, top && top !== "." && top !== "" ? top : m, m));
+      add(fileRecord(id, j, top && top !== "." && top !== "" ? top : m, m));
     });
   }
   walkJson(SCENES_DIR, (f, id) => {
     base.add(id);
     if (byLower.has(id.toLowerCase())) return;
     const j = readJson(f);
-    if (j && typeof j === "object") add(sceneRecord(id, j, "OStim Standalone", "OStim Standalone"));
+    if (j && typeof j === "object") add(fileRecord(id, j, "OStim Standalone", "OStim Standalone"));
   });
   // the animation export: a preview flag, and scenes the installed list lacks
   const idx = readJson(path.join(ANIM_DIR, "index.json"));
