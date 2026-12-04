@@ -5,7 +5,7 @@ namespace OSV
 	// The API version for story packs and Papyrus (docs/api.md section 1): an integer that grows only when the script
 	// format, the Papyrus API or the ModEvents gain something packs depend on. Never reused or lowered. A pack.json
 	// "api" above it turns the pack off (Scripts.cpp). Papyrus GetApiVersion(), /api/info "api", the load log line.
-	inline constexpr int kApiVersion = 1;
+	inline constexpr int kApiVersion = 2;
 
 	// Settings.cpp. One source of truth: SKSE/Plugins/OStimVN.ini, then the MCM's files on top (MCM wins):
 	// Data/MCM/Config/OStimVN/settings.ini (defaults), Data/MCM/Settings/OStimVN.ini (the player's values, MCM Helper).
@@ -158,6 +158,18 @@ namespace OSV
 		void        SetLastChoice(const std::string& a_script, const std::string& a_choice);
 		void        SendEvent(const std::string& a_name, const std::string& a_str, float a_num);   // SKSE ModEvent
 		void        RegisterSerialization();         // at plugin load
+	}
+
+	// Quests made in the Studio's quest editor (Quests.cpp, docs/quests.md): a pack's quests.json and the light plugin
+	// exported from it. The plugin's dialogue lines start stories, story ends set quest stages and flags, objectives follow
+	// the stages, and flag conditions reach the dialogue through a global per start. No Papyrus of the story mod's own.
+	namespace Quests
+	{
+		void Load();                                                        // at the end of Scripts::Load: every pack's quests.json
+		void Register();                                                    // kDataLoaded: the dialogue, quest stage and quest start events
+		void OnGameLoaded();                                                // kPostLoadGame / kNewGame: gates and objectives in step
+		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
+		void OnScriptEnd(const std::string& a_script, float a_finished);   // OSV_ScriptEnd: the playing start's end effects. Game thread
 	}
 
 	// Papyrus: script OStimVN (dll/papyrus/OStimVN.psc).

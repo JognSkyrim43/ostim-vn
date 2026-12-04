@@ -89,13 +89,17 @@ fn pack_files(d: &Path) -> Vec<String> {
         .flatten()
         .filter(|e| e.path().is_file())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|f| f.ends_with(".json") && f != "pack.json")
+        .filter(|f| f.ends_with(".json") && !NOT_SCRIPTS.contains(&f.as_str()))
         .collect();
     v.sort();
     v
 }
 
-/// GET /api/studio/pack?dir=: { dir, meta, files, errors, stamps } (a file that doesn't load is named in errors).
+/// the .json files of a pack that hold no scripts: its manifest and its quests (docs/quests.md)
+const NOT_SCRIPTS: [&str; 2] = ["pack.json", "quests.json"];
+
+/// GET /api/studio/pack?dir=: { dir, meta, files, errors, stamps, quests } (a file that doesn't load is named in
+/// errors). quests: the pack's quests.json or null; it and pack.json have stamps and save through /api/studio/save.
 pub fn pack(l: &Layout, rel: &str) -> Option<Value> {
     let (d, root) = studio_dir(l, rel)?;
     if !d.is_dir() {
@@ -114,8 +118,20 @@ pub fn pack(l: &Layout, rel: &str) -> Option<Value> {
             }
         }
     }
+    let mut quests = Value::Null;
+    let qf = d.join("quests.json");
+    if qf.exists() {
+        stamps.insert("quests.json".into(), file_stamp(&qf));
+        match load_json_object(&qf) {
+            Ok(q) => quests = Value::Object(q),
+            Err(e) => {
+                errors.insert("quests.json".into(), json!(e));
+            }
+        }
+    }
     let mut meta = Map::new();
     if d.join("pack.json").exists() {
+        stamps.insert("pack.json".into(), file_stamp(&d.join("pack.json")));
         match load_json_object(&d.join("pack.json")) {
             Ok(m) => meta = m,
             Err(e) => {
@@ -123,7 +139,7 @@ pub fn pack(l: &Layout, rel: &str) -> Option<Value> {
             }
         }
     }
-    Some(json!({ "dir": rel, "meta": meta, "files": files, "errors": errors, "stamps": stamps, "editable": root.editable }))
+    Some(json!({ "dir": rel, "meta": meta, "files": files, "errors": errors, "stamps": stamps, "quests": quests, "editable": root.editable }))
 }
 
 fn valid_pack_file(f: &str) -> bool {
@@ -215,7 +231,7 @@ pub fn copy_pack(l: &Layout, j: &Value) -> Reply {
         return err(409, "exists", None);
     }
     std::fs::create_dir_all(&d).ok();
-    for f in std::iter::once("pack.json".to_owned()).chain(pack_files(&src)) {
+    for f in std::iter::once("pack.json".to_owned()).chain(pack_files(&src)).chain(std::iter::once("quests.json".to_owned())) {
         if src.join(&f).is_file() {
             if let Err(e) = std::fs::copy(src.join(&f), d.join(&f)) {
                 return err(500, "write failed", Some(e.to_string()));
@@ -256,6 +272,11 @@ pub fn export(l: &Layout, j: &Value) -> Reply {
             }
         }
     }
+    if d.join("quests.json").exists() {
+        if let Err(e) = load_json_object(&d.join("quests.json")) {
+            broken.insert("quests.json".into(), json!(e));
+        }
+    }
     if !broken.is_empty() {
         let detail = broken.iter().map(|(k, v)| format!("{k} ({})", v.as_str().unwrap_or(""))).collect::<Vec<_>>().join(", ");
         return (409, json!({ "error": "broken", "detail": format!("files that don't load: {detail}"), "files": broken }));
@@ -281,7 +302,8 @@ pub fn export(l: &Layout, j: &Value) -> Reply {
         return err(500, "write failed", Some(e.to_string()));
     }
     let mut written = Vec::new();
-    for f in std::iter::once("pack.json".to_owned()).chain(files.iter().map(|(f, _)| f.clone())) {
+    // quests.json goes too; the Studio's quest export (POST /api/studio/mod-file) then adds the plugin and the SEQ file
+    for f in std::iter::once("pack.json".to_owned()).chain(files.iter().map(|(f, _)| f.clone())).chain(std::iter::once("quests.json".to_owned())) {
         if d.join(&f).exists() {
             if let Err(e) = std::fs::copy(d.join(&f), dst.join(&f)) {
                 return err(500, "write failed", Some(e.to_string()));

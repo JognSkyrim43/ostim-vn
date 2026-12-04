@@ -192,7 +192,7 @@ fn bad(s: &str) -> MockReply {
 pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn(&str) -> String, body: &[u8], port: u16) -> Option<MockReply> {
     let body_json = || serde_json::from_slice::<Value>(if body.is_empty() { b"{}" } else { body });
     Some(match (p, method) {
-        ("/api/info", _) => MockReply::Json(200, json!({"version": "mock", "api": 1, "port": port})),
+        ("/api/info", _) => MockReply::Json(200, json!({"version": "mock", "api": 2, "port": port})),
         ("/api/settings", "POST") => {
             let Ok(j) = body_json() else { return Some(bad("the body is not JSON")) };
             let Some(o) = j.as_object() else { return Some(bad("an object is needed")) };

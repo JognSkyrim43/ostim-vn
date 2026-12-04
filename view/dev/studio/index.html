@@ -22,7 +22,7 @@
       <button id="exportMod" role="menuitem" title="The saved pack as a Mod Organizer 2 mod folder in out/studio-mods/">Export as mod…</button>
     </div>
   </details>
-  <div class="tabs" role="tablist" aria-label="Mode"><button data-mode="build" title="Write and edit the stories">Write</button><button data-mode="play" title="Play a story over the scene preview, as in game">Play</button></div>
+  <div class="tabs" role="tablist" aria-label="Mode"><button data-mode="build" title="Write and edit the stories">Write</button><button data-mode="play" title="Play a story over the scene preview, as in game">Play</button><button data-mode="quest" title="Quests: a journal, objectives, and lines to pick when talking to someone that start the stories">Quests</button></div>
   <label title="The language you edit and play. Pick a new one to start translating.">Language <select id="lang"></select></label>
   <span id="status" role="status"></span>
   <span class="undo" data-only="build"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button></span>
@@ -30,9 +30,12 @@
 </div>
 <div id="build"></div>
 <div id="play" hidden></div>
+<div id="quest" hidden></div>
 <script src="js/store.js"></script>
 <link rel="stylesheet" href="css/build.css">
 <script src="js/check-core.js"></script>
+<script src="js/quest-core.js"></script>
+<script src="js/esp.js"></script>
 <script src="js/script-text.js"></script>
 <script src="js/build/util.js"></script>
 <script src="js/build/graph.js"></script>
@@ -46,7 +49,10 @@
 <link rel="stylesheet" href="css/play.css">
 <script src="js/play/host.js"></script>
 <script src="js/play/wouldplay.js"></script>
+<script src="js/play/quest-preview.js"></script>
 <script src="js/play/play.js"></script>
+<link rel="stylesheet" href="css/quest.css">
+<script src="js/quest/quest.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

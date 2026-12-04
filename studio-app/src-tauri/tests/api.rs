@@ -124,6 +124,35 @@ fn packs_save_new_copy() {
 }
 
 #[test]
+fn quests_json() {
+    let f = fixture();
+    assert_eq!(call(&f.app, "POST", "/api/studio/new", Some(json!({"dir": "qp", "name": "Quests"}))).0, 200);
+    let (_, pk) = call(&f.app, "GET", "/api/studio/pack?dir=my-packs/qp", None);
+    assert_eq!(pk["quests"], Value::Null);
+    assert!(pk["stamps"]["pack.json"]["hash"].is_string());
+    // quests.json saves like a script file, then comes back as `quests` (never as a script file) with its stamp
+    let q = json!({"plugin": "OSVQ_Qp.esp", "npcs": {}, "quests": {}});
+    assert_eq!(call(&f.app, "POST", "/api/studio/save", Some(json!({"dir": "my-packs/qp", "file": "quests.json", "content": q}))).0, 200);
+    let (_, pk) = call(&f.app, "GET", "/api/studio/pack?dir=my-packs/qp", None);
+    assert_eq!(pk["quests"], q);
+    assert!(pk["files"].get("quests.json").is_none() && pk["stamps"]["quests.json"]["hash"].is_string());
+    let (_, all) = call(&f.app, "GET", "/api/scripts", None);
+    assert!(all.get("plugin").is_none() && all.get("npcs").is_none());
+    // export and copy take it along
+    let (s, v) = call(&f.app, "POST", "/api/studio/export", Some(json!({"dir": "my-packs/qp", "name": "Qp"})));
+    assert_eq!(s, 200, "{v}");
+    assert!(v["files"].as_array().unwrap().contains(&json!("OStimVN/scripts/qp/quests.json")));
+    assert_eq!(call(&f.app, "POST", "/api/studio/copy", Some(json!({"dir": "my-packs/qp", "to": "qp2"}))).0, 200);
+    assert!(f.root.join("state/packs/qp2/quests.json").is_file());
+    // a broken quests.json: named in errors, and export refuses
+    std::fs::write(f.root.join("state/packs/qp/quests.json"), "{ nope").unwrap();
+    let (_, pk) = call(&f.app, "GET", "/api/studio/pack?dir=my-packs/qp", None);
+    assert!(pk["errors"]["quests.json"].is_string() && pk["quests"].is_null());
+    let (s, v) = call(&f.app, "POST", "/api/studio/export", Some(json!({"dir": "my-packs/qp", "name": "Qp"})));
+    assert_eq!((s, v["error"].as_str()), (409, Some("broken")));
+}
+
+#[test]
 fn export_mod_file_and_install() {
     let f = fixture();
     let (s, v) = call(&f.app, "POST", "/api/studio/export", Some(json!({"dir": "examples/demo/OStimVN/scripts/demo", "name": "My Demo"})));

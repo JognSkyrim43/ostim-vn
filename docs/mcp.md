@@ -9,6 +9,7 @@ and `tools/check-scripts.js`:
 | `view/dev/studio/js/check-core.js` | every check, pairings, slot seating, furniture fit |
 | `view/dev/studio/js/script-text.js` | `export_text` / `import_text` (`docs/script-text.md`) |
 | `view/dev/studio/js/play/wouldplay.js` | `would_play` (run in a sandbox, as in the Studio's Play mode) |
+| `view/dev/studio/js/quest-core.js`, `js/esp.js` | the quest tools: checks, plain words, `preview_quest`'s simulation, `export_esp`'s plugin (as Quest mode) |
 
 The modules are re-read when they change on disk, so a running server never disagrees with the Studio.
 
@@ -22,7 +23,8 @@ Every installed scene is listed; nothing is filtered. **Characters** come from t
 
 **Writes** go only to pack folders inside the repo: `scripts/`, `out/` (new packs go to `out/studio/<name>`),
 `tests/packs/` and `examples/<mod>/OStimVN/scripts/`. Only `*.json` files in a pack folder and its `pack.json` are
-written. Each file is written to a temp file and renamed over the old one; scripts the edit doesn't touch keep their
+written, plus `export_esp`'s plugin and SEQ file in the pack's mod folder under `examples/` or `out/`. Each file is
+written to a temp file and renamed over the old one; scripts the edit doesn't touch keep their
 exact text. The MO2 instance is only read.
 
 Machine paths (all optional) come from `local.config.json` or its environment variables (`OSV_MO2`, `OSV_PROFILE`, `MO2_MODS`, `MO2_MODLIST`, `OSTIM_SCENES`; see `local.config.example.json`), plus `OSV_ANIM` (as `tools/ui-serve.py`),
@@ -321,6 +323,46 @@ to translate from).
 {"pack": "doc-session", "text": "# OStim VN script text v1 | language: en\n== script mymod-lydia-walk\n...", "dry_run": true}
 ```
 merges it back, refused with the importer's report when the text is broken or the result has new check errors.
+
+### Quests: list_quests, new_quest, edit_quest, add_start, preview_quest, export_esp
+
+A pack's quests (`quests.json`, `docs/quests.md`): the same model, checks and words as the Studio's Quest mode. Every
+quest tool writes `quests.json` whole and sets `"api": 2` in `pack.json`; a change that adds a check error is refused
+(`"allow_errors": true` keeps it). `check` on a whole pack includes the quest items. People are given by name, by a
+key from `list_quests`, or by character id; a new name is looked up like `list_characters` (its `ref` is kept for the
+map marker).
+
+```json
+{"pack": "my-stories", "quest": "trust", "title": "Lydia's Trust", "plugin": "MyStories_Quests.esp",
+ "stages": [{"stage": 10, "journal": "Lydia has been quiet.", "objectives": [{"text": "Talk to Lydia", "target": "Lydia"}]},
+            {"stage": 20, "journal": "We talked.", "complete": true}]}
+```
+`new_quest`: the quest (and `quests.json` when the pack has none; `plugin` defaults to `OSVQ_<PackId>.esp`).
+`edit_quest`: `set` (`title`, `type` side/misc, `starts_with_game`), `stages` (the whole list; objectives keep their
+numbers when their text stays), `add_stage`, `remove_stage`, `remove_start`, `plugin`, `delete`.
+
+```json
+{"pack": "my-stories", "quest": "trust", "id": "evening", "npc": "Lydia", "say": "The sun is down. You wanted to talk?",
+ "reply": "I did.", "story": "mystories-evening", "refuse": "Not now.",
+ "when": {"stage": 20, "hour": [18, 4], "follower": true, "flags": {"mystories.talks": ">=1"}, "pairing": "MF"},
+ "on_end": {"stage": 30, "flags": {"mystories.talks": "+1"}}}
+```
+`add_start` replies with the start in words, the dialogue conditions the plugin gets, and its check items.
+`"replace": true` replaces a start with the same id (it keeps its form ids). `pairing`: `any`, `MF`, `FF`, `MM` (any
+case); `hour` also as `"18-4"`.
+
+```json
+{"pack": "my-stories", "player_sex": "M", "hour": 20, "followers": ["Lydia"], "flags": {},
+ "talk": [{"quest": "trust", "start": "word"}, {"quest": "trust", "start": "evening", "result": "end"}]}
+```
+`preview_quest` plays the quests as a new game: after each talk, every line with `shown` or `why_not`, the version
+its story would play, the log and the journal (entries, objectives `shown` / `done`). `result`: `end` (default),
+`stopped` (the scene ended first: nothing changes), `refused`.
+
+`export_esp {"pack": "my-stories"}` writes the plugin and `SEQ/<plugin>.seq` to the pack's mod folder (the folder
+above `OStimVN/scripts/<pack>` for `examples/`, else `out/studio-mods/<pack id>/`), saves the form ids to
+`quests.json` and replies with the records and the lint (`"clean"`). Refused while the quests have check errors.
+`"dry_run": true` builds and lints only.
 
 ## A worked session: the player and Lydia
 

@@ -65,6 +65,8 @@ ANIM_ROUTES = [("/anim-fixture/", os.path.normpath(os.path.join(ROOT, "out", "an
 ANIM_TYPES = {".json": "application/json; charset=utf-8", ".bin": "application/octet-stream"}
 # script packs (docs/schema.md): the built-in ones in scripts/<pack>/, and the example mods' packs in
 # examples/<mod>/OStimVN/scripts/<pack>/ (the real DLL reads Data/OStimVN/scripts/<pack>/)
+# the .json files of a pack that hold no scripts: its manifest and its quests (docs/quests.md)
+NOT_SCRIPTS = ("pack.json", "quests.json")
 SCRIPT_DIRS = [os.path.join(ROOT, "scripts")] + sorted(
     os.path.join(ROOT, "examples", m, "OStimVN", "scripts") for m in (os.listdir(os.path.join(ROOT, "examples")) if os.path.isdir(os.path.join(ROOT, "examples")) else []))
 
@@ -80,7 +82,7 @@ def all_scripts():
             if not os.path.isdir(d):
                 continue
             for f in sorted(os.listdir(d)):
-                if not f.endswith(".json") or f == "pack.json":
+                if not f.endswith(".json") or f in NOT_SCRIPTS:
                     continue
                 try:
                     with open(os.path.join(d, f), encoding="utf-8-sig") as fh:
@@ -92,12 +94,13 @@ def all_scripts():
 
 # MOCK fixture: what /api/characters and /api/nearby return in the real game, for a few characters
 FIXTURE = [
-    {"id": "Skyrim.esm|0A2C8E", "name": "Lydia", "plugin": "Skyrim.esm", "formId": "0A2C8E", "race": "Nord", "female": True, "unique": True},
+    {"id": "Skyrim.esm|0A2C8E", "name": "Lydia", "plugin": "Skyrim.esm", "formId": "0A2C8E", "race": "Nord", "female": True, "unique": True, "ref": "Skyrim.esm|0A2C94"},
     {"id": "Skyrim.esm|01A696", "name": "Aela the Huntress", "plugin": "Skyrim.esm", "formId": "01A696", "race": "Nord", "female": True, "unique": True},
     {"id": "Dawnguard.esm|002B6C", "name": "Serana", "plugin": "Dawnguard.esm", "formId": "002B6C", "race": "Nord", "female": True, "unique": True},
     {"id": "Skyrim.esm|013480", "name": "Faendal", "plugin": "Skyrim.esm", "formId": "013480", "race": "Wood Elf", "female": False, "unique": True},
     {"id": "Skyrim.esm|035533", "name": "Hilde", "plugin": "Skyrim.esm", "formId": "035533", "race": "Nord", "female": True, "unique": True},
     {"id": "Skyrim.esm|013BAB", "name": "Ysolda", "plugin": "Skyrim.esm", "formId": "013BAB", "race": "Nord", "female": True, "unique": True},
+    {"id": "Skyrim.esm|0B9982", "name": "Jenassa", "plugin": "Skyrim.esm", "formId": "0B9982", "race": "Dark Elf", "female": True, "unique": True, "ref": "Skyrim.esm|0E1BA9"},
     {"id": "MockFollower.esp|000D62", "name": "Janessa", "plugin": "MockFollower.esp", "formId": "000D62", "race": "Breton", "female": True, "unique": True},
     {"id": "Skyrim.esm|03DF08", "name": "Bandit", "plugin": "Skyrim.esm", "formId": "03DF08", "race": "Nord", "female": False, "unique": False},
 ]
@@ -276,14 +279,21 @@ def load_pack_file(path):
 
 
 def studio_pack(rel):
-    """{ dir, meta, files, errors, stamps }: a file that does not load is left out of files and named in errors (the
-    Studio shows it read-only and never writes it)"""
+    """{ dir, meta, files, errors, stamps, quests }: a file that does not load is left out of files and named in errors
+    (the Studio shows it read-only and never writes it). quests: the pack's quests.json (docs/quests.md), or None; it
+    saves through /api/studio/save like a script file (its stamp is in stamps)."""
     d = studio_dir(rel)
     if not d or not os.path.isdir(d):
         return None
-    files, errors, stamps = {}, {}, {}
+    files, errors, stamps, quests = {}, {}, {}, None
+    qf = os.path.join(d, "quests.json")
+    if os.path.exists(qf):
+        stamps["quests.json"] = file_stamp(qf)
+        quests, err = load_pack_file(qf)
+        if err:
+            errors["quests.json"] = err
     for f in sorted(os.listdir(d)):
-        if f.endswith(".json") and f != "pack.json":
+        if f.endswith(".json") and f not in NOT_SCRIPTS:
             j, err = load_pack_file(os.path.join(d, f))
             stamps[f] = file_stamp(os.path.join(d, f))
             if err:
@@ -293,11 +303,12 @@ def studio_pack(rel):
                 files[f] = j
     meta = {}
     if os.path.exists(os.path.join(d, "pack.json")):
+        stamps["pack.json"] = file_stamp(os.path.join(d, "pack.json"))
         meta, err = load_pack_file(os.path.join(d, "pack.json"))
         if err:
             errors["pack.json"] = err
             meta = {}
-    return {"dir": rel, "meta": meta, "files": files, "errors": errors, "stamps": stamps}
+    return {"dir": rel, "meta": meta, "files": files, "errors": errors, "stamps": stamps, "quests": quests}
 
 
 SCENES_DIR = CONFIG["ostimScenes"] or ""   # OSTIM_SCENES / local.config.json; "" = no installed scenes
@@ -434,12 +445,16 @@ def export_mod(rel, name):
         broken["pack.json"] = err
     files = {}
     for f in sorted(os.listdir(d)):
-        if f.endswith(".json") and f != "pack.json":
+        if f.endswith(".json") and f not in NOT_SCRIPTS:
             j, e = load_pack_file(os.path.join(d, f))
             if e:
                 broken[f] = e
             else:
                 files[f] = j
+    if os.path.exists(os.path.join(d, "quests.json")):
+        _, e = load_pack_file(os.path.join(d, "quests.json"))
+        if e:
+            broken["quests.json"] = e
     if broken:
         return {"error": "broken", "detail": "files that don't load: " + ", ".join(f"{k} ({v})" for k, v in broken.items()), "files": broken}, 409
     if not files:
@@ -456,7 +471,8 @@ def export_mod(rel, name):
         shutil.rmtree(dst)   # our own output: the pack folder is replaced whole
     os.makedirs(dst)
     written = []
-    for f in ["pack.json"] + list(files):
+    # quests.json goes too; the Studio's quest export (POST /api/studio/mod-file) then adds the plugin and the SEQ file
+    for f in ["pack.json"] + list(files) + ["quests.json"]:
         src = os.path.join(d, f)
         if os.path.exists(src):
             shutil.copyfile(src, os.path.join(dst, f))
@@ -770,7 +786,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if p == "/api/scripts":
             return self.send_json(all_scripts())
         if p == "/api/info":
-            return self.send_json({"version": "mock", "api": 1, "port": self.server.server_port})
+            return self.send_json({"version": "mock", "api": 2, "port": self.server.server_port})
         if p == "/api/settings":   # the overlay's own settings (dll/src/Web.cpp, Settings.cpp PageSettings); kept in memory
             if method == "POST":
                 try:

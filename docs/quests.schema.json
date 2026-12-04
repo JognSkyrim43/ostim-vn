@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ostimvn.local/quests.schema.json",
+  "title": "OStim VN quests (quests.json)",
+  "description": "A script pack's quests: Data/OStimVN/scripts/<pack id>/quests.json, made by the Studio's Quest mode or the Studio MCP. The plugin it names is exported from it. See docs/quests.md. Needs \"api\": 2 in pack.json.",
+  "type": "object",
+  "required": ["plugin", "quests"],
+  "additionalProperties": false,
+  "$defs": {
+    "key": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+    "form": { "type": "string", "pattern": "^[^|]+\\.(esm|esp|esl)\\|[0-9A-Fa-f]{6}$", "description": "\"<plugin>|<6 hex digits>\"" },
+    "fid": { "type": "string", "pattern": "^[0-9A-Fa-f]{6}$", "description": "a form id in this plugin (written by the export; keep it)" },
+    "cmp": {
+      "oneOf": [
+        { "type": "integer" },
+        { "type": "string", "pattern": "^\\s*(>=|<=|==|!=|>|<)?\\s*-?\\d+\\s*$" }
+      ],
+      "description": "a comparison: 10 (equal), \">=10\", \"<30\", \"!=0\""
+    },
+    "cmps": { "oneOf": [{ "$ref": "#/$defs/cmp" }, { "type": "array", "items": { "$ref": "#/$defs/cmp" }, "minItems": 1 }] },
+    "set": { "oneOf": [{ "type": "integer" }, { "type": "string", "pattern": "^[+-]\\d+$" }], "description": "a number sets the flag, \"+1\" / \"-1\" add" },
+    "objective": {
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string", "minLength": 1 },
+        "target": { "$ref": "#/$defs/key", "description": "a key of npcs: the compass and map marker" },
+        "index": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "the objective's number in the plugin (written by the export)" }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "required": ["stage"],
+      "additionalProperties": false,
+      "properties": {
+        "stage": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "journal": { "type": "string", "maxLength": 2000 },
+        "objectives": { "type": "array", "items": { "$ref": "#/$defs/objective" } },
+        "complete": { "type": "boolean", "description": "reaching this stage completes the quest" }
+      }
+    },
+    "start": {
+      "type": "object",
+      "required": ["id", "npc", "say", "reply"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/key" },
+        "npc": { "$ref": "#/$defs/key", "description": "a key of npcs: who the player talks to" },
+        "say": { "type": "string", "minLength": 1, "description": "the player's line in the dialogue menu" },
+        "reply": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "story": { "type": "string", "description": "a story id of this pack (its version for the player and the person plays)" },
+        "refuse": { "type": "string", "description": "what the person says when the story can't play now" },
+        "when": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stage": { "$ref": "#/$defs/cmps" },
+            "quests": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<quest key or form id>\": \">=10\" }" },
+            "hour": { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 24 }, "minItems": 2, "maxItems": 2, "description": "[from, to]; wraps past midnight when from > to" },
+            "follower": { "type": "boolean" },
+            "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmp" } },
+            "pairing": { "enum": ["any", "MF", "FF", "MM"] }
+          }
+        },
+        "onEnd": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "applied when the story reaches its end (at once for a start without a story)",
+          "properties": {
+            "stage": { "type": "integer" },
+            "complete": { "type": "boolean" },
+            "quests": { "type": "object", "additionalProperties": { "type": "integer" } },
+            "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/set" } }
+          }
+        },
+        "fids": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "topic": { "$ref": "#/$defs/fid" }, "info": { "$ref": "#/$defs/fid" }, "branch": { "$ref": "#/$defs/fid" }, "gate": { "$ref": "#/$defs/fid" } }
+        }
+      }
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "description": { "type": "string" },
+    "plugin": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.'()&+-]{0,58}\\.(esp|esl)$", "description": "the exported plugin's file name; keep it once players have it" },
+    "nextFormId": { "$ref": "#/$defs/fid" },
+    "npcs": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "$ref": "#/$defs/form", "description": "the base NPC" },
+          "ref": { "$ref": "#/$defs/form", "description": "the placed reference (map markers point at it)" },
+          "name": { "type": "string" },
+          "female": { "type": "boolean" },
+          "unique": { "type": "boolean" }
+        }
+      }
+    },
+    "quests": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/key" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["title", "stages"],
+        "additionalProperties": false,
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["side", "misc"] },
+          "startsWithGame": { "type": "boolean" },
+          "stages": { "type": "array", "items": { "$ref": "#/$defs/stage" }, "minItems": 1 },
+          "starts": { "type": "array", "items": { "$ref": "#/$defs/start" } },
+          "fids": { "type": "object", "additionalProperties": false, "properties": { "quest": { "$ref": "#/$defs/fid" }, "view": { "$ref": "#/$defs/fid" } } },
+          "aliases": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } }
+        }
+      }
+    }
+  }
+}

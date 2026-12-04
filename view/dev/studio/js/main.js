@@ -8,7 +8,7 @@
   function showMode(m) {
     document.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
     document.querySelectorAll("[data-only]").forEach((x) => { x.hidden = x.dataset.only !== m; });
-    $("build").hidden = m !== "build"; $("play").hidden = m !== "play";
+    $("build").hidden = m !== "build"; $("play").hidden = m !== "play"; $("quest").hidden = m !== "quest";
   }
 
   function fillPacks(packs) {
@@ -130,7 +130,8 @@
     $("undo").disabled = $("redo").disabled = true;
     Store.on("mode", showMode);
     Store.on("change", () => { saveState(!Store.state.dirty); $("status").textContent = Store.state.dirty ? "Unsaved changes." : ""; });
-    Store.on("saved", () => saveState(true));
+    Store.on("quests", () => { saveState(!Store.state.dirty); $("status").textContent = Store.state.dirty ? "Unsaved changes." : ""; });
+    Store.on("saved", () => saveState(!Store.state.dirty));
     Store.on("pack", () => saveState(!Store.state.dirty));
     Store.on("lang", (l) => { $("lang").value = l; });
     addEventListener("beforeunload", (e) => { if (Store.state.dirty) { e.preventDefault(); e.returnValue = ""; } });
@@ -139,6 +140,7 @@
     if (window.BuildMode) BuildMode.init(Store, $("build"));
     if (window.BuildHistory) BuildHistory.onState((st) => { $("undo").disabled = !st.undo; $("redo").disabled = !st.redo; });
     if (window.PlayMode) PlayMode.init(Store, $("play"));
+    if (window.QuestMode) QuestMode.init(Store, $("quest"));
     showMode(Store.state.mode);
     saveState(true);
 

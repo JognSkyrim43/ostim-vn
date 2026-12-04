@@ -12,7 +12,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 #status { color: var(--dim); margin-left: auto; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 button, select, input, textarea { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 5px 9px; font: inherit; }
 button { cursor: pointer; } button:disabled { opacity: .45; cursor: default; }
-#build, #play { position: absolute; top: 44px; left: 0; right: 0; bottom: 0; }
+#build, #play, #quest { position: absolute; top: 44px; left: 0; right: 0; bottom: 0; }
 #top label { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
 #top label select { color: var(--text); }
 #top .undo { display: inline-flex; flex: none; }

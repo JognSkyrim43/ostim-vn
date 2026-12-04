@@ -199,6 +199,10 @@
     const broken = Object.keys(Store.broken());
     const chk = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
     const go = h("button", { class: "primary", text: Store.state.dirty ? "Save and export" : "Export", disabled: !!broken.length });
+    // the quests (Quest mode) go out as a plugin next to the scripts: js/esp.js, written by POST /api/studio/mod-file
+    const qm = window.QuestCore && window.Esp ? Store.quests(false) : null;
+    const hasQuests = !!(qm && Object.keys(qm.quests).length);
+    const qchk = hasQuests ? QuestCore.check(qm, { scripts: Store.scripts() }) : null;
     const body = h("div", { class: "md-col" },
       h("p", { text: "Writes the saved pack as a mod folder for Mod Organizer 2: the scripts where OStim VN reads them, a README.txt and a meta.ini. Nothing is written into the game or MO2" + (Store.app && Store.app.mo2Mods ? " until you press Install into MO2." : ".") }),
       h("label", { class: "md-row" }, h("span", { text: "Mod folder name" }), name),
@@ -206,6 +210,8 @@
       broken.length ? h("p", { class: "bad", text: `${broken.join(", ")} ${broken.length > 1 ? "don't" : "doesn't"} load. Fix ${broken.length > 1 ? "them" : "it"} in a text editor, reload the pack, then export.` }) : null,
       Store.state.dirty ? h("p", { class: "wn unsaved", text: "This pack has unsaved changes: Export saves them first." }) : null,
       chk.errors ? h("p", { class: "wn", text: `The checks find ${chk.errors} error${chk.errors > 1 ? "s" : ""}: in game the scripts with errors may not play. The export still works.` }) : null,
+      hasQuests ? (qchk.errors ? h("p", { class: "wn", text: `The quests have ${qchk.errors} error${qchk.errors > 1 ? "s" : ""} (Quest mode lists them): the stories export, the quest plugin doesn't.` })
+        : h("p", { text: `With the quests: ${qm.plugin} (a light plugin) and SEQ/${qm.plugin.replace(/\.[^.]+$/, ".seq")}. Enable the plugin in MO2's right pane.` })) : null,
       out);
     go.onclick = async () => {
       clear(out);
@@ -213,6 +219,16 @@
       if (!nm) { out.append(h("p", { class: "bad", text: "Name the mod folder." })); return; }
       go.disabled = true;
       try {
+        // the plugin's form ids are given once and kept in quests.json (saves keep pointing at the same records)
+        let built = null;
+        if (hasQuests && !qchk.errors) {
+          built = Esp.build(Store.quests(false), Esp.packOptions(p.meta));
+          if (JSON.stringify(built.model) !== JSON.stringify(Store.quests(false))) {
+            // the exported quests.json must carry the plugin's ids (OStimVN.dll finds the lines by them), so they are saved first
+            if (p.editable === false) { out.append(h("p", { class: "bad", text: "The quests need new plugin ids, and this pack is read-only. Pack menu > Copy to my packs, then export the copy." })); return; }
+            p.quests = built.model; Store.questsChanged({});
+          }
+        }
         if (Store.state.dirty) {
           const r = await Store.save();
           if (r.some((x) => x.skipped)) { out.append(h("p", { class: "bad", text: "Not exported: a file changed on disk and was not saved. Reload the pack, then export." })); return; }
@@ -220,6 +236,16 @@
           const u = body.querySelector(".unsaved"); if (u) u.remove();
         }
         const r = await Store.api("/api/studio/export", { dir: p.dir, name: nm });
+        if (built) {
+          const b64 = (bytes) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+          await Store.api("/api/studio/mod-file", { name: nm, path: built.plugin, base64: b64(built.bytes) });
+          r.files.push(built.plugin);
+          if (built.seq.length) {
+            const seq = "SEQ/" + built.plugin.replace(/\.[^.]+$/, ".seq");
+            await Store.api("/api/studio/mod-file", { name: nm, path: seq, base64: b64(built.seq) });
+            r.files.push(seq);
+          }
+        }
         const cp = h("button", { text: "Copy path" }); cp.onclick = () => copy(r.path, cp);
         const extra = [];
         if (Store.app) {
@@ -234,7 +260,8 @@
           h("ol", { class: "md-steps" },
             h("li", { text: "In MO2, open the mods folder (the folder button over the mod list, then Open Mods folder)." }),
             h("li", { text: `Copy the folder "${nm}" from the path above into it.` }),
-            h("li", { text: `Press F5 in MO2, then tick "${nm}" in the left pane. It has no plugin, so its place in the order doesn't matter. OStim VN must be installed and enabled too.` }),
+            h("li", { text: built ? `Press F5 in MO2, then tick "${nm}" in the left pane and ${built.plugin} in the right pane (Plugins). It is a light plugin: it takes no load order slot. OStim VN must be installed and enabled too.`
+              : `Press F5 in MO2, then tick "${nm}" in the left pane. It has no plugin, so its place in the order doesn't matter. OStim VN must be installed and enabled too.` }),
             h("li", { text: "Start the game: OStimVN.log (Documents/My Games/Skyrim Special Edition/SKSE) lists the scripts it loaded." })));
         const st = document.getElementById("status"); if (st) st.textContent = "Exported to " + r.rel + ".";
       } catch (e) {

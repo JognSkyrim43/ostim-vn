@@ -442,7 +442,8 @@ namespace OSV::Scripts
 			}
 			std::vector<std::filesystem::path> list;
 			for (const auto& f : std::filesystem::directory_iterator(p, ec))
-				if (f.is_regular_file(ec) && f.path().extension() == ".json" && f.path().filename() != "pack.json") list.push_back(f.path());
+				// quests.json is the pack's quests (Quests.cpp), not scripts
+				if (f.is_regular_file(ec) && f.path().extension() == ".json" && f.path().filename() != "pack.json" && f.path().filename() != "quests.json") list.push_back(f.path());
 			std::ranges::sort(list);
 			for (const auto& f : list) {
 				try {
@@ -521,12 +522,15 @@ namespace OSV::Scripts
 		}
 		logger::info("scripts: {} scripts ({} stories, {} versions) from {} files in {} packs (API {}{})", all.size(), st->groups.size(), versions.size(), files,
 			packs.size() - st->newerApi.size(), kApiVersion, st->newerApi.empty() ? std::string() : ", " + std::to_string(st->newerApi.size()) + " left out: need a newer API");
-		std::scoped_lock l(g_lock);
-		g_state = std::move(st);
-		g_resolved = false;
-		g_pairWaitLogged = false;
-		std::scoped_lock pl(g_pickLock);
-		g_lastPicks.clear();
+		{
+			std::scoped_lock l(g_lock);
+			g_state = std::move(st);
+			g_resolved = false;
+			g_pairWaitLogged = false;
+			std::scoped_lock pl(g_pickLock);
+			g_lastPicks.clear();
+		}
+		Quests::Load();   // after the scripts: a start names a story; the packs left out (newer API) stay out
 	}
 
 	namespace
@@ -1333,8 +1337,11 @@ namespace OSV::Scripts
 
 	void SetFlag(const std::string& a_key, std::int32_t a_value)
 	{
-		std::scoped_lock l(g_lock);
-		g_flags[a_key] = a_value;
+		{
+			std::scoped_lock l(g_lock);
+			g_flags[a_key] = a_value;
+		}
+		Quests::FlagsChanged();   // the dialogue gates of quest starts read flags
 	}
 
 	json ApplySets(const json& a_sets)
@@ -1382,6 +1389,7 @@ namespace OSV::Scripts
 		SKSE::ModCallbackEvent ev{ RE::BSFixedString(a_name), RE::BSFixedString(a_str), a_num, nullptr };
 		src->SendEvent(&ev);
 		logger::info("ModEvent {} ({}, {})", a_name, a_str, a_num);
+		if (a_name == "OSV_ScriptEnd") Quests::OnScriptEnd(a_str, a_num);   // a quest start's end effects (Quests.cpp)
 	}
 
 	void RegisterSerialization()

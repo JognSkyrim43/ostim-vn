@@ -18,7 +18,7 @@ if (!cmd || !dir || !fs.existsSync(dir)) {
   console.error("usage: script-text.js export <pack dir> [--lang xx] [--source en] [--script a,b] [--out f.txt]\n       script-text.js import <pack dir> <f.txt> [--lang xx] [--file x.json] [--dry]");
   process.exit(2);
 }
-const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "pack.json").sort();
+const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "pack.json" && f !== "quests.json").sort();
 const data = {}, owner = {}, broken = {};
 for (const f of files) {
   // a BOM is fine (the game skips it); a file that doesn't parse is reported and never written

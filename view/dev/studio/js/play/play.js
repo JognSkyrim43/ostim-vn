@@ -35,6 +35,7 @@
         <label title="A beat whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
         <span class="pl-status" data-k="status"></span>
         <button type="button" data-k="flagsbtn" aria-pressed="false" title="OStim VN flags written by sets in this session; they carry over to the next play">Flags</button>
+        <button type="button" data-k="questbtn" aria-pressed="false" title="The pack's quests as a new game has them: pick a line, play its story, see the journal (Quest mode makes them)">Quests</button>
         <button type="button" data-k="cam" title="Reset the camera">Camera</button>
         <button type="button" data-k="logbtn" aria-pressed="false">Log</button>
       </div>
@@ -44,6 +45,7 @@
         <div class="pl-ended" data-k="ended" hidden><p data-k="endedText">The scene ended.</p><p class="pl-why" data-k="endedWhy" hidden></p>
           <button type="button" data-k="restart2">Restart</button> <button type="button" data-k="anyway" hidden>Play anyway</button> <button type="button" data-k="whyBtn" hidden>Game state</button></div>
         <aside class="pl-check" data-k="checkPanel" hidden><div class="pl-log-head">Would it play? <button type="button" data-k="checkClose" aria-label="Close">×</button></div><div class="pl-check-body" data-k="checkBody"></div></aside>
+        <aside class="pl-quest" data-k="quest" hidden><div class="pl-log-head">Quests (a new game) <button type="button" data-k="questClose" aria-label="Close">×</button></div><div class="pl-quest-body" data-k="questBody"></div></aside>
         <aside class="pl-flags" data-k="flags" hidden><div class="pl-log-head">Flags (this session) <button type="button" data-k="flagsreset">Reset</button></div><div class="pl-log-body" data-k="flagsbody"></div></aside>
         <aside class="pl-log" data-k="log" hidden><div class="pl-log-head">Log <button type="button" data-k="logclear">Clear</button></div><div class="pl-log-body" data-k="logbody"></div></aside>
       </div>`;
@@ -385,8 +387,9 @@
   const hooks = {
     log: (msg, level) => { log(msg, level); if (/^sets: |^flags reset/.test(msg)) renderFlags(); },
     changed: renderStatus,
-    onEvent(a) { if (a.kind === "beat") lastBeat = a.beat || ""; renderStatus(); },
+    onEvent(a) { if (a.kind === "beat") lastBeat = a.beat || ""; renderStatus(); if (window.PlayQuest) PlayQuest.onEvent(a); },
     ended() {
+      if (window.PlayQuest) PlayQuest.onEnded();
       $.ended.hidden = false;
       $.endedText.textContent = lastBeat ? `The scene ended (last beat: ${lastBeat}).` : "The scene ended.";
       if (frame) frame.hidden = true;   // in game the view hides when the thread ends
@@ -404,6 +407,9 @@
       Store = store; root = el;
       build(el);
       H.init(Store, hooks);
+      if (window.PlayQuest) PlayQuest.init(Store, H, { button: $.questbtn, panel: $.quest, body: $.questBody, close: $.questClose, log,
+        flagsChanged: renderFlags, others: () => { $.flags.hidden = true; $.checkPanel.hidden = true; $.check.setAttribute("aria-pressed", "false"); $.flagsbtn.setAttribute("aria-pressed", "false"); } });
+      else $.questbtn.hidden = true;
       $.standins.checked = H.standIns;
       stageReady = import(STAGE_URL)
         .then((m) => m.createStage($.stage, { base: "/anim/", onError: (msg) => log("stage: " + msg, "error") }))
@@ -420,9 +426,10 @@
         $.pairing.title = o ? o.title : "";
         renderCast($.script.value); check(); restart();
       };
-      $.flagsbtn.onclick = () => { $.flags.hidden = !$.flags.hidden; $.flagsbtn.setAttribute("aria-pressed", String(!$.flags.hidden)); if (!$.flags.hidden) $.checkPanel.hidden = true; renderFlags(); };
+      const hideQuest = () => { $.quest.hidden = true; $.questbtn.setAttribute("aria-pressed", "false"); };
+      $.flagsbtn.onclick = () => { $.flags.hidden = !$.flags.hidden; $.flagsbtn.setAttribute("aria-pressed", String(!$.flags.hidden)); if (!$.flags.hidden) { $.checkPanel.hidden = true; hideQuest(); } renderFlags(); };
       $.flagsreset.onclick = () => { H.resetFlags(); renderFlags(); check(); };
-      $.check.onclick = () => { $.checkPanel.hidden = !$.checkPanel.hidden; $.check.setAttribute("aria-pressed", String(!$.checkPanel.hidden)); if (!$.checkPanel.hidden) { $.flags.hidden = true; check(); } };
+      $.check.onclick = () => { $.checkPanel.hidden = !$.checkPanel.hidden; $.check.setAttribute("aria-pressed", String(!$.checkPanel.hidden)); if (!$.checkPanel.hidden) { $.flags.hidden = true; hideQuest(); check(); } };
       $.checkClose.onclick = () => { $.checkPanel.hidden = true; $.check.setAttribute("aria-pressed", "false"); };
       $.anyway.onclick = () => schedule($.script.value, $.beat.value, true);
       $.whyBtn.onclick = () => { $.checkPanel.hidden = false; $.check.setAttribute("aria-pressed", "true"); $.flags.hidden = true; check(); };

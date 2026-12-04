@@ -155,7 +155,8 @@ A character id is `"<plugin>|<local form id, 6 hex>"`, from the **base NPC** rec
 The main character is `player`.
 
 - **While the game runs:** `http://127.0.0.1:8790/api/characters?q=lydia` (search) or `/api/nearby` (who is around).
-  Each result has its `id`.
+  Each result has its `id`; a unique NPC with exactly one placed reference also has `ref` (`"<plugin>|<6 hex>"` of
+  that reference: quest map markers point at it, `docs/quests.md`).
 - **The Characters page** lists each character with its plugin. `characters.html?id=<id>` opens a character by id.
 - **In the console:** `help "Lydia" 4` lists `NPC_` records with a full form id such as `000A2C8E`. Drop the
   load-order prefix: the first 2 hex digits, or `FE` plus 3 for an ESL plugin. Pad the rest to 6 digits and add the
