@@ -21,6 +21,11 @@
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
 
+// windows.h macros that clash with names below (GetObject -> GetObjectW)
+#ifdef GetObject
+#	undef GetObject
+#endif
+
 namespace OSV::Quests
 {
 	namespace
@@ -155,19 +160,19 @@ namespace OSV::Quests
 		};
 
 		template <class... Args>
-		bool CallStatic(const char* a_class, const char* a_fn, Then a_then, Args&&... a_args)
+		bool CallStatic(const char* a_class, const char* a_fn, Then a_then, Args... a_args)
 		{
 			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 			if (!vm) return false;
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new Callback(std::move(a_then)) };
-			const auto args = RE::MakeFunctionArguments(std::forward<Args>(a_args)...);
+			const auto args = RE::MakeFunctionArguments(std::move(a_args)...);   // by value: FunctionArguments needs plain types, not references
 			return vm->DispatchStaticCall(a_class, a_fn, args, cb);
 		}
 
 		// Papyrus Quest.<fn>(args) on a quest of the plugin. A quest without scripts has no bound object yet: packing the
 		// form into a Variable binds the game's own "Quest" object to it, as for any form a native hands to Papyrus.
 		template <class... Args>
-		bool CallQuest(RE::TESQuest* a_quest, const char* a_fn, Args&&... a_args)
+		bool CallQuest(RE::TESQuest* a_quest, const char* a_fn, Args... a_args)
 		{
 			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 			if (!vm || !a_quest) return false;
@@ -176,7 +181,7 @@ namespace OSV::Quests
 			auto obj = v.GetObject();
 			if (!obj) return false;
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new Callback(nullptr) };
-			const auto args = RE::MakeFunctionArguments(std::forward<Args>(a_args)...);
+			const auto args = RE::MakeFunctionArguments(std::move(a_args)...);   // by value: FunctionArguments needs plain types, not references
 			return vm->DispatchMethodCall(obj, a_fn, args, cb);
 		}
 
@@ -321,12 +326,12 @@ namespace OSV::Quests
 			const auto sc = Scripts::Get(Scripts::Story(a_story));
 			if (!sc.is_object() || !sc.contains("cast") || !sc["cast"].is_object()) return out;
 			const auto mine = Characters::IdOf(a_actor);
-			const json near = sc.contains("requires") && sc["requires"].is_object() && sc["requires"].contains("nearby") && sc["requires"]["nearby"].is_object() ? sc["requires"]["nearby"] : json::object();
+			const json nearby = sc.contains("requires") && sc["requires"].is_object() && sc["requires"].contains("nearby") && sc["requires"]["nearby"].is_object() ? sc["requires"]["nearby"] : json::object();
 			for (auto& [role, r] : sc["cast"].items()) {
 				if (!r.is_object() || !r.contains("id") || !r["id"].is_string() || r.value("optional", false)) continue;
 				const auto id = r["id"].get<std::string>();
 				if (id == "player" || _stricmp(id.c_str(), mine.c_str()) == 0 || out.size() >= 4) continue;
-				const float radius = near.contains(role) && near[role].is_number() ? near[role].get<float>() : 2000.0f;
+				const float radius = nearby.contains(role) && nearby[role].is_number() ? nearby[role].get<float>() : 2000.0f;
 				for (const auto a : Scripts::NearbyCharacters({ id }, radius))
 					if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
 			}
