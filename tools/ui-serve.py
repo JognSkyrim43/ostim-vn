@@ -52,7 +52,7 @@ PORTRAITS = os.path.join(MOCK, "portraits")
 SETTINGS = os.path.join(MOCK, "portraits.json")
 # scene preview data (view/dev/anim.html): /anim/ is the exporter's out/anim/, /anim-fixture/ is tools/anim-fixture.py's output
 # /anim/: the preview export. OSV_ANIM names a folder; else out/anim-all (every installed scene, made with
-# toolsnim-export.ps1 -Scenes out/all-scene-ids.txt -Out out/anim-all) when it has an index, else out/anim.
+# tools/anim-export.ps1 -Scenes out/all-scene-ids.txt -Out out/anim-all) when it has an index, else out/anim.
 def _anim_dir():
     env = os.environ.get("OSV_ANIM")
     if env:
