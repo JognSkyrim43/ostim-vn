@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* The Studio on a machine without Skyrim (a Mac): builds a fake game under out/mock-game/ and starts the Studio on it.
      out/mock-game/MO2/            an MO2 instance: ModOrganizer.ini, profiles/Default/modlist.txt, and mods with
-                                   synthetic OStim scenes, actor types and furniture types
+                                   synthetic OStim scenes, actor types and furniture types, and a made-up romance
+                                   mod's plugin (tools/lib/fake-plugin.js) for "Extend a mod"
      out/mock-game/Data/           the same files laid out like the game's Data folder (the app's "Data folder" setup)
      out/mock-game/local.config.json   the paths, so the user's own local.config.json is not read
    Everything is made up here (names, ids, numbers); no game file is copied or read.
@@ -18,6 +19,7 @@
 const fs = require("fs");
 const path = require("path");
 const cp = require("child_process");
+const { fakePlugin, NAME: FAKE_PLUGIN } = require("./lib/fake-plugin.js");
 
 const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "out", "mock-game");
@@ -79,10 +81,11 @@ function writeGameFiles(root, what) {
 function build() {
   if (flag("--clean")) fs.rmSync(OUT, { recursive: true, force: true });
   write(path.join(MO2, "ModOrganizer.ini"), "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Default)\n\n[Settings]\n");
-  write(path.join(MO2, "profiles", "Default", "modlist.txt"), "# made by tools/studio-mock.js\n+Mock Creatures\n+OStim Standalone\n-Disabled Mock Mod\n");
+  write(path.join(MO2, "profiles", "Default", "modlist.txt"), "# made by tools/studio-mock.js\n+Mock Romance\n+Mock Creatures\n+OStim Standalone\n-Disabled Mock Mod\n");
   writeGameFiles(path.join(MODS, "OStim Standalone"), { scenes: true, furniture: true });
   writeGameFiles(path.join(MODS, "Mock Creatures"), { types: true });
   fs.mkdirSync(path.join(MODS, "Disabled Mock Mod"), { recursive: true });
+  for (const dir of [path.join(MODS, "Mock Romance"), DATA]) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, FAKE_PLUGIN), fakePlugin()); }
   writeGameFiles(DATA, { scenes: true, types: true, furniture: true });
   write(path.join(OUT, "README.txt"), "Made by tools/studio-mock.js: a fake Skyrim Data folder and MO2 instance with synthetic OStim data.\nSafe to delete.\n");
   const cfg = { mo2: MO2, profile: "Default", mods: MODS, modlist: path.join(MO2, "profiles", "Default", "modlist.txt"),

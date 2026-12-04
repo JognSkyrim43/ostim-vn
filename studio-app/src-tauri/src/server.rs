@@ -305,6 +305,23 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
     match (p.as_str(), m) {
         ("/api/scenes", "GET") => return json_resp(200, &app.mock_scenes()),
         ("/api/actor-types", "GET") => return json_resp(200, &json!(app.with_game(|g| g.actor_types().clone()))),
+        ("/api/studio/plugins", "GET") => {
+            let list: Vec<Value> = app.with_game(|g| g.plugins()).into_iter().map(|(name, layer, size, _)| json!({ "name": name, "mod": layer, "size": size })).collect();
+            return json_resp(200, &json!(list));
+        }
+        ("/api/studio/plugin", "GET") => {
+            let want = qget("name").to_lowercase();
+            let Some((_, _, size, path)) = app.with_game(|g| g.plugins()).into_iter().find(|(n, ..)| n.to_lowercase() == want) else {
+                return json_resp(404, &json!({ "error": "no such plugin in the enabled mods" }));
+            };
+            if size > 64 * 1024 * 1024 {
+                return json_resp(413, &json!({ "error": "the plugin is larger than 64 MB" }));
+            }
+            return match std::fs::read(&path) {
+                Ok(body) => Resp { status: 200, content_type: "application/octet-stream".into(), body, location: None },
+                Err(e) => json_resp(500, &json!({ "error": "read failed", "detail": e.to_string() })),
+            };
+        }
         ("/api/furniture-types", "GET") => return json_resp(200, &json!(app.with_game(|g| g.furniture_types()))),
         ("/api/studio/packs", "GET") => return json_resp(200, &studio::packs(l)),
         ("/api/studio/pack", "GET") => {

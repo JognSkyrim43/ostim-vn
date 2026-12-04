@@ -143,3 +143,15 @@
   #quest.qm { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .qm-side { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* Extend a mod (js/quest/extend.js) */
+.qm-ext { display: flex; flex-direction: column; gap: 4px; padding: 0 0 4px; }
+.qm-ext button.add { margin: 0 12px; }
+.qm-extbody { min-height: 50vh; }
+.qm-extlist { display: flex; flex-direction: column; gap: 8px; max-height: 58vh; overflow: auto; }
+.qm-extrow { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.qm-extrow-head { overflow-wrap: anywhere; }
+.qm-extstage { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: center; width: 100%; }
+.qm-extj { font-size: 12px; color: var(--dim); }
+.qm-extact { font-size: 12px; }
+.qm-formname { margin: -2px 0 2px; }

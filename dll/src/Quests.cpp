@@ -23,6 +23,9 @@
 //   - affection: an actor's value is its rank in a hidden faction of the plugin (conditions read GetFactionRank);
 //     the end effects raise or lower it, the player gets a notice, and a vanilla relationship rank follows
 //     (Actor.SetRelationshipRank: only raised unless the author allows lowering).
+//   - another mod's quest changes stage, starts, or a game loads: a quest with startsAfter (docs/extend-a-mod.md)
+//     starts at its first stage once each quest it names is at its stage;
+//   - the end effects can set another mod's globals (onEnd.globals: a number, "+N", or "days+N" for a cooldown).
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
 
@@ -50,6 +53,7 @@ namespace OSV::Quests
 			RE::FormID                 perk = 0;   // the prompts of its Interact starts; 0 without any
 			std::vector<RE::FormID>    powers;     // the spells of its Cast a spell starts
 			bool                       startsWithGame = true;
+			std::vector<std::pair<RE::FormID, json>> after;   // startsAfter: another mod's quest and its comparisons
 			std::vector<std::uint16_t> stages;   // ascending
 			std::vector<Objective>     objectives;
 		};
@@ -82,6 +86,7 @@ namespace OSV::Quests
 			std::map<std::string, RE::FormID> keys;   // "<pack>|<quest key>" -> quest form id
 			std::map<std::string, std::string> npcs;  // "<pack>|<actor key>" -> its character id ("Skyrim.esm|01A692")
 			std::map<std::string, AffectionDef> affection;   // "<pack>|<actor key>" -> its affection faction
+			std::map<RE::FormID, std::vector<RE::FormID>> watch;   // another mod's quest -> our quests that start after it
 		};
 
 		std::mutex                  g_lock;
@@ -257,6 +262,64 @@ namespace OSV::Quests
 			}
 		}
 
+		// "Plugin.esp|0376E9" -> the runtime form id, or 0
+		RE::FormID ResolveId(const std::string& a_id)
+		{
+			const auto bar = a_id.find('|');
+			return bar == std::string::npos ? 0 : Resolve(a_id.substr(bar + 1), a_id.substr(0, bar));
+		}
+
+		// a quest with startsAfter: it starts at its first stage once every quest it names is at its stage, and only
+		// once (not while it runs, not after it ran)
+		void CheckAfter(const QuestDef& a_def)
+		{
+			if (a_def.after.empty() || a_def.stages.empty()) return;
+			const auto q = RE::TESForm::LookupByID<RE::TESQuest>(a_def.form);
+			if (!q || q->IsRunning() || q->IsCompleted() || q->GetCurrentStageID() != 0) return;
+			std::string why;
+			for (const auto& [id, cmps] : a_def.after) {
+				const auto other = RE::TESForm::LookupByID<RE::TESQuest>(id);
+				if (!other) return;
+				const auto stage = static_cast<std::int32_t>(other->GetCurrentStageID());
+				for (const auto& c : cmps.is_array() ? cmps : json::array({ cmps }))
+					if (!Compare(stage, c)) return;
+				why += (why.empty() ? "" : ", ") + std::string(other->GetFormEditorID()) + " at stage " + std::to_string(stage);
+			}
+			SetStage(q, a_def.stages.front(), "starts after " + why);
+		}
+
+		// onEnd.globals: { "<plugin>|<6 hex>": 5 | "+1" | "-1" | "days+3" }
+		void SetGlobals(const json& a_globals, const std::string& a_who)
+		{
+			for (const auto& [id, v] : a_globals.items()) {
+				const auto g = RE::TESForm::LookupByID<RE::TESGlobal>(ResolveId(id));
+				if (!g) {
+					logger::warn("quests: start '{}': global {} is not in the game (is its mod enabled?)", a_who, id);
+					continue;
+				}
+				float to = g->value;
+				if (v.is_number()) to = v.get<float>();
+				else if (v.is_string()) {
+					auto s = v.get<std::string>();
+					std::erase_if(s, [](unsigned char c) { return std::isspace(c); });
+					float base = g->value;
+					if (s.rfind("days", 0) == 0) {
+						const auto cal = RE::Calendar::GetSingleton();
+						base = cal ? cal->GetDaysPassed() : 0.0f;
+						s = s.substr(4);
+					}
+					try {
+						to = base + std::stof(s);
+					} catch (...) {
+						logger::warn("quests: start '{}': global {}: '{}' is not a change", a_who, id, v.get<std::string>());
+						continue;
+					}
+				}
+				logger::info("quests: start '{}': global {} {} -> {}", a_who, id, g->value, to);
+				g->value = to;
+			}
+		}
+
 		void RefreshGates()
 		{
 			g_gatesQueued = false;
@@ -409,6 +472,7 @@ namespace OSV::Quests
 			StartCooldown(a_s);
 			if (e.contains("affection") && e["affection"].is_object()) ApplyAffection(a_s, e["affection"], a_actor);
 			if (e.contains("flags") && e["flags"].is_object()) Scripts::ApplySets(e["flags"]);
+			if (e.contains("globals") && e["globals"].is_object()) SetGlobals(e["globals"], a_s.id);
 			const auto quest = [&](const std::string& a_key) -> RE::TESQuest* {
 				const auto it = d->keys.find(a_s.pack + "|" + a_key);
 				return it == d->keys.end() ? nullptr : RE::TESForm::LookupByID<RE::TESQuest>(it->second);
@@ -686,10 +750,14 @@ namespace OSV::Quests
 			static void Queue(RE::FormID a_quest)
 			{
 				const auto d = Snapshot();
-				if (!d->quests.contains(a_quest)) return;
+				if (!d->quests.contains(a_quest) && !d->watch.contains(a_quest)) return;
 				SKSE::GetTaskInterface()->AddTask([a_quest]() {
 					const auto d2 = Snapshot();
 					if (const auto it = d2->quests.find(a_quest); it != d2->quests.end()) Sync(it->second);
+					// another mod's quest moved on: the quests that start after it
+					if (const auto w = d2->watch.find(a_quest); w != d2->watch.end())
+						for (const auto f : w->second)
+							if (const auto it = d2->quests.find(f); it != d2->quests.end()) CheckAfter(it->second);
 				});
 			}
 		};
@@ -763,6 +831,16 @@ namespace OSV::Quests
 				qd.key = qk;
 				qd.title = StrOf(q, "title");
 				qd.startsWithGame = q.value("startsWithGame", true);
+				if (q.contains("startsAfter") && q["startsAfter"].is_object()) {
+					for (const auto& [id, c] : q["startsAfter"].items()) {
+						const auto other = ResolveId(id);
+						if (!other) logger::warn("quests: pack {}: quest '{}' starts after {}, which is not in the game (is that mod enabled?): it never starts", pack, qk, id);
+						else qd.after.emplace_back(other, c);
+					}
+					// it starts when the other quests get there, not with the game; one missing: never
+					qd.startsWithGame = false;
+					if (qd.after.size() != q["startsAfter"].size()) qd.after.clear();
+				}
 				qd.form = Resolve(q.contains("fids") ? StrOf(q["fids"], "quest") : std::string(), plugin);
 				if (!qd.form) {
 					logger::warn("quests: pack {}: quest '{}' is not in {} (export the plugin again from the Studio)", pack, qk, plugin);
@@ -825,6 +903,7 @@ namespace OSV::Quests
 					qd.perk = Resolve(q.contains("fids") ? StrOf(q["fids"], "perk") : std::string(), plugin);
 					if (!qd.perk) logger::warn("quests: pack {}: quest '{}' has prompts but its perk is not in {} (export the plugin again)", pack, qk, plugin);
 				}
+				for (const auto& [other, _] : qd.after) d->watch[other].push_back(qd.form);
 				d->keys[pack + "|" + qk] = qd.form;
 				d->quests[qd.form] = std::move(qd);
 				++nq;
@@ -860,7 +939,10 @@ namespace OSV::Quests
 		RefreshGates();
 
 		const auto d = Snapshot();
-		for (const auto& [_, q] : d->quests) Sync(q);
+		for (const auto& [_, q] : d->quests) {
+			Sync(q);
+			CheckAfter(q);
+		}
 	}
 
 	void FlagsChanged()

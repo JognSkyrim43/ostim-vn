@@ -292,9 +292,13 @@ pub fn export(l: &Layout, j: &Value) -> Reply {
             }
         }
     }
+    let mut quests = Map::new();
     if d.join("quests.json").exists() {
-        if let Err(e) = load_json_object(&d.join("quests.json")) {
-            broken.insert("quests.json".into(), json!(e));
+        match load_json_object(&d.join("quests.json")) {
+            Ok(m) => quests = m,
+            Err(e) => {
+                broken.insert("quests.json".into(), json!(e));
+            }
         }
     }
     if !broken.is_empty() {
@@ -360,16 +364,21 @@ pub fn export(l: &Layout, j: &Value) -> Reply {
         format!("{pname}{} (version {version})", if author.is_empty() { String::new() } else { format!(" by {author}") }),
         String::new(),
         "A story pack for OStim VN (Skyrim SE). Needs OStim Standalone and OStim VN.".into(),
+    ];
+    let (plugin, ext) = extension_of(&quests);
+    lines.extend(extension_lines(&plugin, &ext));
+    lines.extend([
         String::new(),
         format!("Scripts (OStimVN/scripts/{pid}/):"),
-    ];
+    ]);
     lines.extend(scripts);
     lines.extend([
         String::new(),
         "Install with Mod Organizer 2:".into(),
         format!("  1. Copy the folder \"{name}\" into MO2's mods folder (in MO2: Open > Open Mods folder)."),
-        "  2. Press F5 in MO2 (or restart it), then tick the mod in the left pane. It has no plugin, so its place in".into(),
-        "     the load order doesn't matter.".into(),
+    ]);
+    lines.extend(install_step(&plugin, &ext));
+    lines.extend([
         "  3. Start the game. OStimVN.log (Documents/My Games/Skyrim Special Edition/SKSE) lists the scripts it loaded.".into(),
         String::new(),
         "Made with the OStim VN Studio.".into(),
@@ -383,6 +392,39 @@ pub fn export(l: &Layout, j: &Value) -> Reply {
     written.push("README.txt".into());
     written.push("meta.ini".into());
     (200, json!({ "ok": true, "path": mod_.to_string_lossy(), "rel": format!("{}/{name}", l.mods_label), "pack": pid, "files": written }))
+}
+
+/// The pack's plugin ("" without one) and the mod it extends, (its plugin, its name), from quests.json
+/// (docs/extend-a-mod.md; tools/ui-serve.py extension_of).
+fn extension_of(q: &Map<String, Value>) -> (String, Option<(String, String)>) {
+    let plugin = q.get("plugin").and_then(Value::as_str).unwrap_or("").to_owned();
+    let ext = q.get("extends").and_then(Value::as_object).and_then(|x| {
+        let p = x.get("plugin").and_then(Value::as_str).filter(|s| !s.is_empty())?.to_owned();
+        let n = x.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| p.clone());
+        Some((p, n))
+    });
+    (plugin, ext)
+}
+
+fn extension_lines(plugin: &str, ext: &Option<(String, String)>) -> Vec<String> {
+    let Some((p, n)) = ext else { return Vec::new() };
+    vec![
+        format!("It extends {n} ({p}): install and enable that mod first. This mod holds none of its files;"),
+        format!("{p} is a master of {}, so the game won't load it without that mod.", if plugin.is_empty() { "the plugin" } else { plugin }),
+    ]
+}
+
+fn install_step(plugin: &str, ext: &Option<(String, String)>) -> Vec<String> {
+    if plugin.is_empty() {
+        return vec![
+            "  2. Press F5 in MO2 (or restart it), then tick the mod in the left pane. It has no plugin, so its place in".into(),
+            "     the load order doesn't matter.".into(),
+        ];
+    }
+    vec![
+        format!("  2. Press F5 in MO2 (or restart it), then tick the mod in the left pane and its plugin {plugin} in the"),
+        format!("     right pane (a light plugin: it takes no load order slot){}", ext.as_ref().map(|(p, _)| format!("; it loads after {p}.")).unwrap_or_else(|| ".".into())),
+    ]
 }
 
 /// Biggest file POST /api/studio/mod-file takes (decoded).

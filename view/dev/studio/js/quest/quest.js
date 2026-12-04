@@ -219,8 +219,18 @@
     fillChecks(checks, check);
     box.append(h("div", { class: "qm-sidehead" }, h("h2", { text: "Quests" }), addQ), quests,
       h("div", { class: "qm-sidehead" }, h("h2", { text: "Actors" }), addP, addG), actors,
+      h("div", { class: "qm-sidehead" }, h("h2", { text: "Another mod" })), window.QuestExtend ? QuestExtend.side(extendCtx(m)) : null,
       h("div", { class: "qm-sidehead" }, h("h2", { text: "Checks" })), checks);
     return box;
+  }
+  /** what "Extend a mod" (js/quest/extend.js) works on: the open quest and its start (the one last edited, else the
+      first) */
+  function extendCtx(m) {
+    return {
+      m, Store, changed,
+      current() { const q = m.quests[sel.quest] || null; return { qk: sel.quest, q, st: q ? q.starts.find((x) => x.id === sel.start) || q.starts[0] || null : null }; },
+      select(id) { sel.start = id; },
+    };
   }
   /** a check's place in the names you see (the quest's title, the start's line, the actor's name), not its keys */
   function niceWhere(where) {
@@ -292,8 +302,10 @@
   function header(m, qk, q) {
     const title = text(q.title, (v) => { q.title = v; changed(false); }, { aria: "Quest title", max: 200 });
     const type = select([["side", "Side quest"], ["misc", "Miscellaneous"]], q.type || "side", (v) => { q.type = v; changed(true); }, "Quest type");
-    const swg = h("input", { type: "checkbox", checked: q.startsWithGame !== false });
+    const after = isObj(q.startsAfter) && Object.keys(q.startsAfter).length > 0;
+    const swg = h("input", { type: "checkbox", checked: q.startsWithGame !== false && !after, disabled: after });
     swg.onchange = () => { q.startsWithGame = swg.checked; changed(true); };
+    const afterRows = formRows(q.startsAfter, "+ Starts after another mod's quest", (v) => { if (v) { q.startsAfter = v; q.startsWithGame = false; } else delete q.startsAfter; changed(true); }, { def: ">=10", placeholder: ">=50" });
     const del = h("button", { class: "danger", text: "Delete quest" });
     del.onclick = async () => {
       if (!(await U().ask(del, { text: `Delete the quest "${q.title || qk}"?`, detail: "Its stages and starts go too. A save that had it keeps the old records until the next export.", yes: "Delete", danger: true }))) return;
@@ -302,6 +314,8 @@
     return h("section", { class: "qm-card qm-head" },
       h("div", { class: "qm-row" }, field("Title in the journal", title), field("Kind", type)),
       h("label", { class: "qm-check" }, swg, " Starts with the game", h("span", { class: "qm-help", text: " (on a new game, or the next load: the quest is at its first stage and its first objectives show). Off: another quest's start begins it." })),
+      h("details", { class: "qm-more", open: after }, h("summary", { text: "Starts when another mod's quest reaches a stage" }),
+        h("p", { class: "qm-help", text: "Their quest (its form id) and the stage: your quest starts at its first stage once theirs is there. Extend a mod (left) picks them for you." }), afterRows),
       h("div", { class: "qm-row end" }, showKeys ? h("span", { class: "dim", text: `Key: ${qk}` }) : null, del));
   }
 
@@ -437,20 +451,25 @@
   }
 
   /** rows of { "<plugin>|<6 hex>": comparison } for the game's or another mod's quest stages and globals */
-  function formRows(obj, add, onSet) {
+  function formRows(obj, add, onSet, opts) {
+    opts = opts || {};
     const box = h("div", { class: "qm-flags" });
     const entries = Object.entries(obj || {});
     const write = (rows) => { const o = {}; for (const [k, v] of rows) if (k) o[k] = v; onSet(Object.keys(o).length ? o : null); };
+    const def = opts.def || ">=1";
+    // a value as quests.json keeps it: a set value that is a plain number is a number
+    const conv = (t) => (opts.set && /^-?\d+(\.\d+)?$/.test(t) ? +t : t);
     entries.forEach(([k, v], i) => {
       const id = h("input", { value: k, placeholder: "Skyrim.esm|06E803", "aria-label": "Form id" });
-      const cmp = h("input", { value: Array.isArray(v) ? v.join(", ") : String(v), class: "num", placeholder: ">=200", "aria-label": "Comparison" });
-      const save = () => { const rows = entries.slice(); rows[i] = [id.value.trim(), cmp.value.trim() || ">=1"]; write(rows); };
+      const cmp = h("input", { value: Array.isArray(v) ? v.join(", ") : String(v), class: "num", placeholder: opts.placeholder || ">=200", "aria-label": opts.set ? "Value" : "Comparison" });
+      const save = () => { const rows = entries.slice(); rows[i] = [id.value.trim(), conv(cmp.value.trim() || def)]; write(rows); };
       id.onchange = save; cmp.onchange = save;
       const rm = h("button", { class: "x", text: "×", "aria-label": "Remove" });
       rm.onclick = () => { const rows = entries.slice(); rows.splice(i, 1); write(rows); };
-      box.append(h("div", { class: "qm-row" }, id, cmp, rm));
+      const name = window.QuestExtend ? QuestExtend.label(k) : "";
+      box.append(h("div", { class: "qm-row" }, id, cmp, rm), ...(name ? [h("span", { class: "qm-help qm-formname", text: name })] : []));
     });
-    box.append(h("button", { class: "add", text: add, onclick: () => write(entries.concat([["Skyrim.esm|000000", ">=1"]])) }));
+    box.append(h("button", { class: "add", text: add, onclick: () => write(entries.concat([["Skyrim.esm|000000", conv(def)]])) }));
     return box;
   }
   /** the form the actor must be in for the start: any, human, or a creature form ("Only as a werewolf") */
@@ -671,9 +690,10 @@
           affectionCond(m, st),
           h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Flags" }), flagRows(st.when.flags, "when", setObj(st.when, "flags"))),
           otherQuestsCond(m, qk, Object.fromEntries(Object.entries(st.when.quests || {}).filter(([k]) => m.quests[k])), "when", (v) => { const ext = Object.fromEntries(Object.entries(st.when.quests || {}).filter(([k]) => !m.quests[k])); setObj(st.when, "quests")(Object.keys(Object.assign({}, ext, v || {})).length ? Object.assign({}, ext, v || {}) : null); }),
-          h("details", { class: "qm-more", open: !!(st.when.globals || Object.keys(st.when.quests || {}).some((k) => !m.quests[k])) }, h("summary", { text: "The base game or another mod" }),
+          h("details", { class: "qm-more", open: !!(st.when.globals || st.when.factions || Object.keys(st.when.quests || {}).some((k) => !m.quests[k])) }, h("summary", { text: "The base game or another mod" }),
             h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "A quest's stage (form id)" }), formRows(Object.fromEntries(Object.entries(st.when.quests || {}).filter(([k]) => !m.quests[k])), "+ A quest's stage", (v) => { const own = Object.fromEntries(Object.entries(st.when.quests || {}).filter(([k]) => m.quests[k])); const all = Object.assign({}, own, v || {}); setObj(st.when, "quests")(Object.keys(all).length ? all : null); })),
-            h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "A global" }), formRows(st.when.globals, "+ A global", setObj(st.when, "globals"))))),
+            h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "A global" }), formRows(st.when.globals, "+ A global", setObj(st.when, "globals"))),
+            h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: `${who}'s rank in a faction (>=0: in it)` }), formRows(st.when.factions, "+ A faction", setObj(st.when, "factions"), { def: ">=0", placeholder: ">=0" })))),
         h("div", { class: "qm-col" }, h("h4", { text: QC.storiesOf(st).length ? "When the story reaches its end" : kind === "spell" ? "After the spell" : interact ? "After the prompt" : "After the reply" }),
           field("This quest", thenStage),
           h("label", { class: "qm-check" }, complete, " Complete the quest"),
@@ -681,6 +701,9 @@
           affectionEnd(m, st),
           againField(st),
           otherQuestsCond(m, qk, e.quests, "end", setObj(e, "quests")),
+          h("details", { class: "qm-more", open: !!e.globals }, h("summary", { text: "Set a global of the base game or another mod" }),
+            formRows(e.globals, "+ Set a global", setObj(e, "globals"), { set: true, def: "1", placeholder: "1, +1, days+3" }),
+            h("p", { class: "qm-help", text: "A number sets it, +1 / -1 adds, days+3 is the days passed plus 3 (a cooldown the other mod reads)." })),
           transformEnd(m, st),
           QC.storiesOf(st).length ? h("p", { class: "qm-help", text: `A story that stops early (the scene ends first) changes nothing: the ${interact ? "prompt" : "line"} shows again.` }) : null)));
     card.addEventListener("focusin", () => { sel.start = st.id; });

@@ -132,6 +132,9 @@
     const masters = ["Skyrim.esm"];
     const want = (form) => { const p = String(form).split("|")[0]; if (!masters.some((x) => x.toLowerCase() === p.toLowerCase())) masters.push(p); };
     for (const n of Object.values(m.npcs)) { if (n && n.id) want(n.id); if (n && n.ref) want(n.ref); }
+    // the mod this pack extends (docs/extend-a-mod.md): its plugin is a master even when no record points into it yet,
+    // so the game won't load the extension without it
+    if (isObj(m.extends) && typeof m.extends.plugin === "string" && m.extends.plugin) want(m.extends.plugin);
     for (const q of Object.values(m.quests)) for (const st of q.starts) for (const [k] of Object.entries((st.when && st.when.quests) || {})) if (!m.quests[k]) want(k);
     // forms the conditions name (races, keywords, globals of the game or other mods)
     for (const [qk, q] of Object.entries(m.quests)) for (const st of q.starts) for (const c of QC.conditionsOf(m, qk, st)) if (typeof c.param === "string" && QC.CHAR.test(c.param)) want(c.param);
@@ -230,11 +233,13 @@
       }
       // the quest
       const subs = [sub("EDID", zstring(qed)), sub("FULL", zstring(q.title))];
-      const flags = q.startsWithGame === false ? 0 : 0x0001;
+      // a quest that waits for another mod's quest (startsAfter) is started by OStimVN.dll, not with the game
+      const sge = QC.startsWithGame(q);
+      const flags = sge ? 0x0001 : 0;
       subs.push(sub("DNAM", concat([u16(flags), u8(50), u8(0xff), u32(0), u32(QC.TYPES[q.type || "side"])])), sub("NEXT", new Uint8Array(0)));
       const stages = QC.stagesOf(q), first = stages.length ? stages[0].stage : null;
       for (const s of stages) {
-        subs.push(sub("INDX", concat([u16(s.stage), u8(q.startsWithGame !== false && s.stage === first ? 0x02 : 0), u8(0)])));
+        subs.push(sub("INDX", concat([u16(s.stage), u8(sge && s.stage === first ? 0x02 : 0), u8(0)])));
         if ((typeof s.journal === "string" && s.journal) || s.complete) {
           subs.push(sub("QSDT", u8(s.complete ? 0x01 : 0)));
           if (typeof s.journal === "string" && s.journal) subs.push(sub("CNAM", zstring(s.journal)));
@@ -293,7 +298,7 @@
     for (const ms of masters) hsubs.push(sub("MAST", zstring(ms)), sub("DATA", new Uint8Array(8)));
     const tes4 = record("TES4", 0, hsubs, FLAG_ESL);
     const bytes = concat([tes4, ...groups]);
-    const seqIds = Object.values(m.quests).filter((q) => q.startsWithGame !== false).map((q) => mine(q.fids.quest));
+    const seqIds = Object.values(m.quests).filter((q) => QC.startsWithGame(q)).map((q) => mine(q.fids.quest));
     const seq = concat(seqIds.map(u32));
     return { bytes, seq, model, masters, records: summary, plugin, count };
   }

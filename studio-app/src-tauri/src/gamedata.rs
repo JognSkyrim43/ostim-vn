@@ -168,6 +168,31 @@ impl GameData {
         self.installed.as_ref().unwrap()
     }
 
+    /// "Extend a mod" (docs/extend-a-mod.md): the .esp / .esm / .esl files at the top of each layer, highest priority
+    /// first wins a name, not the base game's; (name, layer name, size, path), sorted by name. Read only.
+    pub fn plugins(&self) -> Vec<(String, String, u64, PathBuf)> {
+        const OFFICIAL: [&str; 5] = ["skyrim.esm", "update.esm", "dawnguard.esm", "hearthfires.esm", "dragonborn.esm"];
+        let mut out: Vec<(String, String, u64, PathBuf)> = Vec::new();
+        for (name, layer) in &self.layers {
+            let mut files: Vec<PathBuf> = std::fs::read_dir(layer).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+            files.sort();
+            for f in files {
+                let file = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let low = file.to_lowercase();
+                if !(low.ends_with(".esp") || low.ends_with(".esm") || low.ends_with(".esl")) || OFFICIAL.contains(&low.as_str()) {
+                    continue;
+                }
+                if out.iter().any(|(n, ..)| n.to_lowercase() == low) {
+                    continue;
+                }
+                let size = std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0);
+                out.push((file, name.clone(), size, f));
+            }
+        }
+        out.sort_by_key(|(n, ..)| n.to_lowercase());
+        out
+    }
+
     /// The OStim actor types the layers define: the `type` of every JSON in SKSE/Plugins/OStim/actor properties/
     /// (any case), plus "npc". Names only, in the file's spelling, sorted, read once.
     pub fn actor_types(&mut self) -> &Vec<String> {

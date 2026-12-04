@@ -469,8 +469,9 @@ def export_mod(rel, name):
                 broken[f] = e
             else:
                 files[f] = j
+    quests = {}
     if os.path.exists(os.path.join(d, "quests.json")):
-        _, e = load_pack_file(os.path.join(d, "quests.json"))
+        quests, e = load_pack_file(os.path.join(d, "quests.json"))
         if e:
             broken["quests.json"] = e
     if broken:
@@ -505,18 +506,19 @@ def export_mod(rel, name):
     pname = str((meta or {}).get("name") or pid)
     version = str((meta or {}).get("version") or "1.0.0")
     author = str((meta or {}).get("author") or "")
+    plugin, ext = extension_of(quests)
     readme = "\r\n".join([
         f"{pname}" + (f" by {author}" if author else "") + f" (version {version})",
         "",
         "A story pack for OStim VN (Skyrim SE). Needs OStim Standalone and OStim VN.",
+        *extension_lines(plugin, ext),
         "",
         f"Scripts (OStimVN/scripts/{pid}/):",
         *scripts,
         "",
         "Install with Mod Organizer 2:",
         f"  1. Copy the folder \"{name}\" into MO2's mods folder (in MO2: Open > Open Mods folder).",
-        "  2. Press F5 in MO2 (or restart it), then tick the mod in the left pane. It has no plugin, so its place in",
-        "     the load order doesn't matter.",
+        *install_step(plugin, ext),
         "  3. Start the game. OStimVN.log (Documents/My Games/Skyrim Special Edition/SKSE) lists the scripts it loaded.",
         "",
         "Made with the OStim VN Studio.",
@@ -528,6 +530,75 @@ def export_mod(rel, name):
         fh.write(f"[General]\r\ngameName=SkyrimSE\r\nmodid=0\r\nversion={version}\r\ninstalled=true\r\ncomments={comments}\r\n")
     written += ["README.txt", "meta.ini"]
     return {"ok": True, "path": os.path.abspath(mod), "rel": "out/studio-mods/" + name, "pack": pid, "files": written}, 200
+
+
+def extension_of(quests):
+    """(the pack's plugin or "", (the extended mod's plugin, its name) or None) from a quests.json (docs/extend-a-mod.md)"""
+    q = quests if isinstance(quests, dict) else {}
+    plugin = q.get("plugin") if isinstance(q.get("plugin"), str) else ""
+    x = q.get("extends")
+    if isinstance(x, dict) and isinstance(x.get("plugin"), str) and x.get("plugin"):
+        name = x.get("name") if isinstance(x.get("name"), str) and x.get("name") else x["plugin"]
+        return plugin, (x["plugin"], name)
+    return plugin, None
+
+
+def extension_lines(plugin, ext):
+    """the README's lines for a pack that extends another mod (studio.rs extension_lines says the same)"""
+    if not ext:
+        return []
+    return [f"It extends {ext[1]} ({ext[0]}): install and enable that mod first. This mod holds none of its files;",
+            f"{ext[0]} is a master of {plugin or 'the plugin'}, so the game won't load it without that mod."]
+
+
+def install_step(plugin, ext):
+    if not plugin:
+        return ["  2. Press F5 in MO2 (or restart it), then tick the mod in the left pane. It has no plugin, so its place in",
+                "     the load order doesn't matter."]
+    return [f"  2. Press F5 in MO2 (or restart it), then tick the mod in the left pane and its plugin {plugin} in the",
+            "     right pane (a light plugin: it takes no load order slot)" + (f"; it loads after {ext[0]}." if ext else ".")]
+
+
+# "Extend a mod" (docs/extend-a-mod.md): the plugin files of the enabled mods, read only
+OFFICIAL_PLUGINS = {"skyrim.esm", "update.esm", "dawnguard.esm", "hearthfires.esm", "dragonborn.esm"}
+PLUGIN_MAX = 64 * 1024 * 1024
+
+
+def installed_plugins():
+    """GET /api/studio/plugins: [{ name, mod, size }] the .esp / .esm / .esl files at the top of each enabled MO2 mod
+    (modlist.txt order: the highest priority first wins a name), not the base game's. Sorted by name."""
+    mods = []
+    try:
+        with open(MO2_MODLIST, encoding="utf-8-sig") as fh:
+            mods = [ln[1:].strip() for ln in fh if ln.startswith("+")]
+    except OSError:
+        mods = sorted(os.listdir(MO2_MODS)) if os.path.isdir(MO2_MODS) else []
+    seen = {}
+    for m in mods:
+        d = os.path.join(MO2_MODS, m)
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for f in names:
+            low = f.lower()
+            if not low.endswith((".esp", ".esm", ".esl")) or low in OFFICIAL_PLUGINS or low in seen:
+                continue
+            path = os.path.join(d, f)
+            if os.path.isfile(path):
+                seen[low] = {"name": f, "mod": m, "size": os.path.getsize(path), "path": path}
+    return sorted(seen.values(), key=lambda x: x["name"].lower())
+
+
+def plugin_file(name):
+    """GET /api/studio/plugin?name=: (one installed plugin's bytes, 200, "") or (None, status, error)"""
+    for p in installed_plugins():
+        if p["name"].lower() == str(name).lower():
+            if p["size"] > PLUGIN_MAX:
+                return None, 413, "the plugin is larger than 64 MB"
+            with open(p["path"], "rb") as fh:
+                return fh.read(), 200, ""
+    return None, 404, "no such plugin in the enabled mods"
 
 
 MOD_FILE_MAX = 64 * 1024 * 1024
@@ -920,6 +991,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(mock_scenes())
         if p == "/api/actor-types" and method == "GET":
             return self.send_json(actor_types())
+        if p == "/api/studio/plugins" and method == "GET":
+            return self.send_json([{k: v for k, v in x.items() if k != "path"} for x in installed_plugins()])
+        if p == "/api/studio/plugin" and method == "GET":
+            data, status, err = plugin_file(q.get("name", ""))
+            if data is None:
+                return self.send_json({"error": err}, status)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
         if p == "/api/studio/packs" and method == "GET":
             return self.send_json(studio_packs())
         if p == "/api/studio/pack" and method == "GET":
