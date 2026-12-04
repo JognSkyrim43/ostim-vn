@@ -10,8 +10,15 @@ references, no missing masters.
 ## In game
 
 Steps 2 to 6 passed in game on 2026-12-04 (`setstage SexLabAmorousAdventuresAela 50` on a test save), with the old
-choices. Not tested in game yet: steps 5a to 5c (the choice between AA's scene and ours, needs the OStimVN.dll of
-2026-12-05 or later), 7 and 8.
+choices. Steps 5a to 5c passed on 2026-12-05 (OStimVN.dll from main 76bf9b1). Not tested in game yet: 7 and 8.
+
+Seen on 2026-12-05:
+- `setstage SexLabAmorousAdventuresAela 50` starts AA's own love scene at once (with a follower nearby, a
+  three-person one). End it with OStim's end key before talking to Aela, or "Still hungry, huntress?" says nothing
+  (`OStimVN.log`: `no story of 'hunt' can play now: busy`).
+- 5b: AA's scene starts after AA's partner menu ("None" / a follower; about 60 s here, waiting on the menu). After
+  that scene was ended with OStim's end key, `getstage AmorousAdventuresLoverDialogueAela` still read 50, not 10. It
+  may only move back when its scene runs to its end; not checked.
 
 1. Enable Amorous Adventures, then this mod below it. Load a male character before Aela's romance.
 2. Before Hunting The Huntress reaches stage 50: no "After the Hunt" in the journal, no new line on Aela.

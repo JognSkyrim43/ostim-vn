@@ -41,19 +41,28 @@ shop's beds disabled, "Carry her to bed" showed "No bed near: the scene ends her
   `camera: thread 0 changed furniture; before: third person, zoom -0.02, now: third person (zoom -0.20)`, then
   `... put back`; the cinematic camera films the chair and the bed.
 
+## Bed story's OStim features (in game 2026-12-05)
+
+Driven with `OSVCall next` / `OSVCall choose` (the mouse doesn't reach the overlay in automated runs). Passed, with
+the log line:
+- `sit`: `actors: equip Lydia light`.
+- `lie`: `actors: excitement Lydia 40`, `actors: excitement Prisoner 30`, `actors: stall Prisoner`; the bars show 30 and
+  40.
+- `slow`: `actors: expression Lydia moan`, `actors: permit Prisoner`.
+
 ## Not tested in game yet
 
 - A save made during a chained story, and `OSV_ScriptEnd` for a story that leads on when the next one can't start.
-- The bed story's OStim features (`docs/reference.md` section 9d), each with its `OStimVN.log` line:
-  1. `sit`: a face light appears on her (`actors: equip <name> light`); her line "No more roads tonight." plays a
-     kiss face (`actors: expression <name> kiss`).
-  2. `lie`: OStim's excitement bars show her at 40 and the player at 30 (`actors: excitement ...`); the player doesn't
-     climax while the step shows, also at full excitement (`actors: stall`).
+- The rest of the bed story's OStim features (`docs/reference.md` section 9d). They need clicks in the overlay or a
+  climax, which the automated run can't do: `OSVCall next` skips to the next scene step, and in the lying scene the
+  excitement only goes down.
+  1. Her line "No more roads tonight." plays a kiss face (`actors: expression <name> kiss`); that the face light is
+     visible on her.
+  2. The player doesn't climax on `lie`, also at full excitement.
   3. Back from `slow` to `lie`, and from `lie` to `sit`: the excitement bars return to the values they had when that
      step was entered.
-  4. `slow`: her face moans; the player can climax again (`actors: permit`).
-  5. When someone climaxes (on `sit` or `slow`): the story goes to `after` (`director: evening-chain-bed: climax ->
+  4. When someone climaxes (on `sit` or `slow`): the story goes to `after` (`director: evening-chain-bed: climax ->
      after`); her moans stop (`actors: mute`), the light goes off (`actors: unequip ... light`).
-  6. After the scene ends: the light is gone and she moans again in the next scene (OStim resets both).
+  5. After the scene ends: the light is gone and she moans again in the next scene (OStim resets both).
 - Not in this example: `sequence` (needs an animation pack with OStim sequences, e.g. OStim Community Resource),
   `climax: "now"`, `equip: "strapon"`.
