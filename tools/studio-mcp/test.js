@@ -191,6 +191,12 @@ async function main() {
   ok(good(r) && r.json.scenes.some((s) => s.id === "OStim2PStandingHoldingMF"), "find_scenes connects_from", r.text);
   r = await call("scene_info", { scene: "OStim2PStandingHugMF" });
   ok(good(r) && r.json.base && r.json.actions.some((a) => a.type === "hug") && r.json.slots.length === 2, "scene_info", r.text);
+  // each actor's role in plain words: who sits on whose lap (the man sits, the woman on his lap), who sets the pace
+  r = await call("scene_info", { scenes: ["OStimChair2PSittingOnLapMF", "OStim2PKneelingBlowjobMF"] });
+  ok(good(r) && /^actor 0 \(the man\): sits on the chair, actor 1 on the lap/.test(r.json[0].roles[0]) && /^actor 1 \(the woman\): kneels on actor 0's lap/.test(r.json[0].roles[1]) &&
+    /^actor 1 \(the woman\): kneels; sets the pace \(blowjob\)/.test(r.json[1].roles[1]), "scene_info: the roles in plain words (lap, who sets the pace)", r.text);
+  r = await call("find_scenes", { pairing: "MF", furniture: "chair", text: "straddling", pack: "base", limit: 5 });
+  ok(good(r) && r.json.scenes.length && r.json.scenes.every((x) => /actor 0 \(the man\): .*; actor 1 \(the woman\): /.test(x.roles)), "find_scenes: the roles per scene", r.text);
   r = await call("next_scenes", { scene: "OStim2PStandingHugMF", fits_story: { pack: PACK, story: STORY } });
   ok(good(r) && r.json.moves_to.some((m) => m.id === "OStim2PStandingHoldingMF"), "next_scenes", r.text);
   // what scenes show (OStimNet's descriptions and intents, bundled or installed; Navigator's auto-description)
@@ -333,6 +339,15 @@ async function schemas(tools) {
   const sf = /\(whole values\): (.*)$/.exec(by.edit_story.inputSchema.properties.set.description)[1].split(", ");
   const takes = cc.SCRIPT_KEYS.filter((k) => k !== "beats" && k !== "pack");
   ok(sf.length === takes.length && sf.every((k) => takes.includes(k)), "edit_story lists every story field it takes", sf.join(","));
+  // the guide's faces are the ones the checker knows (view/js/actions.js), and it says what to do without an exact one
+  const Act = require(path.join(ROOT, "view", "js", "actions.js")), gf = (await call("guide", { topic: "features" })).text;
+  ok(Act.EXPRESSIONS.every((x) => new RegExp("\\b" + x + "\\b").test(gf.slice(gf.indexOf("Emotions and faces")))) && /closest/.test(gf) && /smug/.test(gf), "guide: every expression name, the emotions and the closest-one rule", Act.EXPRESSIONS.join(","));
+  // climax "now" on a beat with no sex in its scene: a hint (warning), with "allow" only when no sex comes after
+  const sd = { K: { actors: [{ intendedSex: "male" }, { intendedSex: "female" }], actions: ["kissing"] }, X: { actors: [{ intendedSex: "male" }, { intendedSex: "female" }], actions: ["vaginalsex"] } };
+  const mk = (b2, b3) => ({ "osvtest-c": { title: "c", pairing: "MF", start: "a", beats: { a: { scene: "K", say: [{ who: "partner", text: "Hi." }], climax: { player: "hold" }, next: "b" }, b: Object.assign({ scene: "X", say: [{ who: "partner", text: "Yes." }], next: "c" }, b2), c: Object.assign({ scene: "K", say: [{ who: "partner", text: "There." }], end: true }, b3) } } });
+  const hint = (sc) => cc.check(sc, { scenes: sd }).items.filter((x) => /has no sex/.test(x.msg));
+  const h1 = hint(mk({}, { climax: { player: "now" } })), h2 = hint(mk({ climax: { player: "allow" } }, {})), h3 = hint(mk({}, { climax: { player: "allow" } }));
+  ok(h1.length === 1 && h1[0].level === "warn" && h1[0].beatId === "c" && !h2.length && h3.length === 1, "check: climax now/allow on a beat without sex is a warning; on the sex beat it is fine", JSON.stringify([h1, h2, h3]));
 }
 
 // ---- tool calls run one at a time, in order (the protocol's queue; the same code runs in the Studio page)

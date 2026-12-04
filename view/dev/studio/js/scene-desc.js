@@ -773,5 +773,51 @@ function matches(rec, N, q) {
   return words.every((w) => hay.includes(w));
 }
 
-return { POSITIONS, POSITION_ALIASES, POSITION_COMMON, INTENTS, SEXUAL_ACTIONS, PHRASES: PHRASE, build, notes, annotate, descOf, positionsOf, namesFor, fill, short, matches };
+/** each actor slot's role in plain words, from the scene data only (actor tags, actions with actor / target /
+    performer, furniture): ["actor 0 (the man): sits on the chair, actor 1 on top", "actor 1 (the woman): kneels on
+    actor 0's lap; sets the pace (vaginalsex)"]. full: also the actions each one does (scene_info). [] when the scene
+    has neither actor tags nor actions */
+const POSE = [["allfours", "is on all fours"], ["handstanding", "does a handstand"], ["upsidedown", "is upside down"], ["suspended", "is held up off the ground"],
+  ["lyingback", "lies on the back"], ["layingback", "lies on the back"], ["lyingfront", "lies face down"], ["lyingside", "lies on the side"],
+  ["bendover", "bends over"], ["squatting", "squats"], ["kneeling", "kneels"], ["sitting", "sits"], ["standing", "stands"]];
+function roles(rec, full) {
+  const acts = rec.actors || [], n = acts.length;
+  const tagsOf = (i) => new Set(((rec.actorTags || [])[i] || []).map((t) => String(t).toLowerCase()));
+  const actions = (rec.actions || []).filter((a) => a && Number.isInteger(a.actor) && a.actor >= 0 && a.actor < n);
+  if (!n || (!(rec.actorTags || []).some((l) => l && l.length) && !actions.length)) return [];
+  const names = namesFor(rec), lbl = (i) => "actor " + i;
+  const T = acts.map((_, i) => tagsOf(i));
+  const tops = [], bottoms = [];
+  T.forEach((t, i) => { if (t.has("ontop")) tops.push(i); if (t.has("onbottom")) bottoms.push(i); });
+  const furn = String(rec.furniture || "").toLowerCase(), onFurn = furn && furn !== "none" && furn !== "floor" ? " on " + (FURNITURE[furn] ? FURNITURE[furn][1].replace(/^an? /, "the ") : "the " + humanize(furn)) : "";
+  // the acts someone drives (not a grope or a finish)
+  const sexual = new Set(SEXUAL_ACTIONS.filter((x) => !/groping|slapping|oralfingering|^cum|facial/.test(x)));
+  return acts.map((_, i) => {
+    const t = T[i], parts = [];
+    const pose = (POSE.find(([k]) => t.has(k)) || [])[1] || "";
+    let p = pose;
+    if (t.has("ontop") && bottoms.length === 1 && bottoms[0] !== i) {
+      const b = bottoms[0], lap = T[b].has("sitting") && !T[b].has("lyingback");
+      p = (pose || "is") + (lap ? ` on ${lbl(b)}'s lap` : ` on top of ${lbl(b)}`);
+    } else if (t.has("ontop")) p = (pose || "is") + " on top";
+    else {
+      if (p && onFurn && /^(sits|lies)/.test(p)) p += onFurn;
+      if (t.has("onbottom") && tops.length) p = (p || "is") + (tops.length === 1 ? `, ${lbl(tops[0])} on ${t.has("sitting") && !t.has("lyingback") ? "the lap" : "top"}` : ", under the others");
+    }
+    if (p) parts.push(p);
+    if (t.has("facingaway")) parts.push(n === 2 ? `facing away from ${lbl(1 - i)}` : "facing away");
+    if (t.has("spreadlegs")) parts.push("legs spread");
+    const words = [];
+    // who moves: the performer when OStim names one (cowgirl: the woman on top), else the action's actor
+    const leads = [...new Set(actions.filter((a) => sexual.has(a.type) && (Number.isInteger(a.performer) ? a.performer : a.actor) === i && a.target !== a.actor).map((a) => a.type))];
+    if (leads.length) words.push(`sets the pace (${leads.slice(0, 3).join(", ")})`);
+    if (full) {
+      const does = actions.filter((a) => a.actor === i).map((a) => (Number.isInteger(a.target) && a.target !== i ? `${a.type} → ${lbl(a.target)}` : a.type + " (self)"));
+      if (does.length) words.push("does " + [...new Set(does)].join(", "));
+    }
+    return `${lbl(i)} (${names[i]}): ${parts.join(", ") || "-"}${words.length ? "; " + words.join("; ") : ""}`;
+  });
+}
+
+return { POSITIONS, POSITION_ALIASES, POSITION_COMMON, INTENTS, SEXUAL_ACTIONS, PHRASES: PHRASE, build, notes, annotate, descOf, positionsOf, namesFor, fill, short, matches, roles };
 });

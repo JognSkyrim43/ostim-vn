@@ -345,7 +345,7 @@ scene that is not installed in this load order, and `TODO` text. Leave out `stor
  ]
 }
 ```
-One line per scene. `desc` is cut at about 120 characters (`"desc": "full"` for all of it, `"none"` to leave it out).
+One line per scene, with `roles` (each actor's role in plain words, below). `desc` is cut at about 120 characters (`"desc": "full"` for all of it, `"none"` to leave it out).
 Filters (all optional): `actors`, `pairing` (any order, as the DLL seats it; `"in_order": true` for exact slots),
 `types`, `furniture` (`"none"` or a type; subtypes count: `"bed"` takes single and double beds), `actions` (all of
 them), `actions_any`, `actions_within` (no action outside the list; idle scenes pass), `tags` (scene or actor tags),
@@ -366,10 +366,16 @@ followed), `fits_story` (`{"pack", "story", "beat"}`: the story's seated pairing
   "slots": [{ "slot": 1, "sex": "M", "type": "npc", "dominant": true }, { "slot": 2, "sex": "F", "type": "npc", "dominant": false }],
   "slots_in_words": "Man + Woman", "furniture": "none", "actions": [{ "type": "hug", "actor": 0, "target": 1 }],
   "tags": [], "actor_tags": [["standing"], ["standing"]],
+  "roles": ["actor 0 (the man): stands; does hug → actor 1", "actor 1 (the woman): stands"],
   "moves_to": [{ "id": "OStim2PStandingHoldingMF" }, { "id": "OStim2PStandingCuddleHoldingHeadMF" }, "..."],
   "moves_from": ["OStim2PStandingCuddleHoldingHeadMF", "OStim2PStandingHoldingMF", "..."],
   "length": 2, "speeds": 1, "preview": true }
 ```
+`roles`: each actor slot (actor 0 is the first) in plain words from the scene data: the pose from the actor tags
+(sits, lies on the back, kneels, is on all fours...), who is on whose lap or on top (`ontop` / `onbottom`), facing
+away, who sets the pace (the action's performer, else its actor) and, here, the actions each one does. For
+OStimChair2PSittingOnLapMF: "actor 0 (the man): sits on the chair, actor 1 on the lap", "actor 1 (the woman): kneels
+on actor 0's lap". `find_scenes`, `next_scenes` and the `scene_shows` of an `add_beat` reply give the short form.
 `"scenes": [...]` takes up to 20. `"names": ["Ralof", "Lydia"]` names the actors in slot order in the description.
 `description_from`: `ostimnet` (written for the scene), `inherited` (from a scene with the same animation) or `auto`
 (built from its actions and tags).

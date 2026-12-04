@@ -156,6 +156,7 @@ function fixFor(it) {
     [/^line is \d+ characters/, () => `split it: add_line {${ref}, "beat": "${b}", "replace": ${li || 0}, "lines": ["<who>: <first sentence>", "<who>: <the rest>"]}`],
     [/say nearly the same thing/, () => `drop the repeat: add_line {${ref}, "beat": "${b}", "remove": ${(/and (\d+) say/.exec(m) || [])[1] || 1}}, or replace it with a line that moves things on ("replace" instead of "remove")`],
     [/^only narrator lines/, () => `add a line from someone in the scene: add_line {${ref}, "beat": "${b}", "who": "<partner or a cast role>", "text": "...", "expression": "moan"}; optional extras: edit_beat {${ref}, "beat": "${b}", "set": {"excitement": {"<role>": 60}, "undress": "all"}}`],
+    [/^"(now|allow)" on a beat whose scene .* has no sex/, (x) => `keep any "hold" on the earlier beats (the user may want it held till the end). Move the release to the sex beat: edit_beat {${ref}, "beat": "<the sex beat>", "set": {"climax": {"player": "${x[1]}"}}} and edit_beat {${ref}, "beat": "${b}", "remove": ["climax"]} (move the finishing line too: add_line); or go here when it happens: edit_beat {${ref}, "beat": "<the sex beat>", "set": {"onClimax": {"player": "${b}"}}}`],
     [/^a big step: scene '(.*?)' .* after '(.*?)' .*in beat '(.*?)'/, (x) => `steps between: next_scenes {"scene": "${x[2]}", "to": "${x[1]}", "fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}; add one: add_beat {${ref}, "id": "closer", "after": "${x[3]}", "scene": "<a step>", "lines": [...]} (kissing, undressing ("undress": "all", or find_scenes {"tags": ["undressing"], "include_transitions": true}), foreplay). Or keep it: the jump may be wanted`],
     [/^this version has/, () => `read_story {"pack": "${pk}", "story": "${it.scriptId}"} shows both; copy the missing beats into the version with add_beat / set_choice {"pack": "${pk}", "story": "${it.scriptId}", ...} (scenes for its actors: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}), or keep the version shorter on purpose`],
     [/start beat '(.*)' does not exist/, (x) => `set "start" to a beat that exists: edit_story {${ref}, "set": {"start": "<beat id>"}}, or add_beat {"id": "${x[1]}"}`],
@@ -282,7 +283,7 @@ async function edit(args, example, fn, opt) {
   if (fb.length) reply.fallback = { note: "players without the animation pack get no story unless a base OStim scene stands in", beats: fb.map((x) => `${x.story || x.scriptId}/${x.beatId}: ${x.msg}`), fix: fixFor(fb[0]) };
   // what the scenes this edit set show: write the lines to it (a kiss in the text needs a kiss in the scene)
   const shows = [...new Set((res.shows || []).filter(Boolean))].map((x) => D.sceneOf(S, x)).filter(Boolean);
-  if (shows.length && S.notes && SD()) reply.scene_shows = Object.fromEntries(shows.map((x) => [x.id, SD().short(x, S.notes, null, 200)]));
+  if (shows.length && S.notes && SD()) reply.scene_shows = Object.fromEntries(shows.map((x) => { const r = SD().roles(x); return [x.id, SD().short(x, S.notes, null, 200) + (r.length ? " Roles: " + r.join("; ") : "")]; }));
   if (res.next) reply.next_step = res.next;
   return { text: j(reply, null, 1) };
 }
@@ -299,6 +300,9 @@ function sceneShort(S, s, descLen) {
   if (s.intent) o.intent = s.intent;
   if (s.positions && s.positions.length) o.positions = s.positions;
   if (descLen !== 0 && S.notes) o.desc = SD().short(s, S.notes, null, descLen || 120);
+  // who sits, lies or kneels, who is on whom, who sets the pace: write the lines to it
+  const r = SD() ? SD().roles(s) : [];
+  if (r.length) o.roles = r.join("; ");
   return o;
 }
 /** js/scene-desc.js: OStimNet's descriptions, intents and positions, and OStim Navigator's auto-description */
@@ -335,7 +339,7 @@ function movesOf(S, s) {
 
 const P = { type: "string", description: 'the pack: a repo folder ("out/studio/my-stories", "scripts/ostimvn") or a pack id ("my-stories"); list_packs shows them' };
 const STORY = { type: "string", description: 'the story (script) id, e.g. "mymod-evening-walk"' };
-const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
+const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
 const ALLOW = { type: "boolean", description: "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused" };
 const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'text in the pack\'s main language (list_packs shows it; English by default). Translations: list_translations / set_translations' };
 const LANGUAGE = { type: "string", description: 'main language of a new pack (two-letter code, default "en"): every text is written in it' };
@@ -808,7 +812,7 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "who": "lydia", "text": "About what?", "emotion": "shy"}\n' +
   'Several at once: {"lines": [{"who": "player", "text": "..."}, "narrator: ..."]}. "at": 0 inserts at that index (default: at the end). "replace": 1 replaces line 1. "remove": 1 removes line 1.\n' +
   "who: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line. " +
-  "emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, default. expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax (mods add more). Lines that match what the scene shows read best (scene_info has its description).",
+  "emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax, none (mods add more). No exact match for an ask (a smirk): the closest one (smug), and say it in the line. Lines that match what the scene shows read best (scene_info has its description).",
   { pack: P, story: STORY, beat: BEAT, who: { type: "string", description: "player, partner, partner2, narrator, or a cast role" }, text: TEXT,
     emotion: { type: "string", description: "happy, sad, angry, shy, surprised or default (optional)" }, expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, lines: LINES,
     at: { type: "integer", description: "insert at this index (default: at the end)" }, replace: { type: "integer", description: "replace the line with this index" }, remove: { type: "integer", description: "remove the line with this index" }, allow_errors: ALLOW, dry_run: DRY },
@@ -931,7 +935,7 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), before_you_finish, next_step }, null, 1) };
   });
 
-tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions and a short description, and the total count. " +
+tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions, a short description and the roles (who sits, lies or kneels, who is on whom, who sets the pace; actor 0 is the first slot), and the total count. " +
   "scene_words lists the real action, tag and position names; scene_info has a scene's whole description; next_scenes lists OStim's smooth moves from a scene.\n" +
   'Example: {"pairing": "MF", "furniture": "none", "intent": "romantic", "text": "kiss neck", "limit": 20}\n' +
   'text: every word must be in the description, id or pack ("embrace bed", "lifts her"). intent (mood, any of): platonic, romantic, lustful, transactional, dom, aggressive (OStimNet\'s; most scenes have none). ' +
@@ -1024,7 +1028,7 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
     return { text: jl(out) };
   });
 
-tool("scene_info", "Everything about one or more scenes: what it shows (description), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
+tool("scene_info", "Everything about one or more scenes: what it shows (description), each actor's role in plain words (roles: who sits, lies or kneels, who is on whose lap or on top, who sets the pace; read it before you write who does what), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
   'Example: {"scenes": ["OStim2PStandingHugMF"]} (or "scene": "OStim2PStandingHugMF"). "names": ["Lydia", "the player"] names the actors in slot order in the description (default "the man", "the woman"). ' +
   'description_from: "ostimnet" (written for the scene), "inherited" (from a scene with the same animation) or "auto" (built from its actions and tags).',
   { scene: { type: "string", description: "one scene id" }, scenes: { type: "array", items: { type: "string" }, description: "several scene ids (up to 20)" }, names: { type: "array", items: { type: "string" }, description: 'the actors\' names in slot order for the description, e.g. ["the player", "Lydia"]' } }, [],
@@ -1039,6 +1043,7 @@ tool("scene_info", "Everything about one or more scenes: what it shows (descript
       return { id: s.id, pack: s.pack, mod: s.mod, base: S.base.has(s.id), description: desc, description_from: S.notes ? s.descFrom : undefined, intent: s.intent || undefined,
         positions: s.positions && s.positions.length ? s.positions : undefined, slots: cc.sceneSlots(s).map((y, i) => ({ slot: i + 1, sex: y.sex, type: y.type, dominant: y.dom })), slots_in_words: cc.pairingName(cc.pairingValue(cc.sceneSlots(s))),
         furniture: s.furniture || "none", actions: s.actions, tags: s.tags, actor_tags: s.actorTags, moves_to: movesOf(S, s), moves_from: (S.incoming.get(s.id.toLowerCase()) || []).slice(0, 40),
+        roles: SD() && SD().roles(s, true).length ? SD().roles(s, true) : undefined,
         transition_to: s.destination || undefined, length: s.length, speeds: s.speeds, preview: s.preview };
     });
     return { text: j(out.length === 1 ? out[0] : out, null, 1) };

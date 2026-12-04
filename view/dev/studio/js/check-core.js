@@ -566,8 +566,22 @@
         const hold = Object.values(beats).some((b) => vals(b).includes("hold"));
         const allow = Object.keys(beats).find((k) => vals(beats[k]).includes("allow"));
         if (allow && !hold) { cur.beatId = allow; warn(`${W} beat '${allow}' climax`, `"allow" with no "hold" on an earlier beat does nothing (OStim allows climax by default): hold it earlier ("climax": {"player": "hold"}), or drop it`); }
+        // the release on a beat with no sex in its scene (a kiss, sitting, the afterglow): "now" there comes after the
+        // sex has stopped; "allow" there, in a story with sex but none after this beat, the same (a story with no sex
+        // at all, a quiet night lying together, is left alone)
+        const later = (from) => { const seen = new Set([from]), q = [from]; while (q.length) for (const n of edges[q.shift()] || []) if (!seen.has(n)) { seen.add(n); q.push(n); if ((lvAt(n) || 0) >= 3) return true; } return false; };
+        const anySex = Object.keys(beats).some((k) => (lvAt(k) || 0) >= 3);
+        for (const k of Object.keys(beats)) {
+          const v = vals(beats[k]), lv = lvAt(k);
+          if (lv == null || lv >= 3) continue;
+          const now = v.includes("now"), allow = !now && anySex && v.includes("allow") && !later(k);
+          if (!now && !allow) continue;
+          cur.beatId = k;
+          warn(`${W} beat '${k}' climax`, `"${now ? "now" : "allow"}" on a beat whose scene '${at[k]}' has no sex (${LEVEL_WORDS[lv]}): the climax comes after the sex has stopped. ` +
+            `Release on the sex beat (move the climax and the finishing line there), or use onClimax on the sex beat to go to this beat as the afterglow`);
+        }
         // the sex is one scene step at the very end: no climax, no afterglow
-        const sex = Object.keys(beats).filter((k) => at[k] && (lvAt(k) || 0) >= 4);
+        const sex =Object.keys(beats).filter((k) => at[k] && (lvAt(k) || 0) >= 4);
         const climaxes = s.onClimax != null || Object.values(beats).some((b) => b && (b.onClimax != null || vals(b).length));
         if (sex.length === 1 && beats[sex[0]].end && !climaxes) {
           cur.beatId = sex[0];

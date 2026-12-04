@@ -37,7 +37,9 @@ const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 3. Scenes. For each beat, find a scene that shows what the beat describes:
    find_scenes {"pairing": "MF", "furniture": "none", "text": "kiss", "intent": "romantic"}
    scene_words {"kind": "all", "pairing": "MF"} lists the real action, tag and position names to filter by.
-   scene_info {"scene": "<id>"} has the full description. next_scenes {"scene": "<id>"} lists where OStim moves
+   scene_info {"scene": "<id>"} has the full description and the roles: who sits, lies or kneels, who is on whose lap
+   or on top, who sets the pace ("actor 0" is the first slot; with MF the man is actor 0). Read the roles before you
+   write who does what: "she sits on your lap" needs her on his lap in the scene, not the other way round. next_scenes {"scene": "<id>"} lists where OStim moves
    smoothly from a scene: a good place to look for the next beat's scene.
 4. Build. new_story makes a valid one-beat story. add_beat {"after": "<beat>"} adds the next beat. add_line adds
    dialogue. Every reply shows the outline and the check result, and often a next_step.
@@ -58,8 +60,8 @@ Scenes
   positions, intent (mood), text (words in the description), pack ("base" = base OStim) and fits_story.
   {"pairing": "MF", "furniture": "bed", "text": "cuddle", "limit": 10}
   {"fits_story": {"pack": "my-stories", "story": "mymod-walk"}, "text": "hug"}  (only scenes that fit the story)
-- Descriptions: each find_scenes result has a short "desc"; scene_info {"scene": "<id>"} has the whole one. Lines
-  that match what the bodies do read best.
+- Descriptions: each find_scenes result has a short "desc" and the "roles"; scene_info {"scene": "<id>"} has the whole
+  description. Lines that match what the bodies do (who sits on whom, who moves) read best.
 - Natural order: next_scenes {"scene": "<id>"} lists OStim's own moves from a scene. Following them gives smooth
   transitions; a story may also jump to any scene with the same actors and furniture. A story often builds step by
   step (apart, holding, kissing, ...), but any order works.
@@ -135,16 +137,25 @@ Choices and branches
   Name flags with your pack's own prefix ("mymod."), not "osvn." or another mod's.
 
 Emotions and faces
-- "emotion" on a line changes the speaker's portrait from that line on: happy, sad, angry, shy, surprised, default.
+- "emotion" on a line changes the speaker's portrait from that line on. Any image name a portrait pack has; every
+  generated pack has default, happy, sad, angry, shy, surprised, aroused, pleasure, and packs may add thinking,
+  laugh, smug, flustered, pout, tired, ahegao. A name the character's pack lacks shows "default".
   {"who": "lydia", "text": "Oh. I didn't expect that.", "emotion": "surprised"}
-- "expression" on a line plays a face on the speaker in game when the line shows: kiss, moan, spank, climax (mods
-  add more). {"who": "lydia", "text": "Come here.", "expression": "kiss"}
+- "expression" on a line plays a face on the speaker in game when the line shows. Base OStim has these: kiss, moan,
+  spank, climax, and none (back to OStim's own face); mods add more. {"who": "lydia", "text": "Come here.",
+  "expression": "kiss"}
+- No exact match for what the user asked (a smirk, a wink, a frown)? Don't skip it: pick the closest one (smirk ->
+  emotion "smug", or "happy"; frown -> "angry" or "sad") and say it in a line too ("Aela smirks."). Tell the user
+  what you used.
 
 What a beat does to the actors (each optional, run when the beat shows; a bare value for everyone, or per person
 {"lydia": ..., "player": ...}; add_beat takes them, edit_beat "set" changes them; docs/reference.md section 9d)
 - expression: a face when the beat shows. edit_beat {"beat": "kiss", "set": {"expression": {"lydia": "kiss"}}}
 - excitement: OStim's excitement, 0-100; Back puts it back as it was. {"excitement": {"lydia": 60, "player": 20}}
 - climax: "hold" (not yet), "allow" (again), "now". {"climax": {"player": "hold"}} on one beat, "allow" on a later one.
+  Release ("allow" / "now") on a sex beat (a scene with sex in it), with the finishing line there, or use onClimax to
+  go to the afterglow beat. The afterglow (cuddling, kissing, sitting) comes after; a climax "now" on a kiss or an
+  idle scene happens after the sex has stopped.
 - onClimax: go to a beat when someone climaxes: {"onClimax": {"lydia": "after"}} (on a beat, or on the story with
   edit_story for every beat; "everyone" = anyone). A beat like "after" can hold the lines for that moment; it may
   be reached only through onClimax, but the story still needs a normal way to an end (a climax may never come).
@@ -180,7 +191,8 @@ Fix these before you call it done (check warns about some of them):
 - Lines match the scene: what a line says the bodies do (kissing, sitting, turned away) is what the beat's scene
   shows (scene_info, or "scene_shows" in the add_beat reply).
 - Effects after the choice: an undress or a sex scene comes on the beat a choice leads to, not on the beat that asks
-  ("Stay dressed" can't follow undress "all"). climax "allow" needs a "hold" on an earlier beat.
+  ("Stay dressed" can't follow undress "all"). climax "allow" needs a "hold" on an earlier beat. The release (climax "allow" / "now" and the finishing line) is
+  on a sex beat or reached through onClimax, never on the afterglow after the sex.
 - Every branch can happen: each gated start, story and ending has a way in (a flag that only ever goes up can't
   pass "<1" later). Walk each branch with would_play "choices", and preview_quest for the quest starts.
 - Start conditions match the text: indoors or outdoors, the hour, the place ("a room above the inn" needs indoors).

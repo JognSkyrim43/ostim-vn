@@ -10,8 +10,16 @@ Added
 - Studio MCP: `would_play` and `preview_quest` take `"choices"` (index, text, the beat it goes to, or
   `{"climax": who}`) and walk the story: each beat's effects in words, the choice taken, the flags it sets.
   `preview_quest` applies those flags before the quest's onEnd, so a story's ending flags no longer need faking.
+- Studio MCP: scene roles in plain words from the scene data (`roles` in scene_info, find_scenes, next_scenes and
+  add_beat's `scene_shows`): who sits, lies or kneels, who is on whose lap or on top, who sets the pace.
+- Checker: a warning (a hint) for climax "now" on a beat whose scene has no sex, or "allow" there with no sex after
+  it, with the fix (release on the sex beat, or onClimax to the afterglow).
+- mcp-bench: `--follow-up <run>/<scenario> "message"` sends one more turn to a finished scenario and scores it again.
 
 Changed
+- Studio MCP guide: read a scene's roles before writing who does what; release the climax on a sex beat (or
+  onClimax), the afterglow after; every expression and emotion name, and the closest one when there is no exact match
+  (a smirk: "smug").
 - Studio MCP guide and docs: check the lore before writing for a named character, and read an extended mod's own lines
   first (find_dialogue, find_quests, find_places); one furniture per story with a standing -> bench -> bed chain
   example; a story a quest starts uses trigger "quest"; on_end runs at a `then` handoff; affection keys in
