@@ -84,3 +84,61 @@
 .pl-place { color: var(--dim); white-space: nowrap; }
 .pl-qmenu { flex-wrap: wrap; gap: 4px; align-items: center; }
 .pl-qgame label { font-size: 12px; }
+
+/* the toolbar's More menu: the actors, the game's checks, stand-ins, flags, camera, log, End scene */
+.pl-more { position: relative; flex: none; }
+.pl-more summary { list-style: none; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel2); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+.pl-more summary::-webkit-details-marker { display: none; }
+.pl-more[open] summary { border-color: var(--dim); }
+.pl-more .caret { color: var(--dim); font-size: 11px; }
+.pl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); display: inline-block; }
+.pl-dot[hidden] { display: none; }
+.pl-more-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: max-content; max-width: min(460px, calc(100vw - 24px)); display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+.pl-more-list .pl-place { white-space: normal; }
+.pl-more-cast { display: flex; flex-direction: column; gap: 6px; }
+.pl-more-h { color: var(--dim); font-size: 12px; }
+.pl-more-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.pl-more-list label { color: var(--dim); display: inline-flex; align-items: center; gap: 5px; }
+.pl-more-list input:not([type]) { padding: 3px 6px; width: 10em; }
+
+/* a side panel takes its strip of the view; the overlay page fills the rest, so the dialogue box is never under it */
+.pl-view { --pl-side: min(400px, 42%); }
+.pl-quest, .pl-check, .pl-flags { width: var(--pl-side) !important; }
+.pl-flags { max-height: none; bottom: 0; }
+/* an iframe is a replaced element: left and right alone don't stretch it, so its width is set */
+.pl-view.side-l .pl-page { left: var(--pl-side); width: calc(100% - var(--pl-side)); }
+.pl-view.side-r .pl-page { width: calc(100% - min(420px, 42%)); }
+.pl-view.side-l.side-r .pl-page { width: calc(100% - var(--pl-side) - min(420px, 42%)); }
+.pl-view.side-l .pl-cursor, .pl-view.side-l .pl-note, .pl-view.side-l .pl-ended, .pl-view.side-l .pl-empty { left: calc(var(--pl-side) + (100% - var(--pl-side)) / 2); }
+
+/* no story to play, and a scene step the page can't go on from */
+.pl-empty { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 2; width: min(460px, calc(100% - 32px)); text-align: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; }
+.pl-empty[hidden], .pl-note[hidden] { display: none; }
+.pl-empty-t { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.pl-empty-s { margin: 0 0 14px; color: var(--dim); line-height: 1.45; }
+.pl-empty-row, .pl-note-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.pl-empty button[hidden], .pl-note button[hidden] { display: none; }
+.pl-view.is-empty .pl-stage { visibility: hidden; }
+.pl-note { position: absolute; left: 50%; bottom: 14%; transform: translateX(-50%); z-index: 2; width: min(540px, calc(100% - 32px));
+  background: var(--panel); border: 1px solid color-mix(in srgb, var(--acc) 55%, var(--line)); border-radius: 8px; padding: 14px 18px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
+.pl-note-t { margin: 0 0 4px; font-weight: 600; }
+.pl-note-s { margin: 0 0 12px; color: var(--dim); line-height: 1.45; }
+.pl-note-row { justify-content: flex-start; }
+.pl-empty button.primary, .pl-note button.primary { background: var(--acc); color: #1b1d22; border-color: var(--acc); }
+.pl-qwait p { margin: 0 0 4px; }
+
+/* narrow screens: the toolbar wraps, a side panel is the top part of the view and the page the part under it */
+@media (max-width: 760px) {
+  .pl-bar { gap: 6px 8px; padding: 6px 10px; }
+  .pl-bar > label { min-width: 0; flex: 1 1 140px; }
+  .pl-bar select { max-width: none; flex: 1; min-width: 0; }
+  .pl-status { order: 10; flex-basis: 100%; max-width: none; margin-left: 0; font-size: 12px; }
+  .pl-more { margin-left: auto; }
+  .pl-view { --pl-side: 100%; }
+  .pl-quest, .pl-check, .pl-flags, .pl-log { width: 100% !important; bottom: auto !important; height: 52%; max-height: none; border-right: 0; border-left: 0; border-bottom: 1px solid var(--line); }
+  .pl-view.side-l .pl-page, .pl-view.side-r .pl-page, .pl-view.side-l.side-r .pl-page { left: 0; width: 100%; top: 52%; height: 48%; }
+  .pl-view.side-l .pl-cursor, .pl-view.side-l .pl-note, .pl-view.side-l .pl-ended, .pl-view.side-l .pl-empty { left: 50%; }
+  .pl-view.side-l .pl-note { bottom: 2%; }
+}

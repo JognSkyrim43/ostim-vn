@@ -87,3 +87,23 @@ button.primary { background: var(--acc); color: #1b1d22; border-color: var(--acc
 button.danger-solid { background: var(--bad); color: #1b1d22; border-color: var(--bad); font-weight: 600; }
 input.invalid { border-color: var(--bad) !important; }
 .ferr { display: block; color: var(--bad); font-size: 12px; margin-top: 2px; }
+
+/* narrow windows and phones: the top bar wraps into rows (Home, the mod and Save; the steps; the rest), the panes
+   take the height under it, and each mode stacks its side column above its main column */
+@media (max-width: 900px) {
+  body { display: flex; flex-direction: column; }
+  #top { height: auto; flex: none; flex-wrap: wrap; gap: 6px 8px; padding: 6px 10px; }
+  body > #build, body > #play, body > #quest, body > #home { position: relative; top: auto; left: auto; right: auto; bottom: auto; flex: 1 1 auto; min-height: 0; }
+  #top .homebtn { order: 1; }
+  #top .modmenu { order: 2; flex: 1 1 0; min-width: 0; }
+  #top .modmenu summary { max-width: none; }
+  #top .save { order: 3; }
+  #top .steps { order: 4; flex: 1 1 100%; justify-content: center; }
+  #top > label, #top .undo, #top #aiBtn, #top #guideBtn { order: 5; }
+  #status { order: 6; flex: 1 1 100%; text-align: left; font-size: 12px; }
+  #status:empty { display: none; }
+}
+@media (max-width: 420px) {
+  #top .steps button { padding: 5px 8px; gap: 5px; font-size: 13.5px; }
+  #top .homebtn .ico + * { display: none; }
+}

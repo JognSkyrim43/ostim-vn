@@ -13,7 +13,7 @@
 .qm button.x:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
 .qm button.danger { color: var(--bad); }
 .qm input, .qm textarea, .qm select { padding: 3px 6px; min-width: 0; }
-.qm textarea { width: 100%; resize: vertical; font: 13.5px/1.45 Georgia, "Times New Roman", serif; }
+.qm textarea { width: 100%; resize: vertical; font: 13.5px/1.45 system-ui, sans-serif; }
 .qm .num { width: 80px; }
 .qm h2 { font-size: 12px; font-weight: 600; color: var(--dim); margin: 0; }
 .qm h3 { font-size: 13px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; }
@@ -120,14 +120,14 @@
 .pl-qline { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin: 0 0 6px; }
 .pl-qline.on { border-color: color-mix(in srgb, var(--acc) 50%, var(--line)); }
 .pl-qline.off { opacity: .75; }
-.pl-qline .say { font-family: Georgia, "Times New Roman", serif; }
+.pl-qline .say { font-style: italic; }
 .pl-qline .why { color: var(--dim); font-size: 12px; }
 .pl-qline button { margin-top: 4px; }
 .pl-qline button.primary, .pl-quest button.primary { background: var(--acc); color: #1b1d22; border-color: var(--acc); }
 .pl-qj { border-left: 2px solid var(--line); padding-left: 8px; margin-bottom: 8px; }
 .pl-qj .t { font-weight: 600; }
 .pl-qj .t.done { color: var(--ok); }
-.pl-qj .e { font-family: Georgia, "Times New Roman", serif; margin: 2px 0; }
+.pl-qj .e { margin: 2px 0; }
 .pl-qj .o { font-size: 12.5px; }
 .pl-qj .o.done { color: var(--dim); text-decoration: line-through; }
 .pl-qlog { font: 12px ui-monospace, Consolas, monospace; }
@@ -137,3 +137,9 @@
 .qm-link { cursor: pointer; text-decoration: underline dotted; }
 .qm-transform { display: flex; flex-direction: column; gap: 4px; }
 .qm-more summary { cursor: pointer; color: var(--dim); font-size: 12px; }
+
+/* narrow windows and phones: the quest list and actors above the editor (scrolling on their own) */
+@media (max-width: 760px) {
+  #quest.qm { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .qm-side { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--line); }
+}

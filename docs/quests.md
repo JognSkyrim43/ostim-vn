@@ -68,7 +68,7 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
    stage, a global, a script's property); or "Then Farkas turns back".
 8. The **Flow** at the top shows it all: which stages show each line, the story it plays, and where the quest goes
    next. The **Checks** list on the left says what is missing, in plain words. Click a check to go to it.
-9. **Try it.** Click **Try it in Play** on a start (or **Play**, then **Quests**). The panel is a new game: pick the
+9. **Try it.** Click **Try it in Play** on a start (or **Play**, then **Talk**). The panel is a new game: pick the
    player, the hour, who follows you, and **The game** (the base game's values the quest reads: Proving Honor's
    stage, Farkas's beast blood). **Talk** (or the spell's name) plays the story in the preview with the version that
    fits the player and the actor now; a menu start shows one button per story that can play. When it reaches its

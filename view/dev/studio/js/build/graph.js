@@ -130,7 +130,8 @@
           svg.append(p);
           if (lab) {
             const txt = BuildUtil.textIn(o.c.text, lang) || BuildUtil.textIn(o.c.text, "en");
-            labels.push({ x: lab[0], y: lab[1], text: cut(o.n + ". " + (txt || "(no text)"), Math.max(10, Math.floor(NW / Math.max(1, outs.length) / 6.2) + 4)), hot });
+            const full = o.n + ". " + (txt || "(no text)");
+            labels.push({ x: lab[0], y: lab[1], text: cut(full, Math.max(16, Math.floor(NW / Math.max(1, outs.length) / 6.2) + 8)), full, hot });
           }
         });
       }
@@ -153,10 +154,24 @@
       }
       box.append(svg);
       // choice labels last, over the edges, on a backing so crossing lines don't hide them
+      // a label that would sit on one placed before it moves down past it, so no two labels overlap
+      const placed = [];
       for (const l of labels) {
         const t = sv("text", { x: l.x, y: l.y + 4, class: "elabel" + (l.hot ? " hot" : ""), "text-anchor": "middle" }, l.text);
+        if (l.full !== l.text) t.append(sv("title", {}, l.full));
         svg.append(t);
-        try { const bb = t.getBBox(); svg.insertBefore(sv("rect", { x: bb.x - 4, y: bb.y - 2, width: bb.width + 8, height: bb.height + 4, rx: 3, class: "elabel-bg" }), t); } catch (e) { /* not laid out yet */ }
+        let bb;
+        try { bb = t.getBBox(); } catch (e) { continue; }   // not laid out yet
+        const box = { x: bb.x - 4, y: bb.y - 2, w: bb.width + 8, h: bb.height + 4 };
+        for (let moved = true, guard = 0; moved && guard < 12; guard++) {
+          moved = false;
+          for (const p of placed) {
+            if (box.x < p.x + p.w && p.x < box.x + box.w && box.y < p.y + p.h && p.y < box.y + box.h) { box.y = p.y + p.h + 1; moved = true; }
+          }
+        }
+        t.setAttribute("y", String(l.y + 4 + (box.y - (bb.y - 2))));
+        placed.push(box);
+        svg.insertBefore(sv("rect", { x: box.x, y: box.y, width: box.w, height: box.h, rx: 3, class: "elabel-bg" }), t);
       }
       const sp = L.pos[Store.state.beatId];
       if (sp) { const r = el.getBoundingClientRect(); if (sp.y + NH > el.scrollTop + r.height || sp.y < el.scrollTop) el.scrollTop = Math.max(0, sp.y - 40); }
