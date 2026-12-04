@@ -82,7 +82,8 @@ What a beat does to the actors (each optional; a bare value for everyone, or per
 - excitement: OStim's excitement, 0-100; Back puts it back as it was. {"excitement": {"lydia": 60, "player": 20}}
 - climax: "hold" (not yet), "allow" (again), "now". {"climax": {"player": "hold"}} on one beat, "allow" on a later one.
 - onClimax: go to a beat when someone climaxes: {"onClimax": {"lydia": "after"}} (on a beat, or on the story with
-  edit_story for every beat; "everyone" = anyone). A beat like "after" can hold the lines for that moment.
+  edit_story for every beat; "everyone" = anyone). A beat like "after" can hold the lines for that moment; it may
+  be reached only through onClimax, but the story still needs a normal way to an end (a climax may never come).
 - equip / unequip: OStim's objects: strapon, light, tongue, tail, book (mods add more). {"equip": {"lydia": ["strapon"]}}
 - mute: true stops moans and talk, false brings them back. {"mute": {"lydia": true}} (also a story field).
 - sequence: an OStim sequence id plays as the beat and the story goes on by itself when it ends (the beat then has
