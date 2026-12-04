@@ -166,12 +166,12 @@ tools/osv-anim/). Third-party notices: THIRD-PARTY-NOTICES.txt and THIRD-PARTY-L
 "@), $utf8)
 } else { Write-Warning "no Studio exe ($StudioExe): build it with cargo build --release in studio-app\src-tauri; OStimVN-Studio-$version is left out" }
 
-# 3. the Jenassa example as its own mod (the folder as it is, minus the writers' README, plus a short README.txt)
+# 3. the Jenassa example as its own mod (the folder as it is, minus the writers' README and TEST.md, plus a short README.txt)
 $exampleDir = Join-Path $root "examples\jenassa-showcase"
 if (Test-Path (Join-Path $exampleDir "TODO.md")) { throw "examples\jenassa-showcase has a TODO.md: it is not finished" }
 $jenassa = Join-Path $work "OStimVN-Jenassa-$version"
 New-Item -ItemType Directory -Force $jenassa | Out-Null
-Get-ChildItem $exampleDir | Where-Object { $_.Name -ne "README.md" } | ForEach-Object { Copy-Item -Recurse $_.FullName $jenassa }
+Get-ChildItem $exampleDir | Where-Object { $_.Name -notin "README.md", "TEST.md" } | ForEach-Object { Copy-Item -Recurse $_.FullName $jenassa }
 foreach ($need in "OSVEx_JenassaShowcase.esp", "SEQ\OSVEx_JenassaShowcase.seq", "OStimVN\scripts\jenassa-showcase\pack.json") {
 	if (-not (Test-Path (Join-Path $jenassa $need))) { throw "the Jenassa example has no $need" }
 }

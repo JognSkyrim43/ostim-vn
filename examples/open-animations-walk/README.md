@@ -1,4 +1,4 @@
-# Example 6: a script on another mod's animations (Open Animations RE)
+# An evening walk: a story on another mod's animations (Open Animations RE)
 
 A script pack whose beats use scenes from an animation pack instead of base OStim. No plugin, no Papyrus.
 
@@ -38,3 +38,25 @@ is installed, and base OStim scenes when it is not. List it as optional on your 
 Test in game (dev): select an actor in the console, then `OSVCall check oare-evening-walk` and
 `OSVCall start oare-evening-walk`.
 Preview in a browser: `tools\ui-serve.ps1`, then http://127.0.0.1:8777/index.html?offers=oare-evening-walk
+
+## Requirements
+
+Besides OStim VN and its requirements:
+
+- [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732): every beat's scene; without it the story is off (reason scenes)
+
+`pack.json` lists them under `requires`; the Studio shows each under Start from an example ("Needs OCreatures (not detected)") and warns when a story uses a scene of a pack it doesn't detect.
+
+| Scene | Pack | Used by |
+|---|---|---|
+| `OARE_StandingEmbraceKiss` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | oare-evening-walk, oare-evening-walk-ff |
+| `OARE_StandingHandHolding` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | oare-evening-walk, oare-evening-walk-ff |
+| `OARE_StandingTwoHandsHolding` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | oare-evening-walk, oare-evening-walk-ff |
+| `OARE_StandingTwoHandsHoldingKiss` | [Open Animations RE](https://www.nexusmods.com/skyrimspecialedition/mods/98732) | oare-evening-walk, oare-evening-walk-ff |
+| `OStim2PSittingFF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk-ff (fallback) |
+| `OStim2PStandingCloseFF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk-ff (fallback) |
+| `OStim2PStandingCuddleHoldingHeadMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk (fallback) |
+| `OStim2PStandingHandHoldingHighMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk (fallback) |
+| `OStim2PStandingHandHoldingKissMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk (fallback) |
+| `OStim2PStandingHandHoldingLowMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk (fallback) |
+| `OStim2PStandingHugMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | oare-evening-walk (fallback) |

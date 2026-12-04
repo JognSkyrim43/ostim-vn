@@ -27,13 +27,14 @@ showcase (`examples/jenassa-showcase`, its README has the beat graph and flags).
 | Play button ("Stories for this scene") | any scene with Jenassa started through OStim VN with no story yet | all three stories are `manual` too |
 | Scene panel: speed, OStim's menus, Look, End | top bar during any beat | speed shows only for scenes with several speeds; OStim's auto mode runs from OStim's key and the Director waits |
 | Settings gear and MCM | gear: portraits, size, text size, background, labels, language | MCM: Show the overlay, cursor key, Reload stories |
-| Characters page and portrait packs | gear → Characters and emotions; `/characters.html` | `examples/recipe-portrait-pack`, `docs/packs.md` |
+| Characters page and portrait packs | gear → Characters and emotions; `/characters.html` | `examples/custom-follower` (Ingrid's portraits), `docs/packs.md` |
 | Timed reading (dev test mode) | browser: `index.html?test=jenassa-showcase` | every choice beat has a `test` index |
 | Studio: Write and Play modes | http://127.0.0.1:8777/dev/studio/, open the `jenassa-showcase` pack | Play mode has a pairing switch; flags carry over between plays until Reset |
 | Studio MCP / `osv-studio.js` | `would_play`, `find_scenes`, `check` | `docs/mcp.md` |
 | Translations | not in this story | `examples/recipe-translation`, `docs/script-text.md` |
-| Three people | not in this story | `examples/recipe-three-person` |
-| Creatures | not in this story | `examples/recipe-creature`, `examples/dog-petting` |
+| Three people | not in this story | `examples/lydia-aela-campfire` |
+| Creatures (Requires OCreatures) | not in this story | `examples/farkas-blood-of-the-wolf` (a transform), `examples/meeko-a-good-dog` (spells, a menu) |
+| Quests made in the Studio | not in this story | `examples/lydia-chapters`, `examples/farkas-blood-of-the-wolf`, `examples/meeko-a-good-dog` |
 | Solo stories | not in this story | `tests/packs/ostimvn-dev/osvdev-solo.json` |
 
 ## Shot list

@@ -1,4 +1,4 @@
-# Example 4: a follower of her own
+# Ingrid: a follower of her own
 
 > **TODO:** the plugin is not built yet, so this example can't be played. See `TODO.md`.
 
@@ -16,7 +16,7 @@ Ingrid (OStim VN example)/
     ingrid.json
   OStimVN/portraits/custom-follower/                 her portraits (docs/packs.md)
     pack.json
-    OSVEx_Ingrid.esp/000801/default.png, happy.png, shy.png
+    ingrid/default.png                               her default portrait (add happy.png, shy.png)
   Scripts/Source/OSVEx_IngridQuest.psc
 ```
 
@@ -50,3 +50,20 @@ Event OnScriptEnd(string eventName, string scriptId, float finished, Form sender
 	endif
 EndEvent
 ```
+
+## Why the Studio can't make it yet
+
+The quest part could be made in the Studio (a talk start on Ingrid, the story, flags). The Studio can't make the NPC
+herself: a new actor record (race, face, outfit, AI packages, a follower's dialogue) is Creation Kit work. The portrait
+pack is keyed to her character id, `OSVEx_Ingrid.esp|000801`, so it works once she exists.
+
+## Requirements
+
+Nothing besides OStim VN and its requirements: every scene is a base OStim scene.
+
+`pack.json` lists them under `requires`; the Studio shows each under Start from an example ("Needs OCreatures (not detected)") and warns when a story uses a scene of a pack it doesn't detect.
+
+| Scene | Pack | Used by |
+|---|---|---|
+| `OStim2PStandingApartMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | ingrid-meeting |
+| `OStim2PStandingHeadPattingMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | ingrid-meeting |

@@ -133,3 +133,7 @@
 .pl-qlog { font: 12px ui-monospace, Consolas, monospace; }
 .pl-qlog div { margin: 1px 0; overflow-wrap: anywhere; }
 .pl-qwait { border: 1px dashed var(--acc); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+.qm-req { color: var(--bad); margin: 0 0 0 4px; }
+.qm-link { cursor: pointer; text-decoration: underline dotted; }
+.qm-transform { display: flex; flex-direction: column; gap: 4px; }
+.qm-more summary { cursor: pointer; color: var(--dim); font-size: 12px; }

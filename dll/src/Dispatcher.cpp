@@ -15,6 +15,7 @@
 //                                (the Director undoes a step with them on Back)
 //   event {script, kind, beat, choice, completed} -> ModEvents OSV_Beat / OSV_Choice / OSV_Back / OSV_ScriptEnd
 //   log {level, msg}          -> one line in OStimVN.log
+//   menu {token, story}       -> the story menu of a quest start (Quests.cpp): the story the player picked, "" = closed
 //   settings {set?}           -> the overlay's own settings (Settings.cpp PageSettings); with `set` (a partial object)
 //                                they change first and are saved where the MCM reads them. An MCM change comes as
 //                                osv_event {type: "settings", data}
@@ -84,6 +85,8 @@ namespace OSV::Dispatcher
 			} else if (op == "settings") {
 				if (args.contains("set")) ok = SetPageSettings(args["set"], err);
 				data = PageSettings();
+			} else if (op == "menu") {
+				Quests::OnMenu(args.value("token", std::uint64_t{ 0 }), args.value("story", std::string()));
 			} else if (op == "log") {
 				const auto msg = args.value("msg", std::string()).substr(0, 2000);
 				if (args.value("level", std::string()) == "error") logger::warn("page: {}", msg);

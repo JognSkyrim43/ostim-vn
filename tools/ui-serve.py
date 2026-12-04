@@ -259,6 +259,8 @@ def studio_packs():
             e = {"dir": f"{rel}/{pack}", "id": meta.get("id", pack), "name": meta.get("name", pack), "editable": editable}
             # the home page groups and orders the examples by these (docs/reference.md section 2)
             e.update({k: meta[k] for k in ("category", "summary", "order", "description") if isinstance(meta.get(k), (str, int, float))})
+            if isinstance(meta.get("requires"), list):
+                e["requires"] = [r for r in meta["requires"] if isinstance(r, dict)]
             out.append(e)
     return out
 

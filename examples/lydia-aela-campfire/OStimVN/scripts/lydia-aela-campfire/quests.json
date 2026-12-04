@@ -1,0 +1,42 @@
+{
+  "plugin": "OSVEx_Campfire.esp",
+  "npcs": {
+    "lydia": { "id": "Skyrim.esm|0A2C8E", "name": "Lydia", "ref": "Skyrim.esm|0A2C94", "female": true, "unique": true }
+  },
+  "quests": {
+    "campfire": {
+      "title": "Around the Fire",
+      "type": "side",
+      "startsWithGame": true,
+      "stages": [
+        {
+          "stage": 10,
+          "journal": "Lydia says Aela wants to share a fire with us some evening.",
+          "objectives": [{ "text": "Talk to Lydia in the evening, with Aela near", "target": "lydia", "index": 10 }]
+        },
+        {
+          "stage": 20,
+          "journal": "A long evening by the fire, with Lydia and Aela.",
+          "complete": true,
+          "objectives": []
+        }
+      ],
+      "starts": [
+        {
+          "id": "fire",
+          "npc": "lydia",
+          "say": "Let's sit by the fire.",
+          "reply": "If Aela's near, I'll fetch her.",
+          "story": "lydia-aela-campfire",
+          "refuse": "Aela isn't here. Another night.",
+          "when": { "stage": 10, "hour": [18, 4] },
+          "onEnd": { "stage": 20, "complete": true },
+          "fids": { "topic": "000802", "info": "000803", "branch": "000804" }
+        }
+      ],
+      "fids": { "quest": "000800", "view": "000801" },
+      "aliases": { "lydia": 0 }
+    }
+  },
+  "nextFormId": "000805"
+}

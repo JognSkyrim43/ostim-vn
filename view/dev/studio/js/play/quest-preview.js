@@ -1,47 +1,51 @@
 /* Play mode's quest preview (docs/quests.md, "Try it"): the pack's quests as a new game would have them. The panel
-   lists the lines the player could pick now and the prompts on actors (Interact starts), and why the others don't
-   show; plays a start's story in the play host when its line or prompt is picked, with the version that fits the
-   player and the actor (a creature in its type's slot), and when the story reaches its end applies the start's
-   "after the story" (stage, completion, flags) and shows the journal. The rules are js/quest-core.js's, which the plugin's conditions and
+   lists the lines the player could pick now, the spells they could cast and the prompts on actors, and why the others
+   don't show; plays a start's story in the play host when its line, spell or prompt is picked, with the version that
+   fits the player and the actor now (a creature, or someone a Transform turned, in its type's slot; a menu start
+   lists the stories that fit and the player picks), and when the story reaches its end applies the start's "after
+   the story" (stage, completion, flags, a transform) and shows the journal. The base game's values a start or a
+   transform reads (a quest's stage, a global, a script's property) are set under "The game". The rules are js/quest-core.js's, which the plugin's conditions and
    OStimVN.dll follow. Flags are the play session's (the Flags panel), so a story's `sets` count too. */
 (function () {
   "use strict";
   const QC = window.QuestCore;
-  let Store, H, ui, state = null, pending = null, opts = { playerSex: "M", hour: 20, followers: {} };
+  let Store, H, ui, state = null, pending = null, opts = { playerSex: "M", hour: 20, followers: {}, game: {} };
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
   const h = (...a) => BuildUtil.h(...a);
   const model = () => Store.quests(false);
 
   function fresh() {
     const m = model();
-    state = m ? QC.initial(m, { playerSex: opts.playerSex, hour: opts.hour, flags: Object.assign({}, H.flags), followers: opts.followers }) : null;
+    state = m ? QC.initial(m, { playerSex: opts.playerSex, hour: opts.hour, flags: Object.assign({}, H.flags), followers: opts.followers, external: opts.game }) : null;
     pending = null;
   }
   /** the session's flags are the quest state's flags */
-  function syncIn() { if (state) { state.flags = Object.assign({}, H.flags); state.playerSex = opts.playerSex; state.hour = opts.hour; state.followers = Object.assign({}, opts.followers); } }
+  function syncIn() { if (state) { state.flags = Object.assign({}, H.flags); state.playerSex = opts.playerSex; state.hour = opts.hour; state.followers = Object.assign({}, opts.followers); state.external = Object.assign({}, opts.game); } }
   function syncOut() { if (state) { H.flags = Object.assign({}, state.flags); if (ui.flagsChanged) ui.flagsChanged(); } }
 
-  function talk(a) {
+  /** choice: one of a.choices (a menu start's pick); otherwise the first story that fits */
+  function talk(a, choice) {
     const m = model(), q = m.quests[a.quest], st = q && q.starts.find((x) => x.id === a.start);
     if (!st) return;
     syncIn();
-    if (!st.story) { state = QC.talk(m, state, a.quest, a.start, "end"); syncOut(); render(); return; }
-    if (!a.version || !a.version.id) { state = QC.talk(m, state, a.quest, a.start, "refused"); render(); return; }
-    // the story plays for the player and this actor, the version that fits them
+    if (!QC.storiesOf(st).length) { state = QC.talk(m, state, a.quest, a.start, "end"); syncOut(); render(); return; }
+    const c = choice || (a.choices && a.choices[0]);
+    if (!c || !c.id) { state = QC.talk(m, state, a.quest, a.start, "refused"); render(); return; }
+    // the story plays for the player and this actor, the version that fits them now
     const npc = m.npcs[st.npc] || {};
-    pending = { quest: a.quest, start: a.start, story: a.version.id };
-    H.sexes = slotsFor(a, npc);
-    if (H.names) { const s = Store.scripts()[a.version.id] || {}, cast = isObj(s.cast) ? Object.keys(s.cast) : []; for (const r of cast) if (r !== "player") H.names[r] = npc.name || H.names[r]; }
+    pending = { quest: a.quest, start: a.start, story: c.id, picked: c.story };
+    H.sexes = c.solo ? [{ type: "npc", sex: opts.playerSex }] : slotsFor(a, npc, c.id);
+    if (H.names) { const s = Store.scripts()[c.id] || {}, cast = isObj(s.cast) ? Object.keys(s.cast) : []; for (const r of cast) if (r !== "player") H.names[r] = npc.name || H.names[r]; }
     render();
-    Store.play(a.version.id, "");
+    Store.play(c.id, "");
   }
   /** the play host's pairing switch for the player and the actor: a human pair is [player, actor]; with a creature,
       the slots of the version that plays, the creature in its type's slot (the DLL seats it there) */
-  function slotsFor(a, npc) {
-    const type = QC.actorType(npc), sex = npc.female === false ? "M" : npc.female === true ? "F" : type === "npc" ? "F" : "*";
+  function slotsFor(a, npc, id) {
+    const type = a.npcType || QC.actorType(npc), sex = npc.female === false ? "M" : npc.female === true ? "F" : type === "npc" ? "F" : "*";
     const player = { type: "npc", sex: opts.playerSex }, actor = { type, sex };
     if (type === "npc") return [player, actor];
-    const s = Store.scripts()[a.version.id];
+    const s = Store.scripts()[id];
     const sl = s && window.CheckCore ? CheckCore.pairingSlots(CheckCore.effective(Store.scripts(), s).pairing) : null;
     if (!sl || sl.length !== 2) return [player, actor];
     return sl[0].type === type && sl[1].type !== type ? [actor, player] : [player, actor];
@@ -52,7 +56,7 @@
     const m = model(), p = pending;
     pending = null;
     syncIn();
-    state = QC.talk(m, state, p.quest, p.start, completed ? "end" : "stopped");
+    state = QC.talk(m, state, p.quest, p.start, completed ? "end" : "stopped", p.picked);
     syncOut();
     ui.log(`quest preview: '${p.start}' ${completed ? "reached its end: " + (QC.describe(m, p.quest, m.quests[p.quest].starts.find((x) => x.id === p.start)) || "") : "stopped early: nothing changes"}`, "event");
     open();
@@ -80,24 +84,36 @@
     const restart = h("button", { text: "New game", title: "Every quest back to how a new game starts it (flags stay: reset them in the Flags panel)" });
     restart.onclick = () => { fresh(); render(); };
     body.append(h("div", { class: "row" }, "Player ", sexSel, " Hour ", hour, h("span", { class: "dim", text: "(0-23)" }), restart), ...fol);
+    const game = gameInputs(m);
+    if (game) body.append(game);
+    const forms = Object.entries(state.forms || {}).filter(([k, t]) => m.npcs[k] && t !== QC.actorType(m.npcs[k]));
+    if (forms.length) body.append(h("p", { class: "dim", text: forms.map(([k, t]) => `${QC.npcName(m, k)} is a ${QC.formWords(t).toLowerCase()} now${state.turnBack && state.turnBack[k] ? " (turns back after the next story)" : ""}`).join(". ") }));
     syncIn();
     if (pending) {
       const done = h("button", { class: "primary", text: "It reached its end" }), stop = h("button", { text: "It stopped early" });
       done.onclick = () => ended(true); stop.onclick = () => ended(false);
       body.append(h("div", { class: "pl-qwait" }, h("p", { text: `Playing '${pending.story}'. When it reaches its end the start's "after the story" applies. If the page can't get there, say what happened:` }), h("div", { class: "row" }, done, stop)));
     }
-    body.append(h("h4", { text: "Lines to pick, and prompts on actors" }));
+    body.append(h("h4", { text: "Lines to pick, spells to cast, and prompts on actors" }));
     const av = QC.available(m, state, { scripts: Store.scripts() });
     for (const a of av) {
-      const interact = a.how === "interact";
+      const prompt = a.how !== "talk", menu = a.pick === "menu" && a.stories.length > 1;
+      const say = a.how === "spell" ? `cast ${a.say || "…"} (a spell at ${a.npcName})` : a.how === "interact" ? `[${a.say || "…"}] (a prompt on ${a.npcName})` : `"${a.say || "…"}"`;
+      const plays = !a.stories.length ? (prompt ? "no story: only the end applies" : "no story: the reply is all")
+        : !a.choices.length ? `no story has a version for them now: ${prompt ? "a notice says no" : "they refuse"}`
+        : menu ? `a menu lists ${a.choices.map((c) => c.title || c.story).join(", ")}` : `plays ${a.choices[0].id}`;
       const box = h("div", { class: "pl-qline " + (a.shown ? "on" : "off") + (ui.focus && ui.focus.quest === a.quest && ui.focus.start === a.start ? " sel" : "") },
-        h("div", {}, h("b", { text: a.npcName + ": " }), h("span", { class: "say", text: interact ? `[${a.say || "…"}] (a prompt on ${a.npcName})` : `"${a.say || "…"}"` })),
-        h("div", { class: "why", text: a.shown ? (a.story ? (a.version && a.version.id ? `plays ${a.version.id}` : `the story has no version for them: ${interact ? "a notice says no" : "they refuse"}`) : interact ? "no story: only the end applies" : "no story: the reply is all") : "doesn't show: " + a.why.join("; ") }));
+        h("div", {}, h("b", { text: a.npcName + ": " }), h("span", { class: "say", text: say })),
+        h("div", { class: "why", text: a.shown ? plays : "doesn't show: " + a.why.join("; ") }));
       if (a.shown) {
-        const b = h("button", { class: "primary", text: interact ? a.say || "Interact" : "Talk", disabled: !!pending, title: interact ? `Look at ${a.npcName} and press the prompt` : `Talk to ${a.npcName} and pick the line` });
-
-        b.onclick = () => talk(a);
-        box.append(b);
+        const label = a.how === "talk" ? "Talk" : a.say || "Interact";
+        const tip = a.how === "spell" ? `Cast ${a.say} at ${a.npcName}` : a.how === "interact" ? `Look at ${a.npcName} and press the prompt` : `Talk to ${a.npcName} and pick the line`;
+        if (menu && a.choices.length > 1) {
+          // the overlay's menu: "Which story do you want to play?"
+          const row = h("div", { class: "row pl-qmenu" }, h("span", { class: "dim", text: `${label}: which story do you want to play?` }));
+          for (const c of a.choices) row.append(h("button", { class: "primary", text: c.title || c.story, disabled: !!pending, title: `${tip}, then pick ${c.story}`, onclick: () => talk(a, c) }));
+          box.append(row);
+        } else box.append(h("button", { class: "primary", text: label, disabled: !!pending, title: tip, onclick: () => talk(a) }));
       }
       body.append(box);
     }
@@ -115,6 +131,27 @@
     body.append(h("h4", { text: "What happened" }), h("div", { class: "pl-qlog" }, ...state.log.slice(-40).map((l) => h("div", { text: l }))));
   }
 
+  /** the base game's values the quests read: another quest's stage, a global, a script's property (a transform's
+      "only if"). Unset, a stage or a global is 0 and a property fails. */
+  function gameInputs(m) {
+    const keys = new Map();
+    for (const [qk, q] of Object.entries(m.quests)) for (const st of q.starts || []) {
+      if (!isObj(st)) continue;
+      const w = st.when || {}, t = st.onEnd && isObj(st.onEnd.transform) ? st.onEnd.transform : null, rq = t && isObj(t.requires) ? t.requires : {};
+      for (const k of Object.keys(w.quests || {}).concat(Object.keys(rq.quests || {}))) if (!m.quests[k]) keys.set(k, `${k}: stage`);
+      for (const k of Object.keys(w.globals || {}).concat(Object.keys(rq.globals || {}))) keys.set(k, `${k}: global`);
+      if (isObj(rq.property)) keys.set(`${rq.property.quest}:${rq.property.script}.${rq.property.name}`, `${rq.property.script}.${rq.property.name}`);
+    }
+    if (!keys.size) return null;
+    const rows = [...keys].map(([k, label]) => {
+      const prop = k.includes(":");
+      const inp = prop ? h("input", { type: "checkbox", checked: !!opts.game[k] }) : h("input", { type: "number", class: "num", value: opts.game[k] == null ? 0 : opts.game[k], "aria-label": label });
+      inp.onchange = () => { opts.game[k] = prop ? inp.checked : +inp.value || 0; render(); };
+      return h("label", { class: "row" }, inp, " " + label + (prop ? " is true" : ""));
+    });
+    return h("details", { class: "pl-qgame", open: true }, h("summary", { text: "The game (other quests, globals, script values)" }), ...rows);
+  }
+
   function open(quest, start) {
     if (quest) ui.focus = { quest, start };
     ui.panel.hidden = false; ui.button.setAttribute("aria-pressed", "true");
@@ -129,7 +166,7 @@
       Store = store; H = host; ui = u;
       ui.button.onclick = () => { if (ui.panel.hidden) open(); else { ui.panel.hidden = true; ui.button.setAttribute("aria-pressed", "false"); } };
       ui.close.onclick = () => { ui.panel.hidden = true; ui.button.setAttribute("aria-pressed", "false"); };
-      Store.on("pack", () => { state = null; pending = null; opts.followers = {}; if (!ui.panel.hidden) render(); });
+      Store.on("pack", () => { state = null; pending = null; opts.followers = {}; opts.game = {}; if (!ui.panel.hidden) render(); });
       Store.on("quests", () => { state = null; pending = null; });
     },
     open,

@@ -1,6 +1,6 @@
 # Recipes
 
-Complete, working story packs to copy. Each recipe is an MO2 mod folder in `examples/`. Every one passes
+Complete, working story packs to copy. Each recipe is an MO2 mod folder in `examples/` (the whole set, and what each tests: `docs/examples-plan.md`). Every one passes
 `node tools/check-scripts.js`; the expected output is under each recipe. The scenes are the
 test scenes from `docs/resources.md`. Your own mod may use any scene.
 
@@ -16,14 +16,14 @@ To use a recipe:
 |---|---|---|
 | 1 | A two-person story with any partner | `examples/recipe-two-person` |
 | 2 | Versions for different pairings | `examples/recipe-versions` |
-| 3 | A creature story | `examples/recipe-creature` |
-| 4 | A three-person story | `examples/recipe-three-person` |
+| 3 | A creature story (Requires OCreatures) | `examples/farkas-blood-of-the-wolf` |
+| 4 | A three-person story | `examples/lydia-aela-campfire` |
 | 5 | A branching choice | `examples/recipe-branching` |
 | 6 | Flags across stories | `examples/recipe-flags` |
 | 7 | A story started from Papyrus or a dialogue | `examples/recipe-quest-start` (TODO: its plugin is not built; `examples/jenassa-showcase` does the same, complete) |
 | 8 | A translation | `examples/recipe-translation` |
-| 9 | A portrait pack | `examples/recipe-portrait-pack` |
-| 10 | Petting a dog (creature versions per player sex, one named dog, a solo stand-in) | `examples/dog-petting` |
+| 9 | A portrait pack | `examples/custom-follower` (Ingrid's portraits) |
+| 10 | Petting a dog (creature versions per player sex, one named dog, a solo stand-in; Requires OCreatures) | `examples/meeko-a-good-dog` |
 | 11 | A story on a bench, standing when there is none (furniture fallback) | `examples/jenassa-showcase` |
 
 The tutorial's finished story (`examples/tutorial-first-story`) shows a character cast, an FF version and a
@@ -197,44 +197,75 @@ OK (0 warning(s))
 
 ## 3. A creature story
 
-A woman and a werewolf, with scenes from OCreatures Reforged - Werewolf and Vampire Lord (picked by the action type
-"cuddling"). A creature pairing is a list of slots with an actor `type`.
+A woman and a werewolf, with scenes from OCreatures Reforged - Werewolf and Vampire Lord. A creature pairing is a list
+of slots with an actor `type`. This is the last story of `examples/farkas-blood-of-the-wolf` (**Requires OCreatures**),
+where it has versions for Farkas in human form too: a Transform effect turns him into a werewolf at the end of the
+story before, and the version follows his form (that example's README).
 
 - The pairing is written woman first. The scenes put the werewolf in slot 1. The DLL seats the pairing in the first
   scene's slot order, so this fits. Write the people in any order.
 - `"sex": "M"` on the werewolf slot matches the scenes' male werewolf slot. Without it the Studio warns that the
   scene wants a male actor there.
-- `{wolf}` shows the creature's name.
-- No base OStim scene has a werewolf, so there is no fallback. The two warnings below are expected: without the
-  creature pack the story is off (reason `scenes`). Never use a person scene as a creature story's fallback: the DLL
-  checks fallbacks against the pairing and turns the story off.
+- `{farkas}` shows the character's name.
+- No base OStim scene has a werewolf, so there is no fallback: without the creature pack the story is off (reason
+  `scenes`). Never use a person scene as a creature story's fallback: the DLL checks fallbacks against the pairing
+  and turns the story off.
 - The command-line checker knows only base OStim's scenes, so it can't check these scenes' slots. Open the pack in
   the Studio, which knows every installed scene, to check them.
 
-`examples/recipe-creature/OStimVN/scripts/recipe-creature/creature.json`:
+`examples/farkas-blood-of-the-wolf/OStimVN/scripts/osvex-farkas/farkas.json`, the werewolf version:
 
 ```json
 {
-  "recipe-creature": {
+  "farkas-wolf": {
     "title": "The quiet wolf",
-    "pairing": [ { "sex": "F" }, { "type": "werewolf", "sex": "M" } ],
-    "cast": { "wolf": {} },
-    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
+    "trigger": [
+      "manual",
+      "quest"
+    ],
+    "pairing": [
+      {
+        "sex": "F"
+      },
+      {
+        "type": "werewolf",
+        "sex": "M"
+      }
+    ],
+    "cast": {
+      "farkas": {
+        "id": "Skyrim.esm|01A692"
+      }
+    },
+    "setup": {
+      "furniture": false,
+      "undress": false,
+      "auto": false,
+      "postDialogue": false
+    },
     "start": "calm",
     "beats": {
       "calm": {
         "scene": "WVLFlufywwgoodboy-1",
         "say": [
-          { "who": "narrator", "text": "The great beast lowers its head. Its breathing slows." },
-          { "who": "player", "text": "There. Nobody is going to hurt you." }
+          {
+            "who": "narrator",
+            "text": "The beast that was Farkas lowers its head. Its breathing slows when it knows your scent."
+          },
+          {
+            "who": "player",
+            "text": "It's me. You're safe."
+          }
         ],
         "next": "rest"
       },
       "rest": {
         "scene": "WVLFlufywwvanhel-1",
         "say": [
-          { "who": "narrator", "text": "{wolf} settles beside you, warm and heavy." },
-          { "who": "player", "text": "Rest now. We both need it." }
+          {
+            "who": "narrator",
+            "text": "{farkas} settles beside you, warm and heavy, until the change lets go of him."
+          }
         ],
         "end": true
       }
@@ -243,21 +274,20 @@ A woman and a werewolf, with scenes from OCreatures Reforged - Werewolf and Vamp
 }
 ```
 
-Checker:
+Checker (the whole pack):
 
 ```
-node tools/check-scripts.js examples/recipe-creature/OStimVN/scripts/recipe-creature
-1 scripts, 28 texts
+node tools/check-scripts.js examples/farkas-blood-of-the-wolf/OStimVN/scripts/osvex-farkas
+9 scripts, 48 texts
 OK (0 warning(s))
 ```
 
-No "add a fallback" warning: base OStim has no creature scene, so no fallback could fit (`docs/errors.md`). Without
-the animation pack the story is off.
-
 ## 4. A three-person story
 
-The player, Lydia and Aela. Pairing `"MFF"`. Both roles have ids, so `OSVCall start recipe-three-person` finds them
-near the player. `requires.nearby` makes `CheckScript` return `nearby` when Aela is more than 2000 units away.
+The player, Lydia and Aela, from `examples/lydia-aela-campfire`. Pairing `"MFF"`. Both roles have ids, so
+`OSVCall start lydia-aela-campfire` finds them near the player; from the example's quest start (Talk to Lydia) the DLL
+brings Aela along when she is near. `requires.nearby` makes `CheckScript` return `nearby` when Aela is more than 2000
+units away.
 
 - `OStim3PStandingMFF` (base OStim) has slots M, F, F. The second beat uses a three-person scene from Open
   Animations 3P Plus, with the base scene as its fallback.
@@ -267,34 +297,59 @@ near the player. `requires.nearby` makes `CheckScript` return `nearby` when Aela
 - `OSVCall start` with an actor selected passes only that one actor. For three people, give every role an `id` and
   start with nothing selected.
 
-`examples/recipe-three-person/OStimVN/scripts/recipe-three-person/trio.json`:
+`examples/lydia-aela-campfire/OStimVN/scripts/lydia-aela-campfire/campfire.json`:
 
 ```json
 {
-  "recipe-three-person": {
-    "title": "Three by the fire",
+  "lydia-aela-campfire": {
+    "title": {
+      "en": "Stories by the fire"
+    },
     "pairing": "MFF",
     "cast": {
-      "lydia": { "id": "Skyrim.esm|0A2C8E" },
-      "aela": { "id": "Skyrim.esm|01A696" }
+      "lydia": {
+        "id": "Skyrim.esm|0A2C8E"
+      },
+      "aela": {
+        "id": "Skyrim.esm|01A696"
+      }
     },
     "setup": {
-      "positions": ["player", "lydia", "aela"],
-      "dominant": ["player"],
+      "positions": [
+        "player",
+        "lydia",
+        "aela"
+      ],
+      "dominant": [
+        "player"
+      ],
       "furniture": false,
       "undress": false,
       "auto": false,
       "postDialogue": false
     },
-    "requires": { "nearby": { "aela": 2000 } },
+    "requires": {
+      "nearby": {
+        "aela": 2000
+      }
+    },
     "start": "fire",
     "beats": {
       "fire": {
         "scene": "OStim3PStandingMFF",
         "say": [
-          { "who": "narrator", "text": "The fire cracks. {aela} drops a brace of rabbits beside it." },
-          { "who": "aela", "text": "Your housecarl says you once fell off a horse. Twice." },
-          { "who": "lydia", "text": "Three times. I was being kind." }
+          {
+            "who": "narrator",
+            "text": "The fire cracks. {aela} drops a brace of rabbits beside it."
+          },
+          {
+            "who": "aela",
+            "text": "Your housecarl says you once fell off a horse. Twice."
+          },
+          {
+            "who": "lydia",
+            "text": "Three times. I was being kind."
+          }
         ],
         "next": "laugh"
       },
@@ -302,13 +357,27 @@ near the player. `requires.nearby` makes `CheckScript` return `nearby` when Aela
         "scene": "OA3PP_3PStandingKissF1HoldF2Hand",
         "fallback": "OStim3PStandingMFF",
         "say": [
-          { "who": "player", "text": "The horse was cursed. Everyone knows that." },
-          { "who": "aela", "text": "Cursed. Of course it was.", "emotion": "happy" },
-          { "who": "narrator", "text": "{partners} trade a look across the fire." }
+          {
+            "who": "player",
+            "text": "The horse was cursed. Everyone knows that."
+          },
+          {
+            "who": "aela",
+            "text": "Cursed. Of course it was.",
+            "emotion": "happy"
+          },
+          {
+            "who": "narrator",
+            "text": "{partners} trade a look across the fire."
+          }
         ],
         "end": true
       }
-    }
+    },
+    "trigger": [
+      "manual",
+      "quest"
+    ]
   }
 }
 ```
@@ -316,7 +385,7 @@ near the player. `requires.nearby` makes `CheckScript` return `nearby` when Aela
 Checker:
 
 ```
-node tools/check-scripts.js examples/recipe-three-person/OStimVN/scripts/recipe-three-person
+node tools/check-scripts.js examples/lydia-aela-campfire/OStimVN/scripts/lydia-aela-campfire
 1 scripts, 30 texts
 OK (0 warning(s))
 ```
@@ -712,125 +781,184 @@ in place, or use **Export text…** / **Import text…**. How the overlay picks 
 
 ## 9. A portrait pack
 
-A portrait pack gives characters pictures beside the text box. This pack has one character, Lydia, with a default
-image. Each image file name is an emotion (`happy.png` shows for lines with `"emotion": "happy"`).
+A portrait pack gives characters pictures beside the text box. Ingrid's (`examples/custom-follower`) has one
+character with a default image. Each image file name is an emotion (`happy.png` shows for lines with
+`"emotion": "happy"`).
 
 ```
-examples/recipe-portrait-pack/
-  OStimVN/portraits/recipe-portraits/
+examples/custom-follower/
+  OStimVN/portraits/custom-follower/
     pack.json
-    lydia/default.png
+    ingrid/default.png
 ```
 
-`examples/recipe-portrait-pack/OStimVN/portraits/recipe-portraits/pack.json`:
+`examples/custom-follower/OStimVN/portraits/custom-follower/pack.json`:
 
 ```json
 {
-  "name": "Recipe portraits",
+  "name": "Ingrid",
   "author": "OStim VN examples",
   "version": "1.0.0",
-  "description": "docs/recipes.md, recipe 9: one character (Lydia) with a default image. Add happy.png, shy.png ... next to it.",
+  "description": "Ingrid's portraits: one character with a default image, keyed to her character id. Add happy.png and shy.png next to it (cut-outs looking left).",
   "facing": "left",
   "scale": 1.0,
   "characters": {
-    "Skyrim.esm|0A2C8E": { "folder": "lydia", "name": "Lydia" }
+    "OSVEx_Ingrid.esp|000801": { "folder": "ingrid", "name": "Ingrid" }
   }
 }
 ```
 
 - The keys of `characters` are character ids (`docs/reference.md` section 8). `folder` is relative to the pack.
+  Ingrid's id is in the mod's own plugin; a pack for a vanilla character uses its id the same way
+  (`"Skyrim.esm|0A2C8E"` is Lydia).
 - Images: PNG or WebP cut-outs with a transparent background, head to hips, looking to the viewer's left (else
-  `"facing": "right"`), about 1024 wide and 1024–1536 tall. `lydia/default.png` here is the built-in placeholder.
+  `"facing": "right"`), about 1024 wide and 1024–1536 tall. `ingrid/default.png` here is the built-in placeholder.
 - The checker does not read portrait packs. Compare `pack.json` with `docs/pack.schema.json`.
 - In game, the Characters page (Settings → "Characters and emotions") lists the pack and lets the player pick it.
 - Everything about portrait packs: `docs/packs.md`.
 
 ## 10. Petting a dog
 
-The player meets a dog and pets it: three choices, emotions on the player's lines, a second meeting gated on a flag,
-and a story of Meeko's own. The pack is `examples/dog-petting` (seven scripts in `dog.json`, and a README with the
-console commands). It needs OCreatures Reforged, which gives every dog and wolf race the actor type `canine`.
+`examples/meeko-a-good-dog` (**Requires OCreatures**, which gives every dog and wolf race the actor type `canine`).
+Made entirely in the Studio: two Cast a spell starts, **Pet** on Meeko (a menu: a belly rub or a game of fetch) and
+**Pet a dog** on any dog (an actor of a kind: the dog races, not Meeko, not a follower). Its README has the details.
 
-- **The scenes.** No canine scene of OCreatures Reforged or its animation packs has a petting action (checked
-  2026-12-03), so the beats use OCreatures Reforged's idle:
-  the person stands and the dog stands in front of them. It comes as `OCrCanineIdleFM` (slot 1 a male dog, slot 2 a
-  woman) and `OCrCanineIdleFwM` (a man, then a female dog), with the same animation. The lines do the petting.
+- **The scenes.** No canine scene of OCreatures or its animation packs has a petting action, so the beats use
+  OCreatures' idle: the person stands and the dog stands in front of them. It comes as `OCrCanineIdleFM` (slot 1 a
+  male dog, slot 2 a woman) and `OCrCanineIdleFwM` (a man, then a female dog), with the same animation. The lines do
+  the petting.
 - **The dog's sex counts.** The DLL checks the scene's slot sexes for creatures too. So the story has a version per
-  pair: `dogpet-meet` for a woman and a male dog, `dogpet-meet-m` for a man and a female dog. The narrator says "he"
-  or "she" to match. A man with a male dog (Meeko, most dogs) has no two-actor scene: `CheckScript` says `sexes`.
-  For him the pack has `dogpet-alone`, a solo story (`"M"`, with an `"F"` version) in base OStim's standing idle,
-  where the dog is only in the lines.
-- **Any dog, or Meeko.** The role `dog` has no `id`, so any dog plays it and `{dog}` shows its name.
-  `dogpet-meeko` names Meeko's base record, `Skyrim.esm|0D95E9` (`dunPOITundraMarshDog`), so it plays only with him,
-  gives him lines of his own, and has `priority: 10` to come first in the Play list.
-- **The second meeting.** `dogpet-meet` needs `dogpet.met == 0` and sets it to 1 at its end; `dogpet-again` needs
-  `dogpet.met >= 1`. The Play list offers whichever fits.
+  pair: `dog-meet` for a woman and a male dog, `dog-meet-m` for a man and a female dog. The narrator says "he" or
+  "she" to match. A man with a male dog has no two-actor scene, so the start's second story, `dog-alone` (the player
+  alone, with an `"F"` version), plays instead.
+- **A named dog.** `meeko-belly` names Meeko's base record, `Skyrim.esm|0D95E9`, so it plays only with him.
 
-`examples/dog-petting/OStimVN/scripts/dog-petting/dog.json`, shortened (`"..."` marks what is left out; copy the
-file, not this block). The first story and its version; the version's beats are the same with "she":
+`examples/meeko-a-good-dog/OStimVN/scripts/osvex-meeko/dogs.json`, the first story and its version (shortened: the other beats are like these):
 
 ```json
 {
-  "dogpet-meet": {
-    "title": "A good dog",
-    "pairing": [ { "sex": "F" }, { "type": "canine", "sex": "M" } ],
-    "cast": { "dog": {} },
-    "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
-    "requires": { "flags": { "dogpet.met": 0 } },
+  "dog-meet": {
+    "title": "A dog on the road",
+    "pairing": [
+      {
+        "sex": "F"
+      },
+      {
+        "type": "canine",
+        "sex": "M"
+      }
+    ],
+    "cast": {
+      "dog": {}
+    },
+    "setup": {
+      "furniture": false,
+      "undress": false,
+      "auto": false,
+      "postDialogue": false
+    },
     "start": "hello",
     "beats": {
       "hello": {
         "scene": "OCrCanineIdleFM",
         "say": [
-          { "who": "narrator", "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting." },
-          { "who": "player", "text": "Well, hello there. Where did you come from?", "emotion": "surprised" },
-          { "who": "narrator", "text": "{dog} sits, sweeps the dust with his tail and waits, as if you should know what comes next." }
+          {
+            "who": "narrator",
+            "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting."
+          },
+          {
+            "who": "player",
+            "text": "Well, hello there. Where did you come from?",
+            "emotion": "surprised"
+          },
+          {
+            "who": "narrator",
+            "text": "{dog} sits, sweeps the dust with his tail and waits, as if you should know what comes next."
+          }
         ],
         "prompt": "What do you do?",
         "choices": [
-          { "text": "Scratch behind the ears", "next": "ears" },
-          { "text": "Offer a treat", "next": "treat", "sets": { "dogpet.treat": 1 } },
-          { "text": "Try a belly rub", "next": "belly" }
+          {
+            "text": "Scratch behind the ears",
+            "next": "ears"
+          },
+          {
+            "text": "Offer a treat",
+            "next": "treat",
+            "sets": {
+              "meeko.treat": 1
+            }
+          },
+          {
+            "text": "Try a belly rub",
+            "next": "belly"
+          }
         ]
-      },
-      "ears":    { "say": [ "..." ], "next": "gooddog" },
-      "treat":   { "say": [ "..." ], "next": "gooddog" },
-      "belly":   { "say": [ "..." ], "next": "gooddog" },
-      "gooddog": { "say": [ "..." ], "choices": [ { "text": "One more pat", "next": "more", "sets": { "dogpet.pats": "+1" } }, { "text": "Say goodbye", "next": "bye" } ] },
-      "more":    { "say": [ "..." ], "next": "bye" },
-      "bye":     { "say": [ "..." ], "end": true }
-    },
-    "sets": { "dogpet.met": 1 }
+      }
+    }
   },
-  "dogpet-meet-m": {
-    "versionOf": "dogpet-meet",
-    "pairing": [ { "sex": "M" }, { "type": "canine", "sex": "F" } ],
+  "dog-meet-m": {
+    "versionOf": "dog-meet",
+    "pairing": [
+      {
+        "sex": "M"
+      },
+      {
+        "type": "canine",
+        "sex": "F"
+      }
+    ],
     "start": "hello",
-    "beats": { "hello": { "scene": "OCrCanineIdleFwM", "...": "..." } }
+    "beats": {
+      "hello": {
+        "scene": "OCrCanineIdleFwM",
+        "say": [
+          {
+            "who": "narrator",
+            "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting."
+          },
+          {
+            "who": "player",
+            "text": "Well, hello there. Where did you come from?",
+            "emotion": "surprised"
+          },
+          {
+            "who": "narrator",
+            "text": "{dog} sits, sweeps the dust with her tail and waits, as if you should know what comes next."
+          }
+        ],
+        "prompt": "What do you do?",
+        "choices": [
+          {
+            "text": "Scratch behind the ears",
+            "next": "ears"
+          },
+          {
+            "text": "Offer a treat",
+            "next": "treat",
+            "sets": {
+              "meeko.treat": 1
+            }
+          },
+          {
+            "text": "Try a belly rub",
+            "next": "belly"
+          }
+        ]
+      }
+    }
   }
 }
 ```
 
-Meeko's story binds him by id:
-
-```json
-"dogpet-meeko": {
-  "title": "Meeko",
-  "priority": 10,
-  "pairing": [ { "sex": "F" }, { "type": "canine", "sex": "M" } ],
-  "cast": { "meeko": { "id": "Skyrim.esm|0D95E9" } },
-  "...": "..."
-}
-```
-
-Test in game: select the dog in the console, then `OSVCall check dogpet-meet` and `OSVCall start dogpet-meet`
-(`dogpet-meeko` with Meeko). `OSVCall flag dogpet.met 0` starts the first meeting again.
+Test in game: select a dog in the console, then `OSVCall check dog-meet` and `OSVCall start dog-meet`, or cast the
+example's Pet a dog at it.
 
 Checker:
 
 ```
-node tools/check-scripts.js examples/dog-petting/OStimVN/scripts/dog-petting
-7 scripts, 142 texts
+node tools/check-scripts.js examples/meeko-a-good-dog/OStimVN/scripts/osvex-meeko
+7 scripts, 111 texts
 OK (0 warning(s))
 ```
 

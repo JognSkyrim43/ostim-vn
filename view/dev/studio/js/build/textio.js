@@ -254,7 +254,8 @@
           extra.push(of);
         }
         out.append(h("p", { class: "okc", text: "Exported." }), h("div", { class: "md-row" }, h("code", { class: "md-path", text: r.path }), cp, extra),
-          Store.app && Store.app.mo2Mods ? installBox(nm) : null,
+          // Element.append writes a null as the text "null": no install box is an empty list
+          ...(Store.app && Store.app.mo2Mods ? [installBox(nm)] : []),
           h("p", { class: "dim", text: `${r.files.length} files: ${r.files.join(", ")}` }),
           h("p", { text: "To install it in Mod Organizer 2:" }),
           h("ol", { class: "md-steps" },

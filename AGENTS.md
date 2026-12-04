@@ -50,7 +50,7 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   `startquest`; `resetquest` left it empty; then `setstage` back to where the save was). houseCARL can't
   write a plugin while the game has it loaded: stop the game first.
 - A story a player should find needs a way in that isn't the console: a quest and dialogue (`examples/jenassa-showcase`)
-  or a perk's Activate entry (`examples/dog-petting`: "Pet" on dogs). Activate entries take `PerkConditionTabCount` 2
+  or a perk's Activate entry (`tests/fixtures/OSVEx_DogPetting.esp`, the hand-made "Pet" on dogs). Activate entries take `PerkConditionTabCount` 2
   (perk owner, target); with 3 the choice never shows.
 - In game, `OSVCall` calls the Papyrus API from the console (`docs/api.md` section 9).
 - The test scene ids (base OStim, Open Animations RE, furniture, solo, other pairings) live in `docs/resources.md`.

@@ -1,0 +1,68 @@
+{
+  "plugin": "OSVEx_Meeko.esp",
+  "npcs": {
+    "meeko": { "id": "Skyrim.esm|0D95E9", "name": "Meeko", "female": false, "unique": true, "type": "canine" },
+    "dog": {
+      "name": "Any dog",
+      "match": {
+        "races": [
+          "Skyrim.esm|0131EE",
+          "Skyrim.esm|0F1AC4",
+          "Skyrim.esm|0F905F",
+          "Skyrim.esm|0CD657",
+          "Dawnguard.esm|003D01",
+          "Dawnguard.esm|018B33",
+          "Dawnguard.esm|0122B7",
+          "Dawnguard.esm|018B36",
+          "Dawnguard.esm|003D02",
+          "Dawnguard.esm|00C5F0"
+        ],
+        "keywords": [],
+        "except": ["meeko"],
+        "followers": false
+      },
+      "type": "canine"
+    }
+  },
+  "quests": {
+    "good-dog": {
+      "title": "A Good Dog",
+      "type": "side",
+      "startsWithGame": true,
+      "stages": [
+        {
+          "stage": 10,
+          "journal": "A dog called Meeko keeps following me around. He seems to want attention.",
+          "objectives": [{ "text": "Pet Meeko", "target": "meeko", "index": 10 }]
+        },
+        { "stage": 20, "journal": "Meeko and I are friends now.", "complete": true, "objectives": [] }
+      ],
+      "starts": [
+        {
+          "id": "pet-meeko",
+          "npc": "meeko",
+          "spell": "Pet",
+          "stories": ["meeko-belly", "meeko-fetch"],
+          "pick": "menu",
+          "refuse": "Meeko wants to run around first.",
+          "when": { "stage": ">=10" },
+          "onEnd": { "stage": 20, "flags": { "meeko.pets": "+1" } },
+          "fids": { "effect": "000802", "spell": "000803" }
+        },
+        {
+          "id": "pet-dog",
+          "npc": "dog",
+          "spell": "Pet a dog",
+          "stories": ["dog-meet", "dog-alone"],
+          "refuse": "The dog backs away.",
+          "when": {},
+          "onEnd": { "flags": { "meeko.dogs": "+1" } },
+          "fids": { "effect": "000804", "spell": "000805" }
+        }
+      ],
+      "fids": { "quest": "000800", "view": "000801" },
+      "aliases": { "meeko": 0 }
+    }
+  },
+  "nextFormId": "000806"
+}

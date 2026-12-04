@@ -5,5 +5,6 @@
   "description": "Example 4: a new NPC from the mod's own plugin, with a portrait pack and scripts bound to her id.",
   "category": "Examples",
   "summary": "A new NPC from the mod's own plugin, with portraits.",
-  "order": 7
+  "order": 2,
+  "requires": []
 }

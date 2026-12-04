@@ -389,10 +389,23 @@ Papyrus; `OStimVN.dll` (`dll/src/Quests.cpp`) runs it:
   (`OStimVN.log`: `quests: pack x: N quests, M starts (plugin X.esp)`). A pack whose `pack.json` needs a newer API is
   left out with its quests. `quests.json` is never read as a script file.
 - **The trigger.** A `TESTopicInfoEvent` at the end of a topic whose INFO is a Talk to start's: the DLL calls the
-  Papyrus static functions `OStimVN.CheckScript(story, [speaker])` and, when that returns `""`,
-  `OStimVN.StartScriptWith(story, speaker, None, None, None)`, which is what a dialogue fragment would call (section
-  4). The version that fits the player and the speaker plays. When `CheckScript` returns a reason key, the start's
-  `refuse` text shows as a notification and nothing changes.
+  Papyrus static functions `OStimVN.CheckScript(story, actors)` and, when that returns `""`,
+  `OStimVN.StartScript(story, actors)`, which is what a dialogue fragment would call (section 4). `actors` is the
+  speaker, then the story's other named cast found near the player (`requires.nearby` gives the distance, else 2000
+  units), so a three-person story brings the third actor along. The version that fits the player and the actors
+  plays. When `CheckScript` returns a reason key, the start's `refuse` text shows as a notification and nothing
+  changes.
+- **Several stories.** A start with `stories` tries them in order (`CheckScript` each) and plays the first that can
+  play (`pick: "first"`, the default), or, with `pick: "menu"` and more than one that can play, shows the overlay's
+  story menu: "Which story do you want to play?" with their titles (the page's osv_event `menu`, styled like a SkyUI
+  list; Up / Down / Enter / Esc or the mouse). The pick comes back as the op `menu` `{ token, story }`; `""` (Esc,
+  Cancel) plays nothing. A story whose pairing has one slot (the player alone) is checked and played without the
+  actor.
+- **The spell trigger (Cast a spell).** A start with `"spell": "Pet"` is a lesser power (SPEL + MGEF in the plugin,
+  the start's conditions on the effect). The DLL gives the player the power while the start's quest runs and takes it
+  away when the quest stops (`Actor::AddSpell` / `RemoveSpell`, on load and on each quest start or stop). Cast at an
+  actor (`TESMagicEffectApplyEvent`), the DLL checks the effect's conditions on the target and starts the story as
+  above; on anything else a notification says "<name> doesn't react.".
 - **The prompt trigger.** An Interact start (`"interact": "Pet"`) is an Activate entry of its quest's perk (two
   condition tabs; the start's conditions on the target), which casts the start's spell on the actor. The DLL gives the
   player each quest's perk on every game load and after a reload of the packs (`Actor::AddPerk`; it stays in the
@@ -402,7 +415,18 @@ Papyrus; `OStimVN.dll` (`dll/src/Quests.cpp`) runs it:
 
 - **The end.** `OSV_ScriptEnd` for that story with `numArg` 1 applies the start's `onEnd`: `Quest.SetStage` on the
   quest (and on other quests of the pack), `CompleteQuest`, then the flags (as `sets`, so `OSV_` listeners and
-  `GetFlag` see them). An end with 0 or -1 changes nothing. A start without a story applies `onEnd` right after the
+  `GetFlag` see them), then a `transform` or `turnBack` (below).
+- **Transform** (`dll/src/Transform.cpp`). `"transform": { "npc", "into": "werewolf", "back": true, "requires" }`
+  turns the actor once they are out of the story's OStim scene: it refuses (a notification, "<name> doesn't turn
+  now.") when the actor is dead, in combat, in another quest's scene (`GetCurrentScene`), or when `requires` fails
+  (`quests`: a quest's stage; `globals`; `property`: a script property read through the Papyrus VM, e.g.
+  `CompanionsHousekeepingScript.FarkasHasBeastBlood` on `C00`). It stores the actor's race and unequips their armor
+  and weapons (kept, like vanilla `ObserverTurnBack` gives them back), casts `WerewolfChangeFX` (else plays
+  `IdleWerewolfTransformation`), then `Actor::SwitchRace(WerewolfBeastRace, false)` on the main thread, and waits for
+  `TESSwitchRaceCompleteEvent` (`DoReset3D` after 3 seconds without it). With `back`, the actor turns back when their
+  next story ends; `"turnBack": "<npc>"` turns them back as an end effect. The original race is kept in the SKSE
+  co-save (record `TRNS`): a save made mid-story turns them back on load. OStim reads the actor type live, so a
+  turned actor counts as `werewolf` and the werewolf version of the next story plays. An end with 0 or -1 changes nothing. A start without a story applies `onEnd` right after the
   reply.
 - **Objectives.** On `TESQuestStageEvent`, `TESQuestStartStopEvent` and each game load, a quest's objectives follow
   its stage: displayed from their stage on, completed once a later stage is reached or the quest completes. A quest
@@ -415,30 +439,29 @@ quests in the plugin.
 
 ## 8. Example mods (`examples/`)
 
-Each is laid out as an MO2 mod with a README. The examples show the mechanics; mods may use any scene.
+Each is laid out as an MO2 mod with a README (with its animation requirements, scene by scene) and a `TEST.md` (how to
+check it in game). `docs/examples-plan.md` lists the set and what each tests; `node tools/test-examples.js` walks every
+quest example through the Studio's quest preview. The examples show the mechanics; mods may use any scene.
 
 Complete (install and play):
 
 | Example | Shows |
 |---|---|
-| `jenassa-showcase` | a quest with journal entries and a marker, Skyrim dialogue that starts the story, choices, flags, emotions, a bench chapter with a standing fallback, a portrait pack (plugin included) |
-| `dog-petting` | "Pet" on dogs (a perk's Activate entry), creature versions per player sex, one named dog, a solo stand-in (plugin included) |
-| `quest-editor-demo` | a quest made in the Studio's Quest mode / with the MCP: journal, objectives with markers, two talk starts (stage, hour, follower, flags), no Papyrus (plugin exported from `quests.json`) |
-| `quest-creatures` | a quest with creature actors made with the MCP: "Pet" on Meeko (canine) and "Approach" on Farkas in his werewolf form, two Interact starts (a perk's Activate entries), no Papyrus (plugin exported from `quests.json`; the DLL side is not built yet) |
-| `lydia-dialogue-expansion` | no plugin: `manual` scripts offered by the Play button whenever a scene with Lydia runs |
+| `jenassa-showcase` | a quest with journal entries and a marker, Skyrim dialogue that starts the story, choices, flags, emotions, a bench chapter with a standing fallback, a portrait pack (hand-made plugin) |
+| `farkas-blood-of-the-wolf` | **Requires OCreatures.** A quest made in the Studio: talk starts in human form, a Transform effect (Farkas turns into a werewolf at a story's end and back after the next), a Cast a spell start whose story version follows his form, gates on the base game (Proving Honor, his beast blood) |
+| `meeko-a-good-dog` | **Requires OCreatures.** Made in the Studio: Cast a spell starts (Pet on Meeko, Pet a dog on any dog by race), a menu start ("Which story do you want to play?"), creature versions per player sex, a solo fallback, flags |
+| `lydia-chapters` | made in the Studio: three chapters gated on stage, follower, hour and a flag; a chapter that needs a bed; `manual` stories the Play button offers with no plugin |
+| `lydia-aela-campfire` | made in the Studio: a talk start that plays a three-person story; the rest of the cast joins when near (`requires.nearby`); an animation-pack scene with a fallback |
 | `open-animations-walk` | beats on another mod's scenes (Open Animations RE) with base OStim `fallback` scenes for players without it; a role with no id, so any partner |
-| `recipe-*`, `tutorial-first-story` | the recipes of `docs/recipes.md` (two people, versions, a creature, three people, choices, flags, a translation, portraits) and the tutorial's finished story |
+| `recipe-*`, `tutorial-first-story` | the recipes of `docs/recipes.md` (two people, versions, choices, flags, a translation) and the tutorial's finished story |
 
 TODO: the story and the Papyrus are written, the plugin is not built yet, so these can't be played. Each has a
 `TODO.md`, and the release leaves them out:
 
 | Example | Shows (once its plugin exists) |
 |---|---|
-| `lydia-not-on-the-floor` | a dialogue topic; `CheckScript` → start, or Lydia refuses without a bed nearby (`setup.furniture` required) |
-| `lydia-courtship` | three chapters gated on a quest's stages, `follower`, `hour`; `OSV_ScriptEnd` moves the quest on; a choice sets a flag |
-| `lydia-aela-campfire` | three characters, `positions` / `dominant`, `NearbyCharacters`, and the same start with `OThreadBuilder` + `OStimVN.Start` |
-| `custom-follower` | a new NPC from the mod's plugin, her portrait pack, a quest script and a `manual` script gated on a flag |
-| `recipe-quest-start` | recipe 7: a story started from Papyrus or a dialogue topic |
+| `custom-follower` | a new NPC from the mod's plugin (the Studio can't make an NPC), her portrait pack, a quest script and a `manual` script gated on a flag |
+| `recipe-quest-start` | for modders: a story started from your own Papyrus (a dialogue fragment, and a quest that hears its end) |
 
 ## 9. For AI authors
 

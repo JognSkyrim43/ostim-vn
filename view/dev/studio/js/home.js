@@ -16,7 +16,7 @@
   const devMode = () => new URLSearchParams(location.search).has("dev");
   const devPacks = () => (Store.state.packs || []).filter((p) => !p.dir.startsWith("examples/") && !p.dir.startsWith(packsRoot() + "/"));
   const CATEGORIES = [["Showcase", "Finished mods that show what OStim VN can do"], ["Tutorials", "The mods the written tutorials build"],
-    ["Recipes", "One feature each, simple to advanced"], ["Examples", "Small mods built around one idea"]];
+    ["Recipes", "One feature each, simple to advanced"], ["Examples", "Small mods built around one idea"], ["For modders", "Hand-written Papyrus that starts a story"]];
   /** the step to open a mod at: Quests when it has quests or nothing yet, else Stories */
   const firstStep = (dir) => { const s = stats[dir]; return s && s.stories && !s.quests ? "build" : "quest"; };
   /** a folder name nobody has: name, name-2, name-3… */
@@ -111,6 +111,15 @@
   }
 
   // ---------------------------------------------------------------- start from an example
+  /** "Needs OCreatures (not detected)": what the example needs besides OStim VN, from the scene scan */
+  function needs(p) {
+    const req = window.Requirements ? Requirements.list(p) : [];
+    if (!req.length) return null;
+    return h("span", { class: "hm-exneeds" }, ...req.map((r) => {
+      const d = Requirements.detected(Store.state, r);
+      return h("span", { class: "hm-need" + (d === false && !r.optional ? " bad" : d ? " ok" : ""), title: (r.for ? r.for + ". " : "") + (r.link || ""), text: Requirements.label(Store.state, r) });
+    }));
+  }
   /** the examples by category (pack.json "category", "summary", "order"), each with Copy to my mods */
   function chooseExample() {
     const ex = examples(), groups = new Map(CATEGORIES.map(([c]) => [c, []]));
@@ -122,7 +131,7 @@
       const note = (CATEGORIES.find((x) => x[0] === c) || [])[1];
       body.append(h("section", { class: "hm-excat" }, h("h3", {}, c, note ? h("span", { class: "dim", text: " " + note }) : null),
         ...list.map((p) => h("div", { class: "hm-exrow" },
-          h("div", { class: "hm-exwhat" }, h("b", { text: p.name || p.id }), h("span", { class: "dim", text: p.summary || p.description || "" })),
+          h("div", { class: "hm-exwhat" }, h("b", { text: p.name || p.id }), h("span", { class: "dim", text: p.summary || p.description || "" }), needs(p)),
           h("button", { text: "Copy to my mods", title: `An editable copy of ${p.dir} in ${packsRoot()}/`, onclick: () => { d.close(); copyExample(p); } })))));
     }
     if (!ex.length) body.append(h("p", { class: "dim", text: "No example mods here." }));

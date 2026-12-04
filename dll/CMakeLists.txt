@@ -137,6 +137,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 		src/Web.cpp
 		src/Scripts.cpp
 		src/Quests.cpp
+		src/Transform.cpp
 		src/Scenes.cpp
 		src/Papyrus.cpp
 		src/Mcm.cpp

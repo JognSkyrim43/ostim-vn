@@ -1,32 +1,39 @@
 # Quests without code
 
 Give your stories a quest: a journal entry, objectives with map markers, and a way in: a line the player can pick when
-talking to an actor, or a prompt on the actor (look at a dog and press **Pet**). The player picks the line or presses
-the prompt, your story plays, and when it ends the quest moves on. An actor is anyone a story can have: a human, a
-creature (Meeko the dog), or a human in a creature form (Farkas as a werewolf). You make all of it in the Studio. No
-Creation Kit, no Papyrus, nothing to compile.
+talking to an actor, a spell the player casts at them (**Pet** on a dog), or a prompt on them. The player picks the
+line or casts the spell, your story plays (or the player picks one from a menu), and when it ends the quest moves on,
+and an actor can turn into another form ("Then Farkas turns into a werewolf"). An actor is anyone a story can have: a
+human, a creature (Meeko the dog), or anyone of a kind (any dog). You make all of it in the Studio. No Creation Kit, no
+Papyrus, nothing to compile.
 
 What you need: an OStim VN with API 2 (the release after 0.9.0; `GetApiVersion()` returns 2), the Studio, and a pack with at least one story
-(`writing-stories.md`). The finished example is `examples/quest-editor-demo/`; `examples/quest-creatures/` has creature actors and Interact
-starts.
+(`writing-stories.md`). Finished examples, all made this way: `examples/lydia-chapters/` (three chapters),
+`examples/meeko-a-good-dog/` (spells, a menu, any dog) and `examples/farkas-blood-of-the-wolf/` (a transform). The
+last two **require OCreatures** for their creature stories; OStim VN itself doesn't.
 
 ## The idea in one picture
 
 ```
 Stage 10  ──>  Talk to Lydia: "You seem quiet today."  ──>  story "A word on the road"  ──>  stage 20
 Stage 20  ──>  Talk to Lydia: "The sun is down..."      ──>  story "An evening with Lydia" ──>  stage 30 (quest done)
-Stage 10  ──>  Interact with Meeko: Pet                  ──>  story "A good dog"            ──>  stage 20
+Stage 10  ──>  Cast Pet at Meeko                         ──>  the player picks: a belly rub, or fetch ──> stage 20
+Stage 20  ──>  Talk to Farkas at night                    ──>  story "Something to show you" ──>  stage 30,
+                                                                 then Farkas turns into a werewolf
 ```
 
 - A **quest** has a title (what the journal shows) and **stages**: 10, 20, 30... Each stage adds a journal entry and
   can show **objectives** ("Talk to Lydia"). An objective points at an actor, so the compass and the map show where
   they are.
 - A **start** is how the player begins a story with one actor. **Talk to**: a line in the actor's dialogue menu;
-  picking it, the actor replies, then the story plays. **Interact**: a prompt on the actor with your word ("Pet",
-  "Approach") in place of Talk; pressing it plays the story. Either shows only when its conditions pass (the stage,
-  the time of day, the actor follows you, flags, who the player and the actor are).
-- **After the story** (only when it reaches its end): the quest moves to another stage, completes, and/or flags
-  change. A story that stops early (the scene ends first) changes nothing, so the line shows again.
+  picking it, the actor replies, then the story plays. **Cast a spell**: the player has a power with your name
+  ("Pet", "Call the wolf") while the quest runs and casts it at the actor. **Interact**: a prompt on the actor with
+  your word in place of Talk. Each works only when its conditions pass (the stage, the time of day, the actor follows
+  you, the actor's form, flags, who the player and the actor are, the base game's quests and globals).
+- **Then the story**: one story, or several: the first that can play now, or **Let the player choose**: a menu, "Which
+  story do you want to play?", lists those that can play now, by title.
+- **After the story** (only when it reaches its end): the quest moves to another stage, completes, flags change,
+  and/or an actor turns into another form or back. A story that stops early (the scene ends first) changes nothing, so the line shows again.
 
 ## Step by step in the Studio
 
@@ -39,23 +46,34 @@ Stage 10  ──>  Interact with Meeko: Pet                  ──>  story "A g
    (unique NPCs) work best; the map marker finds them. Each actor in the **Actors** list has a kind: **Human**, or a
    creature type (the OStim actor types your mods install, e.g. Canine, Werewolf). A creature the game knows as one
    (Meeko) gets its type when the Studio can tell it from the race; else pick it. For someone in a creature form, pick
-   the form's type: Farkas with **Werewolf** is Farkas in beast form.
+   the form's type: Farkas with **Werewolf** is Farkas in beast form. **+ Anyone of a kind** adds an actor that is
+   anyone of some races or keywords ("Any dog": the dog races' form ids), with who it leaves out and whether
+   followers count. It has no map marker. A creature actor shows "OCreatures not detected: creature stories won't
+   play" when the scene scan found no creature of its type.
 5. **Starts.** Click **+ Start** and pick the actor. **Talk to**: write what the player says (short: the dialogue
-   menu shows about 80 characters) and what they reply. **Interact**: write the prompt's word ("Pet"). Creatures have
-   no dialogue menu in Skyrim (and nobody in beast form can talk), so a creature's start is always Interact. Pick the
-   story that plays.
+   menu shows about 80 characters) and what they reply. **Cast a spell**: write the spell's name ("Pet"). **Interact**:
+   write the prompt's word. Creatures have no dialogue menu in Skyrim (and nobody in beast form can talk), so a
+   creature's start is Cast a spell (or Interact). Prefer Cast a spell: other mods that put prompts on the same actors
+   (petting mods) can clash with Interact. Pick the story that plays (**Then the story**); **+ Another story** makes a
+   list: **The first that can play** (the last one is the fallback) or **Let the player choose** (a menu).
 6. **The line (or prompt) shows when.** Pick the stage ("Stage is 10"). Optional: only at certain hours (18:00 to
    04:00 wraps past midnight), only while the actor follows the player, who it is for, flags ("mymod.trust at least
    2"). **Who** with a human: Anyone, A man and a woman, Two women, Two men. With a creature: Anyone, A man, A woman
-   (the player; the creature is itself).
+   (the player; the creature is itself). **<Actor>'s form**: In any form, Only in human form, Only as a werewolf.
+   **The base game or another mod**: a quest's stage or a global by form id ("Skyrim.esm|06E803" at 200 or more:
+   Proving Honor is done).
 7. **When the story reaches its end.** Pick the next stage ("Moves to stage 20"), or tick Complete the quest. Flags can
-   be set too ("qdemo.talks add 1"): a later start can check them.
+   be set too ("lydia.talks add 1"): a later start can check them. **Transform**: "Then Farkas turns into a
+   werewolf", with **Turn back after the story** (he turns back when his next story ends) and **Only if** (a quest's
+   stage, a global, a script's property); or "Then Farkas turns back".
 8. The **Flow** at the top shows it all: which stages show each line, the story it plays, and where the quest goes
    next. The **Checks** list on the left says what is missing, in plain words. Click a check to go to it.
 9. **Try it.** Click **Try it in Play** on a start (or **Play**, then **Quests**). The panel is a new game: pick the
-   player, the hour and who follows you. **Talk** (or the prompt's word, for an Interact start) plays the story in the
-   preview with the version that fits the player and the actor; when it reaches its end, the quest moves on and the
-   journal updates.
+   player, the hour, who follows you, and **The game** (the base game's values the quest reads: Proving Honor's
+   stage, Farkas's beast blood). **Talk** (or the spell's name) plays the story in the preview with the version that
+   fits the player and the actor now; a menu start shows one button per story that can play. When it reaches its
+   end, the quest moves on, the journal updates, and an actor that turned shows its new form ("Farkas is a werewolf
+   now"), so the next start plays its werewolf version.
 10. **Save**, then **Mod menu → Export as mod**. The mod folder gets your stories, `quests.json`, the plugin
     (`OSVQ_<Pack>.esp`, a light plugin) and `SEQ/<plugin>.seq`. Install it with Mod Organizer 2 and tick the plugin
     in the right pane. Light plugins take no load order slot.
@@ -75,11 +93,26 @@ Stage 10  ──>  Interact with Meeko: Pet                  ──>  story "A g
   {"type": "canine"}]`) for a woman petting a dog (`versions.md`, section 3). Who **A woman** shows Meeko's prompt only
   to a female player; Anyone shows it to both, and the checks say when one of them has no version. The creature's own
   sex counts too (Meeko is male): the version's slot must allow it.
-- **Creature forms.** Farkas with the type Werewolf: the prompt shows on Farkas whatever form he is in, and the story's
-  werewolf version only plays while he is one (OStim reads his type when the scene starts). In human form the refusal
-  shows. A form the conditions can't see (beast form) is best paired with a stage or a flag your story sets.
-- **Interact replaces Talk** on that actor while its conditions pass (Run Immediately + Replace Default, like
-  `examples/dog-petting`). Keep its conditions tight (stage, hours, flags), so a follower can still be talked to.
+- **Transform.** "Then Farkas turns into a werewolf" (`onEnd.transform`): OStimVN.dll casts the vanilla werewolf
+  change effect on him and switches his race to `WerewolfBeastRace`, keeps his gear and his old race in the save, and
+  with **Turn back after the story** turns him back when his next story ends (also on a load, if the save was made
+  mid-story). OStim reads the actor type live, so the next story's werewolf version plays (`versions.md`, section 3).
+  He never turns while dead, in combat, or in another quest's scene; **Only if** adds the game's own gates. For
+  Farkas: Proving Honor (`Skyrim.esm|06E803`) at 200 or more, and `CompanionsHousekeepingScript.FarkasHasBeastBlood`
+  on `C00` (`Skyrim.esm|04B2D9`) true (false after Purity cures him). The form condition ("Only in human form") is
+  `GetIsRace WerewolfBeastRace == 0` in the plugin.
+- **Creature forms without a transform.** An actor whose type is Werewolf (set in Actors) is always seen as one by the
+  Studio; prefer a human actor and a Transform, so the form follows the game.
+- **Cast a spell** gives the player a lesser power (Magic > Powers) while the start's quest runs; the conditions sit on
+  its magic effect, so it works only on an actor they fit, and does nothing (a notice) on anyone else.
+- **Interact replaces Talk** on that actor while its conditions pass (Run Immediately + Replace Default). Keep its
+  conditions tight (stage, hours, flags), so a follower can still be talked to.
+- **Anyone of a kind.** "Any dog" is any actor of the races (OR) or keywords, minus the ones it leaves out (Meeko has
+  his own start), and not a follower unless you allow it. A race or keyword from another plugin makes that plugin a
+  master of yours: prefer the base game's and the DLCs'.
+- **Requirements.** A story with creature scenes needs OCreatures (and its animation packs); list what your mod needs
+  in `pack.json` `requires` (`reference.md` section 2). The Studio shows "Needs OCreatures (not detected)" and warns
+  when a story uses a scene from a pack it doesn't detect.
 - **The story's cast.** A story written for Lydia (its cast names her id) can't be started by talking to Jenassa; the
   checks say so.
 - **Flags** are OStim VN's flags (`api.md` section 7): stories set them with `sets`, Papyrus reads them with
@@ -90,7 +123,7 @@ Stage 10  ──>  Interact with Meeko: Pet                  ──>  story "A g
 ## With an AI assistant or the command line
 
 The Studio MCP server has the same quest tools (`mcp.md`, "Quests"): `list_quests`, `new_quest`, `edit_quest`,
-`add_start`, `preview_quest`, `export_esp`, and `check` checks the quests too. Without MCP:
+`add_actor`, `add_start`, `preview_quest`, `export_esp`, and `check` checks the quests too. Without MCP:
 
 ```
 node tools/osv-studio.js new_quest --file new-quest.json
@@ -99,7 +132,8 @@ node tools/osv-studio.js preview_quest pack=my-stories player_sex=M hour=20
 node tools/osv-studio.js export_esp pack=my-stories
 ```
 
-`examples/quest-editor-demo/` was made exactly this way.
+The quest examples (`lydia-chapters`, `meeko-a-good-dog`, `farkas-blood-of-the-wolf`, `lydia-aela-campfire`) were
+made exactly this way: the same tool calls, then `export_esp`.
 
 ## If something doesn't work in game
 
@@ -111,11 +145,12 @@ node tools/osv-studio.js export_esp pack=my-stories
 | `quests: pack x: quest 'q' is not in X.esp` | `quests.json` is newer than the plugin | export again |
 | `quests: story s can't play now: <reason>` | `CheckScript` said no (reason keys: `api.md` section 4) | the actor said the refusal line; try when the reason is gone |
 | `quests: pack x: quest 'q' has prompts but its perk is not in X.esp` | `quests.json` has Interact starts the plugin doesn't | export again |
+| `transform: Farkas doesn't turn: ...` | a Transform was refused (in another quest's scene, in combat, an Only if failed) | the reason is in the line; the player sees "Farkas doesn't turn now." |
 | `quests: pack x needs API 2 ...` (as `scripts:`) | OStim VN is older than the pack | update OStim VN |
 
 The line or prompt doesn't show at all: check the conditions in the Play preview first (it lists why each one is
 hidden). A prompt needs the quest's perk on the player: `OStimVN.log` says `the player gets the perk of quest 'q'` once
-per save.
+per save. A spell needs the quest running: the power is in Magic > Powers only then.
 
 ## How it works (for modders)
 
@@ -126,40 +161,58 @@ checks: `view/dev/studio/js/quest-core.js` (the Studio, the MCP and `tools/check
 
 ```json
 {
-  "plugin": "OSVEx_QuestDemo.esp",
-  "npcs": { "lydia": { "id": "Skyrim.esm|0A2C8E", "ref": "Skyrim.esm|0A2C94", "name": "Lydia", "female": true, "unique": true },
-            "meeko": { "id": "Skyrim.esm|0D95E9", "name": "Meeko", "female": false, "unique": true, "type": "canine" } },
+  "plugin": "OSVEx_Meeko.esp",
+  "npcs": { "meeko": { "id": "Skyrim.esm|0D95E9", "name": "Meeko", "female": false, "unique": true, "type": "canine" },
+            "dog": { "name": "Any dog", "type": "canine",
+                     "match": { "races": ["Skyrim.esm|0131EE", "Dawnguard.esm|003D01"], "keywords": [], "except": ["meeko"], "followers": false } } },
   "quests": {
-    "trust": {
-      "title": "Lydia's Trust", "type": "side", "startsWithGame": true,
+    "good-dog": {
+      "title": "A Good Dog", "type": "side", "startsWithGame": true,
       "stages": [
-        { "stage": 10, "journal": "...", "objectives": [{ "text": "Talk to Lydia", "target": "lydia", "index": 10 }] },
-        { "stage": 30, "journal": "...", "complete": true, "objectives": [] }
+        { "stage": 10, "journal": "...", "objectives": [{ "text": "Pet Meeko", "target": "meeko", "index": 10 }] },
+        { "stage": 20, "journal": "...", "complete": true, "objectives": [] }
       ],
       "starts": [{
-        "id": "evening", "npc": "lydia", "say": "...", "reply": "...", "story": "qdemo-evening", "refuse": "Not now.",
-        "when": { "stage": 20, "hour": [18, 4], "follower": true, "flags": { "qdemo.talks": ">=1" }, "pairing": "MF",
-                  "quests": { "other": ">=10" } },
-        "onEnd": { "stage": 30, "complete": true, "quests": { "other": 20 }, "flags": { "qdemo.talks": "+1" } },
-        "fids": { "topic": "000805", "info": "000806", "branch": "000807", "gate": "000808" }
+        "id": "pet-meeko", "npc": "meeko", "spell": "Pet", "stories": ["meeko-belly", "meeko-fetch"], "pick": "menu",
+        "refuse": "Meeko wants to run around first.",
+        "when": { "stage": ">=10" }, "onEnd": { "stage": 20, "flags": { "meeko.pets": "+1" } },
+        "fids": { "effect": "000802", "spell": "000803" }
       }, {
-        "id": "pet", "npc": "meeko", "interact": "Pet", "story": "qdemo-meeko", "refuse": "Meeko backs away.",
-        "when": { "stage": 10, "pairing": "F" }, "onEnd": { "flags": { "qdemo.pets": "+1" } },
-        "fids": { "effect": "00080A", "spell": "00080B" }
+        "id": "pet-dog", "npc": "dog", "spell": "Pet a dog", "stories": ["dog-meet", "dog-alone"],
+        "when": {}, "onEnd": { "flags": { "meeko.dogs": "+1" } },
+        "fids": { "effect": "000804", "spell": "000805" }
       }],
-      "fids": { "quest": "000800", "view": "000801", "perk": "000809" }, "aliases": { "lydia": 0 }
+      "fids": { "quest": "000800", "view": "000801" }, "aliases": { "meeko": 0 }
     }
   },
-  "nextFormId": "00080C"
+  "nextFormId": "000806"
+}
+```
+
+A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
+
+```json
+{
+  "id": "show", "npc": "farkas", "say": "You said you'd show me something.", "reply": "Not here. Come down to the Underforge.",
+  "story": "farkas-show", "refuse": "Not now. Later, when it's dark.",
+  "when": { "stage": 20, "hour": [20, 4], "form": "human", "quests": { "Skyrim.esm|06E803": ">=200" } },
+  "onEnd": { "stage": 30, "transform": { "npc": "farkas", "into": "werewolf", "back": true, "requires": {
+    "quests": { "Skyrim.esm|06E803": ">=200" },
+    "property": { "quest": "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true } } } }
 }
 ```
 
 The key `npcs` holds the quests' actors. `id` is the base NPC (`resources.md`, "Finding a character id"); `ref` is
 the placed reference (the DLL's `/api/characters` gives it for unique NPCs with one placed reference, and
 `"creature": true` for a creature race). `type` makes the actor a creature: OStim's actor type in lower case, as in a
-version's `pairing` slots; without it the actor is a human (`npc`). A start with `interact` is an Interact start (no
-`say` / `reply`); its `when.pairing` with a creature is `"M"` or `"F"` (the player's sex). `fids`, `index` and
-`aliases` are written by the export and kept.
+version's `pairing` slots; without it the actor is a human (`npc`). `match` makes it anyone of a kind (`races`,
+`keywords`: form ids, any one fits; `except`: actor keys it leaves out; `followers`); such an actor has no `id` and
+no marker. A start with `spell` is a Cast a spell start, one with `interact` an Interact start (neither has `say` /
+`reply`); with a creature (or `when.form` a creature form) its `when.pairing` is `"M"` or `"F"` (the player's sex).
+`story` is one story; `stories` a list, with `pick` `"first"` (default) or `"menu"`. `when.form` is `"human"` or a
+form (`"werewolf"`); `when.quests` takes this pack's quest keys or any quest's form id; `when.globals` a global's form
+id and a comparison. `onEnd.transform` is `{ npc, into, back, requires: { quests, globals, property } }`,
+`onEnd.turnBack` an actor key. `fids`, `index` and `aliases` are written by the export and kept.
 
 ### The plugin (`js/esp.js`)
 
@@ -171,7 +224,7 @@ id points into. Per quest:
 | `QUST` | title, `Start Game Enabled` (when `startsWithGame`), priority 50, type side / misc; one `INDX` per stage with its journal entry (`CNAM`), the first stage flagged as the start-up stage, a `complete` stage with "complete quest"; objectives (`QOBJ`/`NNAM`) with targets (`QSTA`) on reference aliases; one alias per actor an objective points at: `Optional` + `Allow Reserved`, forced to the placed reference (`ALFR`) when known, else the unique actor (`ALUA`) |
 | `DIAL` + `INFO` | per Talk to start: a top-level player topic (`say`) in its own branch (`DLBR`), and its reply (`INFO`, Goodbye when a story follows) with the conditions below |
 | `PERK` | per quest with Interact starts: a hidden perk, one Activate entry per start ("Add Activate Choice", the prompt's word, Run Immediately + Replace Default, `PerkConditionTabCount` 2: the conditions below on tab 1, the target), casting the start's spell. `OStimVN.dll` gives it to the player |
-| `SPEL` + `MGEF` | per Interact start: the spell the entry casts (no cost, fire and forget, target actor) and its effect (script archetype with no script, hidden). The records are `examples/dog-petting`'s, without its script |
+| `SPEL` + `MGEF` | per Interact start: the spell the entry casts (no cost, fire and forget, target actor) and its effect (script archetype with no script, hidden), the layout of the hand-made `tests/fixtures/OSVEx_DogPetting.esp` without its script. Per Cast a spell start: a lesser power named by the start (`SPIT` type 3, no cost, fire and forget, target actor) and its effect (shown in the UI, named the same), with the start's conditions on the spell's effect item |
 | `GLOB` | per start with flag conditions: a gate the INFO (or the perk entry) checks (`GetGlobalValue == 1`) |
 | `DLVW` | a dialogue view per quest (only for the Creation Kit) |
 
@@ -182,8 +235,11 @@ The INFO's conditions (`QuestCore.conditionsOf`, run on the speaker): `GetIsID` 
 (and on other quests), `GetCurrentTime` (an hour range that wraps midnight is `>= from OR < to`), `GetPlayerTeammate
 == 1 OR GetFactionRank CurrentFollowerFaction >= 0` (follower), `GetPCIsSex` / `GetIsSex` for the pairing (MF is
 `(player male OR actor male) AND (player female OR actor female)`; with a creature only `GetPCIsSex`), `GetGlobalValue`
-of the gate. A perk entry has the same list on the target, after `GetQuestRunning` on the quest (a dialogue line
-needs its quest running; a perk doesn't), `GetDead == 0` and `IsInCombat == 0`.
+of the gate, `GetIsRace WerewolfBeastRace == 0` for "Only in human form" (`== 1` for a creature form), `GetStage` /
+`GetGlobalValue` on other plugins' forms. A perk entry or a spell has the same list on the target, after
+`GetQuestRunning` on the quest (a dialogue line needs its quest running; a perk doesn't), `GetDead == 0` and
+`IsInCombat == 0`. Anyone of a kind: `GetIsRace` / `HasKeyword` OR'd together, `GetIsID == 0` for each it leaves
+out, `GetPlayerTeammate == 0` unless followers count. Transforms need no record: the DLL does them.
 
 The writer is tested by `node tools/test-quests.js`: the hand-made plugins in `examples/` parse, pass an xEdit-like
 lint and write back byte for byte; an exported plugin lints clean, has the same subrecord layout as the hand-made
@@ -194,16 +250,20 @@ ones, keeps its form ids across exports, and the example's committed plugin is w
 The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.md` section 7, "Quests"):
 
 - The player picks a start's line: the DLL sees the topic end (`TESTopicInfoEvent`) for an INFO that a `quests.json`
-  names, and calls `OStimVN.CheckScript(story, [speaker])`, then `OStimVN.StartScriptWith(story, speaker)`: the same
-  calls a dialogue fragment would make. When `CheckScript` says no, the actor's refusal line shows as a notification.
-  A start without a story applies its end at once.
+  names, and calls `OStimVN.CheckScript(story, actors)`, then `OStimVN.StartScript(story, actors)` (the speaker and
+  the story's other cast near the player): the same calls a dialogue fragment would make. With several stories it
+  tries them in order; with a menu it shows the overlay's story menu of those that can play. When none can, the
+  actor's refusal line shows as a notification. A start without a story applies its end at once.
+- The player casts a start's spell: the DLL sees its effect land on an actor, checks the effect's conditions on them,
+  and starts the story the same way. The player has each spell while its quest runs (`AddSpell` / `RemoveSpell`).
 - The player presses an Interact start's prompt: the entry casts the start's spell on the actor, and the DLL sees its
   effect land (`TESMagicEffectApplyEvent`, cast by the player) and starts the story with that actor the same way.
 - A game loads (and after Reload stories): the player gets each quest's perk (`AddPerk`; it stays in the save), so the
   prompts can show.
 
 - The story sends `OSV_ScriptEnd` with 1 (it reached its end): the DLL applies the start's `onEnd`: `Quest.SetStage`
-  (the journal entry shows), `CompleteQuest`, other quests' stages, then the flags.
+  (the journal entry shows), `CompleteQuest`, other quests' stages, the flags, then a transform once the actor is out
+  of the scene (`dll/src/Transform.cpp`, `api.md` section 7). An actor set to turn back does when their story ends.
 - A quest's stage changes, it starts, or a game loads: its objectives follow the stage (shown from their stage on,
   completed once a later stage is reached or the quest completes).
 - Flags change: each gate global is set to 1 while its start's flag conditions pass.

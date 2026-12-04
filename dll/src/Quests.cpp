@@ -1,12 +1,17 @@
 // Quests made without code (docs/quests.md): a pack's quests.json and the light plugin the Studio exports from it.
 // The plugin holds the quest, its journal and objectives, and per start either a player dialogue line (Talk to) or
 // an Activate entry in the quest's perk (Interact: a prompt such as "Pet" on the actor, which casts the start's spell
-// on it), with its conditions; it has no scripts. This file is what the scripts would have done:
+// on it) or a lesser power the player casts at the actor (Cast a spell), with its conditions; it has no scripts. This
+// file is what the scripts would have done:
 //   - the player picks a start's line (TESTopicInfoEvent, topic end, for an INFO quests.json names), or presses its
 //     prompt (TESMagicEffectApplyEvent: the start's effect lands on the actor, cast by the player): the start's story
 //     plays with that actor (OStimVN.CheckScript, then OStimVN.StartScriptWith, the same Papyrus a dialogue fragment
 //     or an effect script calls); a start without a story applies its end effects at once;
-//   - a game loads (or the quests reload): the player gets each quest's perk, so its prompts can show;
+//   - a start has several stories: the first that can play (CheckScript in order), or a menu of those that can play
+//     (the overlay's story menu: osv_event "menu", op "menu"), the player's pick plays;
+//   - a game loads (or the quests reload): the player gets each quest's perk, so its prompts can show; while a quest
+//     runs the player has the powers of its spell starts (taken away once it completes or stops);
+//   - the end effects can turn an actor into another form or back (Transform.cpp);
 //   - the story reaches its end (OSV_ScriptEnd with 1, Scripts::SendEvent): the start's onEnd (quest stages through
 //     Papyrus Quest.SetStage / CompleteQuest on the quest, flags through Scripts::ApplySets);
 //   - a quest's stage changes, it starts, or a game loads: its objectives follow the stage (shown from their stage on,
@@ -33,15 +38,19 @@ namespace OSV::Quests
 			std::string                pack, key, title;
 			RE::FormID                 form = 0;
 			RE::FormID                 perk = 0;   // the prompts of its Interact starts; 0 without any
+			std::vector<RE::FormID>    powers;     // the spells of its Cast a spell starts
 			bool                       startsWithGame = true;
 			std::vector<std::uint16_t> stages;   // ascending
 			std::vector<Objective>     objectives;
 		};
 		struct StartDef
 		{
-			std::string pack, quest, id, story, refuse, npc;
-			bool        interact = false;   // a prompt on the actor (its effect), not a dialogue line (its INFO)
-			RE::FormID  info = 0, gate = 0;   // info: the INFO of a Talk to start, the MGEF of an Interact start
+			std::string pack, quest, id, refuse, npc;
+			std::vector<std::string> stories;   // story, or stories in order
+			bool        menu = false;       // pick "menu": the player picks one of those that can play
+			bool        interact = false;   // a prompt or a spell on the actor (its effect), not a dialogue line (its INFO)
+			RE::FormID  info = 0, gate = 0;   // info: the INFO of a Talk to start, the MGEF of an Interact or spell start
+			RE::FormID  spell = 0;            // the SPEL whose effect it is (its conditions are checked when it lands)
 			json        flags = json::object();   // when.flags: { key: comparison }
 			json        onEnd = json::object();
 		};
@@ -50,6 +59,7 @@ namespace OSV::Quests
 			std::map<RE::FormID, StartDef>  starts;   // by the runtime form id of the INFO (Talk to) or the MGEF (Interact)
 			std::map<RE::FormID, QuestDef>  quests;   // by the quest's runtime form id
 			std::map<std::string, RE::FormID> keys;   // "<pack>|<quest key>" -> quest form id
+			std::map<std::string, std::string> npcs;  // "<pack>|<actor key>" -> its character id ("Skyrim.esm|01A692")
 		};
 
 		std::mutex                  g_lock;
@@ -58,10 +68,23 @@ namespace OSV::Quests
 		// the start whose story plays now (one player scene at a time); its onEnd waits for OSV_ScriptEnd
 		struct Pending
 		{
-			std::string story;
-			RE::FormID  info = 0;
+			std::string     story;
+			RE::FormID      info = 0;
+			RE::ActorHandle actor;   // the start's actor (a turn back after the story)
 		};
 		std::optional<Pending> g_pending;
+		// the story menu on screen: its token and what it offers
+		struct Menu
+		{
+			std::uint64_t            token = 0;
+			std::string              start;   // "<pack>|<quest>|<id>"
+			RE::FormID               info = 0;
+			RE::ActorHandle          actor;
+			std::vector<std::string> stories;
+			std::vector<bool>        solo;
+		};
+		std::optional<Menu> g_menu;
+		std::uint64_t       g_menuToken = 0;
 
 		std::shared_ptr<const Data> Snapshot()
 		{
@@ -184,8 +207,11 @@ namespace OSV::Quests
 			return Want::kShown;
 		}
 
+		void SyncPowers(const QuestDef& a_def);
+
 		void Sync(const QuestDef& a_def)
 		{
+			SyncPowers(a_def);
 			const auto q = RE::TESForm::LookupByID<RE::TESQuest>(a_def.form);
 			if (!q || !q->IsRunning()) return;
 			auto stage = q->GetCurrentStageID();
@@ -228,6 +254,25 @@ namespace OSV::Quests
 			}
 		}
 
+		// a quest actor of one character, loaded near the player: its placed reference, else the actor of its base NPC
+		RE::Actor* ActorOf(const std::string& a_pack, const std::string& a_key)
+		{
+			const auto d = Snapshot();
+			const auto it = d->npcs.find(a_pack + "|" + a_key);
+			if (it == d->npcs.end()) return nullptr;
+			const auto bar = it->second.find('|');
+			if (bar == std::string::npos) return nullptr;
+			const auto base = RE::TESForm::LookupByID(Resolve(it->second.substr(bar + 1), it->second.substr(0, bar)));
+			if (!base) return nullptr;
+			if (const auto a = base->As<RE::Actor>()) return a;
+			const auto npc = base->As<RE::TESNPC>();
+			const auto pl = RE::ProcessLists::GetSingleton();
+			if (!npc || !pl) return nullptr;
+			for (auto& h : pl->highActorHandles)
+				if (const auto a = h.get().get(); a && a->GetActorBase() == npc) return a;
+			return nullptr;
+		}
+
 		void ApplyEnd(const StartDef& a_s)
 		{
 			const auto d = Snapshot();
@@ -244,41 +289,184 @@ namespace OSV::Quests
 					if (v.is_number_integer()) SetStage(quest(k), static_cast<std::uint16_t>(v.get<int>()), "after start '" + a_s.id + "'");
 			if (e.value("complete", false))
 				if (const auto q = quest(a_s.quest); q && !CallQuest(q, "CompleteQuest")) logger::warn("quests: Quest.CompleteQuest could not be called");
+			if (e.contains("transform") && e["transform"].is_object()) {
+				const auto& t = e["transform"];
+				const auto who = ActorOf(a_s.pack, t.value("npc", std::string()));
+				if (!who) logger::info("quests: start '{}': {} is not near: no transform", a_s.id, t.value("npc", std::string()));
+				// the story's scene is still ending: the turn waits until the actor is out of it
+				else Transform::TurnSoon(who->GetHandle(), t.value("into", std::string()), t.value("back", false), t.contains("requires") ? t["requires"] : json::object());
+			}
+			if (e.contains("turnBack"))
+				for (const auto& k : e["turnBack"].is_array() ? e["turnBack"] : json::array({ e["turnBack"] }))
+					if (k.is_string()) Transform::TurnBack(ActorOf(a_s.pack, k.get<std::string>()), "a Turn back effect");
 		}
 
-		// the player picked a start's line (the speaker) or pressed its prompt (the actor it was on): play its story with
-		// them, or apply its end
+		// a story for the player alone (one slot in its pairing): it plays without the actor (a fallback such as "the
+		// dog stays in the lines")
+		bool Solo(const std::string& a_story)
+		{
+			const auto sc = Scripts::Get(Scripts::Story(a_story));
+			if (!sc.is_object() || !sc.contains("pairing")) return false;
+			const auto& p = sc["pairing"];
+			return (p.is_string() && p.get<std::string>().size() == 1) || (p.is_array() && p.size() == 1);
+		}
+
+		// the actors a story plays with: the start's actor, then the story's other named cast found near the player
+		// (requires.nearby gives the distance, else 2000 units), so a three-person story brings Aela along
+		std::vector<RE::Actor*> CastWith(const std::string& a_story, RE::Actor* a_actor)
+		{
+			std::vector<RE::Actor*> out;
+			if (!a_actor) return out;
+			out.push_back(a_actor);
+			const auto sc = Scripts::Get(Scripts::Story(a_story));
+			if (!sc.is_object() || !sc.contains("cast") || !sc["cast"].is_object()) return out;
+			const auto mine = Characters::IdOf(a_actor);
+			const json near = sc.contains("requires") && sc["requires"].is_object() && sc["requires"].contains("nearby") && sc["requires"]["nearby"].is_object() ? sc["requires"]["nearby"] : json::object();
+			for (auto& [role, r] : sc["cast"].items()) {
+				if (!r.is_object() || !r.contains("id") || !r["id"].is_string() || r.value("optional", false)) continue;
+				const auto id = r["id"].get<std::string>();
+				if (id == "player" || _stricmp(id.c_str(), mine.c_str()) == 0 || out.size() >= 4) continue;
+				const float radius = near.contains(role) && near[role].is_number() ? near[role].get<float>() : 2000.0f;
+				for (const auto a : Scripts::NearbyCharacters({ id }, radius))
+					if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
+			}
+			return out;
+		}
+
+		// plays one story with the actor (and the rest of its cast near) or alone: OStimVN.StartScript; its end applies
+		// the start's end effects
+		void Play(const StartDef& a_s, const std::string& a_story, bool a_solo, RE::ActorHandle a_actor)
+		{
+			const auto actor = a_actor.get();
+			logger::info("quests: '{}' ({} / {}): starting story {}{}", a_s.id, a_s.pack, a_s.quest, a_story, a_solo ? " (the player alone)" : "");
+			const auto actors = a_solo ? std::vector<RE::Actor*>{} : CastWith(a_story, actor.get());
+			const bool ok = CallStatic("OStimVN", "StartScript", [a_s, a_story, a_actor](const Var& t) {
+				const auto thread = t.IsInt() ? t.GetSInt() : -1;
+				if (thread < 0) {
+					logger::warn("quests: story {} did not start (OStimVN.log above says why)", a_story);
+					return;
+				}
+				g_pending = Pending{ a_story, a_s.info, a_actor };
+				Transform::StoryStarted(a_actor.get().get());
+			},
+				RE::BSFixedString(a_story), actors, true);
+			if (!ok) logger::error("quests: OStimVN.StartScript could not be called (is Scripts/OStimVN.pex installed?)");
+		}
+
+		// the story menu: the overlay shows the stories that can play now; the player's pick comes back as op "menu"
+		void ShowMenu(const StartDef& a_s, RE::ActorHandle a_actor, const std::vector<std::string>& a_stories, const std::vector<bool>& a_solo)
+		{
+			Menu m{ ++g_menuToken, a_s.pack + "|" + a_s.quest + "|" + a_s.id, a_s.info, a_actor, a_stories, a_solo };
+			json items = json::array();
+			for (const auto& id : a_stories) {
+				const auto sc = Scripts::Get(Scripts::Story(id));
+				std::string title = id;
+				if (sc.is_object() && sc.contains("title")) {
+					const auto& t = sc["title"];
+					if (t.is_string()) title = t.get<std::string>();
+					else if (t.is_object() && t.contains("en") && t["en"].is_string()) title = t["en"].get<std::string>();
+				}
+				items.push_back({ { "story", id }, { "title", title } });
+			}
+			g_menu = m;
+			const auto actor = a_actor.get();
+			View::Show("story menu");
+			View::SetCursor(true, "story menu");
+			View::Send(json{ { "type", "menu" }, { "data", { { "token", m.token }, { "title", "Which story do you want to play?" }, { "who", actor ? std::string(actor->GetDisplayFullName()) : std::string() }, { "scene", Scene::Active() }, { "items", items } } } }.dump());
+			logger::info("quests: '{}': a menu of {} stories", a_s.id, a_stories.size());
+		}
+
+		// the player picked a start's line (the speaker), pressed its prompt or cast its spell (the actor it was on):
+		// play its story with them (the first that can play, or the player's pick of those that can), or apply its end
 		void OnStart(const StartDef& a_s, RE::Actor* a_speaker)
 		{
-			if (a_s.story.empty()) {
+			if (a_s.stories.empty()) {
 				ApplyEnd(a_s);
 				return;
 			}
 			if (!a_speaker) return;
 			const auto handle = a_speaker->GetHandle();
 			const auto who = std::string(a_speaker->GetDisplayFullName());
-			logger::info("quests: '{}' ({} / {}): starting story {} with {}", a_s.id, a_s.pack, a_s.quest, a_s.story, who);
-			const bool ok = CallStatic("OStimVN", "CheckScript", [a_s, handle, who](const Var& r) {
-				const std::string why = r.IsString() ? std::string(r.GetString()) : std::string("?");
-				const auto speaker = handle.get();
-				if (!why.empty() || !speaker) {
-					logger::info("quests: story {} can't play now: {}", a_s.story, why.empty() ? "the speaker is gone" : why);
-					Notify(!a_s.refuse.empty() ? who + ": " + a_s.refuse : who + ": Not now." + (why == "busy" ? "" : " (" + why + ")"));
+			// OStimVN.CheckScript on each story in order (with the actor, or alone for a solo story); "first" stops at the
+			// first that can play, "menu" collects every one that can
+			struct Try
+			{
+				StartDef                 start;
+				RE::ActorHandle          actor;
+				std::string              who, firstWhy;
+				std::size_t              next = 0;
+				std::vector<std::string> fit;
+				std::vector<bool>        solo;
+			};
+			auto t = std::make_shared<Try>(Try{ a_s, handle, who });
+			auto step = std::make_shared<std::function<void()>>();
+			*step = [t, step]() {
+				const auto& st = t->start;
+				if (t->next >= st.stories.size() || (!st.menu && !t->fit.empty())) {
+					if (t->fit.empty()) {
+						logger::info("quests: no story of '{}' can play now: {}", st.id, t->firstWhy.empty() ? "the actor is gone" : t->firstWhy);
+						Notify(!st.refuse.empty() ? t->who + ": " + st.refuse : t->who + ": Not now." + (t->firstWhy == "busy" || t->firstWhy.empty() ? "" : " (" + t->firstWhy + ")"));
+					} else if (st.menu && t->fit.size() > 1) ShowMenu(st, t->actor, t->fit, t->solo);
+					else Play(st, t->fit[0], t->solo[0], t->actor);
+					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
 					return;
 				}
-				const bool ok2 = CallStatic("OStimVN", "StartScriptWith", [a_s](const Var& t) {
-					const auto thread = t.IsInt() ? t.GetSInt() : -1;
-					if (thread < 0) {
-						logger::warn("quests: story {} did not start (OStimVN.log above says why)", a_s.story);
-						return;
-					}
-					g_pending = Pending{ a_s.story, a_s.info };
+				const auto story = st.stories[t->next++];
+				const bool solo = Solo(story);
+				const auto actor = t->actor.get();
+				if (!actor) {
+					t->next = st.stories.size();
+					(*step)();
+					return;
+				}
+				const auto actors = solo ? std::vector<RE::Actor*>{} : CastWith(story, actor.get());
+				const bool ok = CallStatic("OStimVN", "CheckScript", [t, step, story, solo](const Var& r) {
+					const std::string why = r.IsString() ? std::string(r.GetString()) : std::string("?");
+					if (why.empty()) {
+						t->fit.push_back(story);
+						t->solo.push_back(solo);
+					} else if (t->firstWhy.empty()) t->firstWhy = why;
+					if (*step) (*step)();
 				},
-					RE::BSFixedString(a_s.story), speaker.get(), static_cast<RE::Actor*>(nullptr), static_cast<RE::Actor*>(nullptr), static_cast<RE::Actor*>(nullptr));
-				if (!ok2) logger::error("quests: OStimVN.StartScriptWith could not be called (is Scripts/OStimVN.pex installed?)");
-			},
-				RE::BSFixedString(a_s.story), std::vector<RE::Actor*>{ a_speaker });
-			if (!ok) logger::error("quests: OStimVN.CheckScript could not be called (is Scripts/OStimVN.pex installed?)");
+					RE::BSFixedString(story), actors);
+				if (!ok) {
+					logger::error("quests: OStimVN.CheckScript could not be called (is Scripts/OStimVN.pex installed?)");
+					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });
+				}
+			};
+			logger::info("quests: '{}' ({} / {}): {} with {}", a_s.id, a_s.pack, a_s.quest, a_s.menu ? "a menu of its stories" : "its story", who);
+			(*step)();
+		}
+
+		// a quest's powers (its spell starts): the player has them while it runs, not before and not after
+		void SyncPowers(const QuestDef& a_def)
+		{
+			if (a_def.powers.empty()) return;
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			const auto q = RE::TESForm::LookupByID<RE::TESQuest>(a_def.form);
+			if (!pc || !q) return;
+			const bool want = q->IsRunning() && !q->IsCompleted();
+			for (const auto id : a_def.powers) {
+				const auto sp = RE::TESForm::LookupByID<RE::SpellItem>(id);
+				if (!sp) continue;
+				if (want && !pc->HasSpell(sp)) {
+					pc->AddSpell(sp);
+					logger::info("quests: the player gets the power '{}' (quest '{}')", sp->GetFullName(), a_def.key);
+				} else if (!want && pc->HasSpell(sp)) {
+					pc->RemoveSpell(sp);
+					logger::info("quests: the power '{}' is taken away (quest '{}' is over)", sp->GetFullName(), a_def.key);
+				}
+			}
+		}
+
+		// the effect landed on the actor: its conditions (on the spell's effect, the start's "shows when") pass?
+		bool EffectConditions(const StartDef& a_s, RE::Actor* a_target, RE::TESObjectREFR* a_caster)
+		{
+			const auto sp = a_s.spell ? RE::TESForm::LookupByID<RE::SpellItem>(a_s.spell) : nullptr;
+			if (!sp) return true;
+			for (const auto e : sp->effects)
+				if (e && e->baseEffect && e->baseEffect->GetFormID() == a_s.info) return e->conditions.IsTrue(a_target, a_caster);
+			return true;
 		}
 
 		// each quest with Interact starts has a perk; the player needs it for the prompts to show. AddPerk keeps it in
@@ -338,7 +526,19 @@ namespace OSV::Quests
 				if (!actor || actor->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
 				const RE::ActorHandle h = actor->GetHandle();
 				const auto start = it->second;
-				SKSE::GetTaskInterface()->AddTask([start, h]() { OnStart(start, h.get().get()); });
+				const auto player = caster->GetHandle();
+				SKSE::GetTaskInterface()->AddTask([start, h, player]() {
+					const auto a = h.get();
+					const auto pc = player.get();
+					if (!a) return;
+					// a spell cast at someone the start isn't for (its conditions are on the effect)
+					if (!EffectConditions(start, a.get(), pc.get())) {
+						logger::info("quests: '{}' cast at {}: its conditions don't pass", start.id, a->GetDisplayFullName());
+						Notify(std::string(a->GetDisplayFullName()) + " doesn't react.");
+						return;
+					}
+					OnStart(start, a.get());
+				});
 				return RE::BSEventNotifyControl::kContinue;
 			}
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStageEvent* a_e, RE::BSTEventSource<RE::TESQuestStageEvent>*) override
@@ -348,7 +548,7 @@ namespace OSV::Quests
 			}
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStartStopEvent* a_e, RE::BSTEventSource<RE::TESQuestStartStopEvent>*) override
 			{
-				if (a_e && a_e->started) Queue(a_e->formID);
+				if (a_e) Queue(a_e->formID);   // started: objectives and powers; stopped: the powers go
 				return RE::BSEventNotifyControl::kContinue;
 			}
 
@@ -395,6 +595,9 @@ namespace OSV::Quests
 				continue;
 			}
 			if (!m.contains("quests") || !m["quests"].is_object()) continue;
+			if (m.contains("npcs") && m["npcs"].is_object())
+				for (const auto& [k, n] : m["npcs"].items())
+					if (const auto id = StrOf(n, "id"); !id.empty()) d->npcs[pack + "|" + k] = StrOf(n, "ref").empty() ? id : StrOf(n, "ref");
 			std::size_t nq = 0, ns = 0;
 			for (const auto& [qk, q] : m["quests"].items()) {
 				if (!q.is_object()) continue;
@@ -423,12 +626,19 @@ namespace OSV::Quests
 					sd.pack = pack;
 					sd.quest = qk;
 					sd.id = StrOf(st, "id");
-					sd.story = StrOf(st, "story");
+					if (st.contains("stories") && st["stories"].is_array()) {
+						for (const auto& x : st["stories"])
+							if (x.is_string() && !x.get<std::string>().empty()) sd.stories.push_back(x.get<std::string>());
+					} else if (const auto one = StrOf(st, "story"); !one.empty()) sd.stories.push_back(one);
+					sd.menu = StrOf(st, "pick") == "menu";
 					sd.refuse = StrOf(st, "refuse");
 					sd.npc = StrOf(st, "npc");
 					// an Interact start has "interact" (the prompt's word); its trigger is its effect, not a dialogue INFO
-					sd.interact = st.contains("interact");
+					const bool spell = st.contains("spell") && !st.contains("interact");
+					sd.interact = st.contains("interact") || spell;
 					sd.info = Resolve(StrOf(st["fids"], sd.interact ? "effect" : "info"), plugin);
+					if (sd.interact) sd.spell = Resolve(StrOf(st["fids"], "spell"), plugin);
+					if (spell && sd.spell) qd.powers.push_back(sd.spell);
 					if (!sd.info) {
 						logger::warn("quests: pack {}: start '{}' of quest '{}' is not in {} (export the plugin again)", pack, sd.id, qk, plugin);
 						continue;
@@ -439,9 +649,9 @@ namespace OSV::Quests
 						sd.gate = Resolve(StrOf(st["fids"], "gate"), plugin);
 					}
 					sd.onEnd = st.value("onEnd", json::object());
-					if (!sd.story.empty() && !Scripts::Get(sd.story).is_object())
-						logger::warn("quests: pack {}: start '{}' plays story '{}', which no pack has", pack, sd.id, sd.story);
-					prompts = prompts || sd.interact;
+					for (const auto& sid : sd.stories)
+						if (!Scripts::Get(sid).is_object()) logger::warn("quests: pack {}: start '{}' plays story '{}', which no pack has", pack, sd.id, sid);
+					prompts = prompts || (sd.interact && !spell);
 					d->starts[sd.info] = std::move(sd);
 					++ns;
 				}
@@ -479,6 +689,7 @@ namespace OSV::Quests
 	void OnGameLoaded()
 	{
 		g_pending.reset();
+		g_menu.reset();
 		GrantPerks();
 		RefreshGates();
 
@@ -498,11 +709,29 @@ namespace OSV::Quests
 		if (!g_pending || Scripts::Story(a_script) != Scripts::Story(g_pending->story)) return;
 		const auto p = *g_pending;
 		g_pending.reset();
+		Transform::StoryEnded(p.actor.get().get());
 		if (a_finished < 1.0f) {
 			logger::info("quests: story {} ended before its end ({}): its start's end effects wait for another try", a_script, a_finished);
 			return;
 		}
 		const auto d = Snapshot();
 		if (const auto it = d->starts.find(p.info); it != d->starts.end()) ApplyEnd(it->second);
+	}
+
+	void OnMenu(std::uint64_t a_token, const std::string& a_story)
+	{
+		if (!g_menu || g_menu->token != a_token) return;
+		const auto m = *g_menu;
+		g_menu.reset();
+		if (!Scene::Active()) View::Hide("story menu closed");
+		const auto it = std::ranges::find(m.stories, a_story);
+		if (a_story.empty() || it == m.stories.end()) {
+			logger::info("quests: the story menu was closed: nothing plays");
+			return;
+		}
+		const auto d = Snapshot();
+		const auto st = d->starts.find(m.info);
+		if (st == d->starts.end()) return;
+		Play(st->second, a_story, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor);
 	}
 }

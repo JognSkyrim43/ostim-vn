@@ -392,7 +392,7 @@ to translate from).
 ```
 merges it back, refused with the importer's report when the text is broken or the result has new check errors.
 
-### Quests: list_quests, new_quest, edit_quest, add_start, preview_quest, export_esp
+### Quests: list_quests, new_quest, edit_quest, add_actor, add_start, preview_quest, export_esp
 
 A pack's quests (`quests.json`, `docs/quests.md`): the same model, checks and words as the Studio's Quest mode. Every
 quest tool writes `quests.json` whole and sets `"api": 2` in `pack.json`; a change that adds a check error is refused
@@ -400,7 +400,13 @@ quest tool writes `quests.json` whole and sets `"api": 2` in `pack.json`; a chan
 key from `list_quests`, or by character id; a new name is looked up like `list_characters` (its `ref` is kept for the
 map marker). An actor is a human, or a creature with an OStim actor type (`actor_type` in `add_start`; a character the
 game lists with `"creature": true` gets its type from its race when an installed type matches). `list_quests` gives
-each actor's `kind`: `"human"` or the type.
+each actor's `kind`: `"human"` or the type. `add_actor` adds or changes one: a character (`npc`, `name`,
+`actor_type`, `female`), or anyone of a kind:
+
+```json
+{"pack": "my-stories", "key": "dog", "name": "Any dog", "actor_type": "canine",
+ "match": {"races": ["Skyrim.esm|0131EE", "Dawnguard.esm|003D01"], "keywords": [], "except": ["meeko"], "followers": false}}
+```
 
 ```json
 {"pack": "my-stories", "quest": "trust", "title": "Lydia's Trust", "plugin": "MyStories_Quests.esp",
@@ -422,23 +428,40 @@ numbers when their text stays), `add_stage`, `remove_stage`, `remove_start`, `pl
 case); `hour` also as `"18-4"`.
 
 ```json
-{"pack": "my-stories", "quest": "friends", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "interact",
- "prompt": "Pet", "story": "mystories-meeko", "refuse": "Meeko backs away.", "when": {"stage": 10, "pairing": "F"},
- "on_end": {"stage": 20}}
+{"pack": "my-stories", "quest": "friends", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell",
+ "spell": "Pet", "stories": ["mystories-belly", "mystories-fetch"], "pick": "menu", "refuse": "Meeko backs away.",
+ "when": {"stage": 10}, "on_end": {"stage": 20}}
 ```
-An Interact start (`"how": "interact"`, the default and the only kind with a creature: creatures have no dialogue
-menu): a prompt with the word `prompt` on the actor in place of Talk. With a creature, `pairing` is the player's sex:
-`any`, `M`, `F`. `"actor_type": "werewolf"` with `"npc": "Farkas"` is Farkas in his beast form; `"human"` sets an
-actor back. A Talk to start with a creature is refused.
+A Cast a spell start (`"how": "spell"`, the default with a creature: creatures have no dialogue menu): the player gets
+a lesser power named `spell` while the quest runs and casts it at the actor. An Interact start (`"how": "interact"`,
+`prompt`) puts a prompt on the actor in place of Talk instead; prefer the spell, which can't clash with other mods'
+prompts. With a creature, `pairing` is the player's sex: `any`, `M`, `F`. A Talk to start with a creature is refused.
+`stories` with `pick` `"first"` (default) plays the first that can play; `"menu"` lets the player choose from those
+that can (the overlay's story menu).
+
+```json
+{"pack": "my-stories", "quest": "blood", "id": "show", "npc": "Farkas", "say": "You said you'd show me something.",
+ "reply": "Not here.", "story": "mystories-show",
+ "when": {"stage": 20, "form": "human", "quests": {"Skyrim.esm|06E803": ">=200"}},
+ "on_end": {"stage": 30, "transform": {"npc": "Farkas", "into": "werewolf", "back": true,
+   "requires": {"property": {"quest": "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true}}}}}
+```
+`when.form` (`"human"`, `"werewolf"`) is the actor's current form; `when.quests` and `when.globals` take the game's
+or another mod's form ids. `on_end.transform` turns the actor (OStimVN.dll, `docs/quests.md`, "Transform"), with
+`back` (turn back after their next story) and `requires` (a quest's stage, a global, a script property);
+`on_end.turn_back` turns an actor back.
 
 ```json
 {"pack": "my-stories", "player_sex": "M", "hour": 20, "followers": ["Lydia"], "flags": {},
  "talk": [{"quest": "trust", "start": "word"}, {"quest": "trust", "start": "evening", "result": "end"}]}
 ```
-`preview_quest` plays the quests as a new game: after each talk, every line (`say`) and prompt (`prompt`, `"how":
-"interact"`) with `shown` or `why_not`, the version its story would play (for a creature, the version with its type),
-the log and the journal (entries, objectives `shown` / `done`). `result`: `end` (default), `stopped` (the scene ended
-first: nothing changes), `refused`.
+`preview_quest` plays the quests as a new game: after each talk, every line (`say`), spell (`spell`) and prompt
+(`prompt`) with `shown` or `why_not`, the actor's `form` when not human, the version its story would play now (`plays`;
+a menu start's `menu` lists the stories that can play), the log and the journal (entries, objectives `shown` /
+`done`). `result`: `end` (default), `stopped` (the scene ended first: nothing changes), `refused`; `choose`: the story
+picked from a menu. `game` sets what the quests read from the game outside the mod: `{"Skyrim.esm|06E803": 200}` (a
+quest's stage or a global), `{"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true}` (a script
+property); unset, a stage or global is 0 and a property fails.
 
 
 `export_esp {"pack": "my-stories"}` writes the plugin and `SEQ/<plugin>.seq` to the pack's mod folder (the folder
