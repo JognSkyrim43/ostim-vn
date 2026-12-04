@@ -25,17 +25,17 @@
     el.innerHTML = `
       <div class="pl-bar">
         <label title="The story to play">Story <select data-k="script"></select></label>
-        <label title="The beat the story starts at">Start at <select data-k="beat"></select></label>
+        <label title="The scene step the story starts at">Start at <select data-k="beat"></select></label>
         <label title="Who the actors are, in actor order (setup.positions): men, women, or a creature a version is written for. The version of the story that fits them plays, as in game; the mannequins follow (blue for men, warm for women, grey-green with a label for creatures).">Who <select data-k="pairing"></select></label>
         <span class="pl-place" data-k="place" title="Where the story happens (Place in the story card, setup.furniture). The 3D preview draws a scene's furniture as a box."></span>
         <button type="button" data-k="restart" title="Start the script again (unsaved edits included)">Restart</button>
         <button type="button" data-k="end" title="End the scene from outside the page, as OStim would">End scene</button>
         <span class="pl-cast" data-k="cast" title="The actors in the scene, by cast role. Clear a name to leave that actor out; type another character's name to test the cast check."></span>
         <button type="button" class="pl-verdict" data-k="check" aria-pressed="false" title="Would the game play this script with these actors and this game state? (the DLL's checks)">Would it play?</button>
-        <label title="A beat whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
+        <label title="A scene step whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
         <span class="pl-status" data-k="status"></span>
         <button type="button" data-k="flagsbtn" aria-pressed="false" title="OStim VN flags written by sets in this session; they carry over to the next play">Flags</button>
-        <button type="button" data-k="questbtn" aria-pressed="false" title="The pack's quests as a new game has them: pick a line, play its story, see the journal (Quest mode makes them)">Quests</button>
+        <button type="button" data-k="questbtn" aria-pressed="false" title="The mod's quests as a new game has them: pick a line, play its story, see the journal (Quests makes them)">Quests</button>
         <button type="button" data-k="cam" title="Reset the camera">Camera</button>
         <button type="button" data-k="logbtn" aria-pressed="false">Log</button>
       </div>
@@ -300,7 +300,7 @@
     add.innerHTML = `<input name="k" placeholder="flag name" aria-label="New flag name"><input name="v" type="number" step="1" value="1" aria-label="Value"><button type="submit">Set</button>`;
     add.onsubmit = (e) => { e.preventDefault(); const k = add.k.value.trim(); if (!k) return; H.flags[k] = Math.trunc(+add.v.value || 0); changed(); };
     box.append(add);
-    if (!keys.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No flags yet. Choices, beats and story ends with \"sets\" write them; they stay for the next play until Reset."; box.prepend(p); }
+    if (!keys.length) { const p = document.createElement("p"); p.className = "dim"; p.textContent = "No flags yet. Choices, scene steps and story ends with \"sets\" write them; they stay for the next play until Reset."; box.prepend(p); }
     return box;
   }
   function renderStatus() {
@@ -391,7 +391,7 @@
     ended() {
       if (window.PlayQuest) PlayQuest.onEnded();
       $.ended.hidden = false;
-      $.endedText.textContent = lastBeat ? `The scene ended (last beat: ${lastBeat}).` : "The scene ended.";
+      $.endedText.textContent = lastBeat ? `The scene ended (last scene step: ${lastBeat}).` : "The scene ended.";
       if (frame) frame.hidden = true;   // in game the view hides when the thread ends
       renderStatus();
     },

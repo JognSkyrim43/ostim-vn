@@ -14,6 +14,8 @@ import os
 import re
 import shutil
 import sys
+import threading
+import time
 import urllib.parse
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -252,7 +254,10 @@ def studio_packs():
             if not os.path.isdir(pd) or not any(f.endswith(".json") for f in os.listdir(pd)):
                 continue
             meta = read_json(os.path.join(pd, "pack.json")) or {}
-            out.append({"dir": f"{rel}/{pack}", "id": meta.get("id", pack), "name": meta.get("name", pack), "editable": editable})
+            e = {"dir": f"{rel}/{pack}", "id": meta.get("id", pack), "name": meta.get("name", pack), "editable": editable}
+            # the home page groups and orders the examples by these (docs/reference.md section 2)
+            e.update({k: meta[k] for k in ("category", "summary", "order", "description") if isinstance(meta.get(k), (str, int, float))})
+            out.append(e)
     return out
 
 
@@ -611,6 +616,10 @@ def actor_types():
 _INSTALLED_SCENES = None
 
 
+def _lower_strings(v):
+    return [t.lower() for t in v or [] if isinstance(t, str)] if isinstance(v, list) else []
+
+
 def installed_scenes():
     """every installed scene (each enabled mod's SKSE/Plugins/OStim/scenes, MO2 priority: modlist.txt is top = wins), in
     the /api/scenes shape, like the DLL's list in game (dll/src/Scenes.cpp; pack = the top folder under scenes/).
@@ -645,7 +654,12 @@ def installed_scenes():
                     "actors": [slot_of(a) for a in j.get("actors") or [] if isinstance(a, dict)],
                     "navigations": [n.get("destination") for n in j.get("navigations") or [] if isinstance(n, dict) and n.get("destination")],
                     "destination": j.get("destination"), "furniture": j.get("furniture"),
-                    "length": j.get("length") or 0, "speeds": len(j.get("speeds") or [])})
+                    "length": j.get("length") or 0, "speeds": len(j.get("speeds") or []),
+                    # not in the DLL's list: the Studio's live MCP searches scenes by them (find_scenes)
+                    "actions": [{"type": a["type"].lower(), "actor": a.get("actor"), "target": a.get("target")}
+                                for a in j.get("actions") or [] if isinstance(a, dict) and isinstance(a.get("type"), str)],
+                    "tags": _lower_strings(j.get("tags")),
+                    "actorTags": [_lower_strings(a.get("tags")) for a in j.get("actors") or [] if isinstance(a, dict)]})
     _INSTALLED_SCENES = out
     return out
 
@@ -667,6 +681,171 @@ def mock_scenes():
     have = {x["id"] for x in out}
     out += base_scene_meta(referenced_scene_ids() - have)
     return out
+
+# ---------------------------------------------------------------- the live MCP endpoint (as studio-app/src-tauri/src/mcp.rs)
+# POST /mcp is a standard MCP server (streamable HTTP, a JSON answer to each POST). The open Studio page carries out the
+# calls against the packs it has loaded: it long-polls /api/mcp/poll and answers with /api/mcp/reply
+# (view/dev/studio/js/mcp/bridge.js). Without a page, initialize and the lists come from the tools' manifest and a tool
+# call says to open the Studio first.
+MCP_MANIFEST = os.path.join(VIEW, "dev", "studio", "js", "mcp", "manifest.json")
+MCP_NOT_OPEN = ("ERROR: the OStim VN Studio is not open, so nothing was done.\nFIX: ask the user to open the OStim VN Studio and keep it "
+                "open while you work (every change shows up there live), then call the tool again.")
+MCP_CALL_TIMEOUT = 180
+MCP_PAGE_GRACE = 8
+
+
+class McpBridge:
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.queue, self.taken, self.replies, self.next = [], {}, {}, 0
+        self.polling, self.pages = 0, {}   # pages: the id each page sends -> when it was last heard from
+        self.client, self.first_call, self.last_call, self.calls = None, None, None, 0
+
+    def page_open(self):
+        return self.polling > 0 or any(time.time() - t < MCP_PAGE_GRACE for t in self.pages.values())
+
+    def seen(self, page):
+        with self.cv:
+            self.pages[page] = time.time()
+            self.pages = {k: t for k, t in self.pages.items() if time.time() - t < 600}
+
+    def forward(self, msg):
+        """passes one message to the page: ("reply", response) | ("nopage", None) | ("timeout", None)"""
+        with self.cv:
+            if not self.page_open():
+                return "nopage", None
+            self.next += 1
+            cid = self.next
+            self.queue.append((cid, msg))
+            self.replies[cid] = None
+            self.cv.notify_all()
+            until = time.time() + MCP_CALL_TIMEOUT
+            while True:
+                if self.replies.get(cid) is not None:
+                    self.taken.pop(cid, None)
+                    return "reply", self.replies.pop(cid)
+                # a page that took the call and went away (closed, reloaded) without answering: back in the queue
+                t = self.taken.get(cid)
+                if t and time.time() - self.pages.get(t[0], 0) >= MCP_PAGE_GRACE:
+                    del self.taken[cid]
+                    self.queue.insert(0, (cid, t[1]))
+                    self.cv.notify_all()
+                queued = any(i == cid for i, _ in self.queue)
+                if time.time() >= until or (queued and not self.page_open()):
+                    self.queue = [x for x in self.queue if x[0] != cid]
+                    self.taken.pop(cid, None)
+                    self.replies.pop(cid, None)
+                    return ("nopage" if queued else "timeout"), None
+                self.cv.wait(min(1, max(0.05, until - time.time())))
+
+    def poll(self, page, wait):
+        with self.cv:
+            self.polling += 1
+            self.pages[page] = time.time()
+            until = time.time() + wait
+            while not self.queue and time.time() < until:
+                self.cv.wait(until - time.time())
+            calls = [{"id": i, "msg": m} for i, m in self.queue]
+            for i, m in self.queue:
+                self.taken[i] = (page, m)
+            self.queue = []
+            self.polling -= 1
+            self.pages[page] = time.time()
+            return calls
+
+    def reply(self, cid, response):
+        with self.cv:
+            if cid not in self.replies:
+                return False
+            self.replies[cid] = response if response is not None else {}
+            # answered: a copy put back in the queue (its page looked gone) must not run again
+            self.queue = [x for x in self.queue if x[0] != cid]
+            self.taken.pop(cid, None)
+            self.cv.notify_all()
+            return True
+
+    def status(self):
+        with self.cv:
+            ago = lambda t: None if t is None else int((time.time() - t) * 1000)
+            return {"client": self.client, "calls": self.calls, "firstCallAgo": ago(self.first_call), "lastCallAgo": ago(self.last_call),
+                    "page": self.page_open()}
+
+    def answer(self, msg):
+        """one JSON-RPC message -> its response, or None for a notification"""
+        if not isinstance(msg, dict) or "id" not in msg:
+            return None
+        mid, method = msg.get("id"), msg.get("method")
+        if msg.get("jsonrpc") != "2.0" or not isinstance(method, str):
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32600, "message": "invalid request"}}
+        try:
+            with open(MCP_MANIFEST, encoding="utf-8") as fh:
+                m = json.load(fh)
+        except (OSError, ValueError):
+            m = {}
+        ok = lambda r: {"jsonrpc": "2.0", "id": mid, "result": r}
+        err = lambda c, t: {"jsonrpc": "2.0", "id": mid, "error": {"code": c, "message": t}}
+        if method == "initialize":
+            versions = m.get("versions") or ["2025-06-18"]
+            want = (msg.get("params") or {}).get("protocolVersion")
+            return ok({"protocolVersion": want if want in versions else versions[0],
+                       "capabilities": {"tools": {"listChanged": False}, "resources": {"listChanged": False}, "prompts": {"listChanged": False}},
+                       "serverInfo": m.get("serverInfo") or {"name": "osv-studio", "version": "1.0.0"}, "instructions": m.get("instructions")})
+        if method == "ping":
+            return ok({})
+        kind, r = self.forward(msg)
+        if kind == "reply":
+            return r
+        if kind == "timeout":
+            if method == "tools/call":
+                return ok({"content": [{"type": "text", "text": "ERROR: the Studio did not answer in time (it may be waiting for the user in a dialog).\nFIX: ask the user to look at the Studio, then call the tool again."}], "isError": True})
+            return err(-32603, "the Studio did not answer in time")
+        if method == "tools/list":
+            return ok({"tools": m.get("tools") or []})
+        if method == "resources/list":
+            return ok({"resources": m.get("resources") or []})
+        if method == "resources/templates/list":
+            return ok({"resourceTemplates": []})
+        if method == "prompts/list":
+            return ok({"prompts": m.get("prompts") or []})
+        if method == "tools/call":
+            return ok({"content": [{"type": "text", "text": MCP_NOT_OPEN}], "isError": True})
+        if method in ("resources/read", "prompts/get"):
+            return err(-32002, "open the OStim VN Studio first")
+        return err(-32601, "method not found: " + method)
+
+    def handle(self, msg):
+        if isinstance(msg, dict):
+            if msg.get("method") == "initialize":
+                with self.cv:
+                    self.client = (msg.get("params") or {}).get("clientInfo") or {"name": "an MCP client"}
+            elif msg.get("method") == "tools/call":
+                with self.cv:
+                    now = time.time()
+                    self.first_call = self.first_call or now
+                    self.last_call, self.calls = now, self.calls + 1
+        return self.answer(msg)
+
+
+MCP = McpBridge()
+
+
+def copy_pack(j):
+    """POST /api/studio/copy { dir, to }: an editable copy of a pack (an example) as out/studio/<to>"""
+    src = studio_dir(j.get("dir"))
+    to = j.get("to") or ""
+    if not src or not os.path.isdir(src):
+        return {"error": "no such pack"}, 404
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", to):
+        return {"error": "to: lower-case letters, digits, . _ -"}, 400
+    d = os.path.join(ROOT, "out", "studio", to)
+    if os.path.exists(d):
+        return {"error": "exists"}, 409
+    os.makedirs(d)
+    for f in sorted(os.listdir(src)):
+        if f.lower().endswith(".json") and os.path.isfile(os.path.join(src, f)):
+            shutil.copyfile(os.path.join(src, f), os.path.join(d, f))
+    return {"ok": True, "dir": "out/studio/" + to}, 200
+
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -783,6 +962,48 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json({"error": "bad json"}, 400)
             res, status = mod_file(j if isinstance(j, dict) else {})
             return self.send_json(res, status)
+        if p == "/api/studio/copy" and method == "POST":
+            try:
+                j = json.loads(self.body() or b"{}")
+            except Exception:
+                return self.send_json({"error": "bad json"}, 400)
+            res, status = copy_pack(j if isinstance(j, dict) else {})
+            return self.send_json(res, status)
+        if p in ("/mcp", "/api/mcp/poll", "/api/mcp/reply", "/api/mcp/status"):
+            # only this machine's own clients and this server's pages: a web page elsewhere must not drive the tools
+            host = (self.headers.get("Host") or "").lower()
+            origin = self.headers.get("Origin")
+            port_ = self.server.server_port
+            local = (f"127.0.0.1:{port_}", f"localhost:{port_}")
+            if host not in local or (origin and origin.lower() not in ("http://" + h for h in local)):
+                return self.send_json({"error": "forbidden"}, 403)
+        if p == "/mcp":
+            if method != "POST":
+                return self.send_json({"error": "POST only"}, 405)
+            try:
+                msg = json.loads(self.body() or b"null")
+            except Exception as e:
+                return self.send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error: " + str(e)}}, 400)
+            out = [r for r in (MCP.handle(x) for x in msg) if r is not None] if isinstance(msg, list) else MCP.handle(msg)
+            if not out:
+                self.send_response(202)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return True
+            return self.send_json(out)
+        if p == "/api/mcp/poll" and method == "GET":
+            return self.send_json({"calls": MCP.poll(q.get("page", "")[:64], 20), "status": MCP.status()})
+        if p == "/api/mcp/reply" and method == "POST":
+            try:
+                j = json.loads(self.body() or b"{}")
+            except Exception:
+                return self.send_json({"error": "bad json"}, 400)
+            ok_ = isinstance(j.get("id"), int) and MCP.reply(j["id"], j.get("response"))
+            return self.send_json({"ok": bool(ok_)}, 200 if ok_ else 404)
+        if p == "/api/mcp/status" and method == "GET":
+            if q.get("page"):
+                MCP.seen(q["page"][:64])   # the page's heartbeat, also while it works on a call
+            return self.send_json(MCP.status())
         if p == "/api/scripts":
             return self.send_json(all_scripts())
         if p == "/api/info":

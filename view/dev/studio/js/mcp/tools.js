@@ -1,0 +1,831 @@
+// The OStim VN Studio MCP tools: definitions (name, description, JSON schema) and handlers, shared by the Node MCP
+// server (tools/studio-mcp, files on disk) and the Studio page (js/mcp/host.js, the packs it has open). Every handler
+// returns { text } or throws a UserError (what is wrong, how to fix it, a corrected call).
+// makeTools(D, { guideText, installQuestTools }) -> { TOOLS, outline, runCheck, questItems }. D is the host: the scene
+// data, the packs and how they are read and written (tools/studio-mcp/data.js in Node, js/mcp/host.js in the Studio).
+// Every pack call on D is awaited, so a host may answer it with a promise.
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory;
+  else root.OsvMcpTools = factory;
+})(typeof self !== "undefined" ? self : this, function makeTools(D, deps) {
+"use strict";
+const { guideText, installQuestTools } = deps;
+const { UserError } = D;
+
+const STORY_ID = /^[a-z0-9][a-z0-9-]*$/, BEAT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/, PACK_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+const txt = (t) => (typeof t === "string" ? t : isObj(t) ? t.en || Object.values(t)[0] || "" : "");
+const short = (s, n) => { s = String(s).replace(/\s+/g, " "); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+const j = (v, r, n) => JSON.stringify(v, r, n);
+
+// ---------------------------------------------------------------- arguments
+
+function need(args, key, example, what) {
+  const v = args[key];
+  if (v === undefined || v === null || v === "") throw new UserError(`'${key}' is missing${what ? ": " + what : ""}`, `add "${key}" to the call`, example);
+  return v;
+}
+function str(args, key, example, what) {
+  const v = need(args, key, example, what);
+  if (typeof v !== "string") throw new UserError(`'${key}' must be a string, not ${j(v)}`, `write it in quotes`, example);
+  return v.trim();
+}
+
+/** a pack argument -> absolute folder. create: make it when missing (a plain name goes to out/studio/<name>) */
+async function packDir(args, example, create) {
+  const a = str(args, "pack", example, 'a pack folder like "out/studio/my-stories" or a pack id like "my-stories" (list_packs shows them)');
+  const found = await D.findPack(a);
+  if (found) return found;
+  if (!create) {
+    const ids = (await D.listPacks()).map((d) => D.relOf(d));
+    throw new UserError(`no pack '${a}'`, `use one of: ${ids.join(", ")}. new_story makes a new pack`, example);
+  }
+  const p = a.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!p.includes("/") && !PACK_NAME.test(p)) throw new UserError(`'${a}' is not a pack name`, 'use lower-case letters, digits, . _ - (e.g. "my-stories")', example);
+  return D.createPack(D.newPackDir(p), args.pack_name || p.split("/").pop(), args.author);
+}
+
+function storyOf(pack, args, example) {
+  const id = str(args, "story", example, "the story (script) id");
+  if (!pack.scripts[id] || typeof pack.scripts[id] !== "object") {
+    const ids = Object.keys(pack.scripts);
+    const near = ids.length ? D.CheckCore().nearest(id, ids, 3) : [];
+    throw new UserError(`the pack '${pack.rel}' has no story '${id}'`, ids.length ? `use one of: ${ids.join(", ")}${near.length ? ` (closest: ${near.join(", ")})` : ""}` : "make one with new_story", example);
+  }
+  return id;
+}
+
+/** a scene id -> the installed id (any case). Unknown -> UserError with the closest ids */
+function sceneId(S, id, what, example) {
+  if (typeof id !== "string" || !id.trim()) throw new UserError(`${what} must be a scene id string`, "find one with find_scenes", example);
+  const s = D.sceneOf(S, id.trim());
+  if (s) return s.id;
+  const near = D.CheckCore().nearest(id.trim(), S.ids, 5);
+  throw new UserError(`${what} '${id}' is not an installed OStim scene (${S.list.length} scenes are installed)`,
+    near.length ? `did you mean ${near.join(", ")}? Or search with find_scenes` : "search with find_scenes (filters: pairing, furniture, actions)", example);
+}
+
+/** speakers a story knows: player, partner, partnerN, narrator, and its cast roles */
+function speakers(scripts, id) {
+  const s = D.CheckCore().effective(scripts, scripts[id]) || {};
+  return ["player", "partner", "partner2", "narrator"].concat(Object.keys(s.cast || {}).filter((r) => r !== "player"));
+}
+/** a line from { who, text, emotion } or "who (emotion): text" -> { who, text, emotion? } */
+function line(scripts, id, l, i, example) {
+  if (typeof l === "string") {
+    const m = /^\s*([A-Za-z][\w-]*)\s*(?:\(([^)]*)\))?\s*:\s*([\s\S]+)$/.exec(l);
+    if (!m) throw new UserError(`line ${i}: "${short(l, 60)}" has no speaker`, 'write it as { "who": "player", "text": "..." } or "player: ..."', example);
+    l = { who: m[1], text: m[3].trim() }; if (m[2]) l.emotion = m[2].trim();
+  }
+  if (!isObj(l)) throw new UserError(`line ${i} must be { "who": "...", "text": "..." }`, "give each line a who and a text", example);
+  const known = speakers(scripts, id);
+  let who = typeof l.who === "string" ? l.who.trim() : "";
+  const low = who.toLowerCase();
+  if (!who) throw new UserError(`line ${i} has no 'who'`, `use one of: ${known.join(", ")}`, example);
+  if (!D.CheckCore().WHO.test(who) && !known.includes(who)) {
+    const hit = known.find((k) => k.toLowerCase() === low) || (D.CheckCore().WHO.test(low) ? low : null);
+    if (hit) who = hit;
+    else throw new UserError(`line ${i}: who '${l.who}' is not a speaker of this story`,
+      `use one of: ${known.join(", ")}. To add a named character, add a cast role: edit_story {"set": {"cast": {"${low.replace(/[^a-z0-9_-]/g, "") || "role"}": {"id": "<plugin>|<6 hex>"}}}} (list_characters gives the id)`, example);
+  }
+  const text = l.text;
+  if (!(typeof text === "string" && text.trim()) && !(isObj(text) && Object.values(text).every((x) => typeof x === "string"))) throw new UserError(`line ${i} has no text`, 'add "text": "..." (English), or { "en": "...", "de": "..." }', example);
+  const out = { who, text: typeof text === "string" ? text.trim() : text };
+  if (l.emotion != null && l.emotion !== "") { if (typeof l.emotion !== "string") throw new UserError(`line ${i}: emotion must be a word`, "happy, sad, angry, shy, surprised or default", example); out.emotion = l.emotion.trim(); }
+  for (const k of Object.keys(l)) if (!["who", "text", "emotion"].includes(k)) throw new UserError(`line ${i}: unknown field '${k}'`, "a line has who, text and emotion only", example);
+  return out;
+}
+function lines(scripts, id, list, example) {
+  if (list == null) return [];
+  if (!Array.isArray(list)) list = [list];
+  return list.map((l, i) => line(scripts, id, l, i, example));
+}
+function sets(v, example) {
+  if (v == null) return undefined;
+  if (!isObj(v)) throw new UserError(`sets must be { "flag": value }`, 'e.g. { "mymod.kissed": 1 } or { "mymod.trust": "+1" }', example);
+  for (const [k, x] of Object.entries(v)) if (!(Number.isInteger(x) || /^[+-]\d+$/.test(String(x)))) throw new UserError(`sets '${k}': ${j(x)} is not a whole number or "+1" / "-1"`, `write { "${k}": 1 } or { "${k}": "+1" }`, example);
+  return v;
+}
+
+// ---------------------------------------------------------------- check
+
+function checkOpts(S, pack) {
+  // the same scene options as tools/check-scripts.js (data.js checkOptions)
+  return Object.assign(D.checkOptions(S), { packOf: () => pack.id });
+}
+
+/** a fix for a checker message: the call or snippet that fixes it */
+function fixFor(it) {
+  const m = it.msg, b = it.beatId, pk = it.pack || "<pack>", ref = `"pack": "${pk}", "story": "${it.scriptId}"`;
+  if (/^quests\.json/.test(it.where || "")) return it.start ? `change the start: add_start {"quest": "${it.quest}", "id": "${it.start}", ..., "replace": true}` : `change the quest: edit_quest {"quest": "${it.quest || "<quest>"}", ...} (list_quests shows it)`;
+  if (/"api": 2/.test(m)) return `export_esp or any quest tool sets it; or add "api": 2 to pack.json`;
+  const R = [
+    [/start beat '(.*)' does not exist/, (x) => `set "start" to a beat that exists: edit_story {${ref}, "set": {"start": "<beat id>"}}, or add_beat {"id": "${x[1]}"}`],
+    [/has none of next \/ choices \/ end/, () => `give it an ending: edit_beat {${ref}, "beat": "${b}", "set": {"end": true}} or {"set": {"next": "<beat>"}}`],
+    [/use exactly one of next \/ choices \/ end/, () => `keep one: edit_beat {${ref}, "beat": "${b}", "remove": ["end"]} (or "next" / "choices")`],
+    [/next '(.*)' does not exist/, (x) => `add the beat: add_beat {${ref}, "id": "${x[1]}", "lines": [...]}, or point at a beat that exists`],
+    [/who '(.*)' is not player/, () => `use player, partner, partner2, narrator or a cast role; or add the role: edit_story {${ref}, "set": {"cast": {...}}}`],
+    [/who '(.*)':.*no name/, () => `give the line to someone in the scene (player, partner, narrator)`],
+    [/unknown placeholder \{(.*)\}/, () => `use {player}, {partner}, {partner2}, {partners} or {<cast role>}`],
+    [/no path reaches an end/, (x) => `end it: edit_beat {${ref}, "beat": "${(/beat '(.*)'/.exec(m) || [])[1] || b}", "set": {"end": true}}, or point its next at a beat that ends`],
+    [/never reached from the start/, (x) => `link it: set_choice {"beat": "<earlier beat>", "next": "${(/beat '(.*)'/.exec(m) || [])[1]}"} or edit_beat {"set": {"next": ...}}; or delete it: edit_beat {"delete": true}`],
+    [/is a transition/, () => `use the scene it leads to (scene_info shows "transition_to")`],
+    [/puts the people in other slots|is for .*; the pairing|has \d+ actors?; /, () => `pick a scene that fits: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then edit_beat {${ref}, "beat": "${b}", "set": {"scene": "<id>"}}`],
+    [/from an animation pack|no fallback is a base OStim scene/, () => `add a base OStim stand-in: find_scenes {"pack": "base", "fits_story": {...}}, then edit_beat {"beat": "${b}", "set": {"fallback": "<base scene id>"}}`],
+    [/looks like a base OStim id/, () => `use one of the closest ids it names: edit_beat {"beat": "${b}", "set": {"scene": "<id>"}}`],
+    [/^no lines$/, () => `add_line {${ref}, "beat": "${b}", "who": "player", "text": "..."}`],
+    [/is on a|has no furniture, but/, () => `use scenes for the story's furniture (find_scenes {"fits_story": ...}), or change it: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}} / {"furniture": false}`],
+    [/^no title$/, () => `edit_story {${ref}, "set": {"title": "..."}}`],
+    [/the cast needs/, () => `make the cast smaller (edit_story "remove"/"set" cast), mark a role "optional": true, or use a pairing with more actors`],
+    [/is not a pairing|pairing/, () => `use letters like "MF", "FF", "M", or [{"sex": "F"}, {"type": "troll"}]`],
+    [/same actors/, () => `give this version another pairing (edit_story "set": {"pairing": ...}) or delete it`],
+    [/never plays/, () => `give the earlier version a narrower pairing, or move this one before it`],
+    [/not installed in this load order/, () => `pick an installed scene with find_scenes, or add an installed "fallback"`],
+    [/placeholder text/, () => `replace it: add_line {"beat": "${b}", "replace": <index>, "who": ..., "text": "..."}`],
+    [/unknown field '(.*)'/, (x) => `remove it: edit_beat / edit_story {"remove": ["${x[1]}"]}`],
+  ];
+  for (const [re, f] of R) { const x = re.exec(m); if (x) return f(x); }
+  return "see guide {\"topic\": \"rules\"}";
+}
+
+/** check-core over a pack's scripts, plus two hints only this server gives (warnings: not installed here, TODO text) */
+function runCheck(S, pack, scripts) {
+  const cc = D.CheckCore();
+  let r;
+  try { r = cc.check(scripts, checkOpts(S, pack)); }
+  catch (e) { return { items: [{ level: "error", where: "checker", msg: "stopped on an unexpected value: " + e.message, scriptId: "", beatId: "" }] }; }
+  const items = r.items.slice();
+  const tag = () => items.forEach((it) => { it.pack = pack.rel; });
+  items.push(...D.notInstalled(S, scripts));   // tools/check-scripts.js gives these too
+  for (const [id, s] of Object.entries(scripts)) {
+    if (!isObj(s) || !isObj(s.beats)) continue;
+    for (const [bid, b] of Object.entries(s.beats)) {
+      if (!isObj(b)) continue;
+      (b.say || []).forEach((l, i) => { if (l && /\bTODO\b/.test(txt(l.text))) items.push({ level: "warn", where: `script '${id}' beat '${bid}' line ${i}`, msg: "placeholder text (TODO): write the line", scriptId: id, beatId: bid, source: "mcp" }); });
+    }
+  }
+  tag();
+  return { items };
+}
+const key = (it) => it.where + "|" + it.msg;
+const groupIds = (scripts, id) => { const s = scripts[id]; const main = s && typeof s.versionOf === "string" && scripts[s.versionOf] ? s.versionOf : id; return [main].concat(Object.keys(scripts).filter((k) => isObj(scripts[k]) && scripts[k].versionOf === main)); };
+const mine = (items, ids) => items.filter((it) => !it.scriptId || ids.includes(it.scriptId));
+const withFix = (it) => Object.assign({ level: it.level, story: it.scriptId || undefined, beat: it.beatId || undefined, where: it.where, msg: it.msg, fix: fixFor(it) }, it.source ? { source: it.source } : {});
+function errText(items) { return items.map((it) => `- ${it.where}: ${it.msg}\n  FIX: ${fixFor(it)}`).join("\n"); }
+
+// ---------------------------------------------------------------- outline
+
+function outline(scripts, id) {
+  const cc = D.CheckCore(), s0 = scripts[id], s = cc.effective(scripts, s0) || {};
+  const out = [];
+  const cast = Object.entries(s.cast || {}).map(([r, c]) => r + (c && c.id ? "=" + c.id : "") + (c && c.optional ? " (optional)" : "")).join(", ");
+  out.push(`story '${id}'${s0.versionOf ? ` (version of '${s0.versionOf}')` : ""}: "${txt(s.title)}", for ${cc.pairingName(s.pairing)}` +
+    `, trigger ${j(s.trigger == null ? "manual" : s.trigger)}${cast ? ", cast: " + cast : ""}${s.setup && s.setup.furniture ? ", furniture: " + (s.setup.furniture.type || "none") : ""}`);
+  out.push(`start: ${s.start}`);
+  for (const [bid, b] of Object.entries(s.beats || {})) {
+    if (!isObj(b)) { out.push(`[${bid}] (not an object)`); continue; }
+    out.push(`[${bid}] scene ${b.scene || "(stays as it is)"}${b.fallback ? " (fallback " + [].concat(b.fallback).join(", ") + ")" : ""}${b.speed != null ? ", speed " + b.speed : ""}`);
+    (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}: ${short(txt(l && l.text), 90)}`));
+    if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
+    if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
+    else if (b.next) out.push(`   -> ${b.next}`);
+    else if (b.end) out.push("   -> END");
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- the edit pipeline
+
+/** load a pack, run fn(scripts) on a copy, refuse when the edit adds check errors, save, reply with the outline */
+async function edit(args, example, fn, opt) {
+  opt = opt || {};
+  const S = await D.scenes();
+  const dir = await packDir(args, example, opt.create);
+  const pack = await D.loadPack(dir);
+  const scripts = clone(pack.scripts);
+  const res = fn(scripts, pack, S) || {};
+  const changed = res.changed || {};
+  const ids = res.focus || Object.keys(changed).filter((k) => changed[k] !== null);
+  if (!Object.keys(changed).length) throw new UserError("nothing to change", "say what to change", example);
+  for (const [k, v] of Object.entries(changed)) { if (v === null) delete scripts[k]; else scripts[k] = v; }
+  const before = new Set(runCheck(S, pack, pack.scripts).items.filter((x) => x.level === "error").map(key));
+  const after = runCheck(S, pack, scripts).items;
+  const group = ids.length ? [...new Set(ids.flatMap((i) => (scripts[i] ? groupIds(scripts, i) : [])))] : [];
+  const fresh = after.filter((x) => x.level === "error" && !before.has(key(x)) && (opt.whole || !x.scriptId || group.includes(x.scriptId) || ids.includes(x.scriptId)));
+  const strict = opt.whole ? mine(after, group).filter((x) => x.level === "error") : fresh;
+  if (strict.length && !args.allow_errors)
+    throw new UserError(`refused: this would ${opt.whole ? "leave" : "add"} ${strict.length} check error${strict.length > 1 ? "s" : ""} (nothing was written):\n${errText(strict)}`,
+      opt.whole ? "fix the errors and send it again" : `fix the call; or, only if a later call fixes it, repeat it with "allow_errors": true`);
+  if (args.dry_run) return { text: j({ ok: true, dry_run: true, would_write: Object.keys(changed), story: ids[0] ? outline(scripts, ids[0]) : [] }) };
+  const written = await D.savePack(pack, changed, res.file);
+  const its = mine(after, group);
+  const errs = its.filter((x) => x.level === "error"), warns = its.filter((x) => x.level === "warn");
+  const reply = {
+    ok: true, did: res.did || [], pack: pack.rel, files: written.map((f) => pack.rel + "/" + f),
+    story: ids[0] && scripts[ids[0]] ? outline(scripts, ids[0]) : undefined,
+    check: { errors: errs.length, warnings: warns.length, items: errs.map(withFix).concat(warns.slice(0, 8).map(withFix)) },
+  };
+  if (warns.length > 8) reply.check.more = `${warns.length - 8} more warnings: run check`;
+  if (res.next) reply.next_step = res.next;
+  return { text: j(reply, null, 1) };
+}
+
+// ---------------------------------------------------------------- scenes in short
+
+function slotStr(sc) {
+  return D.CheckCore().sceneSlots(sc).map((x) => (x.type === "npc" ? x.sex : x.type + (x.sex !== "*" ? ":" + x.sex : ""))).join(" + ");
+}
+function sceneShort(S, s) {
+  const o = { id: s.id, pack: s.pack, slots: slotStr(s), furniture: s.furniture || "none", actions: [...new Set(s.actions.map((a) => a.type))], moves: s.navigations.length };
+  if (s.destination) o.transition_to = s.destination;
+  if (S.base.has(s.id)) o.base = true;
+  return o;
+}
+/** what a story needs of a scene: its seated pairing (or start scene's count) and its furniture */
+function storyFilter(S, scripts, id, beat) {
+  const cc = D.CheckCore(), s0 = scripts[id], s = cc.effective(scripts, s0);
+  const ps = cc.seatedSlots(scripts, s0, S.checkMap, beat);
+  let count = ps ? ps.length : 0;
+  if (!ps) { const st = s.beats && s.beats[s.start] && D.sceneOf(S, s.beats[s.start].scene); count = st ? st.actors.length : 0; }
+  const fur = s.setup ? s.setup.furniture : undefined;
+  return (sc) => {
+    if (sc.destination) return false;
+    const sl = cc.sceneSlots(sc);
+    if (ps) { if (sl.length !== ps.length || !ps.every((w, i) => cc.slotFits(w, sl[i]))) return false; }
+    else if (count && sl.length !== count) return false;
+    return cc.furnitureMismatch(fur, sc.furniture) === "";
+  };
+}
+/** a scene's moves, a transition followed to where it leads: [{ id, via? }] */
+function movesOf(S, s) {
+  const out = [], seen = new Set();
+  for (const n of s.navigations) {
+    const d = D.sceneOf(S, n);
+    const hit = d && d.destination && D.sceneOf(S, d.destination) ? { id: D.sceneOf(S, d.destination).id, via: d.id } : { id: d ? d.id : n };
+    if (!seen.has(hit.id)) { seen.add(hit.id); out.push(hit); }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- tools
+
+const P = { type: "string", description: 'the pack: a repo folder ("out/studio/my-stories", "scripts/ostimvn") or a pack id ("my-stories"); list_packs shows them' };
+const STORY = { type: "string", description: 'the story (script) id, e.g. "mymod-evening-walk"' };
+const LINES = { type: "array", description: 'lines: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
+const ALLOW = { type: "boolean", description: "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused" };
+const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'English text, or { "en": "...", "de": "..." }' };
+const PAIRING = { anyOf: [{ type: "string" }, { type: "array", items: { type: "object" } }], description: 'who the story is for, one letter per actor incl. the player, any order: "MF", "FF", "M" (alone), "MFF"; creatures: [{"sex":"F"},{"type":"troll"}]' };
+const STORYREF = { type: "object", description: 'a story the scenes must fit: { "pack": "...", "story": "...", "beat": "<beat being changed, optional>" }', properties: { pack: { type: "string" }, story: { type: "string" }, beat: { type: "string" } } };
+
+const TOOLS = [];
+function tool(name, description, properties, required, handler) {
+  TOOLS.push({ name, description, inputSchema: { type: "object", properties, required: required || [], additionalProperties: false }, handler });
+}
+
+tool("guide", "The short writing guide: the steps, the rules, a worked session and a finished example story. Read it first.\n" +
+  'Example: {"topic": "all"}. Topics: "all" (default), "rules", "session", "example".',
+  { topic: { type: "string", enum: ["all", "rules", "session", "example"] } }, [],
+  async (a) => ({ text: guideText(a.topic || "all") }));
+
+tool("list_packs", "List the story packs and the stories in each (id, title, who it is for, versions, file).\n" +
+  'Example: {} (all packs) or {"pack": "out/studio/my-stories"}.',
+  { pack: P }, [],
+  async (a) => {
+    const cc = D.CheckCore();
+    const dirs = a.pack ? [await packDir(a, { pack: "out/studio/my-stories" })] : await D.listPacks();
+    const out = [];
+    for (const d of dirs) {
+      const p = await D.loadPack(d);
+      const stories = Object.entries(cc.groups(p.scripts)).map(([id, ids]) => {
+        const s = p.scripts[id];
+        return { id, title: txt(s.title), for: cc.pairingName(s.pairing), trigger: s.trigger == null ? "manual" : s.trigger, file: p.owner[id], versions: ids.slice(1).map((v) => ({ id: v, for: cc.pairingName(cc.effective(p.scripts, p.scripts[v]).pairing) })) };
+      });
+      out.push(Object.assign({ pack: p.rel, id: p.id, name: p.meta.name || p.id, writable: await D.writable(d), stories }, Object.keys(p.broken).length ? { broken_files: p.broken } : {}));
+    }
+    return { text: j(out, null, 1) };
+  });
+
+tool("read_story", "Read one story: the main script, each version for other pairings (with the fields it inherits from the main script listed under \"inherited\"), an outline, and its check result.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk"}. "format": "text" gives the script-text form (docs/script-text.md).',
+  { pack: P, story: STORY, format: { type: "string", enum: ["json", "text"] } }, ["pack", "story"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk" };
+    const S = await D.scenes(), cc = D.CheckCore();
+    const pack = await D.loadPack(await packDir(a, ex)), id = storyOf(pack, a, ex);
+    const ids = groupIds(pack.scripts, id);
+    if (a.format === "text") return { text: D.ScriptText().toText(pack.scripts, { lang: "en", ids }) };
+    const main = pack.scripts[ids[0]];
+    const versions = ids.slice(1).map((v) => {
+      const s = pack.scripts[v], inherited = {};
+      for (const k of cc.INHERITED) if (s[k] === undefined && main[k] !== undefined) inherited[k] = main[k];
+      return { id: v, for: cc.pairingName(cc.effective(pack.scripts, s).pairing), script: s, inherited, outline: outline(pack.scripts, v) };
+    });
+    const its = mine(runCheck(S, pack, pack.scripts).items, ids);
+    return { text: j({ pack: pack.rel, file: pack.owner[ids[0]], story: ids[0], for: cc.pairingName(main.pairing), script: main, outline: outline(pack.scripts, ids[0]), versions,
+      check: { errors: its.filter((x) => x.level === "error").length, warnings: its.filter((x) => x.level === "warn").length, items: its.map(withFix) } }, null, 1) };
+  });
+
+/** a character name or id -> { id, name, female } */
+async function character(q, example) {
+  const cc = D.CheckCore();
+  if (cc.CHAR_ID.test(q)) {
+    const r = await D.characters("", 2000);
+    return r.list.find((c) => c.id.toLowerCase() === q.toLowerCase()) || { id: q, name: q };
+  }
+  const r = await D.characters(q, 50);
+  const exact = r.list.filter((c) => c.name.toLowerCase() === q.toLowerCase());
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) { const u = exact.filter((c) => c.unique); if (u.length === 1) return u[0]; }
+  const hits = exact.length ? exact : r.list;
+  if (hits.length === 1) return hits[0];
+  if (!hits.length) throw new UserError(`no character named '${q}' (from ${r.source})`, 'give the id instead ("<plugin>|<6 hex>", e.g. "Skyrim.esm|0A2C8E" for Lydia), or search with list_characters', example);
+  throw new UserError(`'${q}' matches ${hits.length} characters: ${hits.slice(0, 8).map((c) => `${c.name} (${c.id})`).join(", ")}`, "give the id of the one you mean", example);
+}
+/** an installed scene to start a template with: fits the pairing, no furniture, not a transition; base OStim first, standing first, then the shortest id */
+function defaultStart(S, slots) {
+  const cc = D.CheckCore();
+  const pref = D.sceneOf(S, "OStim2PStandingApartMF");
+  if (pref && (!slots || cc.seatSlots(slots, cc.sceneSlots(pref)))) return pref.id;
+  const c = S.list.filter((s) => !s.destination && !s.furniture && s.actors.length && (!slots || cc.seatSlots(slots, cc.sceneSlots(s))));
+  const standing = (s) => /Standing/.test(s.id) || (s.actorTags.length > 0 && s.actorTags.every((t) => t.includes("standing")));
+  c.sort((x, y) => (S.base.has(y.id) - S.base.has(x.id)) || (standing(y) - standing(x)) || (x.id.length - y.id.length) || (x.id < y.id ? -1 : 1));
+  return c.length ? c[0].id : null;
+}
+
+tool("new_story", "Make a new story (or a version of one for other actors) from a template: one start beat that ends, already valid. The pack is made when it doesn't exist (a plain name goes to out/studio/<name>).\n" +
+  'Example: {"pack": "my-stories", "id": "mymod-evening-walk", "title": "An evening walk", "pairing": "MF", "partner": "Lydia", "start_scene": "OStim2PStandingApartMF", "start_beat": "meet", "lines": [{"who": "lydia", "text": "You\'re quiet tonight, {player}."}]}\n' +
+  'partner: a character name or id ("Lydia", "Skyrim.esm|0A2C8E"); she becomes a cast role (role: "lydia") that lines can use as "who". Leave it out for a story with any partner (lines then use "partner").\n' +
+  'Version: {"pack": "my-stories", "version_of": "mymod-evening-walk", "pairing": "FF", "start_scene": "<a scene for two women>"} copies the main story\'s beats when start_scene is left out.\n' +
+  "Without start_scene a scene that fits the pairing is picked (no furniture, base OStim and standing first); without pairing it is taken from the start scene's slots.",
+  { pack: P, id: { type: "string", description: "new story id, lower-case kebab-case, prefixed with your mod" }, title: TEXT, pairing: PAIRING,
+    partner: { type: "string", description: "a character name or id for the cast" }, role: { type: "string", description: "the cast role name for partner (default: the name's first word, lower case)" },
+    start_scene: { type: "string" }, start_beat: { type: "string", description: 'default "start"' }, lines: LINES,
+    trigger: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: 'manual (default), quest, scene, test' },
+    version_of: { type: "string", description: "make a version of this story for another pairing" }, file: { type: "string", description: 'pack file, default "<id>.json" (a version goes into its main story\'s file)' },
+    pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string" }, allow_errors: ALLOW },
+  ["pack"],
+  async (a) => {
+    const ex = { pack: "my-stories", id: "mymod-evening-walk", title: "An evening walk", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", lines: [{ who: "lydia", text: "You're quiet tonight, {player}." }] };
+    const cc = D.CheckCore(), S = await D.scenes();
+    let slots = null;
+    if (a.pairing != null) { const e = cc.pairingError(a.pairing); if (e) throw new UserError("pairing: " + e, 'use "MF", "FF", "MM", "M" (the player alone), "MFF", or [{"sex":"F"},{"type":"troll"}]', ex); slots = cc.pairingSlots(a.pairing); }
+    const start = a.start_scene ? sceneId(S, a.start_scene, "start_scene", ex) : null;
+    let ch = null;
+    if (a.partner) ch = await character(String(a.partner).trim(), ex);
+    const sb = a.start_beat ? String(a.start_beat).trim() : "start";
+    if (!BEAT_ID.test(sb)) throw new UserError(`start_beat '${sb}' is not a beat id`, 'use letters, digits, _ and - (e.g. "meet")', ex);
+    return edit(a, ex, (scripts, pack) => {
+      const did = [];
+      if (a.version_of) {
+        const main = String(a.version_of).trim();
+        if (!isObj(scripts[main])) throw new UserError(`no story '${main}' in ${pack.rel}`, `use one of: ${Object.keys(scripts).join(", ") || "(none)"}`, { pack: pack.rel, version_of: "mymod-evening-walk", pairing: "FF" });
+        if (scripts[main].versionOf) throw new UserError(`'${main}' is itself a version of '${scripts[main].versionOf}'`, `use "version_of": "${scripts[main].versionOf}"`, ex);
+        if (!slots) throw new UserError("a version needs a pairing", 'add "pairing": "FF" (the actors this version is for)', { pack: pack.rel, version_of: main, pairing: "FF" });
+        const id = a.id ? String(a.id).trim() : main + "-" + cc.pairingKey(a.pairing).replace(/npc:/g, "").replace(/\*/g, "any").replace(/[^a-z0-9]+/gi, "").toLowerCase();
+        if (!STORY_ID.test(id)) throw new UserError(`id '${id}' is not a story id`, "lower-case letters, digits and -", ex);
+        if (scripts[id]) throw new UserError(`the pack already has '${id}'`, "pick another id", ex);
+        const v = { versionOf: main, pairing: a.pairing };
+        if (start) {
+          v.start = sb; v.beats = { [sb]: { scene: start, say: lines(Object.assign({}, scripts, { [id]: v }), id, a.lines, ex), end: true } };
+          if (!v.beats[sb].say.length) v.beats[sb].say = [{ who: "narrator", text: "TODO: write the opening line." }];
+        } else { v.start = scripts[main].start; v.beats = clone(scripts[main].beats); did.push("copied the main story's beats: change each beat's scene to one for these actors (find_scenes with fits_story)"); }
+        did.push(`made the version '${id}' of '${main}' for ${cc.pairingName(a.pairing)}`);
+        return { changed: { [id]: v }, file: pack.owner[main], did, focus: [id], next: `check {"pack": "${pack.rel}", "story": "${id}"}` };
+      }
+      const id = str(a, "id", ex, "the new story id");
+      if (!STORY_ID.test(id)) throw new UserError(`id '${id}' is not a story id`, 'lower-case letters, digits and -, e.g. "mymod-evening-walk"', ex);
+      if (scripts[id]) throw new UserError(`the pack already has a story '${id}'`, "pick another id, or change it with edit_story / add_beat", ex);
+      const title = a.title || need(a, "title", ex);
+      const scene = start || defaultStart(S, slots);
+      if (!scene) throw new UserError(`no installed scene without furniture fits the pairing ${cc.pairingName(a.pairing)}`, "give start_scene (find_scenes {\"pairing\": ...})", ex);
+      if (!start) did.push(`start scene: ${scene} (picked: give start_scene to choose)`);
+      const s = { title };
+      let p = a.pairing;
+      if (p == null) { p = cc.pairingValue(cc.sceneSlots(S.checkMap[scene]).map((x) => ({ type: x.type, sex: x.sex }))); if (p != null) did.push(`pairing ${j(p)} (${cc.pairingName(p)}), from the start scene's slots`); }
+      if (p != null) s.pairing = p;
+      if (a.trigger != null) s.trigger = a.trigger;
+      if (ch) {
+        let role = a.role ? String(a.role).trim() : String(ch.name || "partner").split(/\s+/)[0].toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        if (!/^[a-z][a-z0-9_-]*$/.test(role) || cc.WHO.test(role)) role = "companion";
+        s.cast = { [role]: { id: ch.id } };
+        did.push(`cast: '${role}' is ${ch.name || ch.id} (${ch.id}); lines use "who": "${role}" and {${role}}`);
+      }
+      s.start = sb;
+      const tmp = Object.assign({}, scripts, { [id]: s });
+      const say = lines(tmp, id, a.lines, ex);
+      if (!say.length) { say.push({ who: "narrator", text: "TODO: write the opening line." }); did.push("added a TODO line: replace it with add_line {\"replace\": 0}"); }
+      s.beats = { [sb]: { scene, say, end: true } };
+      did.push(`made '${id}' in ${pack.rel} with the beat '${sb}' (ends the story)`);
+      return { changed: { [id]: s }, file: a.file || id + ".json", did, focus: [id], next: `add_beat {"pack": "${pack.rel}", "story": "${id}", "id": "<next beat>", "after": "${sb}", "scene": "...", "lines": [...]}` };
+    }, { create: true });
+  });
+
+tool("edit_story", "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing. Or delete the story.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "set": {"trigger": ["manual", "quest"], "cast": {"lydia": {"id": "Skyrim.esm|0A2C8E"}}, "setup": {"furniture": false}}}\n' +
+  'Remove fields: {"remove": ["priority"]}. Delete: {"delete": true} (delete its versions first). On a version, a field it sets overrides the main story\'s; remove it to inherit again.',
+  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values)" }, remove: { type: "array", items: { type: "string" } }, delete: { type: "boolean" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  ["pack", "story"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", set: { title: "An evening walk" } };
+    const cc = D.CheckCore(), S = await D.scenes();
+    return edit(a, ex, (scripts, pack) => {
+      const id = storyOf(pack, a, ex), s = scripts[id], did = [];
+      if (a.delete) {
+        const vs = Object.keys(scripts).filter((k) => isObj(scripts[k]) && scripts[k].versionOf === id);
+        if (vs.length) throw new UserError(`'${id}' has versions: ${vs.join(", ")}`, "delete the versions first (edit_story {\"delete\": true} on each)", ex);
+        return { changed: { [id]: null }, did: [`deleted '${id}'`], focus: [] };
+      }
+      const allowed = cc.SCRIPT_KEYS.filter((k) => k !== "beats" && k !== "pack");
+      for (const [k, v] of Object.entries(a.set || {})) {
+        if (!allowed.includes(k)) throw new UserError(`'${k}' is not a story field you set here`, k === "beats" ? "change beats with add_beat / edit_beat, or replace the whole story with write_story" : `fields: ${allowed.join(", ")}`, ex);
+        if (k === "pairing" && cc.pairingError(v)) throw new UserError("pairing: " + cc.pairingError(v), 'use "MF", "FF", "M", or [{"sex":"F"},{"type":"troll"}]', ex);
+        if (k === "start" && !(s.beats || {})[v]) throw new UserError(`start '${v}' is not a beat of '${id}'`, `use one of: ${Object.keys(s.beats || {}).join(", ")}`, ex);
+        if (k === "sets") sets(v, ex);
+        if (k === "cast" && isObj(v)) for (const [r, c] of Object.entries(v)) {
+          if (!cc.ROLE.test(r) || (cc.WHO.test(r) && r !== "player")) throw new UserError(`cast role '${r}' is not a name`, 'use a name like "lydia" (not partner or narrator)', ex);
+          if (c != null && !isObj(c)) throw new UserError(`cast '${r}' must be { "id": "<plugin>|<6 hex>" } or {}`, "list_characters gives ids", ex);
+        }
+        s[k] = v; did.push(`set ${k}`);
+      }
+      for (const k of a.remove || []) { if (k === "beats" || k === "start") throw new UserError(`'${k}' can't be removed`, "a story needs start and beats", ex); if (s[k] !== undefined) { delete s[k]; did.push(`removed ${k}`); } }
+      if (!did.length) throw new UserError("nothing to change", 'give "set": {...}, "remove": [...] or "delete": true', ex);
+      return { changed: { [id]: s }, did, focus: [id] };
+    });
+  });
+
+tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
+  'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.',
+  { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows" }, scene: { type: "string" },
+    fallback: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, lines: LINES, next: { type: "string" }, end: { type: "boolean" },
+    speed: { type: "integer" }, prompt: TEXT, sets: { type: "object" }, hold: { type: "number" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  ["pack", "story", "id"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", id: "talk", after: "meet", scene: "OStim2PStandingHoldingMF", lines: [{ who: "player", text: "Just thinking." }] };
+    const S = await D.scenes();
+    return edit(a, ex, (scripts, pack) => {
+      const id = storyOf(pack, a, ex), s = scripts[id], beats = s.beats = s.beats || {}, did = [];
+      const bid = str(a, "id", ex, "the new beat id");
+      if (!BEAT_ID.test(bid)) throw new UserError(`'${bid}' is not a beat id`, 'letters, digits, _ and -, e.g. "talk"', ex);
+      if (beats[bid]) throw new UserError(`'${id}' already has a beat '${bid}'`, `pick another id, or change it with edit_beat {"beat": "${bid}"}`, ex);
+      const b = {};
+      if (a.scene) b.scene = sceneId(S, a.scene, "scene", ex);
+      if (a.fallback != null) b.fallback = Array.isArray(a.fallback) ? a.fallback.map((x) => sceneId(S, x, "fallback", ex)) : sceneId(S, a.fallback, "fallback", ex);
+      if (a.speed != null) b.speed = a.speed;
+      b.say = lines(scripts, id, a.lines, ex);
+      if (a.prompt != null) b.prompt = a.prompt;
+      if (a.sets != null) b.sets = sets(a.sets, ex);
+      if (a.hold != null) b.hold = a.hold;
+      if (a.next != null && a.end) throw new UserError("give next or end, not both", 'drop one: "next": "<beat>" or "end": true', ex);
+      if (a.next != null) { if (!beats[a.next] && a.next !== bid) throw new UserError(`next '${a.next}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}; or leave next out and add that beat later with "after": "${bid}"`, ex); b.next = a.next; }
+      if (a.after != null) {
+        const p = beats[a.after];
+        if (!isObj(p)) throw new UserError(`after '${a.after}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}`, ex);
+        if (p.choices) throw new UserError(`'${a.after}' ends in choices, so nothing comes "after" it`, `point a choice here: set_choice {"beat": "${a.after}", "text": "...", "next": "${bid}"} (add this beat first without "after", or let set_choice make it with "new_beat")`, ex);
+        if (b.next == null && !a.end) { if (p.next) b.next = p.next; else b.end = true; }
+        did.push(`'${a.after}' now goes on to '${bid}'` + (p.next ? ` (it went to '${p.next}', which now follows '${bid}')` : p.end ? " (it ended the story; now this beat does)" : ""));
+        delete p.end; delete p.choices; p.next = bid;
+      } else {
+        if (b.next == null) b.end = true;
+        did.push(`nothing leads to '${bid}' yet: link it with set_choice {"next": "${bid}"} or edit_beat {"set": {"next": "${bid}"}}`);
+      }
+      if (a.end) b.end = true;
+      beats[bid] = b;
+      if (!b.say.length) did.push(`'${bid}' has no lines: add_line {"beat": "${bid}"}`);
+      did.unshift(`added the beat '${bid}'`);
+      return { changed: { [id]: s }, did, focus: [id] };
+    });
+  });
+
+tool("edit_beat", "Change, rename or delete one beat.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "set": {"scene": "OStim2PStandingHugMF", "speed": 1}}\n' +
+  'Fields for "set": scene, fallback, speed, say (all lines), next, end, choices, prompt, sets, test, hold. Setting next, end or choices drops the other two. "remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).',
+  { pack: P, story: STORY, beat: { type: "string" }, set: { type: "object" }, remove: { type: "array", items: { type: "string" } }, rename: { type: "string" }, delete: { type: "boolean" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  ["pack", "story", "beat"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", set: { scene: "OStim2PStandingHugMF" } };
+    const cc = D.CheckCore(), S = await D.scenes();
+    return edit(a, ex, (scripts, pack) => {
+      const id = storyOf(pack, a, ex), s = scripts[id], beats = s.beats || {}, did = [];
+      const bid = str(a, "beat", ex);
+      const b = beats[bid];
+      if (!isObj(b)) throw new UserError(`'${id}' has no beat '${bid}'`, `beats: ${Object.keys(beats).join(", ")}`, ex);
+      const refs = Object.entries(beats).filter(([k, x]) => k !== bid && isObj(x) && (x.next === bid || (Array.isArray(x.choices) && x.choices.some((c) => c && c.next === bid)))).map(([k]) => k);
+      if (a.delete) {
+        if (s.start === bid) throw new UserError(`'${bid}' is the start beat`, `set another start first: edit_story {"set": {"start": "<beat>"}}`, ex);
+        if (refs.length) throw new UserError(`beats link to '${bid}': ${refs.join(", ")}`, "point them elsewhere first (edit_beat set next / set_choice), then delete", ex);
+        delete beats[bid];
+        return { changed: { [id]: s }, did: [`deleted the beat '${bid}'`], focus: [id] };
+      }
+      for (const [k, v] of Object.entries(a.set || {})) {
+        if (!cc.BEAT_KEYS.includes(k)) throw new UserError(`'${k}' is not a beat field`, `fields: ${cc.BEAT_KEYS.join(", ")}` + (k === "lines" ? ' (lines are "say")' : ""), ex);
+        let val = v;
+        if (k === "scene") val = sceneId(S, v, "scene", ex);
+        if (k === "fallback") val = Array.isArray(v) ? v.map((x) => sceneId(S, x, "fallback", ex)) : sceneId(S, v, "fallback", ex);
+        if (k === "say") val = lines(scripts, id, v, ex);
+        if (k === "sets") sets(v, ex);
+        if (k === "next") { if (!beats[v]) throw new UserError(`next '${v}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}, or add it with add_beat`, ex); delete b.end; delete b.choices; delete b.prompt; }
+        if (k === "end") { if (v !== true) throw new UserError('end must be true', 'to stop ending here, set "next" or "choices" instead', ex); delete b.next; delete b.choices; delete b.prompt; }
+        if (k === "choices") {
+          if (!Array.isArray(v) || !v.length) throw new UserError("choices must be a non-empty list", '[{"text": "Hug her", "next": "hug"}]; or use set_choice for one choice', ex);
+          v.forEach((c, i) => { if (!isObj(c) || !c.text || !c.next) throw new UserError(`choice ${i} needs text and next`, '{"text": "...", "next": "<beat>"}', ex); if (!beats[c.next]) throw new UserError(`choice ${i}: next '${c.next}' is not a beat`, "add it first, or use set_choice with new_beat", ex); sets(c.sets, ex); });
+          delete b.next; delete b.end;
+        }
+        b[k] = val; did.push(`set ${k}`);
+      }
+      for (const k of a.remove || []) { if (b[k] !== undefined) { delete b[k]; did.push(`removed ${k}`); } }
+      if (a.rename != null) {
+        const nb = String(a.rename).trim();
+        if (!BEAT_ID.test(nb) || beats[nb]) throw new UserError(`can't rename to '${nb}'`, beats[nb] ? "that beat exists" : "letters, digits, _ and -", ex);
+        const nbeats = {};
+        for (const [k, x] of Object.entries(beats)) {
+          if (isObj(x)) { if (x.next === bid) x.next = nb; (Array.isArray(x.choices) ? x.choices : []).forEach((c) => { if (c && c.next === bid) c.next = nb; }); }
+          nbeats[k === bid ? nb : k] = x;
+        }
+        s.beats = nbeats;
+        if (s.start === bid) s.start = nb;
+        did.push(`renamed '${bid}' to '${nb}'` + (refs.length ? ` (links from ${refs.join(", ")} follow)` : ""));
+      }
+      if (!did.length) throw new UserError("nothing to change", 'give "set", "remove", "rename" or "delete"', ex);
+      return { changed: { [id]: s }, did, focus: [id] };
+    });
+  });
+
+tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "who": "lydia", "text": "About what?", "emotion": "shy"}\n' +
+  'Several at once: {"lines": [{"who": "player", "text": "..."}, "narrator: ..."]}. "at": 0 inserts at that index (default: at the end). "replace": 1 replaces line 1. "remove": 1 removes line 1.\n' +
+  "who: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line.",
+  { pack: P, story: STORY, beat: { type: "string" }, who: { type: "string" }, text: TEXT, emotion: { type: "string" }, lines: LINES,
+    at: { type: "integer" }, replace: { type: "integer" }, remove: { type: "integer" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  ["pack", "story", "beat"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", who: "lydia", text: "About what?" };
+    return edit(a, ex, (scripts, pack) => {
+      const id = storyOf(pack, a, ex), s = scripts[id], bid = str(a, "beat", ex), b = (s.beats || {})[bid];
+      if (!isObj(b)) throw new UserError(`'${id}' has no beat '${bid}'`, `beats: ${Object.keys(s.beats || {}).join(", ")}`, ex);
+      const say = b.say = Array.isArray(b.say) ? b.say : [];
+      const inRange = (i, k) => { if (!Number.isInteger(i) || i < 0 || i >= say.length) throw new UserError(`${k} ${i} is not a line of '${bid}' (it has ${say.length}: 0 to ${say.length - 1})`, "read_story shows the lines with their numbers", ex); };
+      if (a.remove != null) { inRange(a.remove, "remove"); say.splice(a.remove, 1); return { changed: { [id]: s }, did: [`removed line ${a.remove} of '${bid}'`], focus: [id] }; }
+      const add = a.lines != null ? lines(scripts, id, a.lines, ex) : [line(scripts, id, { who: a.who, text: a.text, emotion: a.emotion }, 0, ex)];
+      if (a.replace != null) { inRange(a.replace, "replace"); say.splice(a.replace, 1, ...add); return { changed: { [id]: s }, did: [`replaced line ${a.replace} of '${bid}'`], focus: [id] }; }
+      const at = a.at == null ? say.length : Math.max(0, Math.min(say.length, a.at));
+      say.splice(at, 0, ...add);
+      return { changed: { [id]: s }, did: [`added ${add.length} line${add.length > 1 ? "s" : ""} to '${bid}' at ${at}`], focus: [id] };
+    });
+  });
+
+tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end). When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "text": "Hug her", "next": "hug", "new_beat": {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}\n' +
+  '"index": 1 changes choice 1; "remove": 1 removes it (the beat ends when no choice is left). "prompt" sets the question over the choices. "sets": {"mymod.hugged": 1} sets a flag when picked.',
+  { pack: P, story: STORY, beat: { type: "string" }, text: TEXT, next: { type: "string" }, sets: { type: "object" }, index: { type: "integer" }, remove: { type: "integer" }, prompt: TEXT,
+    new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  ["pack", "story", "beat"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", text: "Hug her", next: "hug", new_beat: { scene: "OStim2PStandingHugMF", lines: [{ who: "player", text: "About this." }] } };
+    const S = await D.scenes();
+    return edit(a, ex, (scripts, pack) => {
+      const id = storyOf(pack, a, ex), s = scripts[id], beats = s.beats || {}, bid = str(a, "beat", ex), b = beats[bid], did = [];
+      if (!isObj(b)) throw new UserError(`'${id}' has no beat '${bid}'`, `beats: ${Object.keys(beats).join(", ")}`, ex);
+      const ch = Array.isArray(b.choices) ? b.choices : [];
+      if (a.prompt != null) { b.prompt = a.prompt; did.push("set the prompt"); }
+      if (a.remove != null) {
+        if (!(a.remove >= 0 && a.remove < ch.length)) throw new UserError(`'${bid}' has no choice ${a.remove} (it has ${ch.length})`, "read_story shows the choices", ex);
+        ch.splice(a.remove, 1); did.push(`removed choice ${a.remove}`);
+        if (!ch.length) { delete b.choices; delete b.prompt; delete b.test; b.end = true; did.push(`'${bid}' has no choices left, so it now ends the story`); }
+        return { changed: { [id]: s }, did, focus: [id] };
+      }
+      if (a.text == null && a.next == null) { if (did.length) return { changed: { [id]: s }, did, focus: [id] }; need(a, "text", ex); }
+      const cur = a.index != null ? ch[a.index] : null;
+      if (a.index != null && !cur) throw new UserError(`'${bid}' has no choice ${a.index} (it has ${ch.length})`, "leave index out to add a choice", ex);
+      const c = cur ? Object.assign({}, cur) : {};
+      if (a.text != null) c.text = a.text; else if (!cur) need(a, "text", ex, "the choice text (a few words)");
+      if (a.next != null) c.next = String(a.next).trim(); else if (!cur) need(a, "next", ex, "the beat the choice goes to");
+      if (a.sets != null) c.sets = sets(a.sets, ex);
+      if (!BEAT_ID.test(c.next)) throw new UserError(`next '${c.next}' is not a beat id`, "letters, digits, _ and -", ex);
+      if (!beats[c.next]) {
+        const nb = a.new_beat || {};
+        if (!isObj(nb)) throw new UserError("new_beat must be an object", '{"scene": "...", "lines": [...]}', ex);
+        const x = {};
+        if (nb.scene) x.scene = sceneId(S, nb.scene, "new_beat.scene", ex);
+        if (nb.fallback) x.fallback = Array.isArray(nb.fallback) ? nb.fallback.map((y) => sceneId(S, y, "new_beat.fallback", ex)) : sceneId(S, nb.fallback, "new_beat.fallback", ex);
+        x.say = lines(scripts, id, nb.lines, ex);
+        if (nb.next) { if (!beats[nb.next]) throw new UserError(`new_beat.next '${nb.next}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}`, ex); x.next = nb.next; } else x.end = true;
+        beats[c.next] = x;
+        did.push(`made the beat '${c.next}' (${x.end ? "ends the story" : "goes on to " + x.next})` + (x.say.length ? "" : `: add its lines with add_line {"beat": "${c.next}"}`));
+      } else if (a.new_beat) did.push(`'${c.next}' exists, so new_beat was not used`);
+      if (b.next || b.end) did.push(`'${bid}' now ends in choices (it had ${b.next ? "next '" + b.next + "'" : "end"})`);
+      delete b.next; delete b.end;
+      if (cur) ch[a.index] = c; else ch.push(c);
+      b.choices = ch;
+      did.unshift(cur ? `changed choice ${a.index} of '${bid}'` : `added choice ${ch.length - 1} to '${bid}': "${short(txt(c.text), 40)}" -> ${c.next}`);
+      return { changed: { [id]: s }, did, focus: [id] };
+    });
+  });
+
+tool("write_story", "Write whole scripts at once (a story and its versions as JSON). Checked first: refused with the errors and their fixes when any is invalid; nothing is half-written (each file is replaced in one step, other scripts in the file keep their text). Prefer the small edit tools; use this to paste a finished story.\n" +
+  'Example: {"pack": "my-stories", "scripts": {"mymod-short": {"title": "A short talk", "pairing": "MF", "start": "a", "beats": {"a": {"scene": "OStim2PStandingApartMF", "say": [{"who": "partner", "text": "Hello, {player}."}], "end": true}}}}}\n' +
+  "A script id that exists is replaced in its own file; a new one goes into \"file\" (default \"<first id>.json\"). guide {\"topic\": \"example\"} shows a full story.",
+  { pack: P, scripts: { type: "object", description: '{ "<story id>": script, ... }' }, file: { type: "string" }, dry_run: { type: "boolean" }, pack_name: { type: "string" }, author: { type: "string" } },
+  ["pack", "scripts"],
+  async (a) => {
+    const ex = { pack: "my-stories", scripts: { "mymod-short": { title: "A short talk", pairing: "MF", start: "a", beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } } } };
+    let sc = a.scripts;
+    if (typeof sc === "string") { try { sc = JSON.parse(sc); } catch (e) { throw new UserError("scripts is a string that is not JSON: " + e.message, "send the scripts as a JSON object", ex); } }
+    if (!isObj(sc) || !Object.keys(sc).length) throw new UserError('scripts must be { "<story id>": script }', "wrap the script in an object keyed by its id", ex);
+    if (isObj(sc) && ("beats" in sc || "start" in sc)) throw new UserError("scripts looks like one script, not { id: script }", 'wrap it: {"scripts": {"mymod-story": {...}}}', ex);
+    for (const [id, s] of Object.entries(sc)) {
+      if (!STORY_ID.test(id)) throw new UserError(`'${id}' is not a story id`, "lower-case letters, digits and -", ex);
+      if (!isObj(s)) throw new UserError(`'${id}' is not an object`, "a script is { title, start, beats }", ex);
+    }
+    a.allow_errors = false;
+    return edit(a, ex, () => ({ changed: clone(sc), file: a.file || Object.keys(sc)[0] + ".json", did: [`wrote ${Object.keys(sc).join(", ")}`], focus: Object.keys(sc) }), { create: true, whole: true });
+  });
+
+tool("check", "Check a pack (or one story) with the same checker the Studio and tools/check-scripts.js use. Each item has what is wrong and a fix.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk"}. Leave out "story" to check the whole pack. Errors keep a story from playing; warnings are worth a look.',
+  { pack: P, story: STORY }, ["pack"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk" };
+    const S = await D.scenes();
+    const dir = await packDir(a, ex), pack = await D.loadPack(dir);
+    let its = runCheck(S, pack, pack.scripts).items;
+    if (a.story) { const id = storyOf(pack, a, ex); its = mine(its, groupIds(pack.scripts, id)); }
+    else its = its.concat(await quest.questItems(dir, pack));
+    for (const [f, e] of Object.entries(pack.broken)) its.unshift({ level: "error", where: `${pack.rel}/${f}`, msg: "does not load: " + e + " (the game skips this file)", scriptId: "", beatId: "" });
+    const errors = its.filter((x) => x.level === "error").length;
+    return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix) }, null, 1) };
+  });
+
+tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing is hidden). Returns ids with slots, furniture and action types, and the total count.\n" +
+  'Example: {"pairing": "MF", "furniture": "none", "actions_within": ["hug", "holdinghand", "kissing"], "limit": 20}\n' +
+  'Filters (all optional, combined): actors (count), pairing (fits in any order, as the game seats it; "in_order": true for exact slot order), types (["troll"]), furniture ("none", "bed", "chair", ...; subtypes count), ' +
+  'actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack ("base" = base OStim), text (in the id), connects_from / connects_to (OStim moves), ' +
+  'fits_story ({"pack", "story"}: fits that story\'s actors and furniture), previewed (has a 3D preview), include_transitions. Slots read "M + F"; a creature slot "troll" or "troll:F".',
+  { actors: { type: "integer" }, pairing: PAIRING, in_order: { type: "boolean" }, types: { type: "array", items: { type: "string" } }, furniture: { type: "string" },
+    actions: { type: "array", items: { type: "string" } }, actions_any: { type: "array", items: { type: "string" } }, actions_within: { type: "array", items: { type: "string" } },
+    tags: { type: "array", items: { type: "string" } }, pack: { type: "string" }, text: { type: "string" }, connects_from: { type: "string" }, connects_to: { type: "string" },
+    fits_story: STORYREF, previewed: { type: "boolean" }, include_transitions: { type: "boolean" }, limit: { type: "integer" }, offset: { type: "integer" } }, [],
+  async (a) => {
+    const ex = { pairing: "MF", furniture: "none", actions_within: ["hug", "holdinghand"], limit: 20 };
+    const cc = D.CheckCore(), S = await D.scenes();
+    const low = (l) => (l || []).map((x) => String(x).toLowerCase());
+    const fs_ = [];
+    if (!a.include_transitions && !a.connects_from) fs_.push((s) => !s.destination);
+    if (a.actors != null) fs_.push((s) => s.actors.length === a.actors);
+    if (a.pairing != null) {
+      const e = cc.pairingError(a.pairing); if (e) throw new UserError("pairing: " + e, 'use "MF", "FF", "M", or [{"sex":"F"},{"type":"troll"}]', ex);
+      fs_.push((s) => (a.in_order ? cc.fitsSlots(a.pairing, cc.sceneSlots(s)) : !!cc.seatSlots(a.pairing, cc.sceneSlots(s))));
+    }
+    if (a.types) { const t = low(a.types); fs_.push((s) => t.every((x) => s.actors.some((y) => (y.type || "npc") === x))); }
+    if (a.furniture) { const f = String(a.furniture).toLowerCase(); fs_.push((s) => (f === "none" ? !s.furniture : !!s.furniture && cc.furnitureChildOf(s.furniture, f))); }
+    if (a.actions) { const t = low(a.actions); fs_.push((s) => t.every((x) => s.actions.some((y) => y.type === x))); }
+    if (a.actions_any) { const t = low(a.actions_any); fs_.push((s) => s.actions.some((y) => t.includes(y.type))); }
+    if (a.actions_within) { const t = low(a.actions_within); fs_.push((s) => s.actions.every((y) => t.includes(y.type))); }
+    if (a.tags) { const t = low(a.tags); fs_.push((s) => t.every((x) => s.tags.includes(x) || s.actorTags.some((l) => l.includes(x)))); }
+    if (a.pack) { const p = String(a.pack).toLowerCase(); fs_.push((s) => (p === "base" ? S.base.has(s.id) : String(s.pack).toLowerCase().includes(p) || String(s.mod).toLowerCase().includes(p))); }
+    if (a.text) { const t = String(a.text).toLowerCase(); fs_.push((s) => s.id.toLowerCase().includes(t)); }
+    if (a.previewed != null) fs_.push((s) => s.preview === !!a.previewed);
+    if (a.connects_from) { const f = D.sceneOf(S, sceneId(S, a.connects_from, "connects_from", ex)); const set = new Set(movesOf(S, f).map((m) => m.id)); fs_.push((s) => set.has(s.id)); }
+    if (a.connects_to) { const t = sceneId(S, a.connects_to, "connects_to", ex); fs_.push((s) => movesOf(S, s).some((m) => m.id === t)); }
+    if (a.fits_story) {
+      const r = a.fits_story; if (!isObj(r)) throw new UserError('fits_story must be {"pack": "...", "story": "..."}', "name the story", ex);
+      const pack = await D.loadPack(await packDir(r, ex)); const id = storyOf(pack, r, ex);
+      fs_.push(storyFilter(S, pack.scripts, id, r.beat));
+    }
+    const hits = S.list.filter((s) => fs_.every((f) => f(s)));
+    hits.sort((x, y) => (S.base.has(y.id) - S.base.has(x.id)) || (x.id < y.id ? -1 : 1));
+    const limit = Math.max(1, Math.min(500, a.limit || 50)), off = Math.max(0, a.offset || 0);
+    const byPack = {};
+    hits.forEach((s) => { byPack[s.pack] = (byPack[s.pack] || 0) + 1; });
+    const top = Object.entries(byPack).sort((x, y) => y[1] - x[1]).slice(0, 12);
+    const out = { total: hits.length, shown: Math.max(0, Math.min(limit, hits.length - off)), offset: off, installed: S.list.length, by_pack: Object.fromEntries(top), scenes: hits.slice(off, off + limit).map((s) => sceneShort(S, s)) };
+    if (hits.length > off + limit) out.more = `${hits.length - off - limit} more: repeat with "offset": ${off + limit}`;
+    if (!hits.length) out.hint = "nothing fits: drop a filter (furniture, actions) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture";
+    return { text: j(out, null, 1) };
+  });
+
+tool("scene_info", "Everything about one or more scenes: slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
+  'Example: {"scenes": ["OStim2PStandingHugMF"]} (or "scene": "OStim2PStandingHugMF").',
+  { scene: { type: "string" }, scenes: { type: "array", items: { type: "string" } } }, [],
+  async (a) => {
+    const ex = { scenes: ["OStim2PStandingHugMF"] };
+    const S = await D.scenes(), cc = D.CheckCore();
+    const ids = [].concat(a.scenes || [], a.scene || []);
+    if (!ids.length) throw new UserError("no scene given", 'add "scene": "<id>" (find_scenes lists ids)', ex);
+    const out = ids.slice(0, 20).map((x) => {
+      const s = D.sceneOf(S, sceneId(S, x, "scene", ex));
+      return { id: s.id, pack: s.pack, mod: s.mod, base: S.base.has(s.id), slots: cc.sceneSlots(s).map((y, i) => ({ slot: i + 1, sex: y.sex, type: y.type, dominant: y.dom })), slots_in_words: cc.pairingName(cc.pairingValue(cc.sceneSlots(s))),
+        furniture: s.furniture || "none", actions: s.actions, tags: s.tags, actor_tags: s.actorTags, moves_to: movesOf(S, s), moves_from: (S.incoming.get(s.id.toLowerCase()) || []).slice(0, 40),
+        transition_to: s.destination || undefined, length: s.length, speeds: s.speeds, preview: s.preview };
+    });
+    return { text: j(out.length === 1 ? out[0] : out, null, 1) };
+  });
+
+tool("next_scenes", "Where OStim can move from a scene by itself (its own moves; a transition is followed to where it leads). A story may also jump to any other scene with the same actors and furniture: OStim moves are only the smooth way.\n" +
+  'Example: {"scene": "OStim2PStandingHoldingMF"} or {"scene": "OStim2PStandingHoldingMF", "fits_story": {"pack": "my-stories", "story": "mymod-evening-walk"}}',
+  { scene: { type: "string" }, fits_story: STORYREF }, ["scene"],
+  async (a) => {
+    const ex = { scene: "OStim2PStandingHoldingMF" };
+    const S = await D.scenes();
+    const s = D.sceneOf(S, sceneId(S, a.scene, "scene", ex));
+    let ok = () => true;
+    if (a.fits_story) { const pack = await D.loadPack(await packDir(a.fits_story, ex)); ok = storyFilter(S, pack.scripts, storyOf(pack, a.fits_story, ex), a.fits_story.beat); }
+    const moves = movesOf(S, s).map((m) => Object.assign(sceneShort(S, D.sceneOf(S, m.id) || { id: m.id, pack: "?", actors: [], actions: [], navigations: [] }), m.via ? { via: m.via } : {})).filter((m) => ok(D.sceneOf(S, m.id) || { actors: [] }));
+    const back = (S.incoming.get(s.id.toLowerCase()) || []).map((x) => D.sceneOf(S, x)).filter((x) => x && ok(x)).map((x) => x.id);
+    return { text: j({ scene: s.id, moves_to: moves, moves_from: back }, null, 1) };
+  });
+
+tool("list_characters", "Find characters and their ids for a story's cast (\"<plugin>|<6 hex>\"). Uses the running game when it is up, else the preview server's mock, else the mock's small fixture list.\n" +
+  'Example: {"query": "lydia"}. The player is "player".',
+  { query: { type: "string" }, limit: { type: "integer" } }, [],
+  async (a) => {
+    const r = await D.characters(a.query || "", Math.min(200, a.limit || 30));
+    return { text: j({ source: r.source, characters: r.list.map((c) => ({ id: c.id, name: c.name, female: c.female, race: c.race })), note: "an id names the base NPC record; the player is \"player\"" }, null, 1) };
+  });
+
+tool("list_actor_types", "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is people.\nExample: {}",
+  {}, [],
+  async () => { await D.scenes(); const t = D.actorTypes(); return { text: j(Object.keys(t).sort().map((k) => ({ type: k, words: D.CheckCore().typeName(k, t) }))) }; });
+
+const REASONS = {
+  cast: 'the cast doesn\'t fit the actors: give the right character, mark the role "optional": true, or drop its id',
+  actors: "wrong number of actors: add a version for this many actors (new_story with version_of), or change the actors",
+  sexes: "no version fits these actors: add a version for them (new_story {\"version_of\": ..., \"pairing\": ...})",
+  invalid: "the script is broken (pairing or versionOf): run check",
+  scenes: "a scene is not installed or doesn't fit the pairing: run check and find_scenes with fits_story",
+  test: "a dev test script (trigger \"test\"): only OSVTest / OSVCall start it; use trigger \"manual\" or \"quest\"",
+  flags: "a requires.flags condition fails: pass the flags this story needs in \"flags\"",
+  hour: "the hour is outside requires.hour: pass \"hour\"",
+};
+tool("would_play", "Would a story play for these actors? The same checks the game runs (and the Studio's Play mode): the cast, the version picked for the actors, scenes, flags, hour. Game state the tool can't see (quests, followers, items...) passes unless \"fail\" names it.\n" +
+  'The reply\'s plays / version / reason / detail are one route\'s verdict, named in "route" (the first route that plays, else the one that got furthest). "routes" has every route; with versions, each route lists every version and its first failing check.\n' +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "player_sex": "M", "actors": [{"name": "Lydia", "sex": "F"}]}\n' +
+  'actors: the others in the scene (not the player): {"name"} or {"id"}, "sex" "M"/"F" (taken from the character list when left out), "type" for creatures ("troll"). Optional: "flags" {"mymod.trust": 2}, "hour" 0-23, "busy": true, "fail": ["quest|MyMod.esp|000D62"] (keys listed in the reply\'s toggles).',
+  { pack: P, story: STORY, actors: { type: "array", items: { type: "object" } }, player_sex: { type: "string", enum: ["M", "F"] }, player_type: { type: "string" },
+    flags: { type: "object" }, hour: { type: "number" }, busy: { type: "boolean" }, fail: { type: "array", items: { type: "string" } } },
+  ["pack", "story"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", player_sex: "M", actors: [{ name: "Lydia", sex: "F" }] };
+    const S = await D.scenes(), W = D.WouldPlay();
+    const pack = await D.loadPack(await packDir(a, ex)), id = storyOf(pack, a, ex);
+    const actors = [];
+    for (const [i, x] of (a.actors || []).entries()) {
+      if (!isObj(x)) throw new UserError(`actor ${i} must be an object`, '{"name": "Lydia", "sex": "F"}', ex);
+      let c = { id: x.id || "", name: x.name || "" };
+      if (x.name || x.id) { try { const f = await character(String(x.id || x.name), ex); c = { id: f.id, name: f.name || x.name, female: f.female }; } catch (e) { if (!x.id && !x.sex) throw e; } }
+      const sex = x.sex ? String(x.sex).toUpperCase() : c.female === true ? "F" : c.female === false ? "M" : "";
+      if (sex && !["M", "F"].includes(sex)) throw new UserError(`actor ${i}: sex '${x.sex}' is not M or F`, 'use "M" or "F"', ex);
+      actors.push({ role: x.role || "", name: c.name, id: c.id, sex, type: x.type ? String(x.type).toLowerCase() : "npc" });
+    }
+    const pass = {};
+    for (const k of a.fail || []) pass[k] = false;
+    W.game = { hour: a.hour == null ? 12 : a.hour, busy: !!a.busy, pass };
+    const r = W.check({ scripts: pack.scripts, storyId: id, actors, playerSex: a.player_sex || "M", playerType: (a.player_type || "npc").toLowerCase(), flags: a.flags || {},
+      scenes: S.checkMap, spelled: D.actorTypes(), known: (x) => !!D.sceneOf(S, x), sceneNote: () => "is not installed" });
+    const vlist = (x) => (x.versions && x.versions.length > 1 ? x.versions.map((v) => ({ version: v.id, plays: !v.why, reason: v.why || undefined, detail: v.detail || undefined })) : undefined);
+    // the top-level verdict is one route's: "route" names it (the same text as that route's "how")
+    const out = { plays: r.ok, version: r.version || undefined, route: r.routeLabel || r.route || undefined, reason: r.reason || undefined, detail: r.detail || undefined, fix: r.ok ? undefined : REASONS[r.reason] || (/^no-/.test(r.reason) ? `no ${r.reason.slice(3)} near: the story needs that furniture` : undefined),
+      actors: actors.map((x) => `${x.name || x.id || "someone"} (${x.type !== "npc" ? x.type + " " : ""}${x.sex || "any sex"})`),
+      routes: r.routes.filter((x) => x.on).map((x) => ({ how: x.label, plays: x.ok, reason: x.reason || undefined, detail: x.detail || undefined, version: x.version || undefined, versions: vlist(x) })),
+      toggles: r.toggles };
+    return { text: j(out, null, 1) };
+  });
+
+tool("export_text", "A pack's stories as plain text with markers (docs/script-text.md), for rewriting or translating. Import it back with import_text.\n" +
+  'Example: {"pack": "my-stories", "stories": ["mymod-evening-walk"]} or {"pack": "my-stories", "lang": "de"} (a translation export: each text shows its English source).',
+  { pack: P, stories: { type: "array", items: { type: "string" } }, lang: { type: "string" }, source: { type: "string" } }, ["pack"],
+  async (a) => {
+    const ex = { pack: "my-stories", stories: ["mymod-evening-walk"] };
+    const pack = await D.loadPack(await packDir(a, ex));
+    let ids;
+    if (a.stories) ids = [...new Set(a.stories.flatMap((s) => { storyOf(pack, { story: s }, ex); return groupIds(pack.scripts, s); }))];
+    if (a.lang && !/^[a-z]{2}$/.test(a.lang)) throw new UserError(`lang '${a.lang}' is not a two-letter code`, 'e.g. "de", "ru"', ex);
+    return { text: D.ScriptText().toText(pack.scripts, { lang: a.lang || "en", source: a.source, ids }) };
+  });
+
+tool("import_text", "Merge a script text (from export_text, rewritten or translated) back into a pack. Refused with a report when the text is broken or the result has new check errors. \"dry_run\": true only reports.\n" +
+  'Example: {"pack": "my-stories", "text": "# OStim VN script text v1 | language: en\\n== script mymod-evening-walk\\n...", "dry_run": true}\n' +
+  "In English the text is the whole structure (beats, lines, choices). In another language only that language's words change and the structure must match exactly.",
+  { pack: P, text: { type: "string" }, lang: { type: "string" }, file: { type: "string", description: "file for new scripts" }, dry_run: { type: "boolean" }, allow_errors: ALLOW }, ["pack", "text"],
+  async (a) => {
+    const ex = { pack: "my-stories", text: "# OStim VN script text v1 | language: en\n== script mymod-evening-walk\n...", dry_run: true };
+    const text = str(a, "text", ex);
+    const pack = await D.loadPack(await packDir(a, ex));
+    const r = D.ScriptText().fromText(text, pack.scripts, { lang: a.lang });
+    const bad = r.report.filter((x) => x.level === "error");
+    if (bad.length) throw new UserError(`the text has ${bad.length} error${bad.length > 1 ? "s" : ""} (nothing was written):\n` + bad.map((x) => `- ${x.where}: ${x.msg}`).join("\n"),
+      r.lang && r.lang !== "en" ? "a translation must keep the structure exactly: export again and change only the words" : "keep the markers (==, --, @, *) in shape and every -> target a beat that exists");
+    const changed = {};
+    for (const [id, s] of Object.entries(r.scripts)) if (j(s) !== j(pack.scripts[id])) changed[id] = s;
+    if (!Object.keys(changed).length) return { text: j({ ok: true, did: ["nothing changed"], report: r.report }) };
+    const res = await edit(a, ex, () => ({ changed, file: a.file || Object.values(pack.owner)[0] || Object.keys(changed)[0] + ".json", did: [`imported ${Object.keys(changed).join(", ")} (language ${r.lang})`].concat(r.report.map((x) => `${x.level}: ${x.where}: ${x.msg}`)), focus: Object.keys(changed) }));
+    return res;
+  });
+
+// quests (docs/quests.md): list_quests, new_quest, edit_quest, add_start, preview_quest, export_esp
+const quest = installQuestTools(tool, { P, packDir, character }, D);
+
+return { TOOLS, outline, runCheck, questItems: quest.questItems };
+});

@@ -2,5 +2,8 @@
   "name": "Lydia: more to say",
   "author": "OStim VN examples",
   "version": "1.0.0",
-  "description": "Example 5: no plugin, no quest. Scripts the Play button offers whenever a scene with Lydia runs."
+  "description": "Example 5: no plugin, no quest. Scripts the Play button offers whenever a scene with Lydia runs.",
+  "category": "Examples",
+  "summary": "No plugin: stories the Play button offers whenever a scene with Lydia runs.",
+  "order": 2
 }

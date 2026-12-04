@@ -4,7 +4,7 @@
   "use strict";
   const { h, clear, mapEditor } = BuildUtil;
   const TRIGGERS = [
-    ["scene", "When its start scene plays", "Any OStim scene in the start beat's scene can pick this story."],
+    ["scene", "When its start scene plays", "Any OStim scene in the start scene step's scene can pick this story."],
     ["manual", "From the panel", "Offered on the scene panel's Play list."],
     ["quest", "When a quest or mod starts it", "Started from Papyrus (OStimVN.StartScript)."],
     ["test", "Dev test only", "Only OSVTest / OSVCall start it; never on the Play list."],

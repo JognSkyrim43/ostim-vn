@@ -44,3 +44,8 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px;
 dl.facts dt { color: var(--dim); }
 dl.facts dd { margin: 0; }
 :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+/* the first-launch choice (step 3) */
+h3 { font-size: 15px; margin: 18px 0 10px; }
+button.choice.guide { width: 100%; text-align: left; background: var(--panel2); }
+button.choice.guide:hover { border-color: var(--acc); }
+dd select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }

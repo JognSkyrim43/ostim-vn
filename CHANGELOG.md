@@ -15,13 +15,29 @@ Added
   changes when the story reaches its end (stage, completion, flags). Starts show by quest stage, time of day, the
   person following the player, flags, and who the player and the person are (anyone, man and woman, two women, two
   men).
-- Studio: a Quests mode next to Write and Play (quests, people, stages, start cards, a flow view, checks in plain
+- Studio: a Quests mode next to Stories (then called Write) and Play (quests, people, stages, start cards, a flow view, checks in plain
   words). Play mode has a quest preview: pick a line, play its story, see the journal. Export as mod also writes the
   quest plugin (a light, ESL-flagged `.esp`) and its SEQ file.
 - Studio MCP and `tools/osv-studio.js`: `list_quests`, `new_quest`, `edit_quest`, `add_start`, `preview_quest`,
   `export_esp`; `check` includes the quests.
 - `tools/test-quests.js`: the plugin writer's tests (round trip, layout against the hand-made plugins, lint).
 - Example `examples/quest-editor-demo/`: a quest made with the quest tools.
+- Studio: a home page on every launch (Create a mod with a name only, then a story, a quest with a story or nothing;
+  Start from an example, grouped with a line each; your mods; the scene scan and the AI link). The built-in pack
+  and the dev tests are no longer opened or offered (`?dev=1` shows them).
+- Studio: the top bar shows the open mod with a Mod menu, and the steps **1 Quests › 2 Stories › 3 Play** instead
+  of the Write / Play / Quests tabs and the pack dropdown. On screen a pack is a "mod" and a beat a "scene step".
+- Studio: a first-launch choice (with an AI assistant, by hand, or skip), kept in the app's settings, and a guided
+  tutorial for each (coach marks, "Step n of N", skip, resume later; each step finishes when you really do it).
+- Studio: AI apps connect to the Studio itself over MCP (`/mcp`, or `OStimVNStudio.exe --mcp` for apps that start a
+  command). Their changes show up live in the open mod, each one an undo step named "AI: …", listed in the AI panel,
+  with Follow AI. Connect your AI gives the configs for OpenCode, Claude Desktop, Claude Code and Cursor
+  (`docs/mcp.md`). Files changed on disk while the Studio is open are reloaded.
+- Studio Quests: the flow shows "(no line yet)" for a start without words, the keys hide behind "Show keys
+  (advanced)", and the checks name quests, lines and people and jump to the field when clicked.
+- `pack.json`: `category`, `summary` and `order` for how the Studio lists a mod among the examples.
+- `tools/studio-mock.js` (a fake game and MO2 instance for testing the Studio on any OS) and `tools/studio-e2e.js`
+  (headless tests of the home page, both tutorials and the MCP link).
 
 Changed
 - The Python version of the Studio, the checker and the MCP server for AI agents are now

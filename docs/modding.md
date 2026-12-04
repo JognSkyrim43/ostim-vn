@@ -47,7 +47,16 @@ Director errors (a missing beat, a move that never arrives) go to `OStimVN.log` 
 ## The Studio
 
 The Studio edits script packs and plays them over a 3D preview of the scenes, without the game. It is a separate
-download, not part of the mod.
+download, not part of the mod. **New to it? Open the Studio and follow the guide**: the first launch asks whether you
+work with an AI assistant or by hand, and the guide builds your first mod with you, step by step (Guide in the top bar
+starts it again). In the Studio a pack is called a **mod** and a beat a **scene step**; the files keep their names.
+
+- **Home** (every launch): Create a mod (a name is all it needs), Start from an example (an editable copy), your
+  mods, the scene scan and the AI link. The top bar shows the open mod (its menu has Mod settings, Import / Export
+  text, Export as mod) and the steps **1 Quests › 2 Stories › 3 Play**.
+- **With an AI assistant**: the Studio is an MCP server for AI apps (OpenCode, Claude, Cursor, any MCP app). Their
+  changes land in the open mod as you watch, each one an undo step; the AI panel lists them. Setup in
+  [docs/mcp.md](mcp.md#the-studio-app-as-the-mcp-server).
 
 - **The app (`OStimVN-Studio-<version>.7z`):** one portable program, `OStimVNStudio.exe` (Windows 10 / 11; it uses the
   system's WebView2 runtime and says so with a download link if it is missing). Install the archive in MO2 like any mod
@@ -68,15 +77,15 @@ download, not part of the mod.
   - **Where things go:** the app writes nothing next to the exe (run from MO2, writes into `Data` would land in MO2's
     overwrite folder). Its settings, your packs, the previews and the WebView2 profile are in
     `%LOCALAPPDATA%\OStimVN Studio`; exported mods go to `Documents\OStim VN Studio\mods`. The examples that come
-    with it are read-only: **Pack menu > Copy to my packs** makes an editable copy.
+    with it are read-only: **Mod menu > Copy to my mods** (or Home > Start from an example) makes an editable copy.
   - **Export as mod** then **Install into MO2** copies the export into MO2's mods folder as a new mod (when the app
     knows the folder: run from MO2, or picked in Settings). It never overwrites another mod: a name that is taken gets
     a "name (2)" offer, and only a mod the Studio installed itself can be updated. Press F5 in MO2 and tick it.
   - `OStimVNStudio.exe --serve` runs the server without a window (`--port`, `--state <folder>`); inside a checkout of
     this repo it uses the repo's packs and roots, like `tools\ui-serve.ps1` (dev mode, `studio-app/`).
 - **The browser version (`tools\ui-serve.ps1`, needs Python 3; also in `OStimVN-Studio-Tools-<version>.zip` as
-  `Start Studio.cmd`):** open `http://127.0.0.1:8777/dev/studio/`. Pick a pack in the top bar, or **New pack** (it goes
-  to `out/studio/<id>/`). It reads and writes packs in `scripts/`, `examples/*/OStimVN/scripts/`, `tests/packs/` and
+  `Start Studio.cmd`):** open `http://127.0.0.1:8777/dev/studio/`. Open a mod on the home page, or **Create a mod** (it
+  goes to `out/studio/<id>/`); `?dev=1` also lists the built-in pack, the dev tests and the examples to open in place. It reads and writes packs in `scripts/`, `examples/*/OStimVN/scripts/`, `tests/packs/` and
   `out/studio/`.
 - **Export as mod:** writes the saved pack (it saves first) as a Mod Organizer 2 mod folder,
   `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` (the app: `Documents\OStim VN Studio\mods\<name>\...`) with a

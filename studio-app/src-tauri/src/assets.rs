@@ -11,6 +11,11 @@ pub fn hash() -> &'static str {
     embedded::HASH
 }
 
+/// One embedded file by its path (`view/...`, `ui/...`).
+pub fn file(rel: &str) -> Option<&'static [u8]> {
+    embedded::FILES.iter().find(|(r, _)| *r == rel).map(|(_, b)| *b)
+}
+
 /// Unpacks the embedded files under `state/bundled/` (once for each build) and returns that folder.
 pub fn unpack(state: &Path) -> std::io::Result<PathBuf> {
     let base = state.join("bundled");

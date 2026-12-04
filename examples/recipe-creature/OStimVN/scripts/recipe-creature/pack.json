@@ -2,5 +2,8 @@
   "name": "Recipe: a creature story",
   "author": "OStim VN examples",
   "version": "1.0.0",
-  "description": "docs/recipes.md, recipe 3: a woman and a werewolf (needs OCreatures Reforged - Werewolf and Vampire Lord)."
+  "description": "docs/recipes.md, recipe 3: a woman and a werewolf (needs OCreatures Reforged - Werewolf and Vampire Lord).",
+  "category": "Recipes",
+  "summary": "A woman and a werewolf (needs OCreatures Reforged).",
+  "order": 7
 }

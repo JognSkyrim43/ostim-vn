@@ -212,6 +212,8 @@
     const clearIt = () => { U.fieldError(input, null); input.removeEventListener("input", clearIt); };
     input.addEventListener("input", clearIt);
   };
+  // the screen's words for the files' terms: a beat is a "scene step" (checks, reports)
+  U.words = (t) => String(t == null ? "" : t).replace(/\bbeats\b/g, "scene steps").replace(/\bbeat\b/g, "scene step").replace(/\bBeats\b/g, "Scene steps").replace(/\bBeat\b/g, "Scene step");
   // an in-page window (the .md styles of studio.css): U.dialog(title, body, foot) -> { box, close }; Esc closes
   U.dialog = function (title, body, foot, onClose) {
     const last = document.activeElement;

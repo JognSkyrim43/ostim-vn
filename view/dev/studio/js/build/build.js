@@ -8,9 +8,9 @@
     init(Store, root) {
       let view = "story", result = { items: [], errors: 0, warnings: 0 }, timer = 0;
 
-      const listEl = h("div", { class: "bl-scripts" }), outEl = h("nav", { class: "bl-outline", "aria-label": "Beats" });
+      const listEl = h("div", { class: "bl-scripts" }), outEl = h("nav", { class: "bl-outline", "aria-label": "Scene steps" });
       const side = h("aside", { class: "bl-side" },
-        h("div", { class: "bl-sidehead" }, h("h2", { text: "Stories" }), h("button", { class: "add", text: "+ New story", title: "A new story in this pack", onclick: () => newScript() })),
+        h("div", { class: "bl-sidehead" }, h("h2", { text: "Stories" }), h("button", { class: "add", text: "+ New story", title: "A new story in this mod", onclick: () => newScript() })),
         listEl, outEl);
       const brokenEl = h("div", { class: "bl-broken", hidden: true, role: "alert" });
       const barEl = h("div", { class: "bl-bar" }), whoEl = h("div", { class: "bl-who" }), docEl = h("div", { class: "bl-doc", tabIndex: -1 }), mapEl = h("div", { class: "bl-map", hidden: true });
@@ -82,7 +82,7 @@
       // the problems that match, as { error, warn, msgs } for BuildUtil.probIcon (a warning mark with them in its tooltip)
       function probsOf(filter) {
         const c = { error: 0, warn: 0, msgs: [] };
-        for (const i of result.items) if (filter(i)) { c[i.level === "error" ? "error" : "warn"]++; c.msgs.push(String(i.where).replace(/^script '[^']*'\s*/, "").replace(/^beat '[^']*'\s*/, "") + (i.where ? ": " : "") + i.msg); }
+        for (const i of result.items) if (filter(i)) { c[i.level === "error" ? "error" : "warn"]++; c.msgs.push(BuildUtil.words(String(i.where).replace(/^script '[^']*'\s*/, "").replace(/^beat '[^']*'\s*/, "") + (i.where ? ": " : "") + i.msg)); }
         return c;
       }
       const countTag = (c) => BuildUtil.probIcon(c);
@@ -94,7 +94,7 @@
         brokenEl.hidden = !files.length;
         if (!files.length) return;
         const many = files.length > 1;
-        brokenEl.append(h("strong", { text: many ? `${files.length} files of this pack don't load` : `${files[0]} doesn't load` }),
+        brokenEl.append(h("strong", { text: many ? `${files.length} files of this mod don't load` : `${files[0]} doesn't load` }),
           h("span", { text: many ? " and are read-only here: the Studio never writes them. Fix them in a text editor, then reload the pack."
             : " and is read-only here: the Studio never writes it. Fix it in a text editor, then reload the pack." }),
           h("ul", {}, files.map((f) => h("li", {}, h("code", { text: f }), ": " + b[f]))));
@@ -109,7 +109,7 @@
       // ---------------------------------------------------------------- left: scripts
       function renderList() {
         clear(listEl);
-        if (!Store.state.pack) { listEl.append(h("p", { class: "dim pad", text: "No pack open." })); return; }
+        if (!Store.state.pack) { listEl.append(h("p", { class: "dim pad", text: "No mod open." })); return; }
         const scripts = Store.scripts();
         // versions are not listed on their own: they show as tabs of their story; their problems count on the story's row
         const ids = Object.keys(scripts).filter((id) => mainOf(id) === id);
@@ -128,7 +128,7 @@
         clear(outEl);
         const s = Store.script(); if (!s || !s.beats) return;
         const so = BuildUtil.storyOrder(s);
-        outEl.append(h("h2", { text: "Beats", title: "A beat is one moment of the story: a scene and the lines said in it" }));
+        outEl.append(h("h2", { text: "Scene steps", title: "A scene step is one moment of the story: a scene and the lines said in it" }));
         const row = (t, lost) => {
           const b = s.beats[t.id];
           const lbl = t.via && t.via.choice != null ? BuildUtil.textIn(t.via.text, Store.state.lang) || BuildUtil.textIn(t.via.text, "en") : "";
@@ -137,7 +137,7 @@
           return h("button", { class: "ol" + (t.id === Store.state.beatId ? " on" : "") + (lost ? " lost" : ""), style: `--d:${t.depth}`, "data-beat": t.id, onclick: () => go(t.id),
             title: b && b.scene ? BuildUtil.sceneName(b.scene) : "" },
             lbl ? h("span", { class: "via", text: lbl }) : null,
-            h("span", { class: "nm", text: t.id }), b && b.end ? h("span", { class: "endm", title: "The story ends after this beat", text: "story ends" }) : null,
+            h("span", { class: "nm", text: t.id }), b && b.end ? h("span", { class: "endm", title: "The story ends after this scene step", text: "story ends" }) : null,
             countTag(probsOf((i) => i.scriptId === Store.state.scriptId && i.beatId === t.id)));
         };
         so.tree.forEach((t) => outEl.append(row(t)));
@@ -245,7 +245,7 @@
         for (const [k, v] of ent) { s.beats[k] = v; if (k === after) s.beats[id] = nb; }
         return id;
       }
-      // "Add a beat at the end": linked from the last beat (in story order) that ends the story, so the start reaches it
+      // "Add a scene step at the end": linked from the last beat (in story order) that ends the story, so the start reaches it
       function addAtEnd() {
         const s = Store.script(), so = BuildUtil.storyOrder(s), reached = so.order.filter((id) => !so.lost.includes(id));
         const last = reached.slice().reverse().find((id) => s.beats[id] && s.beats[id].end);
@@ -254,10 +254,10 @@
       /** renames a beat; returns "" or why it can't */
       function renameBeat(from, to) {
         const s = Store.script();
-        if (!to) return "A beat needs a name.";
+        if (!to) return "A scene step needs a name.";
         if (to === from) return "";
         if (!/^[\w-]+$/.test(to)) return "Use letters, digits, _ and - (no spaces).";
-        if (s.beats[to]) return `A beat '${to}' exists.`;
+        if (s.beats[to]) return `A scene step '${to}' exists.`;
         const ent = Object.entries(s.beats); for (const [k] of ent) delete s.beats[k];
         for (const [k, v] of ent) s.beats[k === from ? to : k] = v;
         for (const b of Object.values(s.beats)) { if (b.next === from) b.next = to; (Array.isArray(b.choices) ? b.choices : []).forEach((c) => { if (c && c.next === from) c.next = to; }); }
@@ -269,7 +269,7 @@
       async function deleteBeat(id, anchor) {
         const s = Store.script();
         if (Object.keys(s.beats).length < 2) return;
-        if (!(await BuildUtil.ask(anchor, { text: `Delete the beat '${id}'?`, detail: "Beats that go to it go to its next beat instead, or end the story.", danger: true, yes: "Delete beat", no: "Keep it" }))) return;
+        if (!(await BuildUtil.ask(anchor, { text: `Delete the scene step '${id}'?`, detail: "Scene steps that go to it go to its next scene step instead, or end the story.", danger: true, yes: "Delete scene step", no: "Keep it" }))) return;
         const gone = s.beats[id]; delete s.beats[id];
         for (const b of Object.values(s.beats)) {
           if (b.next === id) { if (gone.next != null && gone.next !== id && s.beats[gone.next]) b.next = gone.next; else { delete b.next; b.end = true; } }
@@ -285,6 +285,7 @@
       // ---------------------------------------------------------------- events
       function all() { renderList(); renderOutline(); renderBar(); renderWho(); doc.render(); if (view === "map") map.render(); recheck(); }
       BuildMode.refresh = all;
+      BuildMode.newStory = newScript;
       BuildUtil.onAsked.push(recheckSoon);
       // undo / redo (js/build/history.js): after a restore, show the beat the change was made at
       BuildHistory.init(Store, { reveal(sid, bid, key) {

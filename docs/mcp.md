@@ -1,5 +1,8 @@
 # The Studio MCP server (`osv-studio`)
 
+Two ways in, with the same tools: the **Studio app** serves MCP itself and shows each change live in the open mod
+([below](#the-studio-app-as-the-mcp-server)), and **`tools/studio-mcp/`** works on the files with no Studio open.
+
 `tools/studio-mcp/` is an MCP server that lets any model write OStim VN stories with small, checked steps instead
 of hand-written JSON. It runs over stdio, needs only Node.js (no npm packages), and uses the same code as the Studio
 and `tools/check-scripts.js`:
@@ -29,6 +32,71 @@ exact text. The MO2 instance is only read.
 
 Machine paths (all optional) come from `local.config.json` or its environment variables (`OSV_MO2`, `OSV_PROFILE`, `MO2_MODS`, `MO2_MODLIST`, `OSTIM_SCENES`; see `local.config.example.json`), plus `OSV_ANIM` (as `tools/ui-serve.py`),
 `OSV_SERVE_URL` (default `http://127.0.0.1:8777`), `OSV_GAME_URL` (default `http://127.0.0.1:8790`).
+
+## The Studio app as the MCP server
+
+The Studio (the desktop app, or `tools/ui-serve.py`) is an MCP server too, and the better one for writing: the AI's
+changes land **in the open Studio** as it makes them, so you watch, play-test and undo them there. **AI** in the top
+bar opens the panel (the link's state, **Connect your AI…**, **Follow AI**, and the list of what the AI did); the
+"With an AI assistant" guide walks through it.
+
+- **The address:** `http://127.0.0.1:8777/mcp` (the port the Studio runs on), MCP over streamable HTTP (one JSON reply
+  per POST; protocol versions `2025-06-18`, `2025-03-26`, `2024-11-05`). The tools, resources and prompt are the same
+  as `tools/studio-mcp`'s (`view/dev/studio/js/mcp/manifest.json`).
+- **The Studio page runs each call** on the open mod, with the same tool code. A change is one undo step named
+  "AI: …" (Undo takes it back), an unsaved change (nothing is written until you press **Save**), and an entry in the
+  activity list; with Follow AI on, the view moves to it. With no Studio page open, the tools are listed but a call
+  replies "open the Studio first".
+- **`OStimVNStudio.exe --mcp`**: a stdio MCP server for AI apps that only start a command. It passes everything to the
+  running Studio (the port from the app's `server.json`); no Node.js needed.
+- The Studio watches the open mod's files: a change made outside it (this repo's Node server, a text editor) is
+  loaded; a file with unsaved changes in the Studio is named instead, with a way to take the disk's version.
+
+**Configs per AI app** (the Studio's **Connect your AI…** window gives the same, with its real address and path):
+
+OpenCode (recommended for adult stories, with a DeepSeek model of an OpenCode Go subscription). In `opencode.json`
+in the folder you start it in, or `~/.config/opencode/opencode.json`. OpenCode's classic config takes an `mcp` object:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "ostimvn": { "type": "remote", "url": "http://127.0.0.1:8777/mcp", "enabled": true, "oauth": false }
+  }
+}
+```
+
+or the local form, where OpenCode starts the link itself:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "ostimvn": { "type": "local", "command": ["<folder>/OStimVNStudio.exe", "--mcp"], "enabled": true }
+  }
+}
+```
+
+Its tools show as `ostimvn_<tool>`. Start OpenCode outside this repo: inside it, OpenCode also finds the repo's
+`.mcp.json` and the command-line tools.
+
+Claude Desktop (Settings > Developer > Edit Config, `claude_desktop_config.json`, then restart it):
+
+```json
+{ "mcpServers": { "ostimvn": { "command": "<folder>/OStimVNStudio.exe", "args": ["--mcp"] } } }
+```
+
+(with the browser version: `"command": "npx", "args": ["-y", "mcp-remote", "http://127.0.0.1:8777/mcp"]`, needs
+Node.js). Claude Code: `claude mcp add --transport http ostimvn http://127.0.0.1:8777/mcp`. Cursor
+(`~/.cursor/mcp.json`): `{ "mcpServers": { "ostimvn": { "url": "http://127.0.0.1:8777/mcp" } } }`. Any other MCP app:
+the address, or the command `OStimVNStudio.exe --mcp`.
+
+**How the link works** (for developers): `POST /mcp` answers `initialize`, `tools/list`, `resources/*` and
+`prompts/*` itself and queues `tools/call`. Each Studio page long-polls `GET /api/mcp/poll?page=<id>` for calls and
+posts the result to `POST /api/mcp/reply`; `GET /api/mcp/status?page=<id>` is its heartbeat (every 4 s). A call taken
+by a page that stops polling (closed or reloaded; not heard from for 8 s) is queued again for the next page, so a
+reload never loses a call. The app (`studio-app/src-tauri/src/mcp.rs`) and `tools/ui-serve.py` do the same.
+`node tools/studio-e2e.js` tests it end to end, `--opencode` with a real OpenCode session.
 
 ## No MCP client? Use the command line
 

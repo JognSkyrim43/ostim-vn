@@ -101,12 +101,19 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   smoke test `tools\studio-app-smoke.ps1`). The same API as `tools/ui-serve.py` in Rust: change both together. Run
   inside the repo it uses the repo's roots (dev mode); the release exe is portable and keeps its state in
   `%LOCALAPPDATA%\OStimVN Studio`, never next to itself (`docs/studio-plan.md`, "The desktop app").
-- Studio (`docs/studio-plan.md`): http://127.0.0.1:8777/dev/studio/ (served by `tools\ui-serve.ps1`). Build mode
-  (the "Write" tab) edits script packs (it saves to the repo's pack files; test saves go to a pack made under
+- Studio (`docs/studio-plan.md`): http://127.0.0.1:8777/dev/studio/ (served by `tools\ui-serve.ps1`). It opens on
+  the home page; the top bar has the open mod and the steps 1 Quests, 2 Stories, 3 Play (`?dev=1` lists the built-in
+  pack and the dev tests on the home page). Build mode (the "2 Stories" step) edits script packs (it saves to the repo's pack files; test saves go to a pack made under
   `out/studio/`). Play mode plays a script in the real overlay page (iframe, `?studio=1`) over the 3D preview, with
   the Studio acting as the DLL (`view/dev/studio/js/play/host.js`). `view/dev/studio/js/check-core.js` is the checker
   shared with `tools/check-scripts.js`. Script packs as plain text with markers (for AI rewrites and translations):
   `docs/script-text.md`, Export text / Import text in the Studio, `node tools/script-text.js` on the command line.
+- Studio onboarding (`docs/studio-onboarding-plan.md`): the home page, the tutorial (`view/dev/studio/js/guide/`, steps
+  as data) and the live MCP link (`/mcp` in `studio-app/src-tauri/src/mcp.rs` and `tools/ui-serve.py`, the page side
+  in `view/dev/studio/js/mcp/`; the tool code is shared with `tools/studio-mcp`). On a Mac or with no game:
+  `node tools/studio-mock.js` (fake Data folder and MO2 instance in `out/mock-game/`, then the browser version on
+  port 8781; `--app` for the app's server) and `node tools/studio-e2e.js` (headless Chrome through home, both
+  tutorials and the MCP link; `--app`, `--opencode`; screenshots in `out/studio-e2e/`).
 - Project skills in `.claude/skills`: `frontend-design` (anthropics/skills @6e83444, Apache-2.0) for design
   direction, `unslop-ui` (felipebasurto/unslop-ui @78cf65d, MIT) as a cleanup pass on copy and chrome.
 - UX reviews live in `docs/ux/` (`review-1.md` is the baseline; blind tests run without it). `docs/ux/` and

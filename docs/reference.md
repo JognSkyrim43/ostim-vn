@@ -40,6 +40,9 @@ game. Words in **bold** are defined in the glossary in `docs/README.md`.
 | `version` | string | none | `"1.0.0"` | Informational |
 | `description` | string | none | `"Three chapters with Lydia."` | Informational |
 | `api` | integer ≥ 1 | `1` | `1` | The lowest OStim VN API version the pack needs (`docs/api.md` section 1). A pack that needs a newer one is left out (the log and the MCM say so). The checker errors on a value that is not a whole number ≥ 1 |
+| `category` | string | none | `"Recipes"` | The Studio's home page groups the examples by it under Start from an example (`Showcase`, `Tutorials`, `Recipes`, `Examples`). The DLL does not read it |
+| `summary` | string | none | `"Choices that branch and meet again."` | One line under the example's name on the Studio's home page. The DLL does not read it |
+| `order` | integer | none | `5` | The order within its category on the home page (smaller first; simple before advanced). The DLL does not read it |
 | `id` | string | the folder name | `"my-lydia-story"` | Only `tools/check-scripts.js` reads it (for the "same pack" rule of versions). The DLL always uses the folder name. Leave it out |
 
 ## 3. Pack file

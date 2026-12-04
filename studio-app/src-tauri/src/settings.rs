@@ -35,6 +35,9 @@ pub struct Settings {
     /// "all", "base" or "none": which scenes the scan decodes for the 3D preview.
     pub previews: Option<String>,
     pub last_scan: Option<serde_json::Value>,
+    /// The Studio's own choices, kept as the page sends them (`POST /api/app/prefs`): `guide` (how you work: "ai",
+    /// "hand" or "skip", asked once), `tour` (where the tutorial was left).
+    pub prefs: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Settings {

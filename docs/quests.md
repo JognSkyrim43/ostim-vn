@@ -44,7 +44,7 @@ Stage 20  ──>  Talk to Lydia: "The sun is down..."      ──>  story "An e
 9. **Try it.** Click **Try it in Play** on a start (or **Play**, then **Quests**). The panel is a new game: pick the
    player, the hour and who follows you. **Talk** plays the story in the preview; when it reaches its end, the quest
    moves on and the journal updates.
-10. **Save**, then **Pack menu → Export as mod**. The mod folder gets your stories, `quests.json`, the plugin
+10. **Save**, then **Mod menu → Export as mod**. The mod folder gets your stories, `quests.json`, the plugin
     (`OSVQ_<Pack>.esp`, a light plugin) and `SEQ/<plugin>.seq`. Install it with Mod Organizer 2 and tick the plugin
     in the right pane. Light plugins take no load order slot.
 
@@ -57,7 +57,7 @@ Stage 20  ──>  Talk to Lydia: "The sun is down..."      ──>  story "An e
   existing save (the quest's first objectives show then). Turn it off for a quest that another quest's start begins
   ("After the story: move another quest").
 - **Who.** "A man and a woman" with Lydia shows the line only to a male player; "Two women" only to a female one. The
-  story plays the version that fits the player and the person (Write mode, Who). If none fits, the person says the
+  story plays the version that fits the player and the person (Stories, Who). If none fits, the person says the
   refusal line ("If the story can't play now, they say") and nothing changes.
 - **The story's cast.** A story written for Lydia (its cast names her id) can't be started by talking to Jenassa; the
   checks say so.

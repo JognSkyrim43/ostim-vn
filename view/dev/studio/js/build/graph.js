@@ -93,7 +93,7 @@
       const availW = el.clientWidth || 900;
       lastW = availW;
       const L = layout(script, availW - 2), st = ctx.status(), lang = Store.state.lang;
-      const svg = sv("svg", { width: L.W, height: Math.max(L.H, 80), class: "graph", role: "img", "aria-label": "Map of the story's beats" });
+      const svg = sv("svg", { width: L.W, height: Math.max(L.H, 80), class: "graph", role: "img", "aria-label": "Map of the story's scene steps" });
       svg.append(sv("defs", {}, sv("marker", { id: "arr", viewBox: "0 0 8 8", refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, sv("path", { d: "M0,0 L8,4 L0,8 z", fill: "currentColor" }))));
       if (L.lostY >= 0) svg.append(sv("text", { x: L.W / 2, y: L.lostY + 10, class: "colnote", "text-anchor": "middle" }, "Not reached from the start"));
       const labels = [];
@@ -138,7 +138,7 @@
         const a = L.pos[id]; if (!a) continue;
         const s = st[id] || {};
         const cls = ["node", id === Store.state.beatId ? "sel" : "", id === script.start ? "start" : "", b.end ? "end" : "", s.error ? "bad" : s.warn ? "warn" : ""].join(" ");
-        const g = sv("g", { class: cls, transform: `translate(${a.x},${a.y})`, tabindex: 0, role: "button", "aria-label": "Open beat " + id });
+        const g = sv("g", { class: cls, transform: `translate(${a.x},${a.y})`, tabindex: 0, role: "button", "aria-label": "Open scene step " + id });
         g.append(sv("rect", { width: NW, height: NH, rx: 6 }));
         g.append(sv("text", { x: 10, y: 19, class: "nid" }, (id === script.start ? "Start: " : "") + cut(id, 22)));
         const sc = b.scene ? BuildUtil.sceneName(b.scene) : "stays in the scene";

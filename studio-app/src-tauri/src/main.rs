@@ -3,6 +3,8 @@
 //   OStimVNStudio.exe --serve [--port N]  the server only, no window (tests, a browser)
 //   --repo <dir>                          dev mode on that checkout (found by itself when the exe is inside one)
 //   --state <dir>                         the app's own folder instead of %LOCALAPPDATA%\OStimVN Studio
+//   OStimVNStudio.exe --mcp               MCP over stdio for AI apps that only start a command: passed on to the running
+//                                         app's /mcp endpoint (mcp.rs); without the app, the tools say to open it first
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use osv_studio::layout::{find_repo, Layout};
@@ -16,17 +18,19 @@ const WEBVIEW2_URL: &str = "https://developer.microsoft.com/microsoft-edge/webvi
 
 struct Args {
     serve: bool,
+    mcp: bool,
     port: u16,
     repo: Option<PathBuf>,
     state: Option<PathBuf>,
 }
 
 fn args() -> Args {
-    let mut a = Args { serve: false, port: 8777, repo: None, state: None };
+    let mut a = Args { serve: false, mcp: false, port: 8777, repo: None, state: None };
     let mut it = std::env::args().skip(1);
     while let Some(x) = it.next() {
         match x.as_str() {
             "--serve" => a.serve = true,
+            "--mcp" => a.mcp = true,
             "--port" => a.port = it.next().and_then(|p| p.parse().ok()).unwrap_or(8777),
             "--repo" => a.repo = it.next().map(PathBuf::from),
             "--state" => a.state = it.next().map(PathBuf::from),
@@ -84,8 +88,28 @@ impl Hooks for WindowHooks {
     }
 }
 
+/// `--mcp`: the state folder the running app uses (its port is in `<state>/server.json`) and the tools' manifest.
+fn mcp_proxy(a: &Args) -> ! {
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let repo = a.repo.clone().or_else(|| exe_dir.as_deref().and_then(find_repo));
+    let state = a.state.clone().or_else(|| repo.as_ref().map(|r| Layout::dev(r).state)).or_else(|| dirs::data_local_dir().map(|d| d.join("OStimVN Studio")));
+    let Some(state) = state else { std::process::exit(1) };
+    const MANIFEST: &str = "view/dev/studio/js/mcp/manifest.json";
+    let manifest = match &repo {
+        Some(r) => std::fs::read(r.join(MANIFEST)).ok(),
+        None => assets::file(MANIFEST).map(<[u8]>::to_vec),
+    }
+    .and_then(|b| serde_json::from_slice(&b).ok())
+    .unwrap_or(serde_json::Value::Null);
+    osv_studio::mcp::stdio_proxy(&state, manifest);
+    std::process::exit(0)
+}
+
 fn main() {
     let a = args();
+    if a.mcp {
+        mcp_proxy(&a);
+    }
     if a.serve {
         attach_console();
     } else if platform::webview2_version().is_none() {
@@ -103,6 +127,8 @@ fn main() {
     let listener = server::bind(a.port).unwrap_or_else(|e| fail(&format!("Could not open a local port: {e}")));
     let port = listener.local_addr().map(|x| x.port()).unwrap_or(a.port);
     app.port.store(port, std::sync::atomic::Ordering::Relaxed);
+    // where `OStimVNStudio --mcp` finds this app (the port is another one when 8777 is taken)
+    let _ = std::fs::write(app.layout.state.join("server.json"), serde_json::json!({ "port": port, "pid": std::process::id() }).to_string());
     let base = format!("http://127.0.0.1:{port}");
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio");
     let srv = app.clone();

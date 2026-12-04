@@ -1,37 +1,21 @@
 // The Studio MCP's quest tools (docs/quests.md): list, make and change a pack's quests.json, add starts (a line to
 // pick when talking to a person, the story it plays, what changes after), preview a quest as the game would run it,
-// and export the quest plugin. The model, its checks and the simulation are the Studio's (view/dev/studio/js/
-// quest-core.js); the plugin writer is js/esp.js. Registered by tools.js, so the CLI (tools/osv-studio.js) has them too.
+// and export the quest plugin. The model, its checks and the simulation are the Studio's (js/quest-core.js); the
+// plugin writer is js/esp.js. Installed by tools.js (installQuestTools(tool, helpers, D)), so the CLI
+// (tools/osv-studio.js) and the Studio's live MCP have them too. Files go through the host D: loadQuests, saveQuests,
+// hasQuests, packMeta, modRoot, writeModFiles.
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("../quest-core.js"), require("../esp.js"));
+  else root.OsvMcpQuestTools = factory(root.QuestCore, root.Esp);
+})(typeof self !== "undefined" ? self : this, function (QC, Esp) {
 "use strict";
-const fs = require("fs"), path = require("path");
-const D = require("./data.js");
-const QC = require("../../view/dev/studio/js/quest-core.js");
-const Esp = require("../../view/dev/studio/js/esp.js");
-const { UserError } = D;
+// the host's error class (set by installQuestTools): what is wrong, how to fix it, a corrected call
+let UserError = Error;
 
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const j = (v) => JSON.stringify(v, null, 1);
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-const questFile = (dir) => path.join(dir, "quests.json");
-/** a pack's quests.json as a model, or null when the pack has none. A file that doesn't load is refused */
-function loadQuests(dir) {
-  const f = questFile(dir);
-  if (!fs.existsSync(f)) return null;
-  try { return JSON.parse(fs.readFileSync(f, "utf8").replace(/^﻿/, "")); }
-  catch (e) { throw new UserError(`${D.relOf(f)} does not load: ${e.message}`, "fix it in a text editor (the tools never overwrite a file that doesn't load)"); }
-}
-function mustWrite(dir) {
-  if (!D.writable(dir)) throw new UserError(`the pack '${D.relOf(dir)}' is not writable by the tools`, "copy it to out/studio/<name> first, or work in a pack under scripts/, out/ or examples/");
-}
-/** writes quests.json and makes sure pack.json says "api": 2 (older OStim VN versions don't know quests) */
-function saveQuests(dir, model) {
-  mustWrite(dir);
-  D.writeAtomic(questFile(dir), D.pretty(model) + "\n");
-  const pf = path.join(dir, "pack.json");
-  const meta = D.readJson(pf) || { id: path.basename(dir), name: path.basename(dir) };
-  if (!(Number.isInteger(meta.api) && meta.api >= 2)) { meta.api = 2; D.writeAtomic(pf, JSON.stringify(meta, null, 2) + "\n"); }
-}
 /** the plugin name a new quests.json gets: the pack id in CamelCase */
 function defaultPlugin(pack) {
   const base = QC.camel(String(pack.id).replace(/[^A-Za-z0-9_-]+/g, "-")).replace(/[^A-Za-z0-9]/g, "") || "MyQuests";
@@ -128,26 +112,26 @@ function summary(pack, model) {
   };
 }
 
-/** the quest items for the check tool (an empty list when the pack has no quests.json) */
-function questItems(dir, pack) {
-  let model;
-  try { model = loadQuests(dir); } catch (e) { return [{ level: "error", where: `${pack.rel}/quests.json`, msg: e.message, scriptId: "", beatId: "" }]; }
-  if (!model) return [];
-  const out = checkOf(pack, model).items.map((i) => ({ level: i.level, where: `quests.json: ${i.where}`, msg: i.msg, scriptId: "", beatId: "", quest: i.quest || undefined, start: i.start || undefined }));
-  const meta = D.readJson(path.join(dir, "pack.json")) || {};
-  if (!(Number.isInteger(meta.api) && meta.api >= 2)) out.push({ level: "error", where: `${pack.rel}/pack.json`, msg: 'the pack has quests: set "api": 2 (export_esp and the quest tools set it)', scriptId: "", beatId: "" });
-  return out;
-}
-
-/** the mod folder a pack's plugin goes to: <mod>/OStimVN/scripts/<pack> -> <mod>, else out/studio-mods/<pack id> */
-function modRoot(dir, pack) {
-  const up = path.resolve(dir, "..", "..", "..");
-  if (path.basename(path.dirname(dir)).toLowerCase() === "scripts" && path.basename(path.resolve(dir, "..", "..")).toLowerCase() === "ostimvn") return up;
-  return path.join(D.ROOT, "out", "studio-mods", pack.id);
-}
-
-module.exports = function register(tool, h) {
+return function installQuestTools(tool, h, D) {
+  UserError = D.UserError;
   const { P, packDir, character } = h;
+  const mustWrite = async (dir) => {
+    if (!(await D.writable(dir))) throw new UserError(`the pack '${D.relOf(dir)}' is not writable by the tools`, "copy it to out/studio/<name> first, or work in a pack under scripts/, out/ or examples/");
+  };
+  /** the quest items for the check tool (an empty list when the pack has no quests.json) */
+  async function questItems(dir, pack) {
+    let model;
+    try { model = await D.loadQuests(dir); } catch (e) { return [{ level: "error", where: `${pack.rel}/quests.json`, msg: e.message, scriptId: "", beatId: "" }]; }
+    if (!model) return [];
+    const out = checkOf(pack, model).items.map((i) => ({ level: i.level, where: `quests.json: ${i.where}`, msg: i.msg, scriptId: "", beatId: "", quest: i.quest || undefined, start: i.start || undefined }));
+    const meta = (await D.packMeta(dir)) || {};
+    if (!(Number.isInteger(meta.api) && meta.api >= 2)) out.push({ level: "error", where: `${pack.rel}/pack.json`, msg: 'the pack has quests: set "api": 2 (export_esp and the quest tools set it)', scriptId: "", beatId: "" });
+    return out;
+  }
+  const loadQuests = (dir) => D.loadQuests(dir);
+  const saveQuests = async (dir, model) => { await mustWrite(dir); await D.saveQuests(dir, model); };
+  const questFile = (dir) => D.relOf(dir) + "/quests.json";
+
   const QUEST = { type: "string", description: 'the quest key: short, lower-case, e.g. "coin"' };
   const ALLOW = { type: "boolean", description: "keep a change that adds check errors (a later call fixes them). Default false: such changes are refused" };
 
@@ -155,8 +139,11 @@ module.exports = function register(tool, h) {
     'Example: {"pack": "my-stories"}. Leave out "pack" to list every pack that has quests.',
     { pack: P }, [],
     async (a) => {
-      const dirs = a.pack ? [packDir(a, { pack: "my-stories" })] : D.listPacks().filter((d) => fs.existsSync(questFile(d)));
-      const out = dirs.map((d) => { const pack = D.loadPack(d), m = loadQuests(d); return m ? summary(pack, m) : { pack: pack.rel, quests: [], note: "no quests yet: new_quest makes the first" }; });
+      const dirs = [];
+      if (a.pack) dirs.push(await packDir(a, { pack: "my-stories" }));
+      else for (const d of await D.listPacks()) if (await D.hasQuests(d)) dirs.push(d);
+      const out = [];
+      for (const d of dirs) { const pack = await D.loadPack(d), m = await loadQuests(d); out.push(m ? summary(pack, m) : { pack: pack.rel, quests: [], note: "no quests yet: new_quest makes the first" }); }
       return { text: j(out) };
     });
 
@@ -169,9 +156,9 @@ module.exports = function register(tool, h) {
     ["pack", "quest", "title"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", title: "A Coin for Jenassa", stages: [{ stage: 10, journal: "Jenassa wants to talk.", objectives: [{ text: "Talk to Jenassa", target: "Jenassa" }] }] };
-      const dir = packDir(a, ex, true), pack = D.loadPack(dir);
-      mustWrite(dir);
-      const model = QC.normalize(loadQuests(dir) || QC.empty(a.plugin || defaultPlugin(pack)));
+      const dir = await packDir(a, ex, true), pack = await D.loadPack(dir);
+      await mustWrite(dir);
+      const model = QC.normalize((await loadQuests(dir)) || QC.empty(a.plugin || defaultPlugin(pack)));
       const before = checkOf(pack, model);
       if (a.plugin) model.plugin = a.plugin;
       const qk = String(a.quest).trim();
@@ -182,8 +169,8 @@ module.exports = function register(tool, h) {
       model.quests[qk] = q;
       const after = checkOf(pack, model);
       guard(before, after, a.allow_errors, ex);
-      saveQuests(dir, model);
-      return { text: j(Object.assign({ ok: true, made: qk, file: D.relOf(questFile(dir)), next: `add_start {"pack": "${pack.rel}", "quest": "${qk}", "id": "...", "npc": "<person>", "say": "...", "reply": "...", "story": "<story id>"}` }, summary(pack, model))) };
+      await saveQuests(dir, model);
+      return { text: j(Object.assign({ ok: true, made: qk, file: questFile(dir), next: `add_start {"pack": "${pack.rel}", "quest": "${qk}", "id": "...", "npc": "<person>", "say": "...", "reply": "...", "story": "<story id>"}` }, summary(pack, model))) };
     });
 
   tool("edit_quest", "Change a quest: its title, type, whether it starts with the game, its stages (the whole list, or add / remove one), remove a start; or delete the quest. Also renames the plugin.\n" +
@@ -195,8 +182,8 @@ module.exports = function register(tool, h) {
     ["pack", "quest"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", set: { title: "Jenassa's Coin" } };
-      const dir = packDir(a, ex), pack = D.loadPack(dir);
-      const raw = loadQuests(dir);
+      const dir = await packDir(a, ex), pack = await D.loadPack(dir);
+      const raw = await loadQuests(dir);
       if (!raw) throw new UserError(`the pack '${pack.rel}' has no quests`, "make one with new_quest", ex);
       const model = QC.normalize(raw), before = checkOf(pack, model);
       const qk = String(a.quest).trim(), q = model.quests[qk];
@@ -235,7 +222,7 @@ module.exports = function register(tool, h) {
       if (a.plugin) { model.plugin = String(a.plugin).trim(); did.push("renamed the plugin"); }
       if (!did.length) throw new UserError("nothing to change", 'give "set", "stages", "add_stage", "remove_stage", "remove_start", "plugin" or "delete"', ex);
       guard(before, checkOf(pack, model), a.allow_errors, ex);
-      saveQuests(dir, model);
+      await saveQuests(dir, model);
       return { text: j(Object.assign({ ok: true, did }, summary(pack, model))) };
     });
 
@@ -249,9 +236,9 @@ module.exports = function register(tool, h) {
     ["pack", "quest", "id", "npc", "say", "reply"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", id: "evening", npc: "Jenassa", say: "Got a moment?", reply: "For you, always.", story: "osvex-coin-evening", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } };
-      const dir = packDir(a, ex), pack = D.loadPack(dir);
-      mustWrite(dir);
-      const raw = loadQuests(dir);
+      const dir = await packDir(a, ex), pack = await D.loadPack(dir);
+      await mustWrite(dir);
+      const raw = await loadQuests(dir);
       if (!raw) throw new UserError(`the pack '${pack.rel}' has no quests`, "make one with new_quest first", ex);
       const model = QC.normalize(raw), before = checkOf(pack, model);
       const qk = String(a.quest).trim(), q = model.quests[qk];
@@ -287,7 +274,7 @@ module.exports = function register(tool, h) {
       if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
       const after = checkOf(pack, model);
       guard(before, after, a.allow_errors, ex);
-      saveQuests(dir, model);
+      await saveQuests(dir, model);
       const mine = after.items.filter((i) => i.quest === qk && i.start === id);
       return { text: j({ ok: true, start: id, in_words: QC.describe(model, qk, st), person: Object.assign({ key: npc }, model.npcs[npc]),
         conditions: QC.conditionsOf(model, qk, st).map((c) => c.label), check: { errors: mine.filter((i) => i.level === "error").length, items: mine.map((i) => `${i.level}: ${i.msg}`) },
@@ -302,8 +289,8 @@ module.exports = function register(tool, h) {
     ["pack"],
     async (a) => {
       const ex = { pack: "my-stories", player_sex: "M", hour: 20, talk: [{ quest: "coin", start: "evening" }] };
-      const dir = packDir(a, ex), pack = D.loadPack(dir);
-      const raw = loadQuests(dir);
+      const dir = await packDir(a, ex), pack = await D.loadPack(dir);
+      const raw = await loadQuests(dir);
       if (!raw) throw new UserError(`the pack '${pack.rel}' has no quests`, "make one with new_quest", ex);
       const model = QC.normalize(raw);
       const followers = {};
@@ -337,8 +324,8 @@ module.exports = function register(tool, h) {
     { pack: P, dry_run: { type: "boolean" } }, ["pack"],
     async (a) => {
       const ex = { pack: "my-stories" };
-      const dir = packDir(a, ex), pack = D.loadPack(dir);
-      const raw = loadQuests(dir);
+      const dir = await packDir(a, ex), pack = await D.loadPack(dir);
+      const raw = await loadQuests(dir);
       if (!raw) throw new UserError(`the pack '${pack.rel}' has no quests`, "make one with new_quest", ex);
       const c = checkOf(pack, raw);
       if (c.errors) throw new UserError("the quests have check errors, so no plugin was written:\n" + c.items.filter((i) => i.level === "error").map((i) => `- ${i.where}: ${i.msg}`).join("\n"), "fix them (list_quests shows the quests, check the whole pack)", ex);
@@ -346,17 +333,14 @@ module.exports = function register(tool, h) {
       const parsed = Esp.parse(b.bytes), lint = Esp.lint(parsed, { light: true });
       const bad = lint.filter((l) => l.level === "error");
       if (bad.length) throw new UserError("the plugin writer made a file that fails its own checks (a bug):\n" + bad.map((l) => `- ${l.where}: ${l.msg}`).join("\n"), "report it with the quests.json");
-      const root = modRoot(dir, pack);
+      const root = await D.modRoot(dir, pack);
       const seqName = b.plugin.replace(/\.[^.]+$/, ".seq");
-      const files = [D.relOf(path.join(root, b.plugin))].concat(b.seq.length ? [D.relOf(path.join(root, "SEQ", seqName))] : []);
+      const out = [{ path: b.plugin, bytes: b.bytes }].concat(b.seq.length ? [{ path: "SEQ/" + seqName, bytes: b.seq }] : []);
+      const files = out.map((f) => root + "/" + f.path);
       if (!a.dry_run) {
-        const rel = D.relOf(root);
-        if (!/^(out|examples)\//.test(rel)) throw new UserError(`the mod folder '${rel}' is outside out/ and examples/`, "export from the Studio, or copy the pack under out/studio/", ex);
-        mustWrite(dir);
-        fs.mkdirSync(root, { recursive: true });
-        fs.writeFileSync(path.join(root, b.plugin), b.bytes);
-        if (b.seq.length) { fs.mkdirSync(path.join(root, "SEQ"), { recursive: true }); fs.writeFileSync(path.join(root, "SEQ", seqName), b.seq); }
-        saveQuests(dir, b.model);
+        await mustWrite(dir);
+        await D.writeModFiles(dir, pack, out, ex);
+        await saveQuests(dir, b.model);
       }
       return { text: j({ ok: true, dry_run: !!a.dry_run || undefined, plugin: b.plugin, files, masters: b.masters, records: b.records.length, light: true,
         lint: lint.length ? lint : "clean", contents: b.records.map((r) => `${r.type} ${r.formId} ${r.edid}: ${r.what}`),
@@ -365,4 +349,4 @@ module.exports = function register(tool, h) {
 
   return { questItems };
 };
-module.exports.questItems = questItems;
+});

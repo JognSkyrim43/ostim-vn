@@ -1,0 +1,1156 @@
+{
+ "serverInfo": {
+  "name": "osv-studio",
+  "title": "OStim VN Studio",
+  "version": "1.0.0"
+ },
+ "versions": [
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05"
+ ],
+ "instructions": "Write OStim VN stories (visual-novel dialogue over OStim scenes). Start with the guide tool. Build a story with new_story, add_beat, set_choice and add_line (never hand-write the whole JSON), find scenes with find_scenes, and finish with check. Every error says how to fix it.",
+ "tools": [
+  {
+   "name": "guide",
+   "description": "The short writing guide: the steps, the rules, a worked session and a finished example story. Read it first.\nExample: {\"topic\": \"all\"}. Topics: \"all\" (default), \"rules\", \"session\", \"example\".",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "topic": {
+      "type": "string",
+      "enum": [
+       "all",
+       "rules",
+       "session",
+       "example"
+      ]
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "list_packs",
+   "description": "List the story packs and the stories in each (id, title, who it is for, versions, file).\nExample: {} (all packs) or {\"pack\": \"out/studio/my-stories\"}.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "read_story",
+   "description": "Read one story: the main script, each version for other pairings (with the fields it inherits from the main script listed under \"inherited\"), an outline, and its check result.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\"}. \"format\": \"text\" gives the script-text form (docs/script-text.md).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "format": {
+      "type": "string",
+      "enum": [
+       "json",
+       "text"
+      ]
+     }
+    },
+    "required": [
+     "pack",
+     "story"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "new_story",
+   "description": "Make a new story (or a version of one for other actors) from a template: one start beat that ends, already valid. The pack is made when it doesn't exist (a plain name goes to out/studio/<name>).\nExample: {\"pack\": \"my-stories\", \"id\": \"mymod-evening-walk\", \"title\": \"An evening walk\", \"pairing\": \"MF\", \"partner\": \"Lydia\", \"start_scene\": \"OStim2PStandingApartMF\", \"start_beat\": \"meet\", \"lines\": [{\"who\": \"lydia\", \"text\": \"You're quiet tonight, {player}.\"}]}\npartner: a character name or id (\"Lydia\", \"Skyrim.esm|0A2C8E\"); she becomes a cast role (role: \"lydia\") that lines can use as \"who\". Leave it out for a story with any partner (lines then use \"partner\").\nVersion: {\"pack\": \"my-stories\", \"version_of\": \"mymod-evening-walk\", \"pairing\": \"FF\", \"start_scene\": \"<a scene for two women>\"} copies the main story's beats when start_scene is left out.\nWithout start_scene a scene that fits the pairing is picked (no furniture, base OStim and standing first); without pairing it is taken from the start scene's slots.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "id": {
+      "type": "string",
+      "description": "new story id, lower-case kebab-case, prefixed with your mod"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ],
+      "description": "English text, or { \"en\": \"...\", \"de\": \"...\" }"
+     },
+     "pairing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      ],
+      "description": "who the story is for, one letter per actor incl. the player, any order: \"MF\", \"FF\", \"M\" (alone), \"MFF\"; creatures: [{\"sex\":\"F\"},{\"type\":\"troll\"}]"
+     },
+     "partner": {
+      "type": "string",
+      "description": "a character name or id for the cast"
+     },
+     "role": {
+      "type": "string",
+      "description": "the cast role name for partner (default: the name's first word, lower case)"
+     },
+     "start_scene": {
+      "type": "string"
+     },
+     "start_beat": {
+      "type": "string",
+      "description": "default \"start\""
+     },
+     "lines": {
+      "type": "array",
+      "description": "lines: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]",
+      "items": {
+       "anyOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      }
+     },
+     "trigger": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ],
+      "description": "manual (default), quest, scene, test"
+     },
+     "version_of": {
+      "type": "string",
+      "description": "make a version of this story for another pairing"
+     },
+     "file": {
+      "type": "string",
+      "description": "pack file, default \"<id>.json\" (a version goes into its main story's file)"
+     },
+     "pack_name": {
+      "type": "string",
+      "description": "display name of a new pack"
+     },
+     "author": {
+      "type": "string"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     }
+    },
+    "required": [
+     "pack"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "edit_story",
+   "description": "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing. Or delete the story.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"set\": {\"trigger\": [\"manual\", \"quest\"], \"cast\": {\"lydia\": {\"id\": \"Skyrim.esm|0A2C8E\"}}, \"setup\": {\"furniture\": false}}}\nRemove fields: {\"remove\": [\"priority\"]}. Delete: {\"delete\": true} (delete its versions first). On a version, a field it sets overrides the main story's; remove it to inherit again.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "set": {
+      "type": "object",
+      "description": "fields to set (whole values)"
+     },
+     "remove": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "delete": {
+      "type": "boolean"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     },
+     "dry_run": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pack",
+     "story"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "add_beat",
+   "description": "Add a beat to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"id\": \"talk\", \"after\": \"meet\", \"scene\": \"OStim2PStandingHoldingMF\", \"lines\": [{\"who\": \"player\", \"text\": \"Just thinking.\"}]}\nOptional: \"fallback\" (a base OStim scene for an animation pack's scene), \"next\" (the beat after it), \"end\": true, \"speed\", \"prompt\", \"sets\", \"hold\". Leave out \"scene\" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "id": {
+      "type": "string",
+      "description": "new beat id, e.g. \"talk\""
+     },
+     "after": {
+      "type": "string",
+      "description": "the beat it follows"
+     },
+     "scene": {
+      "type": "string"
+     },
+     "fallback": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ]
+     },
+     "lines": {
+      "type": "array",
+      "description": "lines: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]",
+      "items": {
+       "anyOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      }
+     },
+     "next": {
+      "type": "string"
+     },
+     "end": {
+      "type": "boolean"
+     },
+     "speed": {
+      "type": "integer"
+     },
+     "prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ],
+      "description": "English text, or { \"en\": \"...\", \"de\": \"...\" }"
+     },
+     "sets": {
+      "type": "object"
+     },
+     "hold": {
+      "type": "number"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     },
+     "dry_run": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pack",
+     "story",
+     "id"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "edit_beat",
+   "description": "Change, rename or delete one beat.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"set\": {\"scene\": \"OStim2PStandingHugMF\", \"speed\": 1}}\nFields for \"set\": scene, fallback, speed, say (all lines), next, end, choices, prompt, sets, test, hold. Setting next, end or choices drops the other two. \"remove\": [\"fallback\"]. \"rename\": \"new-id\" (links follow). \"delete\": true (only when no beat links to it).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "beat": {
+      "type": "string"
+     },
+     "set": {
+      "type": "object"
+     },
+     "remove": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "rename": {
+      "type": "string"
+     },
+     "delete": {
+      "type": "boolean"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     },
+     "dry_run": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pack",
+     "story",
+     "beat"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "add_line",
+   "description": "Add dialogue to a beat, or replace / remove one line.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"who\": \"lydia\", \"text\": \"About what?\", \"emotion\": \"shy\"}\nSeveral at once: {\"lines\": [{\"who\": \"player\", \"text\": \"...\"}, \"narrator: ...\"]}. \"at\": 0 inserts at that index (default: at the end). \"replace\": 1 replaces line 1. \"remove\": 1 removes line 1.\nwho: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "beat": {
+      "type": "string"
+     },
+     "who": {
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ],
+      "description": "English text, or { \"en\": \"...\", \"de\": \"...\" }"
+     },
+     "emotion": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array",
+      "description": "lines: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]",
+      "items": {
+       "anyOf": [
+        {
+         "type": "object"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      }
+     },
+     "at": {
+      "type": "integer"
+     },
+     "replace": {
+      "type": "integer"
+     },
+     "remove": {
+      "type": "integer"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     },
+     "dry_run": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pack",
+     "story",
+     "beat"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "set_choice",
+   "description": "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end). When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"text\": \"Hug her\", \"next\": \"hug\", \"new_beat\": {\"scene\": \"OStim2PStandingHugMF\", \"lines\": [{\"who\": \"player\", \"text\": \"About this.\"}]}}\n\"index\": 1 changes choice 1; \"remove\": 1 removes it (the beat ends when no choice is left). \"prompt\" sets the question over the choices. \"sets\": {\"mymod.hugged\": 1} sets a flag when picked.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "beat": {
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ],
+      "description": "English text, or { \"en\": \"...\", \"de\": \"...\" }"
+     },
+     "next": {
+      "type": "string"
+     },
+     "sets": {
+      "type": "object"
+     },
+     "index": {
+      "type": "integer"
+     },
+     "remove": {
+      "type": "integer"
+     },
+     "prompt": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "object"
+       }
+      ],
+      "description": "English text, or { \"en\": \"...\", \"de\": \"...\" }"
+     },
+     "new_beat": {
+      "type": "object",
+      "description": "{ \"scene\", \"fallback\", \"lines\", \"next\" } for a beat made for \"next\""
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     },
+     "dry_run": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pack",
+     "story",
+     "beat"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "write_story",
+   "description": "Write whole scripts at once (a story and its versions as JSON). Checked first: refused with the errors and their fixes when any is invalid; nothing is half-written (each file is replaced in one step, other scripts in the file keep their text). Prefer the small edit tools; use this to paste a finished story.\nExample: {\"pack\": \"my-stories\", \"scripts\": {\"mymod-short\": {\"title\": \"A short talk\", \"pairing\": \"MF\", \"start\": \"a\", \"beats\": {\"a\": {\"scene\": \"OStim2PStandingApartMF\", \"say\": [{\"who\": \"partner\", \"text\": \"Hello, {player}.\"}], \"end\": true}}}}}\nA script id that exists is replaced in its own file; a new one goes into \"file\" (default \"<first id>.json\"). guide {\"topic\": \"example\"} shows a full story.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "scripts": {
+      "type": "object",
+      "description": "{ \"<story id>\": script, ... }"
+     },
+     "file": {
+      "type": "string"
+     },
+     "dry_run": {
+      "type": "boolean"
+     },
+     "pack_name": {
+      "type": "string"
+     },
+     "author": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "pack",
+     "scripts"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "check",
+   "description": "Check a pack (or one story) with the same checker the Studio and tools/check-scripts.js use. Each item has what is wrong and a fix.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\"}. Leave out \"story\" to check the whole pack. Errors keep a story from playing; warnings are worth a look.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     }
+    },
+    "required": [
+     "pack"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "find_scenes",
+   "description": "Find installed OStim scenes (every installed scene; nothing is hidden). Returns ids with slots, furniture and action types, and the total count.\nExample: {\"pairing\": \"MF\", \"furniture\": \"none\", \"actions_within\": [\"hug\", \"holdinghand\", \"kissing\"], \"limit\": 20}\nFilters (all optional, combined): actors (count), pairing (fits in any order, as the game seats it; \"in_order\": true for exact slot order), types ([\"troll\"]), furniture (\"none\", \"bed\", \"chair\", ...; subtypes count), actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack (\"base\" = base OStim), text (in the id), connects_from / connects_to (OStim moves), fits_story ({\"pack\", \"story\"}: fits that story's actors and furniture), previewed (has a 3D preview), include_transitions. Slots read \"M + F\"; a creature slot \"troll\" or \"troll:F\".",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "actors": {
+      "type": "integer"
+     },
+     "pairing": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "object"
+        }
+       }
+      ],
+      "description": "who the story is for, one letter per actor incl. the player, any order: \"MF\", \"FF\", \"M\" (alone), \"MFF\"; creatures: [{\"sex\":\"F\"},{\"type\":\"troll\"}]"
+     },
+     "in_order": {
+      "type": "boolean"
+     },
+     "types": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "furniture": {
+      "type": "string"
+     },
+     "actions": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "actions_any": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "actions_within": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "tags": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "pack": {
+      "type": "string"
+     },
+     "text": {
+      "type": "string"
+     },
+     "connects_from": {
+      "type": "string"
+     },
+     "connects_to": {
+      "type": "string"
+     },
+     "fits_story": {
+      "type": "object",
+      "description": "a story the scenes must fit: { \"pack\": \"...\", \"story\": \"...\", \"beat\": \"<beat being changed, optional>\" }",
+      "properties": {
+       "pack": {
+        "type": "string"
+       },
+       "story": {
+        "type": "string"
+       },
+       "beat": {
+        "type": "string"
+       }
+      }
+     },
+     "previewed": {
+      "type": "boolean"
+     },
+     "include_transitions": {
+      "type": "boolean"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "offset": {
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "scene_info",
+   "description": "Everything about one or more scenes: slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\nExample: {\"scenes\": [\"OStim2PStandingHugMF\"]} (or \"scene\": \"OStim2PStandingHugMF\").",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "scene": {
+      "type": "string"
+     },
+     "scenes": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "next_scenes",
+   "description": "Where OStim can move from a scene by itself (its own moves; a transition is followed to where it leads). A story may also jump to any other scene with the same actors and furniture: OStim moves are only the smooth way.\nExample: {\"scene\": \"OStim2PStandingHoldingMF\"} or {\"scene\": \"OStim2PStandingHoldingMF\", \"fits_story\": {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\"}}",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "scene": {
+      "type": "string"
+     },
+     "fits_story": {
+      "type": "object",
+      "description": "a story the scenes must fit: { \"pack\": \"...\", \"story\": \"...\", \"beat\": \"<beat being changed, optional>\" }",
+      "properties": {
+       "pack": {
+        "type": "string"
+       },
+       "story": {
+        "type": "string"
+       },
+       "beat": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "required": [
+     "scene"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "list_characters",
+   "description": "Find characters and their ids for a story's cast (\"<plugin>|<6 hex>\"). Uses the running game when it is up, else the preview server's mock, else the mock's small fixture list.\nExample: {\"query\": \"lydia\"}. The player is \"player\".",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "list_actor_types",
+   "description": "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is people.\nExample: {}",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "would_play",
+   "description": "Would a story play for these actors? The same checks the game runs (and the Studio's Play mode): the cast, the version picked for the actors, scenes, flags, hour. Game state the tool can't see (quests, followers, items...) passes unless \"fail\" names it.\nThe reply's plays / version / reason / detail are one route's verdict, named in \"route\" (the first route that plays, else the one that got furthest). \"routes\" has every route; with versions, each route lists every version and its first failing check.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"player_sex\": \"M\", \"actors\": [{\"name\": \"Lydia\", \"sex\": \"F\"}]}\nactors: the others in the scene (not the player): {\"name\"} or {\"id\"}, \"sex\" \"M\"/\"F\" (taken from the character list when left out), \"type\" for creatures (\"troll\"). Optional: \"flags\" {\"mymod.trust\": 2}, \"hour\" 0-23, \"busy\": true, \"fail\": [\"quest|MyMod.esp|000D62\"] (keys listed in the reply's toggles).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "actors": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "player_sex": {
+      "type": "string",
+      "enum": [
+       "M",
+       "F"
+      ]
+     },
+     "player_type": {
+      "type": "string"
+     },
+     "flags": {
+      "type": "object"
+     },
+     "hour": {
+      "type": "number"
+     },
+     "busy": {
+      "type": "boolean"
+     },
+     "fail": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "pack",
+     "story"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "export_text",
+   "description": "A pack's stories as plain text with markers (docs/script-text.md), for rewriting or translating. Import it back with import_text.\nExample: {\"pack\": \"my-stories\", \"stories\": [\"mymod-evening-walk\"]} or {\"pack\": \"my-stories\", \"lang\": \"de\"} (a translation export: each text shows its English source).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "stories": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "lang": {
+      "type": "string"
+     },
+     "source": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "pack"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "import_text",
+   "description": "Merge a script text (from export_text, rewritten or translated) back into a pack. Refused with a report when the text is broken or the result has new check errors. \"dry_run\": true only reports.\nExample: {\"pack\": \"my-stories\", \"text\": \"# OStim VN script text v1 | language: en\\n== script mymod-evening-walk\\n...\", \"dry_run\": true}\nIn English the text is the whole structure (beats, lines, choices). In another language only that language's words change and the structure must match exactly.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "text": {
+      "type": "string"
+     },
+     "lang": {
+      "type": "string"
+     },
+     "file": {
+      "type": "string",
+      "description": "file for new scripts"
+     },
+     "dry_run": {
+      "type": "boolean"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused"
+     }
+    },
+    "required": [
+     "pack",
+     "text"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "list_quests",
+   "description": "List a pack's quests (its quests.json, docs/quests.md): the people, each quest's stages with journal text and objectives, its starts in plain words, and the check result.\nExample: {\"pack\": \"my-stories\"}. Leave out \"pack\" to list every pack that has quests.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "new_quest",
+   "description": "Make a quest in a pack: a title for the journal and its stages (each with journal text and objectives that point at a person). quests.json is made when the pack has none, and pack.json gets \"api\": 2.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"title\": \"A Coin for Jenassa\", \"stages\": [{\"stage\": 10, \"journal\": \"Jenassa wants to talk.\", \"objectives\": [{\"text\": \"Talk to Jenassa\", \"target\": \"Jenassa\"}]}, {\"stage\": 20, \"journal\": \"We talked.\", \"complete\": true}]}\nOptional: \"type\" \"side\" (default) or \"misc\", \"starts_with_game\" (default true: the quest runs from a new game or the next load, at its first stage), \"plugin\" (the .esp name, for the first quest of a pack). Then add starts with add_start.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "quest": {
+      "type": "string",
+      "description": "the quest key: short, lower-case, e.g. \"coin\""
+     },
+     "title": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string",
+      "enum": [
+       "side",
+       "misc"
+      ]
+     },
+     "starts_with_game": {
+      "type": "boolean"
+     },
+     "stages": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "[{\"stage\": 10, \"journal\": \"...\", \"objectives\": [{\"text\": \"...\", \"target\": \"<person>\"}], \"complete\": false}]"
+     },
+     "plugin": {
+      "type": "string",
+      "description": "the plugin file, e.g. \"MyStories_Quests.esp\""
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep a change that adds check errors (a later call fixes them). Default false: such changes are refused"
+     }
+    },
+    "required": [
+     "pack",
+     "quest",
+     "title"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "edit_quest",
+   "description": "Change a quest: its title, type, whether it starts with the game, its stages (the whole list, or add / remove one), remove a start; or delete the quest. Also renames the plugin.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"set\": {\"title\": \"Jenassa's Coin\"}, \"add_stage\": {\"stage\": 30, \"journal\": \"Done.\", \"complete\": true}}\nOther forms: {\"stages\": [...]} replaces every stage (objectives keep their numbers when their text stays), {\"remove_stage\": 20}, {\"remove_start\": \"evening\"}, {\"delete\": true}, {\"plugin\": \"New.esp\"}.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "quest": {
+      "type": "string",
+      "description": "the quest key: short, lower-case, e.g. \"coin\""
+     },
+     "set": {
+      "type": "object",
+      "description": "{\"title\", \"type\": \"side\"|\"misc\", \"starts_with_game\": true|false}"
+     },
+     "stages": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     },
+     "add_stage": {
+      "type": "object"
+     },
+     "remove_stage": {
+      "type": "integer"
+     },
+     "remove_start": {
+      "type": "string"
+     },
+     "delete": {
+      "type": "boolean"
+     },
+     "plugin": {
+      "type": "string"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep a change that adds check errors (a later call fixes them). Default false: such changes are refused"
+     }
+    },
+    "required": [
+     "pack",
+     "quest"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "add_start",
+   "description": "Add (or replace) a start: when the player talks to a person, a line to pick shows; the person replies, then the story plays. The line shows only when its conditions pass (quest stage, time of day, the person is a follower, flags, who the player and person are). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, or set flags.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\nwhen (all optional): \"stage\" (10, \">=10\" or [\">=10\", \"<30\"]), \"quests\" {\"<other quest>\": \">=10\"}, \"hour\" [from, to] (wraps past midnight), \"follower\" true, \"flags\" {\"mymod.trust\": \">=2\"}, \"pairing\" any|MF|FF|MM.\non_end: \"stage\" (a stage of this quest), \"complete\" true, \"quests\" {\"<other quest>\": 10}, \"flags\" {\"mymod.trust\": \"+1\"}. \"refuse\": what the person says when the story can't play now. Without a story the end applies right after the reply.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "quest": {
+      "type": "string",
+      "description": "the quest key: short, lower-case, e.g. \"coin\""
+     },
+     "id": {
+      "type": "string",
+      "description": "the start's key, e.g. \"evening\""
+     },
+     "npc": {
+      "type": "string",
+      "description": "the person: a name, a key from list_quests, or a character id"
+     },
+     "say": {
+      "type": "string",
+      "description": "the player's line in the dialogue menu (short)"
+     },
+     "reply": {
+      "type": "string"
+     },
+     "story": {
+      "type": "string",
+      "description": "a story id of this pack (optional)"
+     },
+     "refuse": {
+      "type": "string"
+     },
+     "when": {
+      "type": "object"
+     },
+     "on_end": {
+      "type": "object"
+     },
+     "replace": {
+      "type": "boolean",
+      "description": "replace a start with the same id"
+     },
+     "allow_errors": {
+      "type": "boolean",
+      "description": "keep a change that adds check errors (a later call fixes them). Default false: such changes are refused"
+     }
+    },
+    "required": [
+     "pack",
+     "quest",
+     "id",
+     "npc",
+     "say",
+     "reply"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "preview_quest",
+   "description": "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line; the story ends, stops early or can't play). After each: the lines that show and why the others don't, what changed, and the journal.\nExample: {\"pack\": \"my-stories\", \"player_sex\": \"M\", \"hour\": 20, \"talk\": [{\"quest\": \"coin\", \"start\": \"evening\"}]}\ntalk items: {\"quest\", \"start\", \"result\": \"end\" (default) | \"stopped\" | \"refused\"}. Optional: \"flags\" {\"mymod.trust\": 2}, \"followers\" [\"Jenassa\"], \"hour\" 0-23, \"player_sex\" M/F.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "player_sex": {
+      "type": "string",
+      "enum": [
+       "M",
+       "F"
+      ]
+     },
+     "hour": {
+      "type": "number"
+     },
+     "flags": {
+      "type": "object"
+     },
+     "followers": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "talk": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      }
+     }
+    },
+    "required": [
+     "pack"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "export_esp",
+   "description": "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, and the dialogue lines with their conditions, plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\nExample: {\"pack\": \"my-stories\"}. The files go to the pack's mod folder (<mod>/<plugin>.esp and <mod>/SEQ/<plugin>.seq, when the pack is <mod>/OStimVN/scripts/<pack>), else to out/studio-mods/<pack id>/. \"dry_run\": true only builds and checks.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "dry_run": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "pack"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "resources": [
+  {
+   "uri": "osv://guide",
+   "name": "guide",
+   "title": "Writing guide",
+   "description": "the steps, the rules, a worked session and an example story",
+   "mimeType": "text/markdown"
+  },
+  {
+   "uri": "osv://schema",
+   "name": "script-schema",
+   "title": "Script pack JSON schema",
+   "description": "docs/script.schema.json",
+   "mimeType": "application/schema+json"
+  },
+  {
+   "uri": "osv://example",
+   "name": "example",
+   "title": "Example story",
+   "description": "a finished story as JSON",
+   "mimeType": "text/markdown"
+  }
+ ],
+ "prompts": [
+  {
+   "name": "write-story",
+   "title": "Write a story",
+   "description": "Write a new OStim VN story with the tools, step by step",
+   "arguments": [
+    {
+     "name": "idea",
+     "description": "what happens, in a sentence or two",
+     "required": true
+    },
+    {
+     "name": "characters",
+     "description": "who is in it, e.g. \"the player and Lydia\"",
+     "required": false
+    },
+    {
+     "name": "pack",
+     "description": "the pack to write into",
+     "required": false
+    }
+   ]
+  }
+ ]
+}

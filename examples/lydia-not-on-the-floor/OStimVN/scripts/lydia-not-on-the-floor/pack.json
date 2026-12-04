@@ -2,5 +2,8 @@
   "name": "Lydia: not on the floor",
   "author": "OStim VN examples",
   "version": "1.0.0",
-  "description": "Example 1: a dialogue topic starts a script that needs a bed nearby; without one, Lydia refuses."
+  "description": "Example 1: a dialogue topic starts a script that needs a bed nearby; without one, Lydia refuses.",
+  "category": "Examples",
+  "summary": "A dialogue topic starts a story that needs a bed nearby.",
+  "order": 3
 }

@@ -282,7 +282,7 @@
               // a pairing the person can't be in is reported above
               if (!(npcSex && player == null)) {
                 const tries = player ? [[player, npcSex]] : [[sexes[0], sexes[1]], [sexes[1], sexes[0]]];
-                if (!tries.some(([a, b]) => versionFor(scripts, st.story, a, b).id)) add("warn", wst, `story '${st.story}' has no version for ${PAIRING_WORDS[w.pairing].toLowerCase()}: it would not play. Add a version (Write mode, Who) or change Who`, qk, st.id);
+                if (!tries.some(([a, b]) => versionFor(scripts, st.story, a, b).id)) add("warn", wst, `story '${st.story}' has no version for ${PAIRING_WORDS[w.pairing].toLowerCase()}: it would not play. Add a version (Stories, Who) or change Who`, qk, st.id);
               }
             } else {
               // anyone: each player sex should find a version with this NPC

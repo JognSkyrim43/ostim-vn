@@ -78,7 +78,7 @@ You plan and write the story with them; the story-builder subagent turns it into
    Change it until the user likes it, then ask before building.
 4. Give the whole sheet to story-builder, word for word. Tell the user in one line what it changed. Repeat until
    `check` reports no errors.
-5. Tell the user to play it in the Studio, then export it as a mod (Pack menu, "Export as mod...").
+5. Tell the user to play it in the Studio, then export it as a mod (Mod menu, "Export as mod...").
 
 Never make up scene or character ids. Only the builder writes story files.
 ```
@@ -132,7 +132,7 @@ plays with its scenes, without the game. Ask the agent for changes and play it a
 
 ## 6. Make it a mod and play it in game
 
-1. In the Studio: **Pack menu**, **Export as mod...**. The mod is in `app\out\studio-mods\<name>`.
+1. In the Studio: **Mod menu**, **Export as mod...**. The mod is in `app\out\studio-mods\<name>`.
 2. In MO2: **Open**, **Open Mods folder**. Copy the mod folder there, press F5 and tick it.
 3. In game, start an OStim scene with the partner. Your story shows as a **Play** button over the text box.
 

@@ -51,7 +51,7 @@
     BuildUtil.clear(body);
     const m = model();
     if (!m || !Object.keys(m.quests).length) {
-      body.append(h("p", { text: "This pack has no quests yet. Make one in Quest mode." }), h("button", { text: "Open Quest mode", onclick: () => Store.setMode("quest") }));
+      body.append(h("p", { text: "This mod has no quests yet. Make one in Quests." }), h("button", { text: "Open Quests", onclick: () => Store.setMode("quest") }));
       return;
     }
     if (!state) fresh();
@@ -106,6 +106,7 @@
     ui.panel.hidden = false; ui.button.setAttribute("aria-pressed", "true");
     if (ui.others) ui.others();
     render();
+    Store.emit("quest-preview", { quest: quest || "", start: start || "" });
   }
 
   window.PlayQuest = {

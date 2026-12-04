@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const QC = window.QuestCore;
-  let Store, root, sel = { quest: "", start: "" }, sideTimer = 0;
+  let Store, root, sel = { quest: "", start: "" }, sideTimer = 0, showKeys = false;
   const U = () => window.BuildUtil;
   const h = (...a) => U().h(...a);
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
@@ -116,12 +116,29 @@
       h("div", { class: "qm-sidehead" }, h("h2", { text: "Checks" })), checks);
     return box;
   }
+  /** a check's place in the names you see (the quest's title, the start's line, the person's name), not its keys */
+  function niceWhere(where) {
+    const m = model() || { quests: {}, npcs: {} };
+    return String(where)
+      .replace(/quest '([^']*)'/g, (x, k) => (m.quests[k] && U().textIn(m.quests[k].title, "en") ? `"${U().textIn(m.quests[k].title, "en")}"` : x))
+      .replace(/start '([^']*)'/g, (x, id) => {
+        for (const q of Object.values(m.quests)) { const st = (q.starts || []).find((t) => t.id === id); if (st) return st.say ? `the line "${st.say.length > 40 ? st.say.slice(0, 39) + "…" : st.say}"` : `the line to ${QC.npcName(m, st.npc) || "someone"} (no words yet)`; }
+        return x;
+      })
+      .replace(/person '([^']*)'/g, (x, k) => (m.npcs[k] && m.npcs[k].name ? m.npcs[k].name : x));
+  }
   function fillChecks(box, check) {
     U().clear(box);
     if (!check.items.length) { box.append(h("p", { class: "okc pad", text: "No problems found." })); return; }
     for (const i of check.items) {
-      const li = h("button", { class: "qm-chk " + (i.level === "error" ? "bad" : "wn") }, h("b", { text: i.level === "error" ? "Error" : "Note" }), ` ${i.where}: ${i.msg}`);
-      li.onclick = () => { if (i.quest) { sel = { quest: i.quest, start: i.start || "" }; render(); } };
+      const li = h("button", { class: "qm-chk " + (i.level === "error" ? "bad" : "wn"), title: i.quest ? "Show it" : "" }, h("b", { text: i.level === "error" ? "Error" : "Note" }), ` ${BuildUtil.words(niceWhere(i.where))}: ${BuildUtil.words(i.msg)}`);
+      // a click shows the place: the start's card, or the quest
+      li.onclick = () => {
+        if (!i.quest) return;
+        sel = { quest: i.quest, start: i.start || "" }; render();
+        const c = i.start ? document.getElementById("qm-start-" + i.start) : root.querySelector(/ stage /.test(i.where) ? ".qm-card + .qm-card + .qm-card, .qm-card" : ".qm-head");
+        if (c) { toCard(c); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 900); const f = c.querySelector("input, textarea, select"); if (f) f.focus({ preventScroll: true }); }
+      };
       box.append(li);
     }
   }
@@ -174,7 +191,7 @@
     return h("section", { class: "qm-card qm-head" },
       h("div", { class: "qm-row" }, field("Title in the journal", title), field("Kind", type)),
       h("label", { class: "qm-check" }, swg, " Starts with the game", h("span", { class: "qm-help", text: " (on a new game, or the next load: the quest is at its first stage and its first objectives show). Off: another quest's start begins it." })),
-      h("div", { class: "qm-row end" }, h("span", { class: "dim", text: `Key: ${qk}` }), del));
+      h("div", { class: "qm-row end" }, showKeys ? h("span", { class: "dim", text: `Key: ${qk}` }) : null, del));
   }
 
   function stages(m, qk, q) {
@@ -307,7 +324,6 @@
 
   function startCard(m, qk, q, st) {
     const card = h("section", { class: "qm-card qm-start" + (st.id === sel.start ? " sel" : ""), id: "qm-start-" + st.id });
-    const words = h("p", { class: "qm-words", "data-words": st.id, text: QC.describe(m, qk, st) });
     const story = select([["", "No story (the reply is all)"]].concat(mainStories().map((s) => [s.id, `${s.title} (${s.id})`])), st.story || "", (v) => { if (v) st.story = v; else delete st.story; changed(true); }, "Story");
     const idIn = h("input", { value: st.id, class: "qm-id", "aria-label": "Start key", title: "The start's key (it names the dialogue records; the plugin keeps their form ids when it changes)" });
     idIn.onchange = () => {
@@ -329,12 +345,11 @@
     const setObj = (owner, key) => (v) => { if (v) owner[key] = v; else delete owner[key]; changed(true); };
 
     card.append(
-      h("div", { class: "qm-cardhead" }, h("h3", {}, "Talk to ", personSelect(st.npc || "", (v) => { st.npc = v; changed(true); })), h("span", { class: "grow" }), idIn, preview, rm),
-      words,
+      h("div", { class: "qm-cardhead" }, h("h3", {}, "Talk to ", personSelect(st.npc || "", (v) => { st.npc = v; changed(true); })), h("span", { class: "grow" }), showKeys ? idIn : null, preview, rm),
       h("div", { class: "qm-grid" },
         field("The player says", text(st.say, (v) => { st.say = v; changed(false); }, { placeholder: "A short line for the dialogue menu", max: 200 })),
         field("They reply", text(st.reply, (v) => { st.reply = v; changed(false); }, { area: true, placeholder: "What the person answers", max: 1000 })),
-        field("Then the story", story, st.story ? "The version for the player and the person plays (Write mode, Who)." : null),
+        field("Then the story", story, st.story ? "The version for the player and the person plays (Stories, Who under the title)." : null),
         st.story ? field("If the story can't play now, they say", text(st.refuse, (v) => { if (v) st.refuse = v; else delete st.refuse; changed(false); }, { placeholder: "Not now." })) : null),
       h("div", { class: "qm-cols" },
         h("div", { class: "qm-col" }, h("h4", { text: "The line shows when" }),
@@ -356,6 +371,9 @@
     const box = h("section", { class: "qm-starts" }, h("div", { class: "qm-cardhead" }, h("h3", { text: "Starts" }),
       h("span", { class: "qm-help", text: "A start is a line the player can pick when talking to someone. The person replies, a story plays, and the quest moves on." })));
     for (const st of q.starts) box.append(startCard(m, qk, q, st));
+    const keys = h("input", { type: "checkbox", checked: showKeys });
+    keys.onchange = () => { showKeys = keys.checked; render(); };
+    box.querySelector(".qm-cardhead").append(h("label", { class: "qm-check qm-keys", title: "The keys name the quest's records in the plugin; the Studio makes them for you" }, keys, " Show keys (advanced)"));
     const add = h("button", { class: "add", text: "+ Start" });
     add.onclick = async () => {
       const npc = Object.keys(m.npcs)[0] || (await pickPerson());
@@ -397,7 +415,7 @@
       const cmps = s.when.stage == null ? [] : (Array.isArray(s.when.stage) ? s.when.stage : [s.when.stage]).map(QC.parseCmp);
       for (const x of st) if (cmps.every((c) => QC.compare(x.stage, c.op, c.value))) edge(COLX[0] + W, stY[x.stage] + NH / 2, COLX[1], yy + NH / 2, cmps.length ? "" : "any");
       const open = () => { sel.start = s.id; const c = document.getElementById("qm-start-" + s.id); if (c) { toCard(c); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 900); } };
-      svg.append(node(COLX[1], yy, "start", `${QC.npcName(m, s.npc)}: "${s.say || "…"}"`, s.reply ? `"${s.reply}"` : "", QC.describe(m, qk, s), open));
+      svg.append(node(COLX[1], yy, "start", `${s.npc ? QC.npcName(m, s.npc) : "(nobody yet)"}: ${s.say ? `"${s.say}"` : "(no line yet)"}`, s.reply ? `"${s.reply}"` : "", QC.describe(m, qk, s), open));
       const story = s.story ? scripts()[s.story] : null;
       svg.append(node(COLX[2], yy, s.story ? (story ? "story" : "story bad") : "none", s.story ? (story && U().textIn(story.title, "en")) || s.story : "No story", s.story ? s.story : "the reply only", null, null));
       edge(COLX[1] + W, yy + NH / 2, COLX[2], yy + NH / 2);

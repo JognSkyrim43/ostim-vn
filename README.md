@@ -61,6 +61,9 @@ If OStim or Magelight UI is missing or too old, a message in the top-left corner
    pick `mods\<the Studio mod>\Tools\OStim VN Studio\OStimVNStudio.exe`, then **Apply**.
 3. Pick **OStimVNStudio** in MO2's Run list and press **Run**. The first start scans your scenes and makes the 3D
    previews (a few minutes for big animation packs). Settings > Rescan after you install new animations.
+4. **Open the Studio and follow the guide.** It asks once how you want to work, with an AI assistant or by hand, and
+   walks you through your first mod: a quest, a story, a play-test, an export into MO2. **Guide** in the top bar
+   starts it again.
 
 It needs the WebView2 runtime that Windows 10 and 11 have, writes nothing next to itself, and keeps its files in
 `%LOCALAPPDATA%\OStimVN Studio`. More in [The Studio](docs/modding.md#the-studio).
