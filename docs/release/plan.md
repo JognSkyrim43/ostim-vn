@@ -262,7 +262,7 @@ plus `.claude/`, `CLAUDE.md`, `docs/reviews/`, `docs/ux/` (internal review notes
 | D2 | Studio: GitHub only, or also on Nexus | Decided: both, a GitHub Release + a MISCELLANEOUS file on the main page |
 | D3 | FOMOD or plain archives | Decided: plain archive, MCM in the main file (not optional) |
 | D4 | Dev commands in the player DLL | Decided: keep `OSVCall`; `OSVTest` (and its test pack) behind `[Dev] Commands = 1` (to implement) |
-| D5 | Public git history | Decided: fresh history (`tools/export-public.ps1`, one commit per export) |
+| D5 | Public git history | Decided: fresh history (a one-time scrubbed export; since then all work goes straight to this repo through PRs) |
 | D6 | First version number | Decided: `0.9.0` public beta; `1.0.0` when the API (section 6) is frozen |
 | D7 | Unfinished examples (their plugin never built) | Decided: kept in the repo with a `TODO.md`; `tools/release.ps1` leaves them out |
 
