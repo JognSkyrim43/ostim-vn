@@ -116,8 +116,36 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   const eve = packsOf("evening-chain")[0], evs = json(eve + "/evening.json");
   ok(evs["evening-chain"].beats.sit.then.story === "evening-chain-chair" && evs["evening-chain"].beats.sit.then.furniture === "chair" && evs["evening-chain"].beats.sit.then.fallback === "evening-chain-stay",
     "the talk's end leads to the chair story, with a standing fallback");
-  ok(evs["evening-chain-chair"].beats.bed.then.story === "evening-chain-bed" && evs["evening-chain-bed"].setup.furniture.type === "bed" && evs["evening-chain-bed"].setup.undress === true,
-    "the chair story leads to the bed story, which undresses");
+  ok(evs["evening-chain-chair"].beats.bed.then.story === "evening-chain-bed" && evs["evening-chain-bed"].setup.furniture.type === "bed" && evs["evening-chain-bed"].beats.lie.undress === "all",
+    "the chair story leads to the bed story, which undresses on a beat");
+  // clothes (docs/reference.md section 9c): no story turns OStim's undressing off, the beats name who and what
+  const Clothes = require("../view/js/clothes.js");
+  ok(Object.values(evs).every((x) => !x.setup || x.setup.undress == null), "no setup.undress: OStim's own settings, so a beat's undress works");
+  ok(evs["evening-chain"].beats.gloves.scene === "OStim2PUndressGloves1MF" && evs["evening-chain"].beats.close.choices[0].next === "gloves", "an animated undressing scene as a beat's scene (she takes her gloves off)");
+  const actors = [{ formId: 20, player: true }, { formId: 0x1234 }];
+  const talk = Clothes.ops(evs["evening-chain-chair"].beats.talk, actors, (w) => w);
+  ok(talk.length === 1 && talk[0].formId === 0x1234 && !talk[0].dress && talk[0].mask === 0x80, "the chair: the partner's boots come off (slot 37)", JSON.stringify(talk));
+  const stay = Clothes.ops(evs["evening-chain-chair"].beats.stay, actors, (w) => w);
+  ok(stay.length === 1 && stay[0].dress && stay[0].mask === 0x80, "no bed: her boots go back on", JSON.stringify(stay));
+  const sit = Clothes.ops(evs["evening-chain-bed"].beats.sit, actors, (w) => w), lie = Clothes.ops(evs["evening-chain-bed"].beats.lie, actors, (w) => w);
+  ok(sit.length === 2 && sit.every((x) => x.mask === (Clothes.PARTS.top | Clothes.PARTS.hands | Clothes.PARTS.feet)) && lie.length === 2 && lie.every((x) => x.mask === 0),
+    "the bed: both take off top, gloves and boots, then everything", JSON.stringify(sit.concat(lie)));
+  ok(Clothes.parse({ lydia: ["top", 52] }).entries[0].mask === (Clothes.PARTS.top | (1 << 22)) && Clothes.parse(["shirt"]).errors.length === 1 && Clothes.parse({}).errors.length === 1,
+    "parts and slot numbers parse; an unknown part or nobody is an error");
+  const roleOps = Clothes.ops({ dress: "all", undress: { lydia: ["head"] } }, actors, (w) => (w === "lydia" ? "partner" : w));
+  {
+    const CC = require("../view/dev/studio/js/check-core.js");
+    const sc = { A: { actors: [{ intendedSex: "male" }, { intendedSex: "female" }] }, U: { actors: [{ intendedSex: "male" }, { intendedSex: "female" }], destination: "A" } };
+    const story = (setup, first) => ({ t: { title: "T", pairing: "MF", setup, start: "a", beats: { a: { scene: first, say: [{ who: "player", text: "x" }], next: "b" },
+      b: { scene: "U", undress: { partner: ["top"], nobody: "all" }, dress: ["shirt"], say: [{ who: "player", text: "y" }], end: true } } } });
+    const msgs = (r) => r.items.map((i) => i.level + ": " + i.msg).join(" | ");
+    const r1 = CC.check(story({ undress: false }, "A"), { scenes: sc, isBase: () => true }), m1 = msgs(r1);
+    ok(!/is a transition/.test(m1) && /'nobody' is not player/.test(m1) && /'shirt' is not a part/.test(m1) && /blocks all undressing/.test(m1),
+      "checker: a transition may be a later beat's scene; bad who / part are errors; setup.undress false warns", m1);
+    const m2 = msgs(CC.check(story({}, "U"), { scenes: sc, isBase: () => true }));
+    ok(/scene 'U' is a transition.*can't be the first scene/.test(m2) && !/blocks all undressing/.test(m2), "checker: not as the first scene", m2);
+  }
+  ok(roleOps.length === 3 && roleOps[0].dress && roleOps[2].formId === 0x1234 && roleOps[2].mask === Clothes.PARTS.head, "a cast role finds its actor; dress runs before undress", JSON.stringify(roleOps));
   const wp = await tool("would_play", { pack: eve, story: "evening-chain", player_sex: "M", actors: [{ name: "Someone", sex: "F" }] });
   ok(wp.plays && wp.then && wp.then[0].plays && wp.then[0].fallback.plays, "a man and a woman: the talk plays, and so do the chair story and the fallback", JSON.stringify(wp.then));
   const wc = await tool("would_play", { pack: eve, story: "evening-chain-chair", player_sex: "M", actors: [{ name: "Someone", sex: "F" }] });

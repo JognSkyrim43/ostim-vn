@@ -250,14 +250,15 @@ Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start
   "check": { "errors": 0, "warnings": 0, "items": [] } }
 ```
 `after` inserts the beat behind another and hands it that beat's ending, so the story stays valid. Also `fallback`,
-`next`, `end`, `speed`, `prompt`, `sets`, `hold`.
+`next`, `end`, `speed`, `prompt`, `sets`, `hold`, `undress`, `dress` (clothes: `"all"`, parts like `["top", "feet"]`, or
+per person `{"lydia": "all"}`; `docs/reference.md` section 9c).
 
 ### edit_beat
 ```json
 {"pack": "doc-session", "story": "mymod-lydia-walk", "beat": "talk", "set": {"speed": 1}}
 ```
 `set` takes any beat field (`scene`, `fallback`, `speed`, `say`, `next`, `end`, `choices`, `prompt`, `sets`, `test`,
-`hold`); setting `next`, `end` or `choices` drops the other two. `"remove": [...]`, `"rename": "new-id"` (links
+`hold`, `undress`, `dress`); setting `next`, `end` or `choices` drops the other two. `"remove": [...]`, `"rename": "new-id"` (links
 follow), `"delete": true` (refused while a beat links to it).
 
 ### add_line

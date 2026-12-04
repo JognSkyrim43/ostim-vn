@@ -142,7 +142,9 @@ function fixFor(it) {
     [/unknown placeholder \{(.*)\}/, () => `use {player}, {partner}, {partner2}, {partners} or {<cast role>}`],
     [/no path reaches an end/, (x) => `end it: edit_beat {${ref}, "beat": "${(/beat '(.*)'/.exec(m) || [])[1] || b}", "set": {"end": true}}, or point its next at a beat that ends`],
     [/never reached from the start/, (x) => `link it: set_choice {"beat": "<earlier beat>", "next": "${(/beat '(.*)'/.exec(m) || [])[1]}"} or edit_beat {"set": {"next": ...}}; or delete it: edit_beat {"delete": true}`],
-    [/is a transition/, () => `use the scene it leads to (scene_info shows "transition_to")`],
+    [/is a transition/, () => `use the scene it leads to (scene_info shows "transition_to"); a transition (an undressing scene) may be the scene of a later beat, not the first one or a fallback`],
+    [/blocks all undressing/, () => `drop "undress" from the story's setup: edit_story {${ref}, "set": {"setup": {<the setup without "undress">}}}`],
+    [/is not a part|a list of parts|names nobody|a cast role or everyone/, () => `edit_beat {${ref}, "beat": "${b}", "set": {"undress": "all"}} or {"undress": {"lydia": ["top", "bottom"]}}; parts: head, top, bottom, hands, feet, or a slot number 30-61; who: player, partner, partner2, a cast role, everyone`],
     [/puts the actors in other slots|is for .*; the pairing|has \d+ actors?; /, () => `pick a scene that fits: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then edit_beat {${ref}, "beat": "${b}", "set": {"scene": "<id>"}}`],
     [/from an animation pack|no fallback is a base OStim scene/, () => `add a base OStim stand-in: find_scenes {"pack": "base", "fits_story": {...}}, then edit_beat {"beat": "${b}", "set": {"fallback": "<base scene id>"}}`],
     [/looks like a base OStim id/, () => `use one of the closest ids it names: edit_beat {"beat": "${b}", "set": {"scene": "<id>"}}`],
@@ -197,7 +199,8 @@ function outline(scripts, id) {
   out.push(`start: ${s.start}`);
   for (const [bid, b] of Object.entries(s.beats || {})) {
     if (!isObj(b)) { out.push(`[${bid}] (not an object)`); continue; }
-    out.push(`[${bid}] scene ${b.scene || "(stays as it is)"}${b.fallback ? " (fallback " + [].concat(b.fallback).join(", ") + ")" : ""}${b.speed != null ? ", speed " + b.speed : ""}`);
+    out.push(`[${bid}] scene ${b.scene || "(stays as it is)"}${b.fallback ? " (fallback " + [].concat(b.fallback).join(", ") + ")" : ""}${b.speed != null ? ", speed " + b.speed : ""}` +
+      (b.dress != null ? ", dress " + j(b.dress) : "") + (b.undress != null ? ", undress " + j(b.undress) : ""));
     (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}: ${short(txt(l && l.text), 90)}`));
     if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
@@ -461,6 +464,7 @@ tool("edit_story", "Change a story's own fields: title, trigger, priority, cast,
         if (k === "pairing" && cc.pairingError(v)) throw new UserError("pairing: " + cc.pairingError(v), 'use "MF", "FF", "M", or [{"sex":"F"},{"type":"troll"}]', ex);
         if (k === "start" && !(s.beats || {})[v]) throw new UserError(`start '${v}' is not a beat of '${id}'`, `use one of: ${Object.keys(s.beats || {}).join(", ")}`, ex);
         if (k === "sets") sets(v, ex);
+        if (k === "undress" || k === "dress") val = clothes(v, k, ex);
         if (k === "cast" && isObj(v)) for (const [r, c] of Object.entries(v)) {
           if (!cc.ROLE.test(r) || (cc.WHO.test(r) && r !== "player")) throw new UserError(`cast role '${r}' is not a name`, 'use a name like "lydia" (not partner or narrator)', ex);
           if (c != null && !isObj(c)) throw new UserError(`cast '${r}' must be { "id": "<plugin>|<6 hex>" } or {}`, "list_characters gives ids", ex);
@@ -473,12 +477,25 @@ tool("edit_story", "Change a story's own fields: title, trigger, priority, cast,
     });
   });
 
+// a beat's undress / dress (view/js/clothes.js)
+const CLOTHES = { anyOf: [{ type: "string" }, { type: "array", items: { anyOf: [{ type: "string" }, { type: "integer" }] } }, { type: "object" }],
+  description: '"all", a list of parts (head, top, bottom, hands, feet, or a slot number 30-61), or per person {"lydia": "all", "player": ["top"], "everyone": ["feet"]}' };
+const CLOTHES_HELP = 'Clothes: "undress" takes clothes off when the beat shows, "dress" puts back on what OStim took off (both through OStim, which puts everything back on at the scene\'s end anyway). ' +
+  'Value: "all", a list of parts ["top", "bottom"] (head, top, bottom, hands, feet, or a slot number 30-61), or per person {"lydia": "all", "player": ["top"]} (player, partner, partner2, a cast role, everyone). ' +
+  'Animated undressing: a beat\'s "scene" may be one of OStim\'s undressing scenes (find_scenes {"tags": ["undressing"], "include_transitions": true}); it plays once and the beat\'s lines show where it leads. Not for the first beat.';
+function clothes(v, field, ex) {
+  const p = D.CheckCore().Clothes.parse(v);
+  if (p.errors.length) throw new UserError(`${field}: ${p.errors[0]}`, CLOTHES.description, Object.assign({}, ex, { set: { [field]: { lydia: ["top", "bottom"] } } }));
+  return v;
+}
+
 tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
-  'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.',
+  'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
+  CLOTHES_HELP,
   { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows" }, scene: { type: "string" },
     fallback: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, lines: LINES, next: { type: "string" }, end: { type: "boolean" },
-    speed: { type: "integer" }, prompt: TEXT, sets: { type: "object" }, hold: { type: "number" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+    speed: { type: "integer" }, prompt: TEXT, sets: { type: "object" }, hold: { type: "number" }, undress: CLOTHES, dress: CLOTHES, allow_errors: ALLOW, dry_run: { type: "boolean" } },
   ["pack", "story", "id"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", id: "talk", after: "meet", scene: "OStim2PStandingHoldingMF", lines: [{ who: "player", text: "Just thinking." }] };
@@ -496,6 +513,8 @@ tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes righ
       if (a.prompt != null) b.prompt = a.prompt;
       if (a.sets != null) b.sets = sets(a.sets, ex);
       if (a.hold != null) b.hold = a.hold;
+      if (a.undress != null) b.undress = clothes(a.undress, "undress", ex);
+      if (a.dress != null) b.dress = clothes(a.dress, "dress", ex);
       if (a.next != null && a.end) throw new UserError("give next or end, not both", 'drop one: "next": "<beat>" or "end": true', ex);
       if (a.next != null) { if (!beats[a.next] && a.next !== bid) throw new UserError(`next '${a.next}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}; or leave next out and add that beat later with "after": "${bid}"`, ex); b.next = a.next; }
       if (a.after != null) {
@@ -519,7 +538,8 @@ tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes righ
 
 tool("edit_beat", "Change, rename or delete one beat.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "set": {"scene": "OStim2PStandingHugMF", "speed": 1}}\n' +
-  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold. Setting next, end or choices drops the other two.\n' +
+  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress. Setting next, end or choices drops the other two.\n' +
+  CLOTHES_HELP + '\n' +
   'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (furniture: an OStim type; default the next story\'s own; fallback plays where they are when none is near, else the scene ends). "remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).',
   { pack: P, story: STORY, beat: { type: "string" }, set: { type: "object" }, remove: { type: "array", items: { type: "string" } }, rename: { type: "string" }, delete: { type: "boolean" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
   ["pack", "story", "beat"],

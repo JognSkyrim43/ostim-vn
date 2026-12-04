@@ -71,6 +71,7 @@ namespace OSV
 		bool Jump(const std::string& a_sceneId, std::string& a_err);      // straight to any scene (no transition)
 		bool SetSpeed(std::int32_t a_speed, std::string& a_err);
 		bool SetAuto(bool a_on, std::string& a_err);
+		bool Clothes(const json& a_list, std::string& a_err);   // a beat's undress / dress: [{ formId, dress, mask }] (OActor)
 		bool Stop(std::string& a_err);
 		void OnPreLoad();
 		void SetPendingTest(const std::string& a_name);   // OSVTest asked for a thread (fallback when OStim's thread metadata can't be read)

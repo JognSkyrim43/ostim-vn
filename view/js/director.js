@@ -18,6 +18,8 @@
   const MOVE_MS = 20000;
   const D = window.Director = { name: "", script: null, beatId: "", path: [], moving: false, active: false, auto: false, st: null, visited: 0, lastScript: "" };
   let finished = false, token = 0, moveT = 0, autoT = 0, readAt = 0, t0 = 0, moveAt = 0, want = "", pending = null;
+  let roles = {};  // { role: slot key } of the story that plays (bindCast), for a beat's undress / dress
+  let sawWant = false;   // a beat's scene is a transition (an undressing scene): it was on screen, OStim moves on by itself
   let undo = [];   // one entry per D.path step: { flag: value before the step } to restore on Back
   let scenes = []; // one entry per D.path step: the OStim scene on screen when that beat was left, so Back can return to it
 
@@ -79,7 +81,8 @@
     D.script = (window.OSV_SCRIPTS || {})[D.name] || null;
     if (!D.script) { if (D.name) log("unknown script '" + D.name + "'", "error"); D.name = ""; return false; }
     D.lastScript = D.name;
-    if (window.VN && VN.setRoles) VN.setRoles(bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null));   // the DLL's binding is the bound script's
+    roles = bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null);   // the DLL's binding is the bound script's
+    if (window.VN && VN.setRoles) VN.setRoles(roles);
     D.active = true; D.auto = !!opts.auto; D.path = []; undo = []; scenes = []; D.visited = 0;
     if (window.Panel && Panel.st) Panel.render(Panel.st);   // the "Story:" hint
     t0 = Date.now();
@@ -107,7 +110,7 @@
     // lines show where the thread is, and the first beat with a scene finds the thread there already
     const target = b.scene || (backwards && sceneBack) || "";
     if (target && D.st && !same(D.st.sceneId, target)) {
-      D.moving = true; want = target; moveAt = Date.now(); pending = { id, backwards };
+      D.moving = true; want = target; sawWant = false; moveAt = Date.now(); pending = { id, backwards };
       VN.load([], false);
       moveTo(target);
       clearTimeout(moveT);
@@ -123,8 +126,16 @@
     if (window.Panel) Panel.progress(D.auto, (I18n.text(D.script.title) || D.name) + ": " + id + " (" + D.path.length + " back)");
     VN.load(b.say || [], !!backwards);
     if (!backwards) { sets(b.sets, D.path.length ? undo[undo.length - 1] : null); event({ kind: "beat", beat: id }); }   // sets first: a quest that hears the event reads the new flags
+    if (!backwards) clothes(b);
     if (b.speed != null && D.st && (D.st.speed | 0) !== b.speed) Bridge.call("speed", { value: b.speed }).catch(() => {});
     if (window.Panel && Panel.st) Panel.render(Panel.st);
+  }
+
+  /** a beat's undress / dress (js/clothes.js): OStim's OActor functions through the DLL. Not undone by Back */
+  function clothes(b) {
+    if (!b || (b.undress == null && b.dress == null) || !window.OsvClothes) return;
+    const list = OsvClothes.ops(b, D.st && D.st.actors, (who) => (who in roles ? roles[who] : who));
+    if (list.length) Bridge.call("clothes", { list }).catch((e) => log("clothes: " + e.message, "error"));
   }
 
   /** OStim's own move when one lands in the scene (transitions play), else a jump */
@@ -138,7 +149,11 @@
   D.onState = function (st) {
     if (!st) return;
     D.st = st;
-    if (D.active && D.moving && same(st.sceneId, want) && !st.transition) {
+    // a transition scene (OStim's undressing scenes): it plays once and OStim moves on to where it leads; the beat
+    // shows there
+    if (D.active && D.moving && same(st.sceneId, want) && st.transition) sawWant = true;
+    const landed = D.active && D.moving && !st.transition && (same(st.sceneId, want) || (sawWant && !same(st.sceneId, want)));
+    if (landed) {
       clearTimeout(moveT);
       log(D.name + ": " + pending.id + " ok (" + (Date.now() - moveAt) + " ms)");
       show(pending.id, pending.backwards);
@@ -227,7 +242,7 @@
     token++;
     clearTimeout(moveT); clearInterval(autoT); moveT = 0; autoT = 0;
     const was = D.active;
-    D.active = false; D.moving = false; D.script = null; D.beatId = ""; D.path = []; undo = []; scenes = []; pending = null;
+    D.active = false; D.moving = false; sawWant = false; roles = {}; D.script = null; D.beatId = ""; D.path = []; undo = []; scenes = []; pending = null;
     if (was && window.VN && VN.setRoles) VN.setRoles({});
     if (was && window.Panel) Panel.progress(false, "");
     if (was) VN.refresh();

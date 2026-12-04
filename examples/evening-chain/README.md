@@ -2,7 +2,9 @@
 
 `docs/api.md` section 5, "Then": one evening made of three stories with the same couple. A standing talk; then they
 move to a chair for the second story; then to a bed for the third. Each story is an ordinary story of its own; an
-end beat's `then` leads on to the next one in the same OStim scene.
+end beat's `then` leads on to the next one in the same OStim scene. It also shows clothes (`docs/reference.md` section
+9c): she takes her gloves off in one of OStim's undressing animations, kicks her boots off by the fire (and puts them
+back on if the evening ends there), and on the bed they undress step by step.
 
 ```
 evening-chain/
@@ -15,10 +17,12 @@ No plugin: start it from the console in Riverwood's inn or a house with a chair 
 
 | Story | Where | How it goes on |
 |---|---|---|
-| `evening-chain` (Play button) | standing | "Sit down with her": `then` `evening-chain-chair` on a chair; with no chair near, `evening-chain-stay` plays where they stand |
-| `evening-chain-chair` | a chair | "Carry her to bed": `then` `evening-chain-bed` on a bed; with no bed near, the scene ends |
-| `evening-chain-bed` | a bed (`setup.undress`: they undress when they get there) | ends the evening |
+| `evening-chain` (Play button) | standing | "Sit down with her": she takes her gloves off (the beat `gloves` plays `OStim2PUndressGloves1MF`), then `then` `evening-chain-chair` on a chair; with no chair near, `evening-chain-stay` plays where they stand |
+| `evening-chain-chair` | a chair (`talk`: `"undress": {"partner": ["feet"]}`; `stay`: `"dress"` the same) | "Carry her to bed": `then` `evening-chain-bed` on a bed; with no bed near, the scene ends |
+| `evening-chain-bed` | a bed (`sit`: both take off top, gloves and boots; `lie`: `"undress": "all"`) | ends the evening |
 | `evening-chain-stay` | standing | the fallback when no chair is near |
+
+No story sets `setup.undress`: with `false` OStim would undress nobody, not even for a beat.
 
 The chair, bed and stay stories have `trigger: "quest"`: they never show as Play buttons on their own.
 
@@ -30,6 +34,7 @@ Nothing besides OStim VN and its requirements: every scene is a base OStim scene
 |---|---|---|
 | `OStim2PStandingHandHoldingLowMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | evening-chain |
 | `OStim2PStandingHugMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | evening-chain |
+| `OStim2PUndressGloves1MF` (an undressing animation, plays once) | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | evening-chain |
 | `OStim2PStandingKissEmbraceMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | evening-chain |
 | `OStim2PStandingApartMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | evening-chain |
 | `OStimChair2PSittingOnLapMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | evening-chain-chair |

@@ -11,6 +11,13 @@ Fixed
   Amorous Adventures extension (each TEST.md says what is left).
 
 Added
+- **Clothes per scene step**: a beat can take clothes off (`undress`: everything, or the head, top, bottom, hands or
+  feet, for everyone or one person) or put them back on (`dress`). OStim does it, so it still puts everything back on
+  when the scene ends. A scene step's scene can now also be one of OStim's undressing animations (it plays once, then
+  the lines show). The Studio has a "Clothes" row on each scene step and "Clothes at the start" in the story card;
+  the MCP's `add_beat` / `edit_beat` take `undress` / `dress`. `docs/reference.md` section 9c. Example:
+  `examples/evening-chain` (not tested in game yet).
+- `docs/reviews/ostim-features.md`: other OStim NG features stories could use, ranked.
 - Studio: the scene picker shows what each scene shows in one line, searches by it and has a Mood filter. The
   descriptions, moods and positions are OStimNet's (the installed one, else a bundled copy); scenes without one get
   a description built from their actions, as OStim Navigator does. Both by tetherball88, used with permission.
