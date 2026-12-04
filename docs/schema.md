@@ -54,6 +54,10 @@ you, pick one: show or hide, which way the art looks, size, and the image for ea
 The script format (every field, its type, default and behaviour) is in `docs/reference.md`; how a story plays is its
 section 14. The formal schema is `docs/script.schema.json`. This file keeps how the overlay shows texts.
 
+**Stories in a row (`then`).** An end beat's `then` (`{ story, furniture, ref, radius, fallback }`) keeps the OStim
+scene going: the same people move to the furniture (OStim's ChangeFurniture, a short fade) and the next story plays.
+The overlay shows no story for that moment, then the next one's title. Details: `docs/api.md` section 5, "Then".
+
 ### Languages
 
 Only the dialogue is translated (lines, choices, script titles). The page's own controls stay English.

@@ -28,7 +28,8 @@ My Lydia Story/                                 the MO2 mod
   only when the script format, the Papyrus API or the ModEvents gain something packs depend on; within one API version
   there are only additions.
   OStim VN 0.9.0 has API 1. API 2 adds quests made without code (a pack's `quests.json`, section 7, "Quests";
-  `docs/quests.md`); a pack with quests sets `"api": 2`. Papyrus `OStimVN.GetApiVersion()` and the web server's
+  `docs/quests.md`) and a story's end that leads on to another story (`then`, section 5); a pack with either sets
+  `"api": 2`. Papyrus `OStimVN.GetApiVersion()` and the web server's
   `/api/info` (`"api"`) return the version. On your mod page, write "Requires OStim VN 0.9.0+ (API 1)", or for a pack
   with quests the first release with API 2.
 
@@ -328,6 +329,41 @@ without one, and then OStim asks its questions. With OStim's "intended sex only"
 male and one female actor: give the script a `pairing` (and versions for other pairings) so `CheckScript` says
 `"sexes"` instead.
 
+### Then: one evening, several stories, other furniture
+
+An end beat can lead on to another story with the same people, on other furniture: stand and talk, then sit on a
+chair, then go to bed, as one evening made of three stories.
+
+```json
+"sit": { "say": [ ... ], "end": true,
+         "then": { "story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-stay-standing" } }
+```
+
+| Field | Default | What it does |
+|---|---|---|
+| `story` | required | the story that plays next; its version that fits the actors in the running scene plays |
+| `furniture` | the next version's `setup.furniture.type`, else none | an OStim furniture type: the nearest free one is used. None: they stay where they are |
+| `ref` | none | a placed furniture reference (`"MyMod.esp\|00ABCD"`) to use first, when it is loaded, free and within `radius` |
+| `radius` | `1500` | how far to look, from the first actor who is not the player |
+| `fallback` | none | the story that plays where they are when no such furniture is near (or the next story can't play). None: the scene ends as usual |
+
+How it plays. The story ends as any story does (its `sets`, then `OSV_ScriptEnd` with 1, so a quest start's `onEnd`
+applies). Then the same OStim thread moves on; no new thread starts. OStim VN calls OStim's own
+`OThread.ChangeFurniture` (OStim 7.3.2+; Papyrus `OStimVN.ChainMove`): OStim fades to black (with its "use fades"
+setting on), places the actors on the new furniture in the next story's start scene, restarts its scene camera and
+fades back in, about 1.3 seconds in all. Nobody walks there: OStim has no walk step, and a walk would need the thread
+to end (the actors would dress and stand up). Clothes stay as they are; a next story with `setup.undress: true`
+undresses them first, and its other `setup` fields don't apply (the thread is already built). If the actors are on
+such furniture already, the next story starts where they are.
+
+Checked in the Studio and by `check-scripts`: `then` only on an end beat, not to its own story; the next story (and
+the fallback) has a version for this story's pairing and the same named characters; its first scene fits the
+furniture (`then.furniture`, or this story's for the fallback). `would_play` (MCP) says for each `then` whether the
+next story and the fallback would play for the same actors.
+
+A save made during a scene comes back without its story (section 7), and OStim itself ends its threads on load and
+frees the actors, so nothing is left halfway; the move takes only the fade.
+
 **Questions at the start.** OStim VN never changes another mod's settings, not even for one start. What it does per
 thread:
 
@@ -467,6 +503,7 @@ Complete (install and play):
 | `meeko-a-good-dog` | **Requires OCreatures.** Made in the Studio: Cast a spell starts (Pet on Meeko, Pet a dog on any dog by race), a menu start ("Which story do you want to play?"), creature versions per player sex, a solo fallback, flags |
 | `lydia-chapters` | made in the Studio: three chapters gated on stage, follower, hour and a flag; a chapter that needs a bed; `manual` stories the Play button offers with no plugin |
 | `lydia-aela-campfire` | made in the Studio: a talk start that plays a three-person story; the rest of the cast joins when near (`requires.nearby`); an animation-pack scene with a fallback |
+| `evening-chain` | stories chained across furniture (`then`, section 5): a standing talk, then a chair, then a bed, with a standing fallback when no chair is near |
 | `open-animations-walk` | beats on another mod's scenes (Open Animations RE) with base OStim `fallback` scenes for players without it; a role with no id, so any partner |
 | `recipe-*`, `tutorial-first-story` | the recipes of `docs/recipes.md` (two people, versions, choices, flags, a translation) and the tutorial's finished story |
 

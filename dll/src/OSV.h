@@ -97,6 +97,9 @@ namespace OSV
 		void SetPendingScript(const std::string& a_script);
 		void ClearPendingScript();
 		bool Play(const std::string& a_script, std::string& a_err);      // the running thread plays it (the page's Play button)
+		// a story reached an end beat with `then` (docs/api.md section 5, "Then"): the same thread moves to that furniture
+		// (OStim's ChangeFurniture, via Papyrus OStimVN.ChainMove) and plays the next story, else its fallback, else stops
+		bool Chain(const std::string& a_script, const std::string& a_beat, std::string& a_err);
 	}
 
 	// Script packs, cast binding, `requires`, `setup`, flags in the SKSE co-save, ModEvents (Scripts.cpp, docs/api.md).

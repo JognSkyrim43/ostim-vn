@@ -219,6 +219,54 @@ ObjectReference Function FindFurnitureNear(string type, Actor[] actors, float ra
 EndFunction
 
 ; ---------------------------------------------------------------------------------------------------------------------
+; Then: a story's end that leads on (docs/api.md section 5, "Then")
+; ---------------------------------------------------------------------------------------------------------------------
+
+; OStimVN.dll calls it when a story ends on a beat with `then`. The same thread moves to furniture of furnType near the
+; actors (preferred first, when it is loaded, free and within radius) and starts there in startScene (or what OStim
+; would pick), with OStim's own ChangeFurniture: OStim fades out, places the actors on the furniture and fades in (with
+; its "use fades" setting on). The actors keep their clothes as they are; undress = true undresses them first.
+; Returns the scene the thread moves to ("*" when OStim picks it), "same" when they stay (no furnType, or they are on
+; such furniture already), "" when no such furniture is near (OStimVN.dll then plays the fallback story or ends).
+string Function ChainMove(int threadId, string furnType, ObjectReference preferred, float radius, string startScene, bool undress) global
+	Actor[] actors = OThread.GetActors(threadId)
+	ObjectReference current = OThread.GetFurniture(threadId)
+	ObjectReference target = None
+	if furnType != "" && current && OFurniture.GetFurnitureType(current) == furnType
+		furnType = ""   ; on such furniture already
+	endif
+	if furnType != ""
+		if preferred && preferred.Is3DLoaded() && !preferred.IsDisabled() && !preferred.IsFurnitureInUse() && OFurniture.GetFurnitureType(preferred) != "" && preferred.GetDistance(Game.GetPlayer()) <= radius
+			target = preferred
+		else
+			target = FindFurnitureNear(furnType, actors, radius)
+		endif
+		if !target
+			Log("OStimVN.ChainMove(" + threadId + "): no " + furnType + " within " + radius)
+			return ""
+		endif
+	endif
+	if undress
+		int i = 0
+		while i < actors.Length
+			OActor.Undress(actors[i])
+			i += 1
+		endwhile
+	endif
+	if !target || target == current
+		return "same"
+	endif
+	if startScene == ""
+		startScene = FallbackStartScene(actors, target)
+	endif
+	OThread.ChangeFurniture(threadId, target, startScene)
+	if startScene == ""
+		return "*"
+	endif
+	return startScene
+EndFunction
+
+; ---------------------------------------------------------------------------------------------------------------------
 ; Natives
 ; ---------------------------------------------------------------------------------------------------------------------
 

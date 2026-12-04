@@ -187,6 +187,7 @@
       if (mode === "end") body.append(h("button", { class: "addbtn", text: "Add the next scene step", title: "A new scene step after this one; the story goes on to it",
         onclick: () => { const id = ctx.addAfter(bid); ctx.structural(id); } }));
       const wrap = h("div", { class: "ending" }, h("div", { class: "end-head" }, h("span", { class: "end-lbl", text: "After this scene step" }), seg, body));
+      if (mode === "end") wrap.append(thenRow(s, b));
       if (mode === "choices") {
         if (!Array.isArray(b.choices)) b.choices = [];
         wrap.append(textField(b, "prompt", { key: bid + ":prompt", label: "Question over the choices", lead: "Question", ph: "What do you do?", multi: false, optional: true, wrapCls: "prompt" }));
@@ -211,6 +212,41 @@
         wrap.append(list, h("button", { class: "addbtn", text: "Add choice", onclick: () => addChoice(b.choices.length) }));
       }
       return wrap;
+    }
+
+    // "Then": the story's end leads on to another story with the same people, on other furniture (beat.then)
+    function thenRow(s, b) {
+      const all = Store.scripts(), mine = s.versionOf != null ? all[s.versionOf] : s;
+      const stories = Object.keys(all).filter((k) => all[k] && typeof all[k] === "object" && all[k].versionOf == null && all[k] !== mine);
+      const t = b.then && typeof b.then === "object" ? b.then : null;
+      const put = (k, v) => {
+        if (k === "story" && !v) { delete b.then; ctx.structural(); return; }
+        b.then = b.then || {};
+        if (v === "" || v == null) delete b.then[k]; else b.then[k] = v;
+        ctx.structural();
+      };
+      const storySel = (k, val, none) => {
+        const sel = h("select", { "aria-label": k === "story" ? "The story that plays next" : "The story if none is near" },
+          h("option", { value: "", text: none }),
+          val && !stories.includes(val) ? h("option", { value: val, text: val + " (not in this mod)" }) : null,
+          stories.map((id) => h("option", { value: id, text: BuildUtil.titleOf(all[id]) || id })));
+        sel.value = val || "";
+        sel.onchange = () => put(k, sel.value);
+        return sel;
+      };
+      const row = h("div", { class: "for then-row" }, h("span", { class: "dim", text: "Then:" }),
+        storySel("story", t && t.story, "nothing (the scene ends)"));
+      if (!t) return row;
+      const types = BuildUtil.furnitureTypes(), cur = typeof t.furniture === "string" ? t.furniture.toLowerCase() : "";
+      if (cur && !types.includes(cur)) types.push(cur);
+      const fsel = h("select", { "aria-label": "Where it plays" },
+        h("option", { value: "", text: "where the next story is set up to play" }),
+        types.map((x) => h("option", { value: x, text: "they move to a " + BuildUtil.furnitureName(x) })));
+      fsel.value = cur;
+      fsel.onchange = () => put("furniture", fsel.value);
+      row.append(h("span", { class: "dim", text: "with the same people," }), fsel,
+        h("span", { class: "dim", text: "If none is near:" }), storySel("fallback", t.fallback, "the scene ends"));
+      return row;
     }
 
     // ------------------------------------------------------------ beat options (flags, dev test)

@@ -164,7 +164,16 @@
       log(D.name + ": PASS (" + D.visited + " beats, " + Math.round((Date.now() - t0) / 1000) + " s)");
       sets(D.script.sets); event({ kind: "end", beat: D.beatId, completed: true });
       finished = true;
+      const then = b.then && b.then.story ? b.then : null, beatId = D.beatId, name = D.name;
       D.stop();
+      if (then) {
+        // `then`: the same scene moves on to the next story (on other furniture); the DLL starts it (state.script), or
+        // plays the fallback, or ends the scene when neither can play (docs/api.md section 5, "Then")
+        log(name + ": then " + then.story + (then.furniture ? " on a " + then.furniture : ""));
+        // D.lastScript stays the ended story: a state push from before the step can't start it again
+        Bridge.call("chain", { script: name, beat: beatId }).catch((e) => { log("chain failed: " + e.message, "error"); Bridge.call("stop").catch(() => {}); });
+        return;
+      }
       Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
       return;
     }

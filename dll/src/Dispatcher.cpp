@@ -11,6 +11,8 @@
 //   ostimui {on}              -> the page switched to (on) or from OStim's own interface: Prism shows / steps aside
 //   scripts                   -> every script pack's scripts, merged by id (Data/OStimVN/scripts)
 //   play {script}             -> the running scene plays that script (the Play button; its requires are checked)
+//   chain {script, beat}      -> the story ended on a beat with `then`: the thread moves to that furniture and plays the
+//                                next story (Scene::Chain; docs/api.md section 5, "Then")
 //   sets {sets}               -> change OStim VN flags (saved in the SKSE co-save); returns {before: {key: old value}}
 //                                (the Director undoes a step with them on Back)
 //   event {script, kind, beat, choice, completed} -> ModEvents OSV_Beat / OSV_Choice / OSV_Back / OSV_ScriptEnd
@@ -64,6 +66,8 @@ namespace OSV::Dispatcher
 				data = Scripts::All();
 			} else if (op == "play") {
 				ok = Scene::Play(args.value("script", std::string()), err);
+			} else if (op == "chain") {
+				ok = Scene::Chain(args.value("script", std::string()), args.value("beat", std::string()), err);
 			} else if (op == "sets") {
 				data = { { "before", Scripts::ApplySets(args.contains("sets") ? args["sets"] : json()) } };
 			} else if (op == "event") {

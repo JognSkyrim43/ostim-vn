@@ -146,7 +146,7 @@
         g.append(sv("text", { x: 10, y: 37, class: "nsc" }, cut(sc, 30)));
         const first = (b.say || []).find((l) => l && l.text), line = first ? BuildUtil.textIn(first.text, lang) || BuildUtil.textIn(first.text, BuildUtil.mainLang()) : "";
         g.append(sv("text", { x: 10, y: 54, class: "nln" }, line ? cut(line, 32) : "no lines"));
-        if (b.end) g.append(sv("text", { x: NW - 8, y: 19, class: "ntag", "text-anchor": "end" }, "story ends"));
+        if (b.end) g.append(sv("text", { x: NW - 8, y: 19, class: "ntag", "text-anchor": "end" }, b.then && b.then.story ? "then " + b.then.story : "story ends"));
         g.append(sv("title", {}, [id, b.scene, line].filter(Boolean).join("\n")));
         g.addEventListener("click", () => ctx.open(id));
         g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.open(id); } });

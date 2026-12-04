@@ -36,7 +36,7 @@ async function tool(name, args) {
 const CATEGORIES = ["Showcase", "Tutorials", "Recipes", "Examples", "For modders"];
 // the set of docs/examples-plan.md, by folder
 const SET = ["tutorial-first-story", "jenassa-showcase", "farkas-blood-of-the-wolf", "meeko-a-good-dog", "lydia-chapters", "lydia-aela-campfire",
-  "lydia-inn-night", "amorous-adventures-extension",
+  "lydia-inn-night", "amorous-adventures-extension", "evening-chain",
   "custom-follower", "open-animations-walk", "recipe-two-person", "recipe-versions", "recipe-branching", "recipe-flags", "recipe-translation", "recipe-quest-start"];
 const OCR_WORDS = "Requires OCreatures";
 
@@ -111,6 +111,17 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   ok(dogC.some((c) => c.fn === "GetIsID" && c.p1 === 0x0d95e9 && c.value === 0) && dogC.some((c) => c.fn === "GetPlayerTeammate" && c.value === 0), "not Meeko (he has his own Pet), not a follower");
   ok(JSON.stringify(mp.tes4.header.masters) === JSON.stringify(["Skyrim.esm", "Dawnguard.esm"]), "masters: Skyrim and Dawnguard only (no hard OCreatures master)", mp.tes4.header.masters.join(", "));
   ok(!Esp.lint(mp, { light: true }).length, "the plugin lints clean");
+
+  console.log("An evening in three stories (then)");
+  const eve = packsOf("evening-chain")[0], evs = json(eve + "/evening.json");
+  ok(evs["evening-chain"].beats.sit.then.story === "evening-chain-chair" && evs["evening-chain"].beats.sit.then.furniture === "chair" && evs["evening-chain"].beats.sit.then.fallback === "evening-chain-stay",
+    "the talk's end leads to the chair story, with a standing fallback");
+  ok(evs["evening-chain-chair"].beats.bed.then.story === "evening-chain-bed" && evs["evening-chain-bed"].setup.furniture.type === "bed" && evs["evening-chain-bed"].setup.undress === true,
+    "the chair story leads to the bed story, which undresses");
+  const wp = await tool("would_play", { pack: eve, story: "evening-chain", player_sex: "M", actors: [{ name: "Someone", sex: "F" }] });
+  ok(wp.plays && wp.then && wp.then[0].plays && wp.then[0].fallback.plays, "a man and a woman: the talk plays, and so do the chair story and the fallback", JSON.stringify(wp.then));
+  const wc = await tool("would_play", { pack: eve, story: "evening-chain-chair", player_sex: "M", actors: [{ name: "Someone", sex: "F" }] });
+  ok(wc.then && wc.then[0].story === "evening-chain-bed" && wc.then[0].plays, "the chair story's then: the bed story plays", JSON.stringify(wc.then));
 
   console.log("Farkas: Blood of the Wolf");
   const farkas = packsOf("farkas-blood-of-the-wolf")[0];

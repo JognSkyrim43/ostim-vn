@@ -62,6 +62,19 @@
         "choices": { "type": "array", "items": { "$ref": "#/$defs/choice" }, "minItems": 1 },
         "prompt": { "$ref": "#/$defs/text" },
         "end": { "const": true },
+        "then": {
+          "description": "on an end beat: the same scene moves to furniture of that type and plays the next story with the same people (docs/api.md section 5, \"Then\")",
+          "type": "object",
+          "required": ["story"],
+          "properties": {
+            "story": { "type": "string", "description": "the story that plays next (its version that fits the actors)" },
+            "furniture": { "type": "string", "description": "an OStim furniture type (bed, chair, table...); default: the next story's setup.furniture, else they stay where they are" },
+            "ref": { "$ref": "#/$defs/formRef", "description": "a placed furniture reference to use first, when it is near and free" },
+            "radius": { "type": "number", "exclusiveMinimum": 0, "description": "search radius in game units, default 1500" },
+            "fallback": { "type": "string", "description": "the story that plays where they are when no such furniture is near; none: the scene ends" }
+          },
+          "additionalProperties": false
+        },
         "sets": { "$ref": "#/$defs/sets" },
         "test": { "type": "integer", "minimum": 0 },
         "hold": { "type": "number", "minimum": 0 }

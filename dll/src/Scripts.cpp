@@ -372,6 +372,14 @@ namespace OSV::Scripts
 					return at + "choices is not a list of { text, next }";
 				if (beat.contains("say") && !beat["say"].is_array()) return at + "say is not a list of lines";
 				if (beat.contains("sets") && !beat["sets"].is_object()) return at + "sets is not an object";
+				if (beat.contains("then")) {
+					// a story's end that leads on (Scene.cpp Chain): { story, furniture?, ref?, radius?, fallback? }
+					const auto& t = beat["then"];
+					if (!t.is_object() || !t.contains("story") || !t["story"].is_string()) return at + "then is not { story, furniture, ... }";
+					for (const char* k : { "furniture", "ref", "fallback" })
+						if (t.contains(k) && !t[k].is_string()) return at + "then." + k + " is not a string";
+					if (t.contains("radius") && !t["radius"].is_number()) return at + "then.radius is not a number";
+				}
 			}
 			if (a_sc.contains("priority") && !a_sc["priority"].is_number()) return "priority is not a number";
 			if (a_sc.contains("trigger") && !(a_sc["trigger"].is_string() || strList(a_sc["trigger"]))) return "trigger is not a string or a list of strings";

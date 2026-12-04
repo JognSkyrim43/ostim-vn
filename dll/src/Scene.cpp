@@ -127,6 +127,8 @@ namespace OSV::Scene
 		};
 
 		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta);
+		void ChainOnNode();   // the chain step (Chain, below)
+		void ChainClear();
 
 		// the start event: ask OStim for the thread's metadata, decide when it answers
 		void OnStart(std::uint32_t a_id)
@@ -256,6 +258,7 @@ namespace OSV::Scene
 		void OnEnd(std::uint32_t a_id)
 		{
 			++g_startSeq;   // a start whose metadata hasn't come back yet is over
+			ChainClear();
 			if (!g_active.exchange(false)) return;
 			++g_epoch;
 			logger::info("scene end (thread {})", a_id);
@@ -288,6 +291,7 @@ namespace OSV::Scene
 					if (g_active.load()) {
 						if (View::Shown()) View::Send(json{ { "type", "node" }, { "data", State() } }.dump());
 						g_lastSent = State().dump();
+						ChainOnNode();
 					}
 					break;
 				default: break;
@@ -652,6 +656,167 @@ namespace OSV::Scene
 		return true;
 	}
 
+	namespace
+	{
+		// "Skyrim.esm|0A1234" -> a placed reference, or null
+		RE::TESObjectREFR* RefOf(const std::string& a_ref)
+		{
+			const auto bar = a_ref.find('|');
+			const auto dh = RE::TESDataHandler::GetSingleton();
+			if (bar == std::string::npos || !dh) return nullptr;
+			try {
+				const auto id = static_cast<RE::FormID>(std::stoul(a_ref.substr(bar + 1), nullptr, 16));
+				const auto form = dh->LookupForm(id, a_ref.substr(0, bar));
+				return form ? form->AsReference() : nullptr;
+			} catch (...) {
+				return nullptr;
+			}
+		}
+
+		class StringCallback : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			explicit StringCallback(std::function<void(bool, std::string)> a_then) :
+				_then(std::move(a_then)) {}
+			void operator()(RE::BSScript::Variable a_result) override
+			{
+				const bool  ok = a_result.IsString();
+				std::string s = ok ? std::string(a_result.GetString()) : std::string();
+				SKSE::GetTaskInterface()->AddTask([then = _then, ok, s = std::move(s)]() { then(ok, s); });
+			}
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+		private:
+			std::function<void(bool, std::string)> _then;
+		};
+
+		// the chain step under way: the next story waits for the thread to arrive in `wait` on the new furniture
+		struct ChainStep
+		{
+			std::uint64_t seq = 0;      // bumps on every step, end and load: a late answer for an old one is dropped
+			std::string   story;        // the next story (its version is picked again on arrival)
+			std::string   fallback;     // played where they are when no furniture is near
+			std::string   wait;         // the scene the thread moves to ("" = not waiting; "*" = any next scene)
+			std::uint32_t thread = 0;
+		};
+		ChainStep g_chain;
+
+		void ChainClear() { ++g_chain.seq, g_chain.story.clear(), g_chain.fallback.clear(), g_chain.wait.clear(); }
+
+		// the next story starts in the running thread (the page begins it from state.script)
+		bool ChainBind(const std::string& a_story, const char* a_how)
+		{
+			const auto pick = Scripts::Choose(a_story, Actors(), false);
+			if (!pick.why.empty()) {
+				logger::warn("chain: story {} can't play with these actors here ({})", a_story, pick.why);
+				return false;
+			}
+			g_script = pick.id;
+			g_roles = FormIds(pick.roles);
+			g_offers = json::array();
+			logger::info("chain: thread {} plays {} ({})", g_threadId.load(), pick.id, a_how);
+			Push("chain", true);
+			return true;
+		}
+
+		// no furniture near, or the next story can't play: the fallback story where they are, else the scene ends as usual
+		void ChainFallback(const std::string& a_why)
+		{
+			const auto fallback = g_chain.fallback;
+			ChainClear();
+			if (!fallback.empty() && ChainBind(fallback, "the fallback")) return;
+			logger::info("chain: {}; the scene ends", a_why);
+			// Papyrus Debug.Notification (the corner message)
+			if (const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton()) {
+				RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+				const auto args = RE::MakeFunctionArguments(RE::BSFixedString(a_why));
+				vm->DispatchStaticCall("Debug", "Notification", args, none);
+			}
+			std::string err;
+			if (!Stop(err)) logger::warn("chain: stop failed: {}", err);
+		}
+
+		void ChainArrived(const char* a_how)
+		{
+			const auto story = g_chain.story;
+			g_chain.wait.clear();
+			if (!ChainBind(story, a_how)) ChainFallback("The next story can't play here");
+			else ChainClear();
+		}
+
+		// a node change while a chain step waits: arrived when the thread is in the scene it moved to
+		void ChainOnNode()
+		{
+			if (g_chain.wait.empty() || !g_thread) return;
+			const auto now = Lower(Str(g_thread->GetCurrentSceneID(g_threadId.load())));
+			if (g_chain.wait == "*" || now == Lower(g_chain.wait)) ChainArrived("on the new furniture");
+		}
+	}
+
+	bool Chain(const std::string& a_script, const std::string& a_beat, std::string& a_err)
+	{
+		if (!Ready(a_err)) return false;
+		const auto sc = Scripts::Get(a_script);
+		const auto beats = sc.is_object() && sc.contains("beats") && sc["beats"].is_object() ? sc["beats"] : json::object();
+		const auto beat = beats.contains(a_beat) ? beats[a_beat] : json();
+		const auto then = beat.is_object() && beat.contains("then") && beat["then"].is_object() ? beat["then"] : json();
+		if (then.is_null() || !then.value("story", std::string()).size()) {
+			a_err = "beat " + a_beat + " of " + a_script + " has no `then`";
+			return false;
+		}
+		ChainClear();
+		const auto seq = g_chain.seq;
+		const auto id = g_threadId.load();
+		g_chain.story = then.value("story", std::string());
+		g_chain.fallback = then.value("fallback", std::string());
+		g_chain.thread = id;
+		// the story that ended leaves the thread; the overlay shows no story until the next one starts
+		g_script.clear();
+		g_roles.clear();
+		Push("chain", true);
+		const auto pick = Scripts::Choose(g_chain.story, Actors(), false);
+		if (!pick.why.empty()) {
+			logger::warn("chain: {} -> {}: can't play with these actors ({})", a_script, g_chain.story, pick.why);
+			ChainFallback("The next story can't play with them");
+			return true;
+		}
+		// the furniture: then.furniture, else the next version's own setup.furniture; none: they stay where they are
+		std::string type = then.value("furniture", std::string());
+		if (type.empty())
+			if (const auto f = Scripts::Setup(pick.id).value("furniture", json(false)); f.is_object() && f.contains("type") && f["type"].is_string())
+				type = f["type"].get<std::string>();
+		const auto ref = RefOf(then.value("ref", std::string()));
+		const float radius = then.contains("radius") && then["radius"].is_number() ? then["radius"].get<float>() : 1500.0f;
+		const auto setup = Scripts::Setup(pick.id);
+		const bool undress = setup.contains("undress") && setup["undress"].is_boolean() && setup["undress"].get<bool>();
+		const auto start = Scripts::StartScene(pick.id);
+		logger::info("chain: {} -> {} ({}){}", a_script, pick.id, type.empty() ? "where they are" : "to a " + type + " within " + std::to_string(static_cast<int>(radius)),
+			ref ? " (a given reference first)" : "");
+		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new StringCallback([seq, id, type](bool a_ok, const std::string& a_res) {
+			if (g_chain.seq != seq || !g_active.load() || g_threadId.load() != id) return;   // the scene ended or a game loaded
+			if (!a_ok) return ChainFallback("OStimVN.ChainMove failed (is Scripts/OStimVN.pex current?)");
+			if (a_res.empty()) return ChainFallback("No " + type + " near: the scene ends here");
+			if (a_res == "same") return ChainArrived("where they are");
+			// OStim fades out, moves the thread and fades in (about 1.3 s); the node change says it arrived
+			g_chain.wait = a_res;
+			ChainOnNode();
+			std::thread([seq]() {
+				std::this_thread::sleep_for(std::chrono::seconds(10));
+				SKSE::GetTaskInterface()->AddTask([seq]() {
+					if (g_chain.seq == seq && !g_chain.wait.empty()) {
+						logger::warn("chain: the thread did not arrive in {} within 10 s; the story starts anyway", g_chain.wait);
+						ChainArrived("late");
+					}
+				});
+			}).detach();
+		}) };
+		const auto args = RE::MakeFunctionArguments(static_cast<std::int32_t>(id), RE::BSFixedString(type), static_cast<RE::TESObjectREFR*>(ref), float(radius),
+			RE::BSFixedString(start), bool(undress));
+		if (!vm || !vm->DispatchStaticCall("OStimVN", "ChainMove", args, cb)) ChainFallback("OStimVN.ChainMove could not be called");
+		return true;
+	}
+
 	void SetPendingTest(const std::string& a_name) { g_pendingTest = a_name; }
 
 	char SlotSex(RE::Actor* a_actor)
@@ -706,6 +871,7 @@ namespace OSV::Scene
 
 	void OnPreLoad()
 	{
+		ChainClear();
 		g_test.clear();
 		g_pendingTest.clear();
 		g_script.clear();

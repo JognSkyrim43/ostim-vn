@@ -138,6 +138,13 @@
           case "ready": case "state": return Promise.resolve(JSON.parse(JSON.stringify(st)));
           case "scripts": return Promise.resolve(window.OSV_SCRIPTS || {});
           case "play": st.script = a.script || ""; st.offers = []; setTimeout(() => push("state"), 50); return Promise.resolve({});
+          case "chain": {   // the DLL's chain step, roughly: the next story (its id as is) plays in the same scene
+            const sc = (window.OSV_SCRIPTS || {})[a.script], t = sc && sc.beats && sc.beats[a.beat] && sc.beats[a.beat].then;
+            st.script = ""; push("state");
+            const next = t && ((window.OSV_SCRIPTS || {})[t.story] ? t.story : (window.OSV_SCRIPTS || {})[t.fallback] ? t.fallback : "");
+            setTimeout(() => { if (next) st.script = next; else st.active = false; push(next ? "state" : "end"); }, 600);
+            return Promise.resolve({});
+          }
           case "event": case "menu": console.log("mock " + op, a); return Promise.resolve({});
           case "sets": {   // the DLL returns each flag's value before the change (the Director's Back restores them)
             mockFlags = mockFlags || {};
