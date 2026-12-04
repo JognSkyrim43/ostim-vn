@@ -113,7 +113,7 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   in `view/dev/studio/js/mcp/`; the tool code is shared with `tools/studio-mcp`). On a Mac or with no game:
   `node tools/studio-mock.js` (fake Data folder and MO2 instance in `out/mock-game/`, then the browser version on
   port 8781; `--app` for the app's server) and `node tools/studio-e2e.js` (headless Chrome through home, both
-  tutorials and the MCP link; `--app`, `--opencode`; screenshots in `out/studio-e2e/`).
+  tutorials, a careless user on them and the MCP link; `--app`, `--opencode`; screenshots in `out/studio-e2e/`).
 - Project skills in `.claude/skills`: `frontend-design` (anthropics/skills @6e83444, Apache-2.0) for design
   direction, `unslop-ui` (felipebasurto/unslop-ui @78cf65d, MIT) as a cleanup pass on copy and chrome.
 - UX reviews live in `docs/ux/` (`review-1.md` is the baseline; blind tests run without it). `docs/ux/` and

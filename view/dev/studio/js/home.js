@@ -200,7 +200,8 @@
   const say = (t) => { const s = document.getElementById("status"); if (s) s.textContent = t; };
 
   // ---------------------------------------------------------------- the first-launch choice and the Guide window
-  function guideChoices(close) {
+  /** inStudio: from the Guide button, where "Skip, just open the Studio" makes no sense */
+  function guideChoices(close, inStudio) {
     const pick = (v) => { close(); Prefs.set({ guide: v }); if (v !== "skip") start(v); render(); };
     return h("div", { class: "hm-choose" },
       h("button", { class: "hm-choice", "data-guide": "ai", onclick: () => pick("ai") },
@@ -209,7 +210,7 @@
       h("button", { class: "hm-choice", "data-guide": "hand", onclick: () => pick("hand") },
         h("span", { class: "hm-ico", "aria-hidden": "true", text: "✎" }), h("b", { text: "By hand" }),
         h("span", { text: "You build everything in the editor, step by step." })),
-      h("button", { class: "link hm-skip", "data-guide": "skip", onclick: () => pick("skip"), text: "Skip, just open the Studio" }));
+      inStudio ? null : h("button", { class: "link hm-skip", "data-guide": "skip", onclick: () => pick("skip"), text: "Skip, just open the Studio" }));
   }
   function start(path) { Store.setMode("home"); if (window.Tour) Tour.start(path); }
   /** asked once (the desktop app's setup page asks it too; whichever comes first is kept) */
@@ -223,7 +224,7 @@
     const d = U().dialog("Guide", h("div", { class: "md-col" },
       saved || act ? h("button", { class: "primary", text: `Continue where you left off (step ${((act ? act.i : saved.step) || 0) + 1})`, onclick: () => { d.close(); Tour.resume(); } }) : null,
       h("p", { class: "dim", text: saved || act ? "Or start again:" : "The guide builds a real mod with you, step by step." }),
-      guideChoices(() => d.close())), []);
+      guideChoices(() => d.close(), true)), [h("span", { class: "grow" }), h("button", { text: "Close", onclick: () => d.close() })]);
     d.box.classList.add("md-guide");
   }
 

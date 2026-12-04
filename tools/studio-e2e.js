@@ -10,7 +10,11 @@
         to a scene step with no lines (a note with a way on), the toolbar's More menu, and the top bar, the steps and
         the editors at 1280x720 and 390x844
    Screenshots go to out/studio-e2e/. The mods it makes (out/studio/e2e-*) are deleted at the end.
-     4. (--opencode) a real OpenCode session: `opencode run` with the Studio's link in opencode.json makes one tool
+     4. a careless user on the guides (1280x720): wandering to other sections mid-step, menus, Escape, a double
+        click, text only in another language, choices that would get stuck, a reload, Back, another mod open, a
+        result deleted; the page never scrolls, the card never covers its target or the fields it asks for; the AI
+        path without an AI app, and skipped to the end on an empty mod
+     5. (--opencode) a real OpenCode session: `opencode run` with the Studio's link in opencode.json makes one tool
         call, and the page shows it
    usage: node tools/studio-e2e.js [--app] [--opencode [provider/model]] [--port N] [--keep] [--chrome <path>]
      --app   against the desktop app's server (studio-app build, --serve, its state in out/mock-game/e2e-state)
@@ -95,7 +99,23 @@ async function launchChrome() {
   await send("Runtime.enable"); await send("Page.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   const B = {
-    errors,
+    errors, send,
+    /** a real key press (Escape, Enter...) through the page's input pipeline */
+    async key(key) {
+      const code = { Escape: 27, Enter: 13, Tab: 9 }[key] || 0;
+      for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
+      await sleep(150);
+    },
+    /** a real mouse click at the middle of the first element matching sel (so whatever covers it gets the click) */
+    async mouse(sel, text) {
+      const find = () => B.eval(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getClientRects().length && (${JSON.stringify(text || "")} === "" || e.textContent.trim().startsWith(${JSON.stringify(text || "")})));
+        if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const p = await waitFor(find, 3000, `${sel} ${text || ""} to click`).catch(() => null);
+      if (!p) throw new Error(`nothing to click: ${sel} ${text || ""}`);
+      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left", clickCount: 1 });
+      await sleep(250);
+    },
+    async viewport(width, height) { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(300); },
     async go(url) { await send("Page.navigate", { url }); await sleep(400); await waitFor(() => B.eval("document.readyState === 'complete' && !!window.StudioReady"), 15000, "the Studio to load"); await sleep(500); },
     async eval(expr) {
       const r = await send("Runtime.evaluate", { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true });
@@ -122,7 +142,12 @@ async function launchChrome() {
     },
     /** the viewport size (CSS px) */
     async size(w, h) { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(300); },
-    step: () => B.eval(`(() => { const c = document.querySelector(".tour-card:not([hidden])"); return c ? { n: c.querySelector(".tour-n").textContent, title: c.querySelector("h3").textContent } : null; })()`),
+    /** the guide's step: from its card, or from its pill when the card is shrunk */
+    step: () => B.eval(`(() => { const t = window.Tour && Tour.active(); if (!t || t.hidden) return null;
+      const st = OsvTourSteps[t.path][t.i], list = OsvTourSteps[t.path].filter((x) => !x.final);
+      const c = document.querySelector(".tour-card:not([hidden])"), pill = document.querySelector(".tour-pill:not([hidden])");
+      if (!c && !pill) return null;
+      return { n: st.final ? "All done" : "Step " + (t.i + 1) + " of " + list.length, title: typeof st.title === "function" ? st.title(t.ctx) : st.title, pill: !c }; })()`),
     close() { try { ws.close(); } catch (e) { /* closed */ } proc.kill(); setTimeout(() => fs.rmSync(profile, { recursive: true, force: true }), 800); },
   };
   return B;
@@ -130,6 +155,12 @@ async function launchChrome() {
 /** waits until the guide shows the step with this title */
 async function atStep(B, title, ms) {
   return waitFor(async () => { const s = await B.step(); return s && s.title === title ? s : null; }, ms || 8000, `the step "${title}"`).catch(async (e) => { ok(false, `reach the step "${title}"`, (await B.step()) || "no guide card"); throw e; });
+}
+
+/** the story the quest preview started plays to its end, as the overlay reports it (play.js passes its events on) */
+async function playToEnd(B) {
+  await waitFor(() => B.eval(`!!document.querySelector(".pl-qwait")`), 8000, "the story to start");
+  await B.eval(`(PlayQuest.onEvent({ kind: "end", completed: true }), true)`);
 }
 
 // ---------------------------------------------------------------- the checks
@@ -183,7 +214,7 @@ async function handPath(B, stamp) {
   await B.click('#steps [data-mode="build"]');
   await B.click(".bl-sidehead .add");
   console.log("  shot " + path.relative(ROOT, await B.shot("06-hand-story")));
-  await B.click(".tour-foot .primary", "Any pair is fine");
+  await B.click(".tour-foot .primary", "Keep Any pair");
   await atStep(B, "Pick the first scene");
   // the scene, lines and choice are set the way the editor sets them (the same Store calls), the rest is clicked
   await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
@@ -196,7 +227,7 @@ async function handPath(B, stamp) {
     s.beats.close = { scene: "mk_embrace", say: [{ who: "partner", text: "Come here." }], end: true };
     s.beats.start.choices = [{ text: "Sit and talk", next: "talk" }, { text: "Hold her close", next: "close" }];
     Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
-  await atStep(B, "Back to Quests: play the story, then move on");
+  await atStep(B, "Back to Quests: play the story");
   await B.click('#steps [data-mode="quest"]');
   await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0], st = Object.keys(Store.scripts())[0];
     q.starts[0].story = st; if (!q.stages.some((x) => x.stage === 20)) q.stages.push({ stage: 20, journal: "", objectives: [], complete: true });
@@ -206,14 +237,18 @@ async function handPath(B, stamp) {
   ok(await B.eval(`/: "Sit with me\\?"/.test(document.querySelector("#quest svg") ? document.querySelector("#quest svg").textContent : "")`), "the flow shows the start's line");
   await B.click(".qm-start button", "Try it in Play");
   await B.click(".pl-qline button", "Talk");
+  await sleep(800);
+  ok((await B.step()).title === "Play: try it as in game", "Talk alone doesn't finish the Play step");
+  await playToEnd(B);
   await atStep(B, "Export it as a mod");
   console.log("  shot " + path.relative(ROOT, await B.shot("09-hand-play")));
   await B.click("#packMenu summary");
   console.log("  shot " + path.relative(ROOT, await B.shot("10-mod-menu")));
   await B.click("#exportMod");
   await B.click(".md .md-foot .primary");   // "Export", or "Save and export" while an autosave is still on its way
-  await atStep(B, "Your mod is made", 15000);
+  await atStep(B, "Done! Your mod is exported.", 15000);
   console.log("  shot " + path.relative(ROOT, await B.shot("11-hand-done")));
+  ok(/talk to Lydia and pick "Sit with me\?"/.test(await B.eval(`document.querySelector(".tour-card .tour-text").textContent`)), "the last card says how to find it in game");
   ok(await B.eval("!Store.state.dirty"), "export saved the mod");
   ok(await B.eval(`!/\bnull\b/.test(document.querySelector(".md-mod").textContent)`), "the export report has no stray \"null\" line");
   await B.click(".tour-foot .primary", "Finish");
@@ -233,27 +268,246 @@ async function handPath(B, stamp) {
   return dir;
 }
 
+// ---------------------------------------------------------------- a careless user
+/** the guide's state on screen: where the card (or its pill) is, what it covers, whether the top bar is reachable */
+const SANE = `(() => {
+  const vis = (el) => !!el && !el.hidden && el.getClientRects().length > 0, R = (el) => el.getBoundingClientRect();
+  const over = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  const card = document.querySelector(".tour-card"), pill = document.querySelector(".tour-pill"), ring = document.querySelector(".tour-ring");
+  const shown = vis(card) ? card : vis(pill) ? pill : null, top = document.getElementById("top");
+  const t = Tour.active(), step = t && OsvTourSteps[t.path][t.i];
+  let ringOn = null, cover = 0, avoid = 0;
+  if (vis(ring)) {
+    // where the ring goes (its style), not where its slide is now: headless Chrome may not run the transition
+    const st = ring.style, r = { left: parseFloat(st.left), top: parseFloat(st.top), width: parseFloat(st.width), height: parseFloat(st.height) };
+    r.right = r.left + r.width; r.bottom = r.top + r.height;
+    // what is under the ring: something real, not the page's background
+    ring.style.visibility = "hidden"; if (shown) shown.style.visibility = "hidden";
+    const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    ring.style.visibility = ""; if (shown) shown.style.visibility = "";
+    ringOn = el && el !== document.body && el !== document.documentElement ? el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.split(" ")[0] : "") : null;
+    if (shown) cover = over(R(shown), { left: r.left + 6, top: r.top + 6, right: r.right - 6, bottom: r.bottom - 6 });
+  }
+  if (shown && step && step.avoid) for (const el of step.avoid(t.ctx) || []) if (el && el.getClientRects && vis(el)) avoid += over(R(shown), R(el));
+  return { title: t && !t.hidden ? (typeof step.title === "function" ? step.title(t.ctx) : step.title) : null, topY: R(top).top,
+    scroll: document.documentElement.scrollTop + document.body.scrollTop, shown: shown === card ? "card" : shown === pill ? "pill" : null,
+    ring: vis(ring), ringOn, cover, avoid, overTop: shown ? over(R(shown), R(top)) : 0 };
+})()`;
+async function sane(B, what) {
+  const s = await B.eval(SANE);
+  const bad = [];
+  if (s.topY < 0 || s.scroll) bad.push(`the page scrolled (top bar at ${s.topY}, scroll ${s.scroll})`);
+  if (!s.shown) bad.push("no card and no pill");
+  if (s.ring && !s.ringOn) bad.push("the ring points at nothing");
+  if (s.cover) bad.push(`the card covers its target (${s.cover} px²)`);
+  if (s.avoid) bad.push(`the card covers the fields the step asks for (${s.avoid} px²)`);
+  if (s.overTop) bad.push("the card covers the top bar");
+  ok(!bad.length, what, bad.join("; ") + (bad.length ? ` [${s.title}]` : ""));
+  return s;
+}
+const text = (B) => B.eval(`(() => { const c = document.querySelector(".tour-card:not([hidden]) .tour-text"); return c ? c.textContent : ""; })()`);
+
+async function carelessPath(B, stamp) {
+  console.log("The By hand guide with a careless user (1280x720)");
+  await B.viewport(1280, 720);
+  await B.go(BASE + "/dev/studio/?guide=hand");
+  await atStep(B, "Create your mod");
+  ok(!(await B.eval(`!!document.querySelector('.tour-card [data-tour="skip"]')`)), "the first step can't be skipped");
+  await B.click("#homeCreate");
+  await B.type('.md-create input[aria-label="Mod name"]', `E2E Careless ${stamp}`);
+  await B.click('.md-create [data-start="quest"]');
+  await B.click(".md-create .md-foot .primary");
+  await atStep(B, "Quests: a line that starts it");
+  const dir = await B.eval("Store.state.pack.dir");
+  await sleep(400);
+  let t = await text(B);
+  ok(!/\+ Start/.test(t) && /Add an actor/.test(t), "with a start already there it doesn't say + Start; with no actors it says how to add one", t);
+  await sane(B, "step 2: the top bar is in place and the card leaves the start's fields free");
+  console.log("  shot " + path.relative(ROOT, await B.shot("21-careless-quest")));
+  await B.viewport(390, 844);
+  await sleep(900);
+  await sane(B, "at 390 px wide: the card fits, covers nothing it must not, the page doesn't scroll");
+  console.log("  shot " + path.relative(ROOT, await B.shot("21b-careless-narrow")));
+  await B.viewport(1280, 720);
+
+  // wandering off mid-step: every section, the home page, the menus
+  for (const [sel, name] of [['#steps [data-mode="build"]', "Stories"], ['#steps [data-mode="play"]', "Play"], ["#homeBtn", "Home"], ['#steps [data-mode="quest"]', "Quests"]]) {
+    await B.mouse(sel); await sleep(900);
+    const s = await sane(B, `on ${name} mid-step: same step, the ring on something real, nothing covered`);
+    ok(s.title === "Quests: a line that starts it", `on ${name} the step stays`, s.title);
+    if (name === "Home") ok(/Click 1 Quests at the top/.test(await text(B)), "on Home it says where to go", await text(B));
+  }
+  await B.mouse("#packMenu summary"); await sleep(500);
+  await sane(B, "with the Mod menu open the card leaves it free");
+  await B.key("Escape"); await sleep(300);
+  ok(await B.eval(`!document.getElementById("packMenu").open && !document.querySelector(".tour-card").hidden`), "Escape closes the open menu first, the card stays");
+  await B.key("Escape"); await sleep(300);
+  ok(await B.eval(`document.querySelector(".tour-card").hidden && !document.querySelector(".tour-pill").hidden`), "Escape again shrinks the card to a pill");
+  console.log("  shot " + path.relative(ROOT, await B.shot("22-careless-pill")));
+  await B.mouse(".tour-pill"); await sleep(300);
+  ok(await B.eval(`!document.querySelector(".tour-card").hidden`), "the pill opens the card again");
+
+  // the start, filled in by hand; text in another language than the mod's doesn't count
+  await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0];
+    m.npcs.lydia = { id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true }; q.starts[0].npc = "lydia"; q.starts[0].say = { de: "Setz dich zu mir?" }; q.starts[0].reply = "Gladly.";
+    Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
+  await sleep(1600);
+  ok((await B.step()).title === "Quests: a line that starts it", "a line only in German doesn't finish the step (the mod is in English)");
+  await B.eval(`(() => { const q = Object.values(Store.quests(false).quests)[0]; q.starts[0].say = "Sit with me?"; Store.questsChanged({}); QuestMode.render(); return true; })()`);
+  await atStep(B, "Stories: who is in it");
+  await B.mouse('#steps [data-mode="build"]');
+  await sleep(800);
+  await sane(B, "step 3: the ring is on the pairing under the title");
+  const ringAt = await B.eval(`(() => { const s = document.querySelector(".tour-ring").style, r = { left: parseFloat(s.left), top: parseFloat(s.top) }, b = document.querySelector(".for-btn").getBoundingClientRect(); return [r.left + 6, r.top + 6, b.left, b.top]; })()`);
+  ok(Math.abs(ringAt[0] - ringAt[2]) < 3 && Math.abs(ringAt[1] - ringAt[3]) < 3, "the ring is on the pairing button under the title", ringAt.concat(await B.eval("Store.state.mode")));
+  await B.mouse(".tour-foot .primary", "Keep Any pair");
+  await atStep(B, "Pick the first scene");
+  // a double click on Skip step skips one step, not two
+  await sleep(500);
+  await B.eval(`(() => { const b = document.querySelector('.tour-card [data-tour="skip"]'); b.click(); const b2 = document.querySelector('.tour-card [data-tour="skip"]'); if (b2) b2.click(); return true; })()`);
+  await sleep(300);
+  ok((await B.step()).title === "Write two lines", "a double click on Skip step skips one step", (await B.step()).title);
+  await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: { de: "Das Feuer ist warm." } }, { who: "player", text: { de: "Bleib noch." } }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
+  await sleep(1600);
+  ok((await B.step()).title === "Write two lines", "two lines only in German don't finish \"Write two lines\"");
+  await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
+  await atStep(B, "Add a choice that branches");
+  await sane(B, "step 6: the card leaves the lines and the ending free");
+  console.log("  shot " + path.relative(ROOT, await B.shot("23-careless-choice")));
+  // both choices to one new, empty scene step: not a branch, and it would get stuck in game
+  await B.eval(`(() => { const s = Store.script(); delete s.beats.start.end; s.beats.beat1 = { end: true };
+    s.beats.start.choices = [{ text: "Kiss her", next: "beat1" }, { text: "Talk", next: "beat1" }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
+  await sleep(1600);
+  ok((await B.step()).title === "Add a choice that branches" && /own scene step/.test(await text(B)), "two choices into one step don't finish it, and it says why", await text(B));
+  await B.eval(`(() => { const s = Store.script(); s.beats.beat2 = { end: true }; s.beats.start.choices[1].next = "beat2"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
+  await sleep(1600);
+  ok((await B.step()).title === "Add a choice that branches" && /Write a line in scene step/.test(await text(B)), "branches with no lines don't finish it (they get stuck in game)", await text(B));
+  await B.click("#packMenu summary"); await B.click("#exportMod");
+  ok(await B.eval(`!!document.querySelector(".md .osv-stuck")`), "Export as mod warns about a story that can get stuck");
+  await sane(B, "with the Export window open the card leaves it free");
+  console.log("  shot " + path.relative(ROOT, await B.shot("24-careless-stuck-export")));
+  await B.key("Escape");
+  await B.eval(`(() => { const s = Store.script(); s.beats.beat1 = { scene: "fx_sit", say: [{ who: "partner", text: "Come here." }], end: true }; s.beats.beat2 = { say: [{ who: "partner", text: "Tell me a story." }], end: true };
+    Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
+  // the quest's start already plays the story and moves the quest on ("A quest with a story"): that step is passed
+  await atStep(B, "Play: try it as in game");
+
+  // a reload (saved first), and Back out of the Studio and Forward again: the guide reopens its mod at the same step
+  await B.click("#save"); await sleep(600);
+  await B.eval(`(Store.setMode("home"), true)`);
+  await B.go(BASE + "/dev/studio/");
+  await atStep(B, "Play: try it as in game");
+  ok(await B.eval(`Store.state.pack && Store.state.pack.dir === ${JSON.stringify(dir)} && Store.state.mode === "quest"`), "after a reload the tutorial's mod is open again, at the step's place");
+  await sane(B, "after a reload");
+  await B.send("Page.navigate", { url: "about:blank" }); await sleep(500);
+  await B.send("Runtime.evaluate", { expression: "history.back()" });
+  await waitFor(() => B.eval("location.pathname.startsWith('/dev/studio') && document.readyState === 'complete' && !!window.StudioReady"), 15000, "the Studio after Back");
+  await atStep(B, "Play: try it as in game");
+  ok(await B.eval(`Store.state.pack && Store.state.pack.dir === ${JSON.stringify(dir)}`), "after Back out of the Studio and in again, the same mod and step");
+  // another mod open: the guide says so and offers the way back, and points at nothing in the other mod
+  await B.eval(`(async () => { const p = Store.state.packs.find((x) => x.dir.startsWith("examples/")); await Store.loadPack(p.dir); return true; })()`);
+  await sleep(900);
+  ok(/another mod is open/.test(await text(B)) && !(await B.eval(`!document.querySelector(".tour-ring").hidden`)), "in another mod: it says so and rings nothing", await text(B));
+  await B.mouse(".tour-foot .primary", "Open");
+  await waitFor(() => B.eval(`Store.state.pack.dir === ${JSON.stringify(dir)}`), 5000, "the tutorial's mod");
+  ok(true, "Open brings the tutorial's mod back");
+
+  // what an earlier step made is gone (the story deleted): back to that step, with a note; Undo, and forward again
+  await B.mouse('#steps [data-mode="build"]');
+  await B.eval(`(Store.removeScript(Object.keys(Store.scripts())[0]), true)`);
+  await atStep(B, "Stories: who is in it", 6000);
+  ok(/isn't there any more/.test(await B.eval(`document.querySelector(".tour-card .tour-note-back") ? document.querySelector(".tour-card .tour-note-back").textContent : ""`)), "it says why it went back");
+  await sane(B, "back at the Stories step");
+  console.log("  shot " + path.relative(ROOT, await B.shot("25a-careless-back")));
+  await B.mouse("#undo");
+  await atStep(B, "Play: try it as in game", 6000);
+  ok(true, "after Undo it returns to where it was, past the steps that are done");
+
+  await B.mouse('#steps [data-mode="quest"]');
+  await sane(B, "step 8 on Quests");
+  await B.mouse(".qm-start button", "Try it in Play");
+  await sleep(500);
+  await B.mouse(".pl-qline button", "Talk");
+  await sleep(600);
+  await sane(B, "step 8 while the story plays");
+  console.log("  shot " + path.relative(ROOT, await B.shot("25-careless-play")));
+  await playToEnd(B);
+  await atStep(B, "Export it as a mod");
+  ok(!/Install into MO2/.test(await text(B)) || !!(await B.eval("Store.app && Store.app.mo2Mods")), "Install into MO2 is named only where it exists", await text(B));
+  await B.mouse("#packMenu summary"); await sleep(500);
+  await sane(B, "step 9 with the Mod menu open: the menu is free");
+  console.log("  shot " + path.relative(ROOT, await B.shot("26-careless-modmenu")));
+  await B.click("#exportMod");
+  ok(await B.eval(`!document.querySelector(".md .osv-stuck")`), "no stuck warning on a story that can't get stuck");
+  await B.click(".md .md-foot .primary, .md .primary", "Export");
+  await atStep(B, "Done! Your mod is exported.", 15000);
+  await B.click(".md .md-foot button", "Close");
+  await sleep(500);
+  await B.mouse('.tour-foot [data-tour="finish"]');
+  ok(!(await B.step()), "Finish closes the guide");
+  await B.mouse("#guideBtn");
+  ok(await B.eval(`!!document.querySelector(".md-guide") && !document.querySelector('.md-guide [data-guide="skip"]')`), "the Guide window doesn't offer \"Skip, just open the Studio\"");
+  await B.key("Escape");
+
+  // the AI path without an AI app: switch to By hand, keeping the mod; skipped to the end, it never says done
+  console.log("The AI guide without an AI app");
+  await B.eval(`(Tour.start("ai"), true)`);
+  await atStep(B, "Create your mod");
+  // a click right as a card appears is taken for the second click of a double click: wait like a reader would
+  await sleep(600);
+  await B.mouse(".tour-foot .primary", "Use the open mod");
+  await atStep(B, "Connect your AI app");
+  await sane(B, "the Connect step");
+  console.log("  shot " + path.relative(ROOT, await B.shot("27-ai-connect")));
+  await B.mouse('.tour-card [data-tour="no-ai"]');
+  await sleep(500);
+  const s = await B.eval(`({ path: Tour.active().path, title: document.querySelector(".tour-card:not([hidden]) h3") ? document.querySelector(".tour-card h3").textContent : "" })`);
+  ok(s.path === "hand" && s.title === "Play: try it as in game", "\"I don't have an AI app\" switches to By hand, at the first thing left to do", s);
+  await B.eval(`(Tour.exit(), true)`);
+  // a new, empty mod and every AI step skipped
+  await B.eval(`(Tour.start("ai"), true)`);
+  await B.click("#homeBtn");
+  await B.click("#homeCreate");
+  await B.type('.md-create input[aria-label="Mod name"]', `E2E Empty ${stamp}`);
+  await B.click('.md-create [data-start="empty"]');
+  await B.click(".md-create .md-foot .primary");
+  await atStep(B, "Connect your AI app");
+  const empty = await B.eval("Store.state.pack.dir");
+  // Connect is done already (this page has answered an AI's calls): Next; the rest skipped
+  for (let i = 0; i < 5; i++) { await sleep(600); await B.mouse('.tour-card [data-tour="skip"], .tour-card [data-tour="next"]'); }
+  await atStep(B, "Your mod is still empty");
+  console.log("  shot " + path.relative(ROOT, await B.shot("28-ai-empty-end")));
+  ok(true, "skipped to the end on an empty mod, it says the mod is still empty");
+  await B.eval(`(Tour.exit(), true)`);
+  await B.viewport(1440, 900);
+  return [dir, empty];
+}
+
 async function aiPath(B, stamp) {
   console.log("The With an AI assistant guide and the live MCP link");
   await B.go(BASE + "/dev/studio/?guide=ai");
-  await atStep(B, "Pick an AI that will write it");
-  console.log("  shot " + path.relative(ROOT, await B.shot("12-ai-note")));
-  await B.click(".tour-foot .primary", "Got it");
   await atStep(B, "Create your mod");
+  ok((await B.step()).n === "Step 1 of 6", "the AI path has 6 steps", (await B.step()).n);
+  console.log("  shot " + path.relative(ROOT, await B.shot("12-ai-create")));
   await B.click("#homeCreate");
   await B.type('.md-create input[aria-label="Mod name"]', `E2E AI ${stamp}`);
   await B.click('.md-create [data-start="empty"]');
   await B.click(".md-create .md-foot .primary");
-  await atStep(B, "Connect your AI");
+  await atStep(B, "Connect your AI app");
   const dir = await B.eval("Store.state.pack.dir");
   console.log("  shot " + path.relative(ROOT, await B.shot("13-ai-connect")));
   ok(await B.eval(`document.querySelector(".tour-card .cn-code pre").textContent.includes('"type": "remote"')`), "the OpenCode config is offered");
+  ok(await B.eval(`/Adult stories/.test(document.querySelector(".tour-card .cn-note").textContent) && !!document.querySelector(".tour-card .cn-get a[href^='https://opencode.ai']")`), "the content note and a link to get the app are on the Connect step");
+  ok(await B.eval(`!!document.querySelector('.tour-card [data-tour="no-ai"]')`), "\"I don't have an AI app\" is offered");
 
   // this script is the AI app from here on
   await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "studio-e2e", version: "1" } });
   const packs = await tool("list_packs");
   ok(!packs.error && packs.text.includes(dir.split("/").pop()), "list_packs runs in the page and sees the new mod", packs.text.slice(0, 160));
-  await atStep(B, "Your first request: a quest with a story");
+  // the AI app was connected already (this page answered calls before): the step says so and has a real Next
+  await sleep(900);
+  if (await B.eval(`!!document.querySelector('.tour-card [data-tour="next"]')`)) await B.mouse('.tour-card [data-tour="next"]');
+  await atStep(B, "Your first request");
   ok(await B.eval(`document.getElementById("aiBtn").classList.contains("on")`), "the AI button turns green");
   const pack = dir.split("/").pop();
   const q = await tool("new_quest", { pack, quest: "evening", title: "An evening with Lydia" });
@@ -286,12 +540,13 @@ async function aiPath(B, stamp) {
   console.log("  shot " + path.relative(ROOT, await B.shot("15-ai-feed")));
   await B.click(".qm-start button", "Try it in Play");
   await B.click(".pl-qline button", "Talk");
+  await playToEnd(B);
   await atStep(B, "Export it as a mod");
   console.log("  shot " + path.relative(ROOT, await B.shot("16-ai-play")));
   await B.click("#packMenu summary");
   await B.click("#exportMod");
   await B.click(".md .md-foot .primary");   // "Export", or "Save and export" while an autosave is still on its way
-  await atStep(B, "Your mod is made", 15000);
+  await atStep(B, "Done! Your mod is exported.", 15000);
   console.log("  shot " + path.relative(ROOT, await B.shot("17-ai-done")));
   await B.click(".tour-foot .primary", "Finish");
 
@@ -461,12 +716,14 @@ async function main() {
     made.push(await handPath(B, stamp));
     made.push(await aiPath(B, stamp));
     made.push(...await playAndLayout(B, stamp));
+    made.push(...await carelessPath(B, stamp));
     if (argv.includes("--opencode")) { await B.eval("OsvMcpBridge.panel(true)"); await openCode(B); }
     const errs = B.errors.filter((e) => !/favicon|anim\/index\.json|Failed to load resource|WebGL context could not be created/i.test(String(e)));
     ok(!errs.length, "no errors in the page", errs.slice(0, 5));
   } catch (e) {
     failed++; console.log("  FAIL " + e.message);
     if (B) { try { console.log("  shot " + path.relative(ROOT, await B.shot("zz-failure"))); } catch (e2) { /* page gone */ } }
+    if (B && B.errors.length) console.log("  page errors: " + B.errors.slice(-5).join("\n    "));
     if (serr.trim()) console.log(serr.trim().split("\n").slice(-12).join("\n"));
   } finally {
     if (B) B.close();
