@@ -241,7 +241,7 @@
   },
   {
    "name": "add_beat",
-   "description": "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"id\": \"talk\", \"after\": \"meet\", \"scene\": \"OStim2PStandingHoldingMF\", \"lines\": [{\"who\": \"player\", \"text\": \"Just thinking.\"}]}\nOptional: \"fallback\" (a base OStim scene for an animation pack's scene), \"next\" (the beat after it), \"end\": true, \"speed\", \"prompt\", \"sets\", \"hold\". Leave out \"scene\" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\nOptional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {\"lydia\": ..., \"player\": ...}; guide {\"topic\": \"features\"} has examples):\n- undress / dress: clothes off / back on: \"all\", [\"top\", \"bottom\"], or {\"lydia\": [\"top\"]}\n- expression: a face (kiss, moan...); excitement: 0-100; climax: \"hold\", \"allow\" or \"now\"\n- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n- onClimax: {\"<who>\": \"<beat>\"} goes to that beat when they climax; sequence: an OStim sequence id instead of a scene",
+   "description": "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"id\": \"talk\", \"after\": \"meet\", \"scene\": \"OStim2PStandingHoldingMF\", \"lines\": [{\"who\": \"player\", \"text\": \"Just thinking.\"}]}\nOptional: \"fallback\" (a base OStim scene for an animation pack's scene), \"next\" (the beat after it), \"end\": true, \"speed\", \"prompt\", \"sets\", \"hold\". Leave out \"scene\" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\nGo somewhere: \"move_to\": {\"furniture\": \"bed\"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: \"Take her to the bed\"). Also chair, bench, table, wall...\nOptional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {\"lydia\": ..., \"player\": ...}; guide {\"topic\": \"features\"} has examples):\n- undress / dress: clothes off / back on: \"all\", [\"top\", \"bottom\"], or {\"lydia\": [\"top\"]}\n- expression: a face (kiss, moan...); excitement: 0-100; climax: \"hold\", \"allow\" or \"now\"\n- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n- onClimax: {\"<who>\": \"<beat>\"} goes to that beat when they climax; sequence: an OStim sequence id instead of a scene",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -397,6 +397,49 @@
      "sequence": {
       "type": "string",
       "description": "an OStim sequence id (SKSE/Plugins/OStim/sequences): plays when the beat shows; when it ends the story goes on. Not with scene or choices"
+     },
+     "move_to": {
+      "type": "object",
+      "description": "go somewhere: this beat ends the story here and the same people go on in a new story on that furniture (a chain, \"then\"; one OStim scene, OStim walks them there). {\"furniture\": \"bed\"} (or chair, bench, table, wall...). Optional: \"story\" (the new story's id, default \"<story>-<furniture>\"; a story that exists is linked, not made), \"scene\" (its first scene; default a calm one on that furniture), \"lines\" (its first lines), \"title\", \"fallback\" (a story that plays where they are when no such furniture is near)",
+      "properties": {
+       "furniture": {
+        "type": "string"
+       },
+       "story": {
+        "type": "string"
+       },
+       "scene": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+        "items": {
+         "anyOf": [
+          {
+           "type": "object"
+          },
+          {
+           "type": "string"
+          }
+         ]
+        }
+       },
+       "title": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "object"
+         }
+        ],
+        "description": "text in the pack's main language (list_packs shows it; English by default). Translations: list_translations / set_translations"
+       },
+       "fallback": {
+        "type": "string"
+       }
+      }
      },
      "allow_errors": {
       "type": "boolean",
@@ -555,7 +598,7 @@
   },
   {
    "name": "set_choice",
-   "description": "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"text\": \"Hug her\", \"next\": \"hug\", \"new_beat\": {\"scene\": \"OStim2PStandingHugMF\", \"lines\": [{\"who\": \"player\", \"text\": \"About this.\"}]}}\n\"index\": 1 changes choice 1; \"remove\": 1 removes it (the beat ends when no choice is left). \"prompt\" sets the question over the choices. \"sets\": {\"mymod.hugged\": 1} sets a flag when picked.",
+   "description": "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"text\": \"Hug her\", \"next\": \"hug\", \"new_beat\": {\"scene\": \"OStim2PStandingHugMF\", \"lines\": [{\"who\": \"player\", \"text\": \"About this.\"}]}}\n\"index\": 1 changes choice 1; \"remove\": 1 removes it (the beat ends when no choice is left). \"prompt\" sets the question over the choices. \"sets\": {\"mymod.hugged\": 1} sets a flag when picked.\nKeep the choice text to a few words (\"Kiss her\", \"Take her to the bed\"); the lines carry the detail. Go somewhere: \"move_to\": {\"furniture\": \"bed\"} with a new beat makes that beat move them to a bed and go on in a new story there.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -612,6 +655,49 @@
      "new_beat": {
       "type": "object",
       "description": "{ \"scene\", \"fallback\", \"lines\", \"next\" } for a beat made for \"next\""
+     },
+     "move_to": {
+      "type": "object",
+      "description": "go somewhere: this beat ends the story here and the same people go on in a new story on that furniture (a chain, \"then\"; one OStim scene, OStim walks them there). {\"furniture\": \"bed\"} (or chair, bench, table, wall...). Optional: \"story\" (the new story's id, default \"<story>-<furniture>\"; a story that exists is linked, not made), \"scene\" (its first scene; default a calm one on that furniture), \"lines\" (its first lines), \"title\", \"fallback\" (a story that plays where they are when no such furniture is near)",
+      "properties": {
+       "furniture": {
+        "type": "string"
+       },
+       "story": {
+        "type": "string"
+       },
+       "scene": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+        "items": {
+         "anyOf": [
+          {
+           "type": "object"
+          },
+          {
+           "type": "string"
+          }
+         ]
+        }
+       },
+       "title": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "object"
+         }
+        ],
+        "description": "text in the pack's main language (list_packs shows it; English by default). Translations: list_translations / set_translations"
+       },
+       "fallback": {
+        "type": "string"
+       }
+      }
      },
      "allow_errors": {
       "type": "boolean",
@@ -880,13 +966,17 @@
   },
   {
    "name": "next_scenes",
-   "description": "Where OStim can move from a scene by itself, each with a short description (its own moves; a transition is followed to where it leads). Use it to pick the next beat's scene: following OStim's moves gives smooth transitions. A story may also jump to any other scene with the same actors and furniture.\nExample: {\"scene\": \"OStim2PStandingHoldingMF\"} or {\"scene\": \"OStim2PStandingHoldingMF\", \"fits_story\": {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\"}}",
+   "description": "Where OStim can move from a scene by itself, each with a short description (its own moves; a transition is followed to where it leads). Use it to pick the next beat's scene: following OStim's moves gives smooth transitions. A story may also jump to any other scene with the same actors and furniture.\n\"to\": a scene you want to reach: OStim's shortest way there, each step a possible beat between (a hug, a kiss, undressing, foreplay before sex). \"other_furniture\": the furniture these actors have scenes on; a beat can move them there (add_beat \"move_to\").\nExample: {\"scene\": \"OStim2PStandingHoldingMF\"} or {\"scene\": \"OStim2PStandingHoldingMF\", \"to\": \"OStim2PStandingKissMF\", \"fits_story\": {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\"}}",
    "inputSchema": {
     "type": "object",
     "properties": {
      "scene": {
       "type": "string",
       "description": "the scene to move from (usually the previous beat's scene)"
+     },
+     "to": {
+      "type": "string",
+      "description": "a scene to reach: the steps between, by OStim's moves"
      },
      "fits_story": {
       "type": "object",

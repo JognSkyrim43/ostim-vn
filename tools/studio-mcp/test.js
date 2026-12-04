@@ -514,6 +514,63 @@ async function furniture() {
   r = await call("add_beat", { pack: PACK, story: "osvtest-bed", id: "bench", after: "start", scene: "OStimBench2PBothSittingMF", lines: [{ who: "partner", text: "x" }] });
   ok(r.isError && /one story plays on one furniture/.test(r.text), "add_beat refuses a bench scene in a bed story", r.text);
   await call("edit_story", { pack: PACK, story: "osvtest-bed", delete: true });
+  await goingSomewhere();
+  await readingHints();
+}
+
+// a move to other furniture mid-story (move_to): the beat ends the story, a story on that furniture with the same people
+// goes on there (then); next_scenes lists the furniture and the steps between two scenes
+async function goingSomewhere() {
+  let r = await call("new_story", { pack: PACK, id: "osvtest-go", title: "Go", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", lines: ["lydia: Sit with me?"] });
+  ok(good(r), "goingSomewhere: new_story", r.text);
+  r = await call("add_beat", { pack: PACK, story: "osvtest-go", id: "to-bench", after: "start", lines: ["lydia: Over here."], move_to: { furniture: "bench", lines: ["lydia: Better."] } });
+  const made = r.json && r.json.did.find((d) => /made the story 'osvtest-go-bench' on a bench/.test(d));
+  ok(good(r) && r.json.scene_shows && Object.keys(r.json.scene_shows).some((k) => /^OStimBench/.test(k)), "the reply says what the new story's scene shows", r.text);
+  ok(good(r) && made && r.json.check.errors === 0 && /add_beat .*osvtest-go-bench/.test(r.json.next_step), "add_beat move_to: ends the beat with a move and makes the bench story", r.text);
+  const rs = await call("read_story", { pack: PACK, story: "osvtest-go-bench" });
+  const ch = rs.json && rs.json.script;
+  ok(ch && ch.trigger === "quest" && ch.setup.furniture.type === "bench" && ch.cast.lydia && /^OStimBench/.test(ch.beats.start.scene) && ch.beats.start.say[0].text === "Better.",
+    "the bench story: the same cast, trigger quest, setup.furniture bench, a bench scene, the given lines", rs.text);
+  const go = await call("read_story", { pack: PACK, story: "osvtest-go" });
+  ok(go.json && go.json.script.beats["to-bench"].end && go.json.script.beats["to-bench"].then.story === "osvtest-go-bench" && go.json.script.beats["to-bench"].then.furniture === "bench", "the moving beat ends with then", go.text);
+  r = await call("set_choice", { pack: PACK, story: "osvtest-go-bench", beat: "start", text: "Take her to the bed", next: "up", new_beat: { lines: ["lydia: Lead the way."] }, move_to: { furniture: "bed" } });
+  ok(good(r) && r.json.did.some((d) => /made the story 'osvtest-go-bench-bed' on a bed/.test(d)), "set_choice move_to: a choice leads to a move to a bed", r.text);
+  r = await call("add_beat", { pack: PACK, story: "osvtest-go-bench", id: "stand", move_to: { furniture: "standing" } });
+  ok(r.isError && /can't leave a bench/.test(r.text), "move_to standing off a bench is refused with why", r.text);
+  r = await call("next_scenes", { scene: "OStim2PStandingApartMF", to: "OStim2PStandingHoldingMF" });
+  ok(good(r) && /"path_to"/.test(r.text) && /OStim2PStandingHoldingMF/.test(r.text) && /"other_furniture"/.test(r.text), "next_scenes: the way to a scene, and the other furniture", r.text);
+  r = await call("find_scenes", { fits_story: { pack: PACK, story: "osvtest-go" }, furniture: "bed", limit: 3 });
+  ok(good(r) && /"other_furniture"/.test(r.text) && /move_to/.test(r.text), "find_scenes: scenes on other furniture point to move_to", r.text);
+  for (const id of ["osvtest-go-bench-bed", "osvtest-go-bench", "osvtest-go"]) await call("edit_story", { pack: PACK, story: id, delete: true });
+}
+
+// how a story reads: warnings with a fix, never errors
+async function readingHints() {
+  const s = { "osvtest-read": { title: "Read", pairing: "MF", start: "a", beats: {
+    a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello." }], undress: "all",
+      choices: [{ text: "Go with her to the private room and let her set the pace, and tell her to stop if you change your mind", next: "b" }, { text: "Stay dressed", next: "c", sets: { "osvtest.stage": 40 } }] },
+    b: { scene: "OStim2PCowgirlHoldingBodyMF", say: [{ who: "narrator", text: "She locks the door and asks once more if you want her to lead tonight." },
+      { who: "narrator", text: "She locks the door, then pauses to make sure you still want her to lead." }], end: true },
+    c: { say: [{ who: "partner", text: "Bye." }], end: true } } },
+    "osvtest-read-ff": { versionOf: "osvtest-read", pairing: "FF", start: "a", beats: {
+      a: { scene: "OStim2PStandingApartFF", say: [{ who: "partner", text: "Hello." }], choices: [{ text: "Leave", next: "c" }] },
+      c: { say: [{ who: "partner", text: "Bye." }], climax: "allow", end: true } } } };
+  let r = await call("write_story", { pack: PACK, file: "read.json", scripts: s });
+  ok(good(r) && r.json.check.errors === 0, "readingHints: the story is written (warnings only)", r.text);
+  r = await call("check", { pack: PACK, story: "osvtest-read" });
+  const its = (r.json && r.json.items) || [], has = (re) => its.find((x) => x.level === "warn" && re.test(x.msg));
+  ok(has(/^choice text is \d+ characters/) && /set_choice/.test(has(/^choice text/).fix), "a long choice: a warning with a fix", r.text);
+  ok(has(/say nearly the same thing/), "near-repeat lines in a beat", r.text);
+  ok(has(/^only narrator lines in an intimate scene step/), "an intimate beat with only narrator lines", r.text);
+  ok(has(/^a big step: scene 'OStim2PCowgirlHoldingBodyMF'/) && /next_scenes .*"to"/.test(has(/^a big step/).fix), "a big jump from apart to sex, with next_scenes to in the fix", r.text);
+  ok(has(/^this version has no beat 'b' and fewer choices in 'a'/), "a version that drops a branch", r.text);
+  ok(has(/^undresses before its choices, but choice "Stay dressed"/), "undress before the choice that keeps them dressed", r.text);
+  ok(has(/^"allow" with no "hold"/), "climax allow without a hold", r.text);
+  ok(has(/^the sex is a single scene step that ends the story/), "the sex as one last beat", r.text);
+  ok(has(/^flag 'osvtest.stage' is named like a quest stage/), "a flag named like a quest stage", r.text);
+  ok(its.every((x) => x.level === "warn"), "all of them are warnings", r.text);
+  await call("edit_story", { pack: PACK, story: "osvtest-read-ff", delete: true });
+  await call("edit_story", { pack: PACK, story: "osvtest-read", delete: true });
 }
 
 // a pack whose main language is German: the texts are plain German strings; English and French are translations

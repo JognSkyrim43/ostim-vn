@@ -114,6 +114,84 @@
   }
   const dataOf = (sceneData, id) => { const f = findScene(sceneData, id); return f ? f[1] : null; };
 
+  // ---- how a story reads (storyHints in check: warnings only)
+  const CHOICE_MAX = 60, LINE_MAX = 240;
+  // how far a scene goes, from its OStim action types: 0 apart or talking, 1 holding, 2 kissing or touching,
+  // 3 foreplay, 4 sex. An action type no list knows (a mod's) does not count; a scene with only such: unknown (null)
+  const LEVEL_WORDS = ["apart or talking", "holding", "kissing or touching", "foreplay", "sex"];
+  const ACT_SEX = new Set(["vaginalsex", "analsex", "vaginaltailsex", "analtailsex", "tribbing", "vaginaltoying", "analtoying", "vaginalfisting", "analfisting",
+    "cumonbutt", "cumonchest", "cumonvulva", "facial", "sex", "cumonbelly", "ejaculation_on_face", "ejaculation_on_chest", "internalclimax"]);
+  // (base OStim's names, then the ones animation packs use: lickingvagina, deepthroat, rubbingclitoris, ...)
+  const ACT_FOREPLAY = new Set(["blowjob", "deepthroating", "handjob", "boobjob", "buttjob", "footjob", "thighjob", "tailjob", "penilelicking", "testicularlicking",
+    "vulvaleating", "vulvallicking", "vulvalrubbing", "vaginalfingering", "analfingering", "anallicking", "rimjob", "lickingnipple", "suckingnipple",
+    "femalemasturbation", "malemasturbation", "grindingfoot", "grindingobject", "grindingpenis", "grindingthigh", "gropingtesticles", "rubbingpenisagainstface",
+    "oraltoying", "breastslapping", "lickingvagina", "deepthroat", "cunnilingus", "anilingus", "rubbingclitoris", "lickingpenis", "lickingtesticles",
+    "lickingnipples", "suckingnipples"]);
+  const ACT_TOUCH = /^(kissing\w*|frenchkissing|groping\w*|cuddling|cuddle|spooning|massag\w*|breastslid\w*|breastsmothering|boobsmothering|buttsmothering|vampirebit\w*|pullinghair|pullingtail|oralfingering|spanking|lickingear|teasing)$/;
+  const ACT_CLOSE = /^(hold\w*|hug|hugging|stroking\w*|pattinghead|choking|leglock\w*|mounting|tickling\w*)$/;
+  const ACT_NONE = /^(default|dancing|reading|bathing|washing|spectating|sleeping\w*|\w*breathing|tongueout|undress\w*)$/;
+  /** a scene's level 0-4 (LEVEL_WORDS), or null when its actions are not known */
+  function sceneLevel(d) {
+    if (!d || !Array.isArray(d.actions)) return null;
+    let lv = 0, known = !d.actions.length;
+    for (const a of d.actions) {
+      const t = String(typeof a === "string" ? a : (a && a.type) || "").toLowerCase().replace(/^3pp_/, "");
+      const l = ACT_SEX.has(t) ? 4 : ACT_FOREPLAY.has(t) ? 3 : ACT_TOUCH.test(t) ? 2 : ACT_CLOSE.test(t) ? 1 : ACT_NONE.test(t) ? 0 : -1;
+      if (l >= 0) { known = true; if (l > lv) lv = l; }
+    }
+    return known ? lv : null;
+  }
+  const navsOf = (d) => ((d && d.navigations) || []).map((n) => (typeof n === "string" ? n : n && n.destination)).filter((n) => typeof n === "string" && n);
+  /** OStim moves from a scene to another by itself (directly, or through a transition that leads there), either way */
+  function moveBetween(sceneData, a, b) {
+    const one = (x, y) => navsOf(dataOf(sceneData, x)).some((n) => {
+      if (n.toLowerCase() === y.toLowerCase()) return true;
+      const t = dataOf(sceneData, n);
+      return !!(t && typeof t.destination === "string" && t.destination.toLowerCase() === y.toLowerCase());
+    });
+    return one(a, b) || one(b, a);
+  }
+  /** OStim's shortest way from scene a to scene b (its own moves, transitions followed), up to `max` moves: the ids
+      after a, ending in b; null when there is none that short */
+  function scenePath(sceneData, a, b, max) {
+    const A = findScene(sceneData, a), Bk = findScene(sceneData, b);
+    if (!A || !Bk) return null;
+    const goal = Bk[0].toLowerCase(), prev = new Map([[A[0].toLowerCase(), null]]);
+    let front = [A[0]];
+    for (let depth = 0; depth < (max || 4) && front.length; depth++) {
+      const next = [];
+      for (const x of front) for (let n of navsOf(dataOf(sceneData, x))) {
+        const t = findScene(sceneData, n);
+        if (!t) continue;
+        n = t[0];
+        if (t[1].destination && findScene(sceneData, t[1].destination)) n = findScene(sceneData, t[1].destination)[0];
+        if (prev.has(n.toLowerCase())) continue;
+        prev.set(n.toLowerCase(), x);
+        if (n.toLowerCase() === goal) {
+          const out = [n];
+          for (let p = x; p && p.toLowerCase() !== A[0].toLowerCase(); p = prev.get(p.toLowerCase())) out.unshift(p);
+          return out;
+        }
+        next.push(n);
+      }
+      front = next;
+    }
+    return null;
+  }
+  // two lines of a beat that share most of their words (a model repeating itself): [i, j, shared words] or null
+  const STOP = new Set(("the and you your yours her hers his she him with that this for are was were but not then only when what have has had into out from " +
+    "its they them their there will would can just one more over all who how why our ours too very").split(" "));
+  function nearRepeat(texts) {
+    const sets = texts.map((t) => new Set((String(t).toLowerCase().match(/[\p{L}']+/gu) || []).filter((w) => w.length >= 3 && !STOP.has(w))));
+    for (let i = 0; i < sets.length; i++) for (let j = i + 1; j < sets.length; j++) {
+      const a = sets[i], b = sets[j], small = Math.min(a.size, b.size);
+      if (small < 4) continue;
+      const both = [...a].filter((w) => b.has(w));
+      if ((both.length >= 4 && both.length / small >= 0.3) || (both.length >= 3 && both.length / small >= 0.6)) return [i, j, both.slice(0, 5)];
+    }
+    return null;
+  }
+
   // ---- actor order (the DLL's Choose / Evaluate, dll/src/Scripts.cpp): one rule for every new thread
   /** permutations of 0..n-1 in lexicographic order, the identity first; n > 8: the identity only (the DLL's cap) */
   function* indexPerms(n) {
@@ -406,6 +484,106 @@
     const err = (where, msg) => { errors++; items.push({ level: "error", where, msg, scriptId: cur.scriptId, beatId: cur.beatId }); };
     const warn = (where, msg) => { warnings++; items.push({ level: "warn", where, msg, scriptId: cur.scriptId, beatId: cur.beatId }); };
     const isKnown = (n) => KNOWN.test(n) || roleNames.has(n);
+    const stageSaid = new Set();   // a stage-like flag is named once per script
+    // a text's words in the main language (for the hints on length and repeats)
+    const plain = (t) => (typeof t === "string" ? t : t && typeof t === "object" && !Array.isArray(t) ? String(t[mainHere()] || t.en || Object.values(t)[0] || "") : "");
+
+    /** how the story reads (warnings only, never errors; each has an easy way out): long choices and lines, near
+        repeats in a beat, a big jump between two scenes, an intimate scene step told by the narrator alone */
+    function storyHints(W, s, beats, edges) {
+      for (const [bid, b] of Object.entries(beats)) {
+        if (!b || typeof b !== "object") continue;
+        cur.beatId = bid;
+        const B = `${W} beat '${bid}'`;
+        if (Array.isArray(b.choices)) b.choices.forEach((c, i) => {
+          const t = plain(c && c.text).trim();
+          if (t.length > CHOICE_MAX) warn(`${B} choice ${i}`, `choice text is ${t.length} characters: keep choices to a few words ("Kiss her", "Take her to the bed"); put the detail in the lines`);
+        });
+        const say = Array.isArray(b.say) ? b.say : [];
+        say.forEach((l, i) => { const t = plain(l && l.text); if (t.length > LINE_MAX) warn(`${B} line ${i}`, `line is ${t.length} characters: the text box reads best with one or two sentences; split it into two lines`); });
+        const dup = nearRepeat(say.map((l) => plain(l && l.text)));
+        if (dup) warn(B, `lines ${dup[0]} and ${dup[1]} say nearly the same thing (${dup[2].join(", ")}): cut one, or let the second move things on`);
+      }
+      cur.beatId = "";
+      if (!sceneData) return;
+      // the scene each beat shows: its own, else the one it was reached in (a beat without a scene keeps it)
+      const at = {}, todo = [s.start];
+      at[s.start] = beats[s.start] && beats[s.start].scene;
+      const seenB = new Set([s.start]);
+      while (todo.length) {
+        const a = todo.shift();
+        for (const n of edges[a] || []) {
+          if (seenB.has(n)) continue;
+          seenB.add(n); todo.push(n);
+          at[n] = (beats[n] && beats[n].scene) || at[a];
+        }
+      }
+      // an intimate scene step told only by the narrator
+      for (const [bid, b] of Object.entries(beats)) {
+        if (!b || typeof b !== "object" || !at[bid]) continue;
+        const say = Array.isArray(b.say) ? b.say : [];
+        const lv = sceneLevel(dataOf(sceneData, at[bid]));
+        if (lv != null && lv >= 3 && say.length && say.every((l) => l && (l.who || "narrator") === "narrator")) {
+          cur.beatId = bid;
+          warn(`${W} beat '${bid}'`, `only narrator lines in an intimate scene step (${LEVEL_WORDS[lv]}): a line or two from the people in it, and a face (expression) or excitement, make it more vivid`);
+        }
+      }
+      // a big jump: from a scene with little contact straight into foreplay or sex, with no OStim move between them
+      const said = new Set();
+      for (const [a, list] of Object.entries(edges)) for (const n of list) {
+        const from = at[a], to = beats[n] && beats[n].scene;
+        if (!from || !to || from === to || said.has(from + ">" + to)) continue;
+        const da = dataOf(sceneData, from), db = dataOf(sceneData, to);
+        if (!da || !db || da.destination || db.destination) continue;   // a transition (undressing) is a step between
+        const la = sceneLevel(da), lb = sceneLevel(db);
+        if (la == null || lb == null || lb < 3 || lb - la < 2 || moveBetween(sceneData, from, to)) continue;
+        said.add(from + ">" + to);
+        cur.beatId = n;
+        warn(`${W} beat '${n}'`, `a big step: scene '${to}' (${LEVEL_WORDS[lb]}) comes right after '${from}' (${LEVEL_WORDS[la]}) in beat '${a}', with nothing between. ` +
+          "A beat between (closer, kissing, undressing, foreplay) makes it smoother; keep it if the jump is wanted");
+      }
+      const lvAt = (bid) => (at[bid] ? sceneLevel(dataOf(sceneData, at[bid])) : null);
+      // an effect before the choice that should decide it: clothes off before "stay dressed", sex before "only foreplay"
+      for (const [bid, b] of Object.entries(beats)) {
+        if (!b || !Array.isArray(b.choices)) continue;
+        const lv = lvAt(bid), off = b.undress != null && b.undress !== false && b.undress !== "" && !(Array.isArray(b.undress) && !b.undress.length);
+        for (const c of b.choices) {
+          const t = c && beats[c.next], ct = plain(c && c.text);
+          if (!t || !ct) continue;
+          const lt = lvAt(c.next);
+          const dressed = off && (t.dress != null || /\b(stay|keep|remain)\w*\b.*\b(dressed|clothes on|clothed)\b|\bclothes on\b/i.test(ct));
+          const less = lv != null && lv >= 4 && ((lt != null && lt < lv) || /\b(foreplay|just kiss\w*|only kiss\w*|slow down|not yet|wait)\b/i.test(ct));
+          if (!dressed && !less) continue;
+          cur.beatId = bid;
+          warn(`${W} beat '${bid}'`, `${dressed ? "undresses" : `plays ${LEVEL_WORDS[lv]}`} before its choices, but choice "${ct.length > 40 ? ct.slice(0, 39) + "…" : ct}" leads to '${c.next}' with less: ` +
+            `put the ${dressed ? "undress" : "scene"} on the branch beats instead, so the choice decides it`);
+          break;
+        }
+      }
+      // climax "allow" with no "hold" anywhere in the story: OStim allows climax anyway, so it does nothing
+      if (Actions) {
+        const vals = (b) => (b && b.climax != null ? Actions.parse("climax", b.climax).entries.map((e) => e.value) : []);
+        const hold = Object.values(beats).some((b) => vals(b).includes("hold"));
+        const allow = Object.keys(beats).find((k) => vals(beats[k]).includes("allow"));
+        if (allow && !hold) { cur.beatId = allow; warn(`${W} beat '${allow}' climax`, `"allow" with no "hold" on an earlier beat does nothing (OStim allows climax by default): hold it earlier ("climax": {"player": "hold"}), or drop it`); }
+        // the sex is one scene step at the very end: no climax, no afterglow
+        const sex = Object.keys(beats).filter((k) => at[k] && (lvAt(k) || 0) >= 4);
+        const climaxes = s.onClimax != null || Object.values(beats).some((b) => b && (b.onClimax != null || vals(b).length));
+        if (sex.length === 1 && beats[sex[0]].end && !climaxes) {
+          cur.beatId = sex[0];
+          warn(`${W} beat '${sex[0]}'`, "the sex is a single scene step that ends the story: a few steps (sex, a climax, an afterglow) read better, e.g. \"climax\": \"hold\" here and an onClimax beat after. Keep it short if the story wants that");
+        }
+      }
+      // two people of the same sex and a scene with a dominant slot: who takes it is open unless setup.dominant pins it.
+      // Said only when the lines make someone lead
+      const sl = pairingSlots(s.pairing), st = s.setup || {};
+      if (sl && sl.length > 1 && sl.every((x) => x.type === sl[0].type && x.sex === sl[0].sex && x.sex !== "*") && !(Array.isArray(st.dominant) && st.dominant.length) && !(Array.isArray(st.positions) && st.positions.length)) {
+        const lead = /\b(leads?|leading|takes? (the )?(charge|lead|control)|in control|on top|dominat\w*|commands?|orders? you)\b/i;
+        const hit = Object.keys(beats).find((k) => { const d = at[k] && dataOf(sceneData, at[k]); return d && (d.actors || []).some((a) => a && a.dominant) && (beats[k].say || []).some((l) => lead.test(plain(l && l.text))); });
+        if (hit) { cur.beatId = hit; warn(`${W} beat '${hit}'`, `scene '${at[hit]}' has a dominant slot and the lines make someone lead, but with ${pairingName(s.pairing)} either actor may get that slot: pin it with setup.dominant (["<role>"])`); }
+      }
+      cur.beatId = "";
+    }
     // base OStim's scenes' slots (no transitions), once per check: for "could a base fallback fit this version at all?"
     let baseList = null;
     const baseSlots = () => baseList || (baseList = Object.keys(sceneData || {}).filter((k) => isBase(k) && !sceneData[k].destination)
@@ -445,8 +623,11 @@
     function checkSets(where, sets) {
       if (sets == null) return;
       if (typeof sets !== "object" || Array.isArray(sets)) return err(where, "sets must be { flag: value }");
-      for (const [k, v] of Object.entries(sets))
+      for (const [k, v] of Object.entries(sets)) {
         if (!(Number.isInteger(v) || /^[+-]\d+$/.test(String(v)))) err(where, `sets '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`);
+        // a flag that plays a quest stage: it moves no quest and shows no journal
+        else if (/(^|[._-])(stage|quest_?stage)$/i.test(k) && !stageSaid.has(cur.scriptId + "|" + k) && stageSaid.add(cur.scriptId + "|" + k)) warn(where, `flag '${k}' is named like a quest stage, but a flag moves no quest and shows no journal: a quest start's "endings" (a stage per end beat) or "on_end" set stages`);
+      }
     }
     function checkScriptFields(W, s) {
       roleNames = new Set(Object.keys(s.cast || {}));
@@ -767,6 +948,7 @@
       let grew = true;
       while (grew) { grew = false; for (const b of Object.keys(beats)) if (!ends.has(b) && (edges[b] || []).some((n) => ends.has(n))) { ends.add(b); grew = true; } }
       Object.keys(beats).filter((b) => seen.has(b) && !ends.has(b)).forEach((b) => { cur.beatId = b; err(W, `from beat '${b}' no path reaches an end`); });
+      storyHints(W, s, beats, edges);
     }
     // version groups: no two members with the same pairing; a member that takes every pairing a later one takes hides it
     for (const [main, ids] of Object.entries(groups(scripts))) {
@@ -779,6 +961,16 @@
           if (pairingKey(pi) === pairingKey(pj)) { err(`script '${ids[i]}' pairing`, `'${ids[j]}' of the same story is for the same actors (${pairingName(pi)})`); break; }
           if (pairingSlots(pi) && coversP(pj, pi)) { warn(`script '${ids[i]}' pairing`, `never plays: '${ids[j]}' comes first in the story '${main}' and takes ${pj != null ? "every '" + pairingName(pi) + "' it takes" : "any actors (it is for any pair)"}`); break; }
         }
+        // a version written from the main story (it shares beat ids with it) that leaves out beats or choices: the
+        // players of that pairing miss those branches. A version written on its own (other beat ids) is not compared
+        const mb = (scripts[main] && scripts[main].beats) || {}, vb = (scripts[ids[i]] && scripts[ids[i]].beats) || {};
+        if (typeof mb !== "object" || typeof vb !== "object") continue;
+        const shared = Object.keys(mb).filter((k) => k in vb);
+        if (shared.length < 2) continue;
+        const missing = Object.keys(mb).filter((k) => !(k in vb));
+        const fewer = shared.filter((k) => mb[k] && vb[k] && Array.isArray(mb[k].choices) && (Array.isArray(vb[k].choices) ? vb[k].choices.length : 0) < mb[k].choices.length);
+        if (missing.length || fewer.length)
+          warn(`script '${ids[i]}'`, `this version has ${[missing.length ? `no beat${missing.length > 1 ? "s" : ""} ${missing.map((k) => `'${k}'`).join(", ")}` : "", fewer.length ? `fewer choices in ${fewer.map((k) => `'${k}'`).join(", ")}` : ""].filter(Boolean).join(" and ")} that the main story '${main}' has: players of this pairing miss ${missing.length + fewer.length > 1 ? "those branches" : "that branch"}. Copy ${missing.length + fewer.length > 1 ? "them" : "it"} over, or keep it shorter on purpose`);
       }
     }
     // scripts that start by scene: two in the same scene need a cast, requires or priority to tell them apart
@@ -825,7 +1017,46 @@
     if (!df) return `has no furniture, but the story uses a ${want}` + (storyF.required ? "" : " when one is near");
     return `is on a ${df}, but the story uses a ${want}`;
   }
-  return { Clothes, Actions, WHERE_PLACES, WHERE_WEATHERS, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
+  // ---- going somewhere: a chain ("then") to a story on other furniture, the same people (docs/reference.md, "then")
+  /** a scene on that furniture for these slots, in their order (OStim keeps each actor in their slot): not a transition;
+      the least intimate first (a start that builds up), then base OStim (isBase), then the shortest id. null when none */
+  function furnitureScene(sceneData, furniture, slots, isBase) {
+    const want = String(furniture || "").toLowerCase(), base = isBase || ((id) => /^OStim/i.test(id));
+    const c = Object.entries(sceneData || {}).filter(([, d]) => d && !d.destination && typeof d.furniture === "string" && d.furniture &&
+      furnitureChildOf(d.furniture, want) && (!slots || (sceneSlots(d).length === slots.length && sceneSlots(d).every((x, i) => slotFits(slots[i], x)))));
+    // base OStim counts as a step calmer (it needs no fallback): a base sitting scene before a pack's cuddle
+    const lv = (x) => { const l = sceneLevel(x[1]); return (l == null ? 2 : l) + (base(x[0]) ? 0 : 1.5); };
+    // that very furniture type first: a "doublebed" scene plays only when the bed found is a double one
+    const exact = (x) => (String(x[1].furniture).toLowerCase() === want ? 0 : 1);
+    c.sort((x, y) => exact(x) - exact(y) || lv(x) - lv(y) || x[0].length - y[0].length || (x[0] < y[0] ? -1 : 1));
+    return c.length ? c[0][0] : null;
+  }
+  /** the next story of a chain: the same people as story fromId (its pairing, cast and language) on that furniture,
+      started only by the chain (trigger "quest": never a Play button). opts: { title, beat, scene, say } */
+  function chainStory(scripts, fromId, furniture, opts) {
+    opts = opts || {};
+    const from = effective(scripts, scripts[fromId]) || {}, cp = (v) => JSON.parse(JSON.stringify(v));
+    const words = FURN_WORDS[String(furniture).toLowerCase()] || String(furniture).toLowerCase();
+    const title = opts.title != null ? opts.title : typeof from.title === "string" ? `${from.title} (${words})`
+      : from.title && typeof from.title === "object" ? Object.fromEntries(Object.entries(from.title).map(([k, v]) => [k, `${v} (${words})`])) : `On the ${words}`;
+    const o = { title, trigger: "quest" };
+    if (from.pairing != null) o.pairing = cp(from.pairing);
+    if (from.cast) o.cast = cp(from.cast);
+    if (scripts[fromId] && typeof scripts[fromId].language === "string") o.language = scripts[fromId].language;
+    o.setup = { furniture: { type: String(furniture).toLowerCase() } };
+    const sb = opts.beat || "start";
+    o.start = sb;
+    const b = {};
+    if (opts.scene) b.scene = opts.scene;
+    b.say = opts.say || [];
+    b.end = true;
+    o.beats = { [sb]: b };
+    return o;
+  }
+  const FURN_WORDS = { bed: "bed", bedroll: "bedroll", singlebed: "bed", doublebed: "bed", chair: "chair", bench: "bench", table: "table", wall: "wall",
+    shelf: "shelf", cookingpot: "cooking pot", alchemytable: "alchemy table", enchantingtable: "enchanting table", wardrobe: "wardrobe" };
+
+  return { Clothes, Actions, WHERE_PLACES, WHERE_WEATHERS, sceneLevel, scenePath, moveBetween, nearRepeat, furnitureScene, chainStory, LEVEL_WORDS, CHOICE_MAX, LINE_MAX, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
     findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
     typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
 });

@@ -180,6 +180,26 @@ tie it to one character, give a cast role an `id`.
 | `ERROR script '<id>' requires.condition: use "<plugin>|<6 hex>" of a perk with conditions` | Wrong form id | `"MyStory.esp|000D80"` |
 | `warn  script '<id>' requires.furniture: also set setup.furniture to that type` | `requires.furniture` without matching `setup.furniture` | `"setup": { "furniture": { "type": "bed" } }` |
 
+## How the story reads (warnings only)
+
+Hints on how a story plays, never errors: each has an easy way out, and keeping the story as it is is fine when that is
+what it wants. The scene levels come from each scene's OStim actions: apart or talking, holding, kissing or touching,
+foreplay, sex.
+
+| Message | Why | Fix |
+|---|---|---|
+| `warn  ... beat '<b>' choice <i>: choice text is <n> characters: keep choices to a few words ...` | A choice over 60 characters reads like a paragraph on a button | A few words ("Take her to the bed"); the lines carry the detail |
+| `warn  ... beat '<b>' line <i>: line is <n> characters: ... split it into two lines` | A line over 240 characters fills the text box | Split it into two lines |
+| `warn  ... beat '<b>': lines <i> and <j> say nearly the same thing (<words>) ...` | Two lines of a beat share most of their words (a rewrite left both) | Cut one, or let the second move things on |
+| `warn  ... beat '<b>': only narrator lines in an intimate scene step (<level>) ...` | A foreplay or sex step told by the narrator alone | A line or two from the people in it; a face (`expression`) or `excitement` |
+| `warn  ... beat '<b>': a big step: scene '<to>' (<level>) comes right after '<from>' (<level>) in beat '<a>' ...` | From little contact straight into foreplay or sex, with no OStim move between the two scenes | A beat between (closer, kissing, undressing, foreplay): `next_scenes {"scene": "<from>", "to": "<to>"}` lists OStim's steps between. Keep it if the jump is wanted |
+| `warn  ... beat '<b>': undresses before its choices, but choice "<c>" leads to '<n>' with less ...` / `plays sex before its choices ...` | The beat already does what a choice should decide ("Stay dressed", "Stay with foreplay") | Put the `undress` or the scene on the branch beats |
+| `warn  ... beat '<b>' climax: "allow" with no "hold" on an earlier beat does nothing ...` | OStim allows climax by default | `"climax": {"player": "hold"}` on an earlier beat, or drop it |
+| `warn  ... beat '<b>': the sex is a single scene step that ends the story ...` | The only sex step is the last beat, with no climax and no afterglow | A few steps: sex, `"climax": "hold"` and an `onClimax` beat after. Or keep it short on purpose |
+| `warn  ... beat '<b>': scene '<s>' has a dominant slot and the lines make someone lead, but with <pairing> either actor may get that slot ...` | Two people of the same sex: OStim may seat either one in the dominant slot | `setup.dominant: ["<role>"]` |
+| `warn  ... sets: flag '<f>' is named like a quest stage, but a flag moves no quest ...` | A flag such as `mymod.stage` set to stage numbers | A quest start's `endings` (a stage per end beat) or `on_end` (`docs/quests.md`) |
+| `warn  script '<v>': this version has no beat(s) '<b>' ... that the main story '<m>' has ...` | A version written from the main story (it shares beat ids with it) left out beats or choices | Copy them into the version, or keep it shorter on purpose |
+
 ## Reasons the game gives (not checker messages)
 
 `CheckScript` and the Studio's "Would it play?" return reason keys such as `cast`, `actors`, `sexes`, `scenes`,

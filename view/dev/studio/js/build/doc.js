@@ -239,7 +239,21 @@
       };
       const row = h("div", { class: "for then-row" }, h("span", { class: "dim", text: "Then:" }),
         storySel("story", t && t.story, "nothing (the scene ends)"));
-      if (!t) return row;
+      if (!t) {
+        // going somewhere: a new story on that furniture with the same people, led to from here
+        const st = (CheckCore.effective(Store.scripts(), s) || {}).setup, here = st && st.furniture && typeof st.furniture === "object" ? String(st.furniture.type || "").toLowerCase() : "";
+        const kinds = BuildUtil.furnitureTypes().filter((x) => !(here && CheckCore.furnitureChildOf(x, here)));
+        const move = h("select", { "aria-label": "Move them to other furniture", title: "Makes a new story on that furniture with the same people; this end leads on to it" },
+          h("option", { value: "", text: "or move them to…" }), kinds.map((x) => h("option", { value: x, text: "a " + BuildUtil.furnitureName(x) + " (new story)" })));
+        move.onchange = () => {
+          const f = move.value; if (!f) return;
+          const nid = ctx.chainTo(f); if (!nid) return;
+          b.then = { story: nid, furniture: f };
+          ctx.structural();
+        };
+        row.append(move);
+        return row;
+      }
       const types = BuildUtil.furnitureTypes(), cur = typeof t.furniture === "string" ? t.furniture.toLowerCase() : "";
       if (cur && !types.includes(cur)) types.push(cur);
       const fsel = h("select", { "aria-label": "Where it plays" },

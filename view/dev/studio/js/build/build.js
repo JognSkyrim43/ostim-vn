@@ -25,7 +25,7 @@
         focusKey: (k, caret) => focus(k, caret),
         selectBeat(bid) { if (Store.state.beatId !== bid) Store.select(Store.state.scriptId, bid); },
         titleChanged() { renderList(); },
-        newBeat, addAfter, addAtEnd, renameBeat, deleteBeat, renameScript, newScript, dupScript, delScript,
+        newBeat, addAfter, addAtEnd, renameBeat, deleteBeat, renameScript, newScript, dupScript, delScript, chainTo,
         mainOf, members,
         editPairing() { versions.open("edit"); whoEl.scrollIntoView({ block: "nearest" }); },
       };
@@ -189,6 +189,21 @@
         if (!Store.state.pack) return;
         versions.close();
         putScript(freeId("new-story"), { title: "New story", trigger: "manual", start: "start", beats: { start: { say: [{ who: "partner", text: "" }], end: true } } });
+      }
+      /** "Move them to a bed": a new story on that furniture with the same people (CheckCore.chainStory), in this story's
+          file, that the end beat leads on to; this story stays open. -> the new id, or "" */
+      function chainTo(furniture) {
+        const p = Store.state.pack, id = Store.state.scriptId, all = Store.scripts(), s = Store.script();
+        if (!p || !s) return "";
+        const main = s.versionOf != null ? s.versionOf : id;
+        const slots = CheckCore.seatedSlots(all, s, Store.state.scenes);
+        const scene = CheckCore.furnitureScene(Store.state.scenes, furniture, slots, BuildUtil.isBase);
+        const nid = freeId(main + "-" + String(furniture).toLowerCase());
+        const sc = CheckCore.chainStory(all, id, furniture, { scene: scene || undefined, say: [{ who: "narrator", text: "" }] });
+        p.files[Store.writableFile(Store.fileOf(id))][nid] = sc;
+        Store.changed(nid);
+        renderList();
+        return nid;
       }
       function dupScript() {
         const src = Store.script(); if (!src) return;
