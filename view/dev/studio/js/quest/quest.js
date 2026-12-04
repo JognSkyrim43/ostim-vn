@@ -208,7 +208,8 @@
       const tip = group ? `Anyone of a kind: ${(n.match.races || []).length} race(s), ${(n.match.keywords || []).length} keyword(s)${(n.match.except || []).length ? ", not " + n.match.except.map((x) => QC.npcName(m, x)).join(", ") : ""}${n.match.followers ? "" : ", not followers"}` : `${n.id}${n.ref ? "\nplaced: " + n.ref : ""}${sex ? "\n" + sex : ""}`;
       const name = h("span", { class: "ti", text: (n.name || k) + (group ? " (any of a kind)" : ""), title: tip });
       if (group) { name.classList.add("qm-link"); name.onclick = () => groupDialog(k); }
-      actors.append(h("div", { class: "qm-person" }, name, kindSelect(m, k, n), rm, creatureNote(n)));
+      const aff = QC.affectionActors(m).includes(k) ? h("button", { class: "qm-aff", text: "Affection", title: `${n.name || k}'s affection: the game's relationship rank, notices`, "aria-label": `${n.name || k}'s affection`, onclick: () => affectionDialog(k) }) : null;
+      actors.append(h("div", { class: "qm-person" }, name, kindSelect(m, k, n), aff, rm, creatureNote(n)));
     }
     if (!Object.keys(m.npcs).length) actors.append(h("p", { class: "dim pad", text: "Add the actors your quests use: humans, creatures, or someone in a creature form." }));
     const addQ = h("button", { class: "add", text: "+ New quest", onclick: newQuest });
@@ -525,6 +526,92 @@
     return field("Then the story", h("div", { class: "md-col" }, ...rows, more, pick), help);
   }
 
+  // ---------------------------------------------------------------- cooldown and affection
+  /** Again: any time, only once, once a day, after N hours or days (start.cooldown: "once" | hours) */
+  function againField(st) {
+    const c = QC.cooldownOf(st);
+    const kind = !c ? "" : c.once ? "once" : c.hours === 24 ? "day" : c.hours % 24 === 0 ? "days" : "hours";
+    const num = h("input", { type: "number", class: "num", min: 1, value: !c || c.once ? 2 : kind === "days" ? c.hours / 24 : kind === "hours" ? c.hours : 2, "aria-label": "How many" });
+    const pick = select([["", "Any time"], ["once", "Only once"], ["day", "Once a day"], ["hours", "After some hours"], ["days", "After some days"]], kind, () => save(), "Again");
+    num.hidden = !(kind === "hours" || kind === "days");
+    function save() {
+      const n = Math.max(1, parseInt(num.value, 10) || 1), v = pick.value;
+      if (!v) delete st.cooldown; else st.cooldown = v === "once" ? "once" : v === "day" ? 24 : v === "days" ? n * 24 : n;
+      changed(true);
+    }
+    num.onchange = save;
+    return field("Again", h("div", { class: "qm-row" }, pick, num), "After the story reaches its end. Until then the start doesn't show.");
+  }
+  /** Only if <actor>'s affection is at least / below N (when.affection, on the start's actor) */
+  function affectionCond(m, st) {
+    const w = st.when, n = m.npcs[st.npc];
+    if (!n) return null;
+    const cur = w.affection == null ? null : QC.parseCmp(Array.isArray(w.affection) ? w.affection[0] : w.affection);
+    const cb = h("input", { type: "checkbox", checked: !!cur });
+    const op = select([[">=", "at least"], ["<", "below"]], cur && cur.op === "<" ? "<" : ">=", () => save(), "Comparison");
+    const num = h("input", { type: "number", class: "num", min: 0, max: QC.AFFECTION_MAX, value: cur ? cur.value : 3, "aria-label": "Affection" });
+    op.disabled = num.disabled = !cur;
+    function save() { if (cb.checked) w.affection = op.value + Math.max(0, Math.min(QC.AFFECTION_MAX, parseInt(num.value, 10) || 0)); else delete w.affection; changed(true); }
+    cb.onchange = save; num.onchange = save;
+    return h("div", { class: "qm-field" }, h("label", { class: "qm-check" }, cb, ` Only if ${QC.npcName(m, st.npc)}'s affection is`), h("div", { class: "qm-row" }, op, num));
+  }
+  /** after the story: an actor's affection goes up, down, or is set (onEnd.affection) */
+  function affectionEnd(m, st) {
+    const e = st.onEnd, box = h("div", { class: "qm-flags" });
+    const entries = Object.entries(isObj(e.affection) ? e.affection : {});
+    const write = (rows) => { const o = {}; for (const [k, v] of rows) if (k) o[k] = v; if (Object.keys(o).length) e.affection = o; else delete e.affection; changed(true); };
+    entries.forEach(([k, v], i) => {
+      const mm = /^([+-])(\d+)$/.exec(String(v));
+      const who = select(Object.keys(m.npcs).map((x) => [x, QC.npcName(m, x)]), k, () => save(), "Actor");
+      const op = select([["+", "goes up by"], ["-", "goes down by"], ["=", "is set to"]], mm ? mm[1] : "=", () => save(), "Change");
+      const num = h("input", { type: "number", class: "num", min: 0, max: QC.AFFECTION_MAX, value: mm ? mm[2] : v, "aria-label": "Amount" });
+      function save() { const rows = entries.slice(), n = Math.max(0, Math.min(QC.AFFECTION_MAX, Math.abs(parseInt(num.value, 10) || 0))); rows[i] = [who.value, op.value === "=" ? n : op.value + n]; write(rows); }
+      num.onchange = save;
+      const rm = h("button", { class: "x", text: "×", "aria-label": "Remove" });
+      rm.onclick = () => { const rows = entries.slice(); rows.splice(i, 1); write(rows); };
+      box.append(h("div", { class: "qm-row" }, who, h("span", { class: "dim", text: "'s affection" }), op, num, rm));
+    });
+    box.append(h("button", { class: "add", text: "+ Affection", title: "The player sees a notice: \"Lydia liked that.\"", onclick: () => {
+      const k = st.npc && !entries.some(([x]) => x === st.npc) ? st.npc : Object.keys(m.npcs).find((x) => !entries.some(([y]) => y === x));
+      if (k) write(entries.concat([[k, "+1"]]));
+    } }));
+    return h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Affection" }), box);
+  }
+  /** an actor's affection in the game: the vanilla relationship rank it raises (other mods see it), notices */
+  function affectionDialog(k) {
+    const m = Store.quests(true), n = m.npcs[k];
+    if (!n) return;
+    const a = isObj(n.affection) ? n.affection : {}, ranks = isObj(a.ranks) ? a.ranks : {};
+    const DEF = { friend: 3, confidant: 6, ally: 0, lover: 10 };
+    const on = h("input", { type: "checkbox", checked: Object.keys(ranks).length > 0 });
+    const rows = Object.keys(QC.RELATIONSHIP_RANKS).map((r) => {
+      const cb = h("input", { type: "checkbox", checked: ranks[r] != null || (!Object.keys(ranks).length && DEF[r] > 0) });
+      const num = h("input", { type: "number", class: "num", min: 1, max: QC.AFFECTION_MAX, value: ranks[r] != null ? ranks[r] : DEF[r] || 8, "aria-label": r });
+      return { r, cb, num, el: h("label", { class: "qm-check" }, cb, ` ${r[0].toUpperCase() + r.slice(1)} at `, num) };
+    });
+    const showRows = () => { for (const x of rows) x.el.hidden = !on.checked; };
+    on.onchange = showRows; showRows();
+    const lower = h("input", { type: "checkbox", checked: !!a.lower });
+    const quiet = h("input", { type: "checkbox", checked: !!a.quiet });
+    const ok = h("button", { class: "primary", text: "Save" });
+    const d = U().dialog(`${n.name || k}'s affection`, h("div", { class: "md-col" },
+      h("p", { class: "dim", text: "Stories raise or lower it at their end (0 to 100). A start can need it: \"affection at least 3\"." }),
+      h("label", { class: "qm-check" }, on, " Also set the game's relationship rank (other mods see it)"),
+      ...rows.map((x) => x.el),
+      h("label", { class: "qm-check" }, lower, " Lower it again when affection drops"),
+      h("p", { class: "qm-help", text: "Off: the rank only goes up, never below what the game or another mod set." }),
+      h("label", { class: "qm-check" }, quiet, " No notices (\"Lydia liked that.\")")),
+      [h("span", { class: "grow" }), ok, h("button", { text: "Cancel", onclick: () => d.close() })]);
+    ok.onclick = () => {
+      const out = {};
+      if (on.checked) { const rk = {}; for (const x of rows) if (x.cb.checked) rk[x.r] = Math.max(1, Math.min(QC.AFFECTION_MAX, parseInt(x.num.value, 10) || 1)); if (Object.keys(rk).length) out.ranks = rk; }
+      if (lower.checked) out.lower = true;
+      if (quiet.checked) out.quiet = true;
+      if (Object.keys(out).length) n.affection = out; else delete n.affection;
+      d.close(); changed(true);
+    };
+  }
+
   function startCard(m, qk, q, st) {
     const card = h("section", { class: "qm-card qm-start" + (st.id === sel.start ? " sel" : ""), id: "qm-start-" + st.id });
     const idIn = h("input", { value: st.id, class: "qm-id", "aria-label": "Start key", title: "The start's key (it names the dialogue records; the plugin keeps their form ids when it changes)" });
@@ -581,6 +668,7 @@
           h("label", { class: "qm-check" }, follower, " The actor follows the player"),
           formCond(m, st),
           pairingCond(m, st),
+          affectionCond(m, st),
           h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Flags" }), flagRows(st.when.flags, "when", setObj(st.when, "flags"))),
           otherQuestsCond(m, qk, Object.fromEntries(Object.entries(st.when.quests || {}).filter(([k]) => m.quests[k])), "when", (v) => { const ext = Object.fromEntries(Object.entries(st.when.quests || {}).filter(([k]) => !m.quests[k])); setObj(st.when, "quests")(Object.keys(Object.assign({}, ext, v || {})).length ? Object.assign({}, ext, v || {}) : null); }),
           h("details", { class: "qm-more", open: !!(st.when.globals || Object.keys(st.when.quests || {}).some((k) => !m.quests[k])) }, h("summary", { text: "The base game or another mod" }),
@@ -590,6 +678,8 @@
           field("This quest", thenStage),
           h("label", { class: "qm-check" }, complete, " Complete the quest"),
           h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Flags" }), flagRows(e.flags, "end", setObj(e, "flags"))),
+          affectionEnd(m, st),
+          againField(st),
           otherQuestsCond(m, qk, e.quests, "end", setObj(e, "quests")),
           transformEnd(m, st),
           QC.storiesOf(st).length ? h("p", { class: "qm-help", text: `A story that stops early (the scene ends first) changes nothing: the ${interact ? "prompt" : "line"} shows again.` }) : null)));
@@ -664,6 +754,8 @@
       if (isObj(e.flags)) then.push(Object.keys(e.flags).length + " flag(s)");
       if (isObj(e.transform)) then.push(`${QC.npcName(m, e.transform.npc)} turns`);
       if (e.turnBack) then.push(`${QC.npcName(m, e.turnBack)} turns back`);
+      if (isObj(e.affection)) then.push("affection");
+      if (QC.cooldownOf(s)) then.push(QC.cooldownWords(s));
       svg.append(node(COLX[3], yy, "then" + (e.complete || (stageOfN(q, e.stage) || {}).complete ? " done" : ""), then.length ? cut(then.join(", "), 27) : "nothing changes", e.stage != null && stageOfN(q, e.stage) ? cut(stageOfN(q, e.stage).journal || "", 30) : "", null, null));
       edge(COLX[2] + W, yy + NH / 2, COLX[3], yy + NH / 2, then.length ? "" : "any");
     });

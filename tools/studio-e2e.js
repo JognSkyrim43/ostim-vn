@@ -334,6 +334,25 @@ async function handPath(B, stamp) {
   ok(await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(), t = [...c.querySelectorAll(".qm-how button")].find((b) => b.textContent === "Talk to");
     return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest svg").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
 
+  // Again (a cooldown) and affection on Lydia's start, through the card's own controls
+  await B.eval(`(() => { const c = document.querySelector(".qm-start"), s = c.querySelector('select[aria-label="Again"]');
+    s.value = "day"; s.dispatchEvent(new Event("change")); return true; })()`);
+  await B.eval(`(() => { const b = [...document.querySelector(".qm-start").querySelectorAll("button.add")].find((x) => x.textContent === "+ Affection"); b.click(); return true; })()`);
+  await B.eval(`(() => { const cb = [...document.querySelector(".qm-start").querySelectorAll("label.qm-check")].find((l) => /affection is/.test(l.textContent)).querySelector("input");
+    cb.checked = true; cb.dispatchEvent(new Event("change")); return true; })()`);
+  const st0 = await B.eval(`JSON.stringify(Object.values(Store.quests(false).quests)[0].starts[0])`);
+  ok(/"cooldown":24/.test(st0) && /"affection":\{"lydia":"\+1"\}/.test(st0) && /"affection":">=3"/.test(st0), "Again: Once a day, + Affection (Lydia goes up by 1) and \"Only if Lydia's affection is at least 3\" write the start", st0);
+  ok(await B.eval(`/once a day/.test(document.querySelector("#quest svg").textContent)`), "the flow says once a day");
+  await B.click(".qm-aff", "Affection");
+  await waitFor(() => B.eval(`!!document.querySelector(".md")`), 3000, "the affection dialog");
+  log("  shot " + path.relative(ROOT, await B.shot("11c-quest-affection")));
+  await B.eval(`(() => { const on = [...document.querySelectorAll(".md label.qm-check")].find((l) => /relationship rank/.test(l.textContent)).querySelector("input"); on.checked = true; on.dispatchEvent(new Event("change")); return true; })()`);
+  await B.click(".md .md-foot .primary", "Save");
+  const lyd = await B.eval(`JSON.stringify(Store.quests(false).npcs.lydia.affection || null)`);
+  ok(lyd === JSON.stringify({ ranks: { friend: 3, confidant: 6, lover: 10 } }), "the actor's Affection dialog sets the relationship ranks (friend 3, confidant 6, lover 10)", lyd);
+  // the start's affection condition back off, so the rest of the run plays it as before
+  await B.eval(`(() => { const st = Object.values(Store.quests(false).quests)[0].starts[0]; delete st.when.affection; delete st.cooldown; Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
+
   // the actor search: Enter picks the first one found, also when pressed before the search has answered
   await B.click(".qm-actors button.add, button.add", "+ Add actor");
   await waitFor(() => B.eval(`!!document.querySelector('.md input[aria-label="Character name"]')`), 3000, "the actor search");

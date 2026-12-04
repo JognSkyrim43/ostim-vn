@@ -480,6 +480,16 @@ or another mod's form ids. `on_end.transform` turns the actor (OStimVN.dll, `doc
 `on_end.turn_back` turns an actor back.
 
 ```json
+{"pack": "my-stories", "quest": "trust", "id": "again", "npc": "Lydia", "say": "Sit with me a while?", "reply": "Gladly.",
+ "story": "mystories-evening", "cooldown": "24", "when": {"stage": 30}, "on_end": {"affection": {"Lydia": "+1"}}}
+```
+`cooldown`: `"once"` (never again after its end) or game hours until the start shows again (`"24"`: once a day).
+`on_end.affection` raises (`"+1"`), lowers (`"-1"`) or sets (`3`) an actor's affection (0 to 100; the player sees
+"Lydia liked that."); `when.affection` (`">=3"`) tests the start's actor. `add_actor` with `"affection": {"ranks":
+{"friend": 3, "confidant": 6, "lover": 10}}` also raises the vanilla relationship rank (only raises unless `"lower":
+true`; `"quiet": true` hides the notices).
+
+```json
 {"pack": "my-stories", "player_sex": "M", "hour": 20, "followers": ["Lydia"], "flags": {},
  "talk": [{"quest": "trust", "start": "word"}, {"quest": "trust", "start": "evening", "result": "end"}]}
 ```
@@ -487,7 +497,7 @@ or another mod's form ids. `on_end.transform` turns the actor (OStimVN.dll, `doc
 (`prompt`) with `shown` or `why_not`, the actor's `form` when not human, the version its story would play now (`plays`;
 a menu start's `menu` lists the stories that can play), the log and the journal (entries, objectives `shown` /
 `done`). `result`: `end` (default), `stopped` (the scene ended first: nothing changes), `refused`; `choose`: the story
-picked from a menu. `game` sets what the quests read from the game outside the mod: `{"Skyrim.esm|06E803": 200}` (a
+picked from a menu; `{"wait": 24}` in the list lets game hours pass (a cooldown runs out). `game` sets what the quests read from the game outside the mod: `{"Skyrim.esm|06E803": 200}` (a
 quest's stage or a global), `{"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true}` (a script
 property); unset, a stage or global is 0 and a property fails.
 

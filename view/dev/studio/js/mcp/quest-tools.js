@@ -242,10 +242,11 @@ return function installQuestTools(tool, h, D) {
 
   tool("add_actor", "Add (or change) a quest actor: one character (a name or id, with \"actor_type\" for a creature), or anyone of a kind: \"match\" with races and/or keywords (\"Pet\" on any dog), the actors it leaves out (\"except\") and whether followers count. An actor of a kind has no map marker.\n" +
     'Example: {"pack": "my-stories", "key": "dog", "name": "Any dog", "actor_type": "canine", "match": {"races": ["Skyrim.esm|0131EE"], "keywords": [], "except": ["meeko"], "followers": false}}\n' +
-    'One character: {"pack": "my-stories", "npc": "Meeko", "actor_type": "canine"}.',
+    'One character: {"pack": "my-stories", "npc": "Meeko", "actor_type": "canine"}. Affection as a vanilla relationship: {"pack": "my-stories", "npc": "Lydia", "affection": {"ranks": {"friend": 3, "confidant": 6, "lover": 10}}}.',
     { pack: P, key: { type: "string", description: "the actor's key (for match actors; a character gets one from its name)" }, npc: { type: "string", description: "one character: a name or id" },
       name: { type: "string", description: "the name the Studio shows" }, actor_type: { type: "string", description: 'OStim actor type ("canine", "werewolf") or "human"' },
-      female: { type: "boolean" }, match: { type: "object", description: '{"races": ["<plugin>|<6 hex>"], "keywords": [...], "except": ["<actor key>"], "followers": false}' }, allow_errors: ALLOW },
+      female: { type: "boolean" }, match: { type: "object", description: '{"races": ["<plugin>|<6 hex>"], "keywords": [...], "except": ["<actor key>"], "followers": false}' },
+      affection: { type: "object", description: 'how the actor\'s affection (raised by on_end.affection) shows: {"ranks": {"friend": 3, "confidant": 6, "lover": 10}} also raises the vanilla relationship rank (other mods see it), "lower": true lets it fall again, "quiet": true hides the notices. {} removes it' }, allow_errors: ALLOW },
     ["pack"],
     async (a) => {
       const ex = { pack: "my-stories", key: "dog", name: "Any dog", actor_type: "canine", match: { races: ["Skyrim.esm|0131EE"], except: ["meeko"] } };
@@ -279,17 +280,21 @@ return function installQuestTools(tool, h, D) {
         else if (!/^[a-z0-9_ -]{1,64}$/.test(t)) throw new UserError(`actor_type '${a.actor_type}' is not an OStim actor type name`, 'e.g. "canine", "werewolf", or "human"', ex);
         else model.npcs[k].type = t;
       }
+      if (a.affection != null) {
+        if (!isObj(a.affection)) throw new UserError("affection must be an object", '{"ranks": {"friend": 3, "lover": 10}}', ex);
+        if (Object.keys(a.affection).length) model.npcs[k].affection = clone(a.affection); else delete model.npcs[k].affection;
+      }
       guard(before, checkOf(pack, model), a.allow_errors, ex);
       await saveQuests(dir, model);
       return { text: j({ ok: true, actor: Object.assign({ key: k }, model.npcs[k]) }) };
     });
 
-  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor. \"how\": \"talk\" (default for a human): when the player talks to the actor, a line to pick shows; the actor replies, then the story plays. \"spell\" (Cast a spell; best for creatures, and it can't clash with other mods' prompts): the player gets a lesser power named \"spell\" (e.g. \"Pet\") while the quest runs and casts it at the actor. \"interact\": the player looks at the actor and the activate prompt shows \"prompt\" instead of Talk (other mods that add prompts to the same actors can clash with it). Either shows only when its conditions pass (quest stage, time of day, the actor is a follower, flags, who the player and the actor are). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, or set flags.\n" +
+  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor. \"how\": \"talk\" (default for a human): when the player talks to the actor, a line to pick shows; the actor replies, then the story plays. \"spell\" (Cast a spell; best for creatures, and it can't clash with other mods' prompts): the player gets a lesser power named \"spell\" (e.g. \"Pet\") while the quest runs and casts it at the actor. \"interact\": the player looks at the actor and the activate prompt shows \"prompt\" instead of Talk (other mods that add prompts to the same actors can clash with it). Either shows only when its conditions pass (quest stage, time of day, the actor is a follower, flags, who the player and the actor are, the actor's affection). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, set flags, or raise or lower an actor's affection; \"cooldown\" keeps it from showing again for a while (\"once\", or game hours: 24 is once a day).\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}. "actor_type" (OStim\'s actor type, list_actor_types) makes the actor a creature, or someone in a creature form ("Farkas" with "werewolf"); "human" makes it a human again.\n' +
       'Stories: "story" (one), or "stories" [ids] with "pick": "first" (default: the first that can play now; the last is the fallback) or "menu" (a menu lists those that can play now and the player picks; the overlay shows it).\n' +
-      'when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>" or "<plugin>|<6 hex>": ">=10"}, "globals" {"<plugin>|<6 hex>": ">=1"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags" {"mymod.trust": ">=2"}, "form" "human" | "werewolf" (the actor\'s current form), "pairing": with a human actor any|MF|FF|MM, with a creature (or a creature form) any|M|F (the player\'s sex).\n' +
-      'on_end: "stage" (a stage of this quest), "complete" true, "quests" {"<other quest>": 10}, "flags" {"mymod.trust": "+1"}, "transform" {"npc": "Farkas", "into": "werewolf", "back": true (turn back after their next story), "requires": {"quests": {"Skyrim.esm|06E803": ">=200"}, "globals": {...}, "property": {"quest": "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true}}}, "turn_back" "Farkas". "refuse": what the actor says (a notice for a prompt or a spell) when no story can play now. Without a story the end applies right away.',
+      'when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>" or "<plugin>|<6 hex>": ">=10"}, "globals" {"<plugin>|<6 hex>": ">=1"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags" {"mymod.trust": ">=2"}, "form" "human" | "werewolf" (the actor\'s current form), "pairing": with a human actor any|MF|FF|MM, with a creature (or a creature form) any|M|F (the player\'s sex), "affection" ">=3" (the actor\'s affection, 0 to 100).\n' +
+      'on_end: "stage" (a stage of this quest), "complete" true, "quests" {"<other quest>": 10}, "flags" {"mymod.trust": "+1"}, "transform" {"npc": "Farkas", "into": "werewolf", "back": true (turn back after their next story), "requires": {"quests": {"Skyrim.esm|06E803": ">=200"}, "globals": {...}, "property": {"quest": "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true}}}, "turn_back" "Farkas", "affection" {"Lydia": "+1"} ("-1" lowers, a number sets; the player sees "Lydia liked that."). "cooldown": "once" or game hours (24, 72) after the story reaches its end. "refuse": what the actor says (a notice for a prompt or a spell) when no story can play now. Without a story the end applies right away.',
     { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
       actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
       how: { type: "string", enum: ["talk", "spell", "interact"], description: '"talk" (a dialogue line; default for a human), "spell" (Cast a spell: a lesser power the player casts at the actor; default for a creature) or "interact" (a prompt on the actor)' },
@@ -297,7 +302,7 @@ return function installQuestTools(tool, h, D) {
       prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, spell: { type: "string", description: 'spell: the lesser power\'s name, e.g. "Pet"' },
       story: { type: "string", description: "a story id of this pack (optional)" }, stories: { type: "array", items: { type: "string" }, description: "several stories, tried in order or offered in a menu (pick)" },
       pick: { type: "string", enum: ["first", "menu"], description: '"first" (default) or "menu"' },
-      refuse: { type: "string" }, when: { type: "object" }, on_end: { type: "object" }, replace: { type: "boolean", description: "replace a start with the same id" }, allow_errors: ALLOW },
+      refuse: { type: "string" }, cooldown: { type: "string", description: '"once" (never again after its end), or game hours until it shows again ("24": once a day). "" removes it' }, when: { type: "object" }, on_end: { type: "object" }, replace: { type: "boolean", description: "replace a start with the same id" }, allow_errors: ALLOW },
     ["pack", "quest", "id", "npc"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", id: "evening", npc: "Jenassa", say: "Got a moment?", reply: "For you, always.", story: "osvex-coin-evening", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } };
@@ -341,8 +346,8 @@ return function installQuestTools(tool, h, D) {
         else if (k === "globals") when.globals = v;
         else if (k === "hour") when.hour = hours(v, ex);
         else if (k === "follower") { if (v) when.follower = true; }
-        else if (k === "stage" || k === "quests" || k === "flags") when[k] = v;
-        else throw new UserError(`when: unknown field '${k}'`, "stage, quests, globals, hour, follower, flags, form, pairing", ex);
+        else if (k === "stage" || k === "quests" || k === "flags" || k === "affection") when[k] = v;
+        else throw new UserError(`when: unknown field '${k}'`, "stage, quests, globals, hour, follower, flags, form, pairing, affection", ex);
       }
       const onEnd = {};
       for (const [k, v] of Object.entries(e)) {
@@ -356,12 +361,18 @@ return function installQuestTools(tool, h, D) {
           if (v.requires != null) t.requires = v.requires;
           onEnd.transform = t;
         } else if (k === "turn_back" || k === "turnBack") { if (v) onEnd.turnBack = await actor(model, String(v), character, ex); }
-        else throw new UserError(`on_end: unknown field '${k}'`, "stage, complete, quests, flags, transform, turn_back", ex);
+        else if (k === "affection") {
+          if (!isObj(v)) throw new UserError("on_end.affection must be an object", '{"Lydia": "+1"}', ex);
+          onEnd.affection = {};
+          for (const [who, n] of Object.entries(v)) onEnd.affection[await actor(model, String(who), character, ex)] = n;
+        }
+        else throw new UserError(`on_end: unknown field '${k}'`, "stage, complete, quests, flags, transform, turn_back, affection", ex);
       }
       const st = how === "interact" ? { id, npc, interact: String(a.prompt).trim() } : how === "spell" ? { id, npc, spell: String(a.spell).trim() } : { id, npc, say: String(a.say).trim(), reply: String(a.reply).trim() };
       if (a.story) st.story = a.story;
       if (a.stories) { st.stories = a.stories.slice(); if (a.pick === "menu") st.pick = "menu"; }
       if (a.refuse) st.refuse = String(a.refuse);
+      if (a.cooldown != null && a.cooldown !== "") st.cooldown = String(a.cooldown).trim().toLowerCase() === "once" ? "once" : Number(a.cooldown);
       st.when = when; st.onEnd = onEnd;
       // a replaced start keeps its form ids: the save's dialogue stays the same records
       if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
@@ -376,7 +387,7 @@ return function installQuestTools(tool, h, D) {
 
   tool("preview_quest", "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\n" +
     'Example: {"pack": "my-stories", "player_sex": "M", "hour": 20, "talk": [{"quest": "coin", "start": "evening"}]}\n' +
-    'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused", "choose": "<story id>" (a menu start: the story the player picks; default the first that can play)}. Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F, "game" {"Skyrim.esm|06E803": 200}.',
+    'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused", "choose": "<story id>" (a menu start: the story the player picks; default the first that can play)}, or {"wait": 24} (game hours pass: a cooldown runs out). Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F, "game" {"Skyrim.esm|06E803": 200}.',
     { pack: P, player_sex: { type: "string", enum: ["M", "F"] }, hour: { type: "number" }, flags: { type: "object" }, followers: { type: "array", items: { type: "string" } },
       game: { type: "object", description: 'the game outside the mod: {"Skyrim.esm|06E803": 200} (another quest\'s stage, a global), {"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true} (a script property)' },
       talk: { type: "array", items: { type: "object" } } },
@@ -401,6 +412,14 @@ return function installQuestTools(tool, h, D) {
         menu: x.pick === "menu" && x.choices.length > 1 ? x.choices.map((c) => `${c.title} (${c.id})`) : undefined }));
       const steps = [{ step: "new game", log: state.log.slice(), lines: lines(state), journal: QC.journal(model, state) }];
       for (const [i, t] of (a.talk || []).entries()) {
+        if (isObj(t) && t.wait != null) {
+          // time passes (a cooldown runs out, the evening comes)
+          const hrs = Number(t.wait);
+          if (!(hrs > 0)) throw new UserError(`talk ${i}: wait ${JSON.stringify(t.wait)} is not a number of hours above 0`, '{"wait": 24}', ex);
+          const n0 = state.log.length;
+          state = QC.wait(state, hrs);
+          if (!t.quest) { steps.push({ step: `talk ${i + 1}: wait ${hrs} hours`, log: state.log.slice(n0), lines: lines(state) }); continue; }
+        }
         if (!isObj(t) || !t.quest || !t.start) throw new UserError(`talk ${i} needs "quest" and "start"`, '{"quest": "coin", "start": "evening"}', ex);
         const av = QC.available(model, state, { scripts: pack.scripts }).find((x) => x.quest === t.quest && x.start === t.start);
         if (!av) throw new UserError(`talk ${i}: no start '${t.start}' in quest '${t.quest}'`, "list_quests shows the starts", ex);
@@ -416,7 +435,7 @@ return function installQuestTools(tool, h, D) {
         steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}` + (r !== result ? " (no story can play for these actors now)" : ""), plays: r === "refused" ? undefined : ch ? ch.id : undefined,
           menu: av.pick === "menu" && av.choices.length > 1 ? av.choices.map((c) => c.story) : undefined, log: state.log.slice(n), lines: lines(state), forms: Object.fromEntries(Object.entries(state.forms).filter(([k, v]) => v !== QC.actorType(model.npcs[k]))), journal: QC.journal(model, state) });
       }
-      return { text: j({ pack: pack.rel, player_sex: state.playerSex, hour: state.hour, steps, flags: state.flags, note: "a simulation of the plugin's conditions and OStimVN.dll's quest rules; the game itself is not involved" }) };
+      return { text: j({ pack: pack.rel, player_sex: state.playerSex, hour: state.hour, steps, flags: state.flags, affection: Object.keys(state.affection || {}).length ? state.affection : undefined, note: "a simulation of the plugin's conditions and OStimVN.dll's quest rules; the game itself is not involved" }) };
     });
 
   tool("export_esp", "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, the dialogue lines with their conditions, the prompts of Interact starts (a perk OStimVN.dll gives the player, with a spell and effect per prompt), plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\n" +

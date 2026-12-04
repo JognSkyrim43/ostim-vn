@@ -87,7 +87,12 @@
     });
     const restart = h("button", { text: "New game", title: "Every quest back to how a new game starts it (flags stay: reset them in the Flags panel)" });
     restart.onclick = () => { fresh(); render(); };
-    body.append(h("div", { class: "row" }, "Player ", sexSel, " Hour ", hour, h("span", { class: "dim", text: "(0-23)" }), restart), ...fol);
+    // time passes: a start's "Again" (cooldown) runs out
+    const hrs = h("input", { type: "number", class: "num", min: 1, value: 24, "aria-label": "Hours to wait" });
+    const waitB = h("button", { text: "Wait", title: "Let game hours pass (a start that rests until later shows again)", disabled: !!pending });
+    waitB.onclick = () => { syncIn(); state = QC.wait(state, Math.max(1, parseInt(hrs.value, 10) || 1)); opts.hour = Math.floor(state.hour); render(); };
+    body.append(h("div", { class: "row" }, "Player ", sexSel, " Hour ", hour, h("span", { class: "dim", text: "(0-23)" }), restart),
+      h("div", { class: "row" }, waitB, hrs, h("span", { class: "dim", text: `hours (day ${(state.day || 0) + 1})` })), ...fol);
     const game = gameInputs(m);
     if (game) body.append(game);
     const forms = Object.entries(state.forms || {}).filter(([k, t]) => m.npcs[k] && t !== QC.actorType(m.npcs[k]));
@@ -131,6 +136,8 @@
         ...q.entries.map((e) => h("div", { class: "e", text: e.text })),
         ...q.objectives.map((o) => h("div", { class: "o " + o.state, text: (o.state === "done" ? "✓ " : "• ") + o.text + (o.target ? ` (marker: ${o.target})` : "") }))));
     }
+    const aff = Object.entries(state.affection || {});
+    if (aff.length) body.append(h("h4", { text: "Affection" }), h("p", { class: "dim", text: aff.map(([k, v]) => `${QC.npcName(m, k)}: ${v}` + (state.ranks && state.ranks[k] ? ` (${QC.RANK_WORDS[state.ranks[k]]})` : "")).join(", ") }));
     const fl = Object.entries(state.flags);
     if (fl.length) body.append(h("h4", { text: "Flags" }), h("p", { class: "dim", text: fl.map(([k, v]) => `${k} = ${v}`).join(", ") }));
     body.append(h("h4", { text: "What happened" }), h("div", { class: "pl-qlog" }, ...state.log.slice(-40).map((l) => h("div", { text: l }))));

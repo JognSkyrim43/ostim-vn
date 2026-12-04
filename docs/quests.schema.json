@@ -58,6 +58,7 @@
         "stories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "several stories instead of story: the first that can play now, or a menu (pick)" },
         "pick": { "enum": ["first", "menu"], "description": "with stories: \"first\" (default) plays the first that can play; \"menu\" lets the player choose from those that can (the overlay's story menu)" },
         "refuse": { "type": "string", "description": "what the actor says (a notification) when the story can't play now" },
+        "cooldown": { "oneOf": [{ "const": "once" }, { "type": "number", "exclusiveMinimum": 0 }], "description": "after the story reaches its end: \"once\" (never again) or game hours until the start shows again (24: once a day). A float global per start in the plugin, compared with GameDaysPassed" },
         "when": {
           "type": "object",
           "additionalProperties": false,
@@ -69,7 +70,8 @@
             "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmp" } },
             "globals": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<plugin>|<6 hex>\": \">=1\" }: a global of the game or another mod" },
             "form": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "description": "the actor's current form: \"human\" or a creature form (\"werewolf\"); a Transform changes it" },
-            "pairing": { "enum": ["any", "MF", "FF", "MM", "M", "F"], "description": "with a human actor: any, MF, FF, MM (the pair); with a creature actor: any, M, F (the player's sex)" }
+            "pairing": { "enum": ["any", "MF", "FF", "MM", "M", "F"], "description": "with a human actor: any, MF, FF, MM (the pair); with a creature actor: any, M, F (the player's sex)" },
+            "affection": { "$ref": "#/$defs/cmps", "description": "the start's actor's affection (0 to 100): \">=3\". A faction rank in the plugin (GetFactionRank)" }
           }
         },
         "onEnd": {
@@ -100,14 +102,15 @@
                 }
               }
             },
-            "turnBack": { "oneOf": [{ "$ref": "#/$defs/key" }, { "type": "array", "items": { "$ref": "#/$defs/key" } }], "description": "Then <npc> turns back" }
+            "turnBack": { "oneOf": [{ "$ref": "#/$defs/key" }, { "type": "array", "items": { "$ref": "#/$defs/key" } }], "description": "Then <npc> turns back" },
+            "affection": { "type": "object", "propertyNames": { "$ref": "#/$defs/key" }, "additionalProperties": { "$ref": "#/$defs/set" }, "description": "{ \"<actor>\": \"+1\" }: raise, lower (\"-1\") or set an actor's affection (0 to 100); the player gets a notice (\"Lydia liked that.\")" }
           }
         },
         "fids": {
           "type": "object",
           "additionalProperties": false,
           "properties": { "topic": { "$ref": "#/$defs/fid" }, "info": { "$ref": "#/$defs/fid" }, "branch": { "$ref": "#/$defs/fid" }, "gate": { "$ref": "#/$defs/fid" },
-            "effect": { "$ref": "#/$defs/fid" }, "spell": { "$ref": "#/$defs/fid" } }
+            "effect": { "$ref": "#/$defs/fid" }, "spell": { "$ref": "#/$defs/fid" }, "cooldown": { "$ref": "#/$defs/fid" } }
         }
       }
     }
@@ -135,7 +138,14 @@
           "name": { "type": "string" },
           "female": { "type": "boolean" },
           "unique": { "type": "boolean" },
-          "type": { "type": "string", "pattern": "^[A-Za-z0-9_ -]{1,64}$", "description": "a creature: OStim's actor type in lower case (\"canine\", \"werewolf\"), the type the actor has in the scene. Left out: a human" }
+          "type": { "type": "string", "pattern": "^[A-Za-z0-9_ -]{1,64}$", "description": "a creature: OStim's actor type in lower case (\"canine\", \"werewolf\"), the type the actor has in the scene. Left out: a human" },
+          "affection": { "type": "object", "additionalProperties": false, "description": "how the actor's affection shows: vanilla relationship ranks it raises (Actor.SetRelationshipRank, so other mods see it), whether it may lower them, no notices",
+            "properties": {
+              "ranks": { "type": "object", "additionalProperties": false, "description": "the affection each rank needs: { \"friend\": 3, \"confidant\": 6, \"lover\": 10 }; a rank left out is skipped",
+                "properties": { "friend": { "type": "integer", "minimum": 1, "maximum": 100 }, "confidant": { "type": "integer", "minimum": 1, "maximum": 100 }, "ally": { "type": "integer", "minimum": 1, "maximum": 100 }, "lover": { "type": "integer", "minimum": 1, "maximum": 100 } } },
+              "lower": { "type": "boolean", "description": "lower the relationship rank too when affection drops (default: only raise, never below what the game or another mod set)" },
+              "quiet": { "type": "boolean", "description": "no notice when it changes" } } },
+          "fids": { "type": "object", "additionalProperties": false, "properties": { "affection": { "$ref": "#/$defs/fid" } }, "description": "written by the export: the affection faction" }
         }
       }
     },

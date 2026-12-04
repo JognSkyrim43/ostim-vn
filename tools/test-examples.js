@@ -152,6 +152,26 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   const fire = packsOf("lydia-aela-campfire")[0];
   s = await walk(fire, { player_sex: "M", hour: 21 }, [{ quest: "campfire", start: "fire" }]);
   ok(s[1].plays === "lydia-aela-campfire" && s[1].journal[0].completed, "an evening talk with Lydia plays the three-person story and completes the quest");
+  // the line's hours: the quest's when.hour is what README.md and TEST.md say (18:00 to 04:00)
+  const fireQ = json(fire + "/quests.json"), fireStart = fireQ.quests.campfire.starts.find((x) => x.id === "fire");
+  ok(JSON.stringify(fireStart.when.hour) === "[18,4]" && /18:00 to 04:00/.test(read("examples/lydia-aela-campfire/TEST.md")) && /18:00-04:00/.test(read("examples/lydia-aela-campfire/README.md")),
+    "the evening is 18:00 to 04:00 in quests.json, README.md and TEST.md");
+  s = await walk(fire, { player_sex: "M", hour: 17 }, []);
+  ok(!line(s[0], "fire").shown, "at 17:00 the line doesn't show");
+  s = await walk(fire, { player_sex: "M", hour: 18 }, []);
+  ok(line(s[0], "fire").shown, "at 18:00 it does");
+  // once a day, and affection
+  const C = (start) => ({ quest: "campfire", start });
+  s = await walk(fire, { player_sex: "M", hour: 21 }, [C("fire"), C("again"), { wait: 12 }, { wait: 12 }, C("again"), { wait: 24 }, C("again"), C("close")]);
+  ok(s[1].log.some((l) => /affection: 0 -> 1 \(notice: "Lydia liked that\."\)/.test(l)) && s[1].log.some((l) => /a friend now/.test(l)), "the first evening raises Lydia's affection to 1 (a notice) and makes her a friend");
+  ok(line(s[1], "again").shown && !line(s[2], "again").shown, "\"Another night by the fire?\" shows, then rests after its story");
+  ok(!line(s[3], "again").shown && line(s[4], "again").shown, "it is back after 24 hours, not after 12", JSON.stringify(line(s[3], "again")));
+  ok(!line(s[4], "close").shown && line(s[6], "close").shown, "\"You seem happier these days.\" needs affection 3");
+  ok(!line(s[8], "close").shown && s[8].log.some((l) => /only once/.test(l)), "and shows only once");
+  const fireEsp = Esp.describe(Esp.parse(fs.readFileSync(path.join(ROOT, "examples/lydia-aela-campfire/OSVEx_Campfire.esp"))));
+  const again = fireEsp.find((r) => r.type === "INFO" && /AgainTopic/.test(r.edid)), close = fireEsp.find((r) => r.type === "INFO" && /CloseTopic/.test(r.edid));
+  ok(again && again.conditions.some((c) => /^GetGlobalValue\(\w+\) <= global 00000039$/.test(c)), "the plugin: the cooldown compares its global with GameDaysPassed", again && again.conditions.join("; "));
+  ok(close && close.conditions.some((c) => /^GetFactionRank\(\w+\) >= 3$/.test(c)) && fireEsp.some((r) => r.type === "FACT" && /LydiaAffection/.test(r.edid)), "the plugin: Lydia's affection is a faction rank", close && close.conditions.join("; "));
   const trio = json(fire + "/campfire.json")["lydia-aela-campfire"];
   ok(trio.pairing === "MFF" && trio.requires.nearby.aela === 2000 && Object.values(trio.beats).some((b) => /^OA3PP_/.test(b.scene) && b.fallback), "three actors, Aela must be near, an animation-pack scene with a base fallback");
 

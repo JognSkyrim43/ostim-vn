@@ -17,7 +17,12 @@
 //   - a quest's stage changes, it starts, or a game loads: its objectives follow the stage (shown from their stage on,
 //     completed once a later stage is reached), and a quest that started without its start-up stage gets it;
 //   - flags change: each start with flag conditions has a global in the plugin (its INFO checks GetGlobalValue == 1),
-//     set to 1 while the flags pass.
+//     set to 1 while the flags pass;
+//   - a start with a cooldown has a float global (the day it is ready again; its conditions compare it with
+//     GameDaysPassed): its end sets it to now + the hours, or to never for "once";
+//   - affection: an actor's value is its rank in a hidden faction of the plugin (conditions read GetFactionRank);
+//     the end effects raise or lower it, the player gets a notice, and a vanilla relationship rank follows
+//     (Actor.SetRelationshipRank: only raised unless the author allows lowering).
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
 
@@ -58,6 +63,17 @@ namespace OSV::Quests
 			RE::FormID  spell = 0;            // the SPEL whose effect it is (its conditions are checked when it lands)
 			json        flags = json::object();   // when.flags: { key: comparison }
 			json        onEnd = json::object();
+			RE::FormID  cooldown = 0;           // the cooldown's global (the day the start is ready again)
+			float       cooldownHours = 0.0f;   // game hours; < 0: only once
+		};
+		// an actor with an affection value: the faction whose rank it is, and the vanilla relationship ranks it gives
+		struct AffectionDef
+		{
+			RE::FormID                                   faction = 0;
+			std::string                                  name;
+			std::vector<std::pair<std::int32_t, std::int32_t>> ranks;   // (affection needed, relationship rank), ascending
+			bool                                         lower = false;   // may lower the relationship rank
+			bool                                         quiet = false;   // no notices
 		};
 		struct Data
 		{
@@ -65,6 +81,7 @@ namespace OSV::Quests
 			std::map<RE::FormID, QuestDef>  quests;   // by the quest's runtime form id
 			std::map<std::string, RE::FormID> keys;   // "<pack>|<quest key>" -> quest form id
 			std::map<std::string, std::string> npcs;  // "<pack>|<actor key>" -> its character id ("Skyrim.esm|01A692")
+			std::map<std::string, AffectionDef> affection;   // "<pack>|<actor key>" -> its affection faction
 		};
 
 		std::mutex                  g_lock;
@@ -278,11 +295,119 @@ namespace OSV::Quests
 			return nullptr;
 		}
 
-		void ApplyEnd(const StartDef& a_s)
+		// Papyrus <form>.<fn>(args) on any form (an actor), with a callback on the game thread
+		template <class T, class... Args>
+		bool CallMethod(T* a_form, const char* a_fn, Then a_then, Args... a_args)
+		{
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			if (!vm || !a_form) return false;
+			Var v;
+			v.Pack(a_form);
+			auto obj = v.GetObject();
+			if (!obj) return false;
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new Callback(std::move(a_then)) };
+			const auto args = RE::MakeFunctionArguments(std::move(a_args)...);
+			return vm->DispatchMethodCall(obj, a_fn, args, cb);
+		}
+
+		// a cooldown ends with the story: the start's global becomes the day it is ready again (its conditions compare
+		// it with GameDaysPassed), or never for "once"
+		void StartCooldown(const StartDef& a_s)
+		{
+			if (!a_s.cooldown) return;
+			const auto g = RE::TESForm::LookupByID<RE::TESGlobal>(a_s.cooldown);
+			const auto cal = RE::Calendar::GetSingleton();
+			if (!g || !cal) return;
+			g->value = a_s.cooldownHours < 0.0f ? 1.0e9f : cal->GetDaysPassed() + a_s.cooldownHours / 24.0f;
+			logger::info("quests: start '{}' ({} / {}): {}", a_s.id, a_s.pack, a_s.quest,
+				a_s.cooldownHours < 0.0f ? std::string("only once: it won't show again") : fmt::format("rests until day {:.2f}", g->value));
+		}
+
+		constexpr std::int32_t kAffectionMax = 100;
+		const char* RankWords(std::int32_t a_rank)
+		{
+			switch (a_rank) {
+			case 1: return "your friend";
+			case 2: return "your confidant";
+			case 3: return "your ally";
+			case 4: return "your lover";
+			default: return "an acquaintance";
+			}
+		}
+
+		// the vanilla relationship rank follows the affection: raised to the rank the value reaches; lowered only when
+		// the author allows it (another mod or the game may have set a higher one)
+		void FollowRelationship(const AffectionDef& a_def, RE::Actor* a_actor, std::int32_t a_value)
+		{
+			if (a_def.ranks.empty() || !a_actor) return;
+			std::int32_t want = 0;
+			for (const auto& [need, rank] : a_def.ranks)
+				if (a_value >= need) want = std::max(want, rank);
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			if (!pc) return;
+			const auto handle = a_actor->GetHandle();
+			const auto def = a_def;
+			const bool ok = CallMethod(a_actor, "GetRelationshipRank", [handle, def, want](const Var& r) {
+				const auto cur = r.IsInt() ? r.GetSInt() : 0;
+				const auto a = handle.get();
+				const auto player = RE::PlayerCharacter::GetSingleton();
+				if (!a || !player || want == cur || (want < cur && !def.lower)) return;
+				CallMethod(a.get(), "SetRelationshipRank", nullptr, static_cast<RE::Actor*>(player), want);
+				logger::info("quests: {}'s relationship rank with the player: {} -> {}", def.name, cur, want);
+				if (!def.quiet && want > cur) Notify(std::string(a->GetDisplayFullName()) + " is " + RankWords(want) + " now.");
+			},
+				static_cast<RE::Actor*>(pc));
+			if (!ok) logger::warn("quests: Actor.GetRelationshipRank could not be called");
+		}
+
+		// onEnd.affection: { "<actor key>": "+1" | "-1" | 3 }. The value is the actor's rank in the affection faction (0 to
+		// 100; not in it = 0). a_actor: the start's actor (one of "anyone of a kind" too); other keys are found near.
+		void ApplyAffection(const StartDef& a_s, const json& a_changes, RE::Actor* a_actor)
+		{
+			const auto d = Snapshot();
+			for (const auto& [k, v] : a_changes.items()) {
+				const auto it = d->affection.find(a_s.pack + "|" + k);
+				const auto faction = it == d->affection.end() ? nullptr : RE::TESForm::LookupByID<RE::TESFaction>(it->second.faction);
+				if (!faction) {
+					logger::warn("quests: start '{}': {} has no affection faction in the plugin (export it again)", a_s.id, k);
+					continue;
+				}
+				RE::Actor* who = k == a_s.npc && a_actor ? a_actor : ActorOf(a_s.pack, k);
+				if (!who) {
+					logger::info("quests: start '{}': {} is not near: affection unchanged", a_s.id, k);
+					continue;
+				}
+				const bool in = who->IsInFaction(faction);
+				const std::int32_t was = in ? std::max(0, static_cast<std::int32_t>(who->GetFactionRank(faction, false))) : 0;
+				std::int32_t now = was;
+				if (v.is_number_integer()) now = v.get<std::int32_t>();
+				else if (v.is_string()) {
+					try {
+						now = was + std::stoi(v.get<std::string>());   // "+1" / "-2"
+					} catch (...) {
+						continue;
+					}
+				}
+				now = std::clamp(now, 0, kAffectionMax);
+				if (!in) who->AddToFaction(faction, static_cast<std::int8_t>(now));
+				else if (now != was && !CallMethod(who, "SetFactionRank", nullptr, faction, now)) {
+					logger::warn("quests: Actor.SetFactionRank could not be called");
+					continue;
+				}
+				logger::info("quests: start '{}': {}'s affection {} -> {}", a_s.id, who->GetDisplayFullName(), was, now);
+				if (now != was && !it->second.quiet) Notify(std::string(who->GetDisplayFullName()) + (now > was ? " liked that." : " didn't like that."));
+				FollowRelationship(it->second, who, now);
+			}
+		}
+
+		// a_actor: the start's actor (the speaker, the one the spell or prompt was on), when known
+		void ApplyEnd(const StartDef& a_s, RE::Actor* a_actor = nullptr)
 		{
 			const auto d = Snapshot();
 			const auto& e = a_s.onEnd;
 			logger::info("quests: start '{}' ({} / {}): applying its end {}", a_s.id, a_s.pack, a_s.quest, e.dump());
+			StartCooldown(a_s);
+			if (e.contains("affection") && e["affection"].is_object()) ApplyAffection(a_s, e["affection"], a_actor);
 			if (e.contains("flags") && e["flags"].is_object()) Scripts::ApplySets(e["flags"]);
 			const auto quest = [&](const std::string& a_key) -> RE::TESQuest* {
 				const auto it = d->keys.find(a_s.pack + "|" + a_key);
@@ -386,7 +511,7 @@ namespace OSV::Quests
 		void OnStart(const StartDef& a_s, RE::Actor* a_speaker)
 		{
 			if (a_s.stories.empty()) {
-				ApplyEnd(a_s);
+				ApplyEnd(a_s, a_speaker);
 				return;
 			}
 			if (!a_speaker) return;
@@ -570,6 +695,31 @@ namespace OSV::Quests
 		};
 	}
 
+	namespace
+	{
+		// npcs[k].affection (ranks, lower, quiet) and npcs[k].fids.affection (the faction the export wrote)
+		void LoadAffection(std::map<std::string, AffectionDef>& a_out, const std::string& a_pack, const std::string& a_plugin, const std::string& a_key, const json& a_npc)
+		{
+			if (!a_npc.is_object() || !a_npc.contains("fids") || !a_npc["fids"].is_object()) return;
+			const auto fid = Resolve(StrOf(a_npc["fids"], "affection"), a_plugin);
+			if (!fid) return;
+			AffectionDef def;
+			def.faction = fid;
+			def.name = StrOf(a_npc, "name").empty() ? a_key : StrOf(a_npc, "name");
+			const auto cfg = a_npc.value("affection", json::object());
+			if (cfg.is_object()) {
+				def.lower = cfg.value("lower", false);
+				def.quiet = cfg.value("quiet", false);
+				static const std::pair<const char*, std::int32_t> kRanks[] = { { "friend", 1 }, { "confidant", 2 }, { "ally", 3 }, { "lover", 4 } };
+				if (cfg.contains("ranks") && cfg["ranks"].is_object())
+					for (const auto& [name, rank] : kRanks)
+						if (cfg["ranks"].contains(name) && cfg["ranks"][name].is_number_integer()) def.ranks.emplace_back(cfg["ranks"][name].get<std::int32_t>(), rank);
+				std::ranges::sort(def.ranks);
+			}
+			a_out[a_pack + "|" + a_key] = std::move(def);
+		}
+	}
+
 	void Load()
 	{
 		auto d = std::make_shared<Data>();
@@ -601,8 +751,10 @@ namespace OSV::Quests
 			}
 			if (!m.contains("quests") || !m["quests"].is_object()) continue;
 			if (m.contains("npcs") && m["npcs"].is_object())
-				for (const auto& [k, n] : m["npcs"].items())
+				for (const auto& [k, n] : m["npcs"].items()) {
 					if (const auto id = StrOf(n, "id"); !id.empty()) d->npcs[pack + "|" + k] = StrOf(n, "ref").empty() ? id : StrOf(n, "ref");
+					LoadAffection(d->affection, pack, plugin, k, n);
+				}
 			std::size_t nq = 0, ns = 0;
 			for (const auto& [qk, q] : m["quests"].items()) {
 				if (!q.is_object()) continue;
@@ -652,6 +804,15 @@ namespace OSV::Quests
 					if (when.is_object() && when.contains("flags") && when["flags"].is_object() && !when["flags"].empty()) {
 						sd.flags = when["flags"];
 						sd.gate = Resolve(StrOf(st["fids"], "gate"), plugin);
+					}
+					if (st.contains("cooldown")) {
+						const auto& c = st["cooldown"];
+						const bool once = c.is_string() && c.get<std::string>() == "once";
+						if (once || (c.is_number() && c.get<float>() > 0.0f)) {
+							sd.cooldownHours = once ? -1.0f : c.get<float>();
+							sd.cooldown = Resolve(StrOf(st["fids"], "cooldown"), plugin);
+							if (!sd.cooldown) logger::warn("quests: pack {}: start '{}' has a cooldown but its global is not in {} (export the plugin again)", pack, sd.id, plugin);
+						}
 					}
 					sd.onEnd = st.value("onEnd", json::object());
 					for (const auto& sid : sd.stories)
@@ -720,7 +881,7 @@ namespace OSV::Quests
 			return;
 		}
 		const auto d = Snapshot();
-		if (const auto it = d->starts.find(p.info); it != d->starts.end()) ApplyEnd(it->second);
+		if (const auto it = d->starts.find(p.info); it != d->starts.end()) ApplyEnd(it->second, p.actor.get().get());
 	}
 
 	void OnMenu(std::uint64_t a_token, const std::string& a_story)

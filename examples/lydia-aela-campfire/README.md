@@ -19,6 +19,11 @@ The quest "Around the Fire": in the evening (18:00-04:00), talk to Lydia: **"Let
 - **An animation-pack scene with a fallback.** The second beat uses `OA3PP_3PStandingKissF1HoldF2Hand`, with base
   OStim's `OStim3PStandingMFF` as its `fallback`.
 - **Three slots.** The pairing is `MFF`: the player and Lydia take two of them, Aela the third.
+- **Once a day.** After the quest, **"Another night by the fire?"** plays the story again, at most once a game day
+  (Again: Once a day, `"cooldown": 24`).
+- **Affection.** Each evening by the fire raises Lydia's affection by 1 (a notice: "Lydia liked that."). At 3 or more,
+  **"You seem happier these days."** shows, only once. Her vanilla relationship rank follows: friend at 1, confidant at
+  2, lover at 4 (`npcs.lydia.affection.ranks`), never lowered.
 
 ## Requirements
 
