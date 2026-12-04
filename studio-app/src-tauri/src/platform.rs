@@ -47,7 +47,22 @@ pub fn detect() -> Env {
     Env { under_mo2, data, mo2_instance, game_data: win::game_data_dirs() }
 }
 
-pub use win::{open_url, show_message, webview2_version};
+pub use win::{open_url, show_message, usvfs_loaded, webview2_version};
+
+/// The exe as a file outside MO2's VFS: run from MO2 through the Data folder (`Data/Tools/...`), the file is in one of
+/// the instance's mod folders (or its overwrite folder), which exist outside the VFS too.
+pub fn real_exe(exe: &Path, mods: Option<&Path>, overwrite: Option<&Path>) -> PathBuf {
+    let Some(data) = exe.parent().and_then(|d| find_data_dir(&[d.to_path_buf()])) else { return exe.to_path_buf() };
+    let Ok(rel) = exe.strip_prefix(&data) else { return exe.to_path_buf() };
+    let mod_dirs = mods.map(|m| std::fs::read_dir(m).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    overwrite.map(Path::to_path_buf).into_iter().chain(mod_dirs).map(|d| d.join(rel)).find(|p| p.is_file()).unwrap_or_else(|| exe.to_path_buf())
+}
+
+/// Starts `exe` from Windows' shell (Explorer starts it, not this process), so MO2's VFS is not hooked into it.
+pub fn start_from_shell(exe: &Path) -> bool {
+    let explorer = std::env::var_os("WINDIR").map(|w| PathBuf::from(w).join("explorer.exe")).unwrap_or_else(|| PathBuf::from("explorer.exe"));
+    std::process::Command::new(explorer).arg(exe).spawn().is_ok()
+}
 
 #[cfg(windows)]
 mod win {
@@ -203,5 +218,22 @@ mod tests {
         assert_eq!(find_data_dir(&[tools.clone()]), None);
         std::fs::write(data.join("Skyrim.esm"), b"").unwrap();
         assert_eq!(find_data_dir(&[t.path().to_path_buf(), tools]), Some(data));
+    }
+
+    #[test]
+    fn real_exe_in_a_mod_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("Game").join("Data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Skyrim.esm"), b"").unwrap();
+        let virt = data.join("Tools").join("OStim VN Studio").join("OStimVNStudio.exe");
+        let mods = t.path().join("mods");
+        let real = mods.join("OStim VN Studio").join("Tools").join("OStim VN Studio").join("OStimVNStudio.exe");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(mods.join("Other")).unwrap();
+        std::fs::write(&real, b"").unwrap();
+        assert_eq!(real_exe(&virt, Some(&mods), None), real);
+        let elsewhere = t.path().join("tools").join("OStimVNStudio.exe");
+        assert_eq!(real_exe(&elsewhere, Some(&mods), None), elsewhere);
     }
 }
