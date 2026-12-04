@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Added
+- Studio Play mode shows what each scene step does in game in an "In game" row under the scene (clothes, undressing
+  scenes, faces, excitement, climax, equip objects, moans, sequences, onClimax, then), a line's face when it shows,
+  and the excitement Back puts back. "Climax: <actor>" buttons test onClimax branches (a held climax does nothing); a
+  sequence plays until "Sequence ends", then the story goes on.
+- Studio MCP: `would_play` and `preview_quest` take `"choices"` (index, text, the beat it goes to, or
+  `{"climax": who}`) and walk the story: each beat's effects in words, the choice taken, the flags it sets.
+  `preview_quest` applies those flags before the quest's onEnd, so a story's ending flags no longer need faking.
+
 Changed
 - Studio MCP guide and docs: check the lore before writing for a named character, and read an extended mod's own lines
   first (find_dialogue, find_quests, find_places); one furniture per story with a standing -> bench -> bed chain

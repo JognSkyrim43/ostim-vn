@@ -12,6 +12,7 @@ and `tools/check-scripts.js`:
 | `view/dev/studio/js/check-core.js` | every check, pairings, slot seating, furniture fit |
 | `view/dev/studio/js/script-text.js` | `export_text` / `import_text` (`docs/script-text.md`) |
 | `view/dev/studio/js/play/wouldplay.js` | `would_play` (run in a sandbox, as in the Studio's Play mode) |
+| `view/dev/studio/js/play/effects.js` | the words for what a story does in game, and the walk with `choices` (`would_play`, `preview_quest`; Play mode's In game row) |
 | `view/dev/studio/js/quest-core.js`, `js/esp.js` | the quest tools: checks, plain words, `preview_quest`'s simulation, `export_esp`'s plugin (as Quest mode) |
 
 The modules are re-read when they change on disk, so a running server never disagrees with the Studio.
@@ -446,6 +447,14 @@ actors don't fit (`sexes`). So with a flag unmet, `reason` is `flags`, not `sexe
 On the Play list route the actors keep the running scene's slots; the tool takes the player first, then the actors
 as listed. A version that fits them only in another order says so in its `detail`.
 
+`"choices": [1, "Kiss her", {"climax": "lydia", "at": "bed"}]` (or `"walk": true`) also plays the story through as a
+player would and adds `walk`: the `path`, and per beat its `effects` in words ("Lydia: takes off top", "Face: kiss",
+"Excitement: Lydia 40, Player 30", "Climax held for Player", "Plays the sequence <id> (continues by itself)", "Moves
+to a bed (story <id>)"), the lines' `faces`, the `choice` taken, `climax` results and the flags it `sets`. A choice is
+its index (0 = the first), its text or the beat it goes to; `{"climax": who}` makes that person climax at the beat
+reached (or at `"at"`): the beat's `onClimax`, then the story's, unless the story holds their climax. At a choice with
+none left the walk takes the first and says so in `notes`.
+
 ### export_text / import_text
 ```json
 {"pack": "doc-session", "stories": ["mymod-lydia-walk"]}
@@ -572,7 +581,8 @@ true`; `"quiet": true` hides the notices).
 (`prompt`) with `shown` or `why_not`, the actor's `form` when not human, the version its story would play now (`plays`;
 a menu start's `menu` lists the stories that can play), the log and the journal (entries, objectives `shown` /
 `done`). `result`: `end` (default), `stopped` (the scene ended first: nothing changes), `refused`; `choose`: the story
-picked from a menu; `{"wait": 24}` in the list lets game hours pass (a cooldown runs out). `game` sets what the quests read from the game outside the mod: `{"Skyrim.esm|06E803": 200}` (a
+picked from a menu; `choices`: the story's choices, as in `would_play` (the step's `story` is the walk: path, effects,
+choices, flags; the flags its beats, choices and end set apply before the quest's `onEnd`, as in game); `{"wait": 24}` in the list lets game hours pass (a cooldown runs out). `game` sets what the quests read from the game outside the mod: `{"Skyrim.esm|06E803": 200}` (a
 quest's stage or a global), `{"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true}` (a script
 property); unset, a stage or global is 0 and a property fails.
 

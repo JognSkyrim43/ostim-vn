@@ -73,7 +73,8 @@
         <aside class="pl-quest" data-k="quest" hidden><div class="pl-log-head">Talk (a new game) <button type="button" data-k="questClose" aria-label="Close">×</button></div><div class="pl-quest-body" data-k="questBody"></div></aside>
         <aside class="pl-flags" data-k="flags" hidden><div class="pl-log-head">Flags (this session) <button type="button" data-k="flagsreset">Reset</button></div><div class="pl-log-body" data-k="flagsbody"></div></aside>
         <aside class="pl-log" data-k="log" hidden><div class="pl-log-head">Log <button type="button" data-k="logclear">Clear</button></div><div class="pl-log-body" data-k="logbody"></div></aside>
-      </div>`;
+      </div>
+      <div class="pl-fx" data-k="fx" hidden><span class="pl-fx-h" title="What this scene step does in game beside its lines (OStim does it; the preview has no clothes, faces or objects)">In game</span><span class="pl-fx-list" data-k="fxList" aria-live="polite"></span><span class="pl-fx-act" data-k="fxAct"></span></div>`;
     el.querySelectorAll("[data-k]").forEach((n) => { $[n.dataset.k] = n; });
   }
 
@@ -342,9 +343,63 @@
     if (!st.active) parts.push("ended");
     if (H.version && H.version.id && H.version.id !== mainOf(H.version.id)) parts.push("version " + versionWords(H.version.id));
     if (editedHint) parts.push("edited: Restart to play the changes");
+    renderFx();
     $.status.textContent = parts.join(" · ");
     $.status.title = st.sceneId + (sc && sc.pack ? " (" + sc.pack + ")" : "");
     $.status.classList.toggle("edited", editedHint);
+  }
+
+  // ---------------------------------------------------------------- what the story does in game (js/play/effects.js)
+  // a row under the scene: the beat's clothes, faces, excitement, climax, objects, moans, sequence and `then` in words,
+  // a line's face when it shows, Back's excitement; buttons to make an actor climax (stories with climax / onClimax)
+  // and to end a sequence. An entry with keep 1 stays through the next beat (a climax that jumped, a story's start)
+  let fx = [], fxStarted = false, fxClimax = false, fxActKey = "";
+  function fxName(who) {
+    const st = H.st; if (!st) return "";
+    const actors = st.actors || [], others = actors.filter((a) => !a.player);
+    let a = null;
+    if (who === "player") a = actors.find((x) => x.player);
+    else if (st.roles && st.roles[who] != null) a = actors.find((x) => x.formId === st.roles[who]);
+    else if (/^partner(\d*)$/.test(who)) a = others[(+(who.slice(7)) || 1) - 1];
+    return a ? a.name || (a.player ? "Player" : "Partner") : "";
+  }
+  const fxOpts = () => ({ nameOf: fxName, text, sceneOf: (id) => (Store.state.scenes || {})[id] || null });
+  function fxBeat(scriptId, id) {
+    const s = H.scripts()[scriptId || (H.st && H.st.script) || H.scriptId], b = s && s.beats && s.beats[id];
+    // a line's face of this beat may come before the beat's event (the page shows the first line first)
+    fx = fx.filter((c) => (c.beat && c.beat === id) || c.keep-- > 0);
+    if (s && window.OsvEffects) {
+      fxClimax = OsvEffects.usesClimax(s);
+      const w = (fxStarted ? [] : OsvEffects.storyWords(s, fxOpts())).concat(b ? OsvEffects.words(b, fxOpts()) : []);
+      fxStarted = true;
+      fx = w.map((t, i) => ({ key: "beat:" + i, text: t, keep: 0 })).concat(fx);   // the beat's own first
+    }
+    renderFx();
+  }
+  function fxAdd(t, o) {
+    o = o || {};
+    if (o.key) fx = fx.filter((c) => c.key !== o.key);
+    fx.push({ key: o.key || "", text: String(t), keep: o.keep | 0, beat: o.beat || "" });
+    renderFx();
+  }
+  function fxReset() { fx = []; fxStarted = false; fxClimax = false; fxActKey = "x"; renderFx(); }
+  function renderFx() {
+    const html = fx.map((c) => `<span>${esc(c.text)}</span>`).join("");
+    if ($.fxList.innerHTML !== html) $.fxList.innerHTML = html;
+    const st = H.st, on = !!(st && st.active);
+    const climax = on && fxClimax ? st.actors || [] : [];
+    const key = (on && st.sequence ? "seq|" : "|") + climax.map((a) => a.formId + ":" + (a.name || "")).join(",");
+    if (key !== fxActKey) {
+      fxActKey = key;
+      $.fxAct.textContent = "";
+      const btn = (label, title, data, fn) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.title = title; Object.assign(b.dataset, data); b.onclick = fn; $.fxAct.append(b); };
+      if (on && st.sequence) btn("Sequence ends", `In game the sequence${H.sequenceId ? " " + H.sequenceId : ""} plays its scenes, then the story goes on by itself. Here you end it`, { fx: "seq" }, () => H.endSequence());
+      climax.forEach((a) => {
+        const n = a.name || (a.player ? "Player" : "Partner");
+        btn("Climax: " + n, `${n} climaxes now, as in game at full excitement: the story follows its onClimax (a held climax does nothing)`, { fx: "climax", form: String(a.formId) }, () => H.climax(a.formId));
+      });
+    }
+    $.fx.hidden = !on || (!fx.length && !$.fxAct.children.length);
   }
 
   // ---------------------------------------------------------------- log
@@ -398,7 +453,7 @@
   }
   async function start(scriptId, beatId, force) {
     await stageReady;
-    $.ended.hidden = true; lastBeat = ""; editedHint = false; hideNote();
+    $.ended.hidden = true; lastBeat = ""; editedHint = false; hideNote(); fxReset();
     $.anyway.hidden = true; $.whyBtn.hidden = true; $.restart2.hidden = false; $.endedWhy.hidden = true;
     blockedId = "";
     H.drop();
@@ -486,8 +541,11 @@
   const hooks = {
     log: (msg, level) => { log(msg, level); if (/^sets: |^flags reset/.test(msg)) renderFlags(); },
     changed: renderStatus,
+    effect: fxAdd,
     onEvent(a) {
-      if (a.kind === "beat") { lastBeat = a.beat || ""; checkBeat(lastBeat); }
+      if (a.kind === "beat") { lastBeat = a.beat || ""; checkBeat(lastBeat); fxBeat(a.script, lastBeat); }
+      if (a.kind === "back") { fx = []; renderFx(); }
+      if (a.kind === "end") fxStarted = false;   // a story that follows (then) shows its own start
       if (a.kind === "end" || a.kind === "choice") hideNote();
       renderStatus();
       if (window.PlayQuest) PlayQuest.onEvent(a);
@@ -602,5 +660,6 @@
     verdict: () => verdict,
     frame: () => frame,
     logs: () => logs.slice(),
+    effects: () => fx.map((c) => c.text),
   };
 })();

@@ -11,6 +11,14 @@
 .pl-bar button[aria-pressed="true"] { border-color: var(--acc); color: var(--acc); }
 
 .pl-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* what the scene step does in game, under the scene */
+.pl-fx { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; padding: 5px 12px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; }
+.pl-fx[hidden] { display: none; }
+.pl-fx-h { color: var(--dim); }
+.pl-fx-list { display: contents; }
+.pl-fx-list span { border: 1px solid var(--line); border-radius: 10px; padding: 1px 8px; }
+.pl-fx-act { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pl-fx-act button { padding: 2px 8px; font-size: 12px; }
 .pl-stage { position: absolute; inset: 0; }
 .pl-stage .stage3d-canvas { display: block; }
 .stage3d-ph { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); text-align: center; pointer-events: none;

@@ -162,7 +162,7 @@
   D.lineShown = function (line) {
     if (!D.active || !window.OsvActions || !line || !line.expression) return;
     const list = OsvActions.lineOps(line, D.st && D.st.actors, slotOf);
-    if (list.length) Bridge.call("actors", { list }).catch(() => {});
+    if (list.length) Bridge.call("actors", { list, why: "line", beat: D.beatId }).catch(() => {});
   };
   /** each actor's excitement on entering a beat (the beat's own `excitement` included), for Back */
   function remember(b) {
@@ -173,7 +173,7 @@
   function restoreExcitement(saved) {
     if (!saved || !window.OsvActions || !OsvActions.uses(D.script, "excitement")) return;   // stories that set excitement
     const list = Object.keys(saved).map((f) => ({ formId: +f, act: "excitement", value: saved[f] }));
-    if (list.length) Bridge.call("actors", { list }).catch(() => {});
+    if (list.length) Bridge.call("actors", { list, why: "back" }).catch(() => {});
   }
   /** a beat's sequence: OStim plays it; the story goes on when it ends */
   function startSequence(id, b) {
@@ -305,8 +305,8 @@
     if (!D.canBack()) return;
     const id = D.path.pop(), step = undo.pop() || {}, sceneBack = scenes.pop(), saved = excs.pop();
     if (Object.keys(step).length) Bridge.call("sets", { sets: step, script: D.name }).catch(() => {});   // old values, as numbers
-    restoreExcitement(saved); exc = saved || null;
     event({ kind: "back", beat: id });
+    restoreExcitement(saved); exc = saved || null;   // after the event: the Studio's Play mode shows it for the beat it returns to
     go(id, true, sceneBack);
   };
 

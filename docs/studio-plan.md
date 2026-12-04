@@ -285,6 +285,14 @@ the route with transitions; jump = cross-fade), and posts `start/node/state/end`
 come from the Store (unsaved edits play at once), each with the mod's main language as `language`. The toolbar's
 Preview language (shown when the mod has a translation) sets the page's language with `{ osv: "lang", lang }`.
 
+What a story does in game beside its lines (clothes, undressing scenes, faces, excitement, climax, equip objects, moans,
+sequences, `onClimax`, `then`) shows in the **In game** row under the scene, in short words from
+`js/play/effects.js` (the same words the MCP's `would_play` / `preview_quest` walk reports): the beat's when it starts,
+a line's face when the line shows (the page's `actors` op with `why: "line"`), and on Back the excitement put back
+(`why: "back"`). The host keeps excitement and climax counts as the DLL reports them: a held climax waits at 100,
+**Climax: <actor>** (stories with `climax` or `onClimax`) makes that actor climax now, so the page's Director follows
+`onClimax`; a held one does nothing. A sequence plays until **Sequence ends**, then the story goes on by itself.
+
 Furniture: `CheckCore.furnitureChildOf` mirrors OStim's furniture type tree (`furniture types/*.json` `supertype`: bed → none, single/double bed and bedroll → bed, bench → chair, ...). The play host refuses a jump across furniture types like the DLL, and the checker warns about a beat whose scene doesn't fit the story's Place.
 
 Checker (`js/check-core.js`): `typo(sceneId)` (optional) gives the closest base ids of an `OStim…` id base OStim

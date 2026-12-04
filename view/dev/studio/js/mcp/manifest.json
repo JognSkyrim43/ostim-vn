@@ -1058,7 +1058,7 @@
   },
   {
    "name": "would_play",
-   "description": "Would a story play for these actors? The same checks the game runs (and the Studio's Play mode): the cast, the version picked for the actors, scenes, flags, hour. Game state the tool can't see (quests, followers, items...) passes unless \"fail\" names it.\nThe reply's plays / version / reason / detail are one route's verdict, named in \"route\" (the first route that plays, else the one that got furthest). \"routes\" has every route; with versions, each route lists every version and its first failing check.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"player_sex\": \"M\", \"actors\": [{\"name\": \"Lydia\", \"sex\": \"F\"}]}\nactors: the others in the scene (not the player): {\"name\"} or {\"id\"}, \"sex\" \"M\"/\"F\" (taken from the character list when left out), \"type\" for creatures (\"troll\"). Optional: \"flags\" {\"mymod.trust\": 2}, \"hour\" 0-23, \"busy\": true, \"fail\": [\"quest|MyMod.esp|000D62\"] (keys listed in the reply's toggles).",
+   "description": "Would a story play for these actors? The same checks the game runs (and the Studio's Play mode): the cast, the version picked for the actors, scenes, flags, hour. Game state the tool can't see (quests, followers, items...) passes unless \"fail\" names it.\nThe reply's plays / version / reason / detail are one route's verdict, named in \"route\" (the first route that plays, else the one that got furthest). \"routes\" has every route; with versions, each route lists every version and its first failing check.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"player_sex\": \"M\", \"actors\": [{\"name\": \"Lydia\", \"sex\": \"F\"}]}\nactors: the others in the scene (not the player): {\"name\"} or {\"id\"}, \"sex\" \"M\"/\"F\" (taken from the character list when left out), \"type\" for creatures (\"troll\"). Optional: \"flags\" {\"mymod.trust\": 2}, \"hour\" 0-23, \"busy\": true, \"fail\": [\"quest|MyMod.esp|000D62\"] (keys listed in the reply's toggles).\n\"choices\": [1, \"Kiss her\", {\"climax\": \"lydia\"}] plays the story through with those choices (index from 0, the text, or the beat it goes to; {\"climax\": who} = that person climaxes at the beat reached, following onClimax unless the story holds it): the reply's \"walk\" lists each beat, what it does in game (clothes, faces, excitement, climax, objects, moans, sequence, then), the choice taken and the flags set. \"walk\": true walks with the first choices.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1105,6 +1105,27 @@
        "type": "string"
       },
       "description": "game checks to fail (keys from the reply's toggles)"
+     },
+     "choices": {
+      "type": "array",
+      "items": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        },
+        {
+         "type": "object"
+        }
+       ]
+      },
+      "description": "the story's choices in order: an index (0 = the first), the choice's text, or the beat it goes to; {\"climax\": \"<who>\"} makes that person climax at the beat reached (onClimax)"
+     },
+     "walk": {
+      "type": "boolean",
+      "description": "walk the story (with the first choices, or \"choices\") and list what each beat does in game"
      }
     },
     "required": [
@@ -1540,7 +1561,7 @@
   },
   {
    "name": "preview_quest",
-   "description": "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\nExample: {\"pack\": \"my-stories\", \"player_sex\": \"M\", \"hour\": 20, \"talk\": [{\"quest\": \"coin\", \"start\": \"evening\"}]}\ntalk items: {\"quest\", \"start\", \"result\": \"end\" (default) | \"stopped\" | \"refused\", \"choose\": \"<story id>\" (a menu start: the story the player picks; default the first that can play)}, or {\"wait\": 24} (game hours pass: a cooldown runs out). Optional: \"flags\" {\"mymod.trust\": 2}, \"followers\" [\"Jenassa\"], \"hour\" 0-23, \"player_sex\" M/F, \"game\" {\"Skyrim.esm|06E803\": 200}, \"where\" {\"place\": \"inn\" (a kind of place or a location id), \"indoors\": true, \"sneaking\", \"riding\", \"fighting\": true, \"distance\": 300 (the actors to the player), \"weather\": \"rain\"}. An event start is \"talked\" the same way: it happens.",
+   "description": "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\nExample: {\"pack\": \"my-stories\", \"player_sex\": \"M\", \"hour\": 20, \"talk\": [{\"quest\": \"coin\", \"start\": \"evening\"}]}\ntalk items: {\"quest\", \"start\", \"result\": \"end\" (default) | \"stopped\" | \"refused\", \"choose\": \"<story id>\" (a menu start: the story the player picks; default the first that can play), \"choices\": [1, \"Kiss her\", {\"climax\": \"lydia\"}] (the story's choices in order: index from 0, text, or the beat it goes to; default the first choice)}, or {\"wait\": 24} (game hours pass: a cooldown runs out). Optional: \"flags\" {\"mymod.trust\": 2}, \"followers\" [\"Jenassa\"], \"hour\" 0-23, \"player_sex\" M/F, \"game\" {\"Skyrim.esm|06E803\": 200}, \"where\" {\"place\": \"inn\" (a kind of place or a location id), \"indoors\": true, \"sneaking\", \"riding\", \"fighting\": true, \"distance\": 300 (the actors to the player), \"weather\": \"rain\"}. An event start is \"talked\" the same way: it happens.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1578,7 +1599,46 @@
      "talk": {
       "type": "array",
       "items": {
-       "type": "object"
+       "type": "object",
+       "properties": {
+        "quest": {
+         "type": "string"
+        },
+        "start": {
+         "type": "string"
+        },
+        "result": {
+         "type": "string",
+         "enum": [
+          "end",
+          "stopped",
+          "refused"
+         ]
+        },
+        "choose": {
+         "type": "string"
+        },
+        "choices": {
+         "type": "array",
+         "items": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "string"
+           },
+           {
+            "type": "object"
+           }
+          ]
+         },
+         "description": "the story's choices in order: an index (0 = the first), the choice's text, or the beat it goes to; {\"climax\": \"<who>\"} makes that person climax at the beat reached (onClimax)"
+        },
+        "wait": {
+         "type": "number"
+        }
+       }
       }
      }
     },

@@ -150,7 +150,7 @@ function summary(pack, model) {
 return function installQuestTools(tool, h, D) {
   UserError = D.UserError;
   typesOf = async () => { try { if (D.scenes) await D.scenes(); return Object.keys((D.actorTypes && D.actorTypes()) || {}); } catch (e) { return []; } };
-  const { P, packDir, character } = h;
+  const { P, packDir, character, walkStory, CHOICES } = h;
   const mustWrite = async (dir) => {
     if (!(await D.writable(dir))) throw new UserError(`the pack '${D.relOf(dir)}' is not writable by the tools`, "copy it to out/studio/<name> first, or work in a pack under scripts/, out/ or examples/");
   };
@@ -484,11 +484,11 @@ return function installQuestTools(tool, h, D) {
 
   tool("preview_quest", "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\n" +
     'Example: {"pack": "my-stories", "player_sex": "M", "hour": 20, "talk": [{"quest": "coin", "start": "evening"}]}\n' +
-    'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused", "choose": "<story id>" (a menu start: the story the player picks; default the first that can play)}, or {"wait": 24} (game hours pass: a cooldown runs out). Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F, "game" {"Skyrim.esm|06E803": 200}, "where" {"place": "inn" (a kind of place or a location id), "indoors": true, "sneaking", "riding", "fighting": true, "distance": 300 (the actors to the player), "weather": "rain"}. An event start is "talked" the same way: it happens.',
+    'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused", "choose": "<story id>" (a menu start: the story the player picks; default the first that can play), "choices": [1, "Kiss her", {"climax": "lydia"}] (the story\'s choices in order: index from 0, text, or the beat it goes to; default the first choice)}, or {"wait": 24} (game hours pass: a cooldown runs out). Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F, "game" {"Skyrim.esm|06E803": 200}, "where" {"place": "inn" (a kind of place or a location id), "indoors": true, "sneaking", "riding", "fighting": true, "distance": 300 (the actors to the player), "weather": "rain"}. An event start is "talked" the same way: it happens.',
     { pack: P, player_sex: { type: "string", enum: ["M", "F"] }, hour: { type: "number" }, flags: { type: "object" }, followers: { type: "array", items: { type: "string" } },
       game: { type: "object", description: 'the game outside the mod: {"Skyrim.esm|06E803": 200} (another quest\'s stage, a global), {"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true} (a script property)' },
       where: { type: "object", description: 'where the player is: {"place": "inn", "indoors": true, "weather": "rain", "distance": 300}' },
-      talk: { type: "array", items: { type: "object" } } },
+      talk: { type: "array", items: { type: "object", properties: { quest: { type: "string" }, start: { type: "string" }, result: { type: "string", enum: ["end", "stopped", "refused"] }, choose: { type: "string" }, choices: CHOICES, wait: { type: "number" } } } } },
     ["pack"],
     async (a) => {
       const ex = { pack: "my-stories", player_sex: "M", hour: 20, talk: [{ quest: "coin", start: "evening" }] };
@@ -529,10 +529,16 @@ return function installQuestTools(tool, h, D) {
         const r = av.story && !(av.version && av.version.id) && result === "end" ? "refused" : result;
         if (t.choose && !av.choices.some((c) => c.story === t.choose)) throw new UserError(`talk ${i}: '${t.choose}' can't play now (the menu has: ${av.choices.map((c) => c.story).join(", ") || "nothing"})`, "pick one the menu lists", ex);
         const chosen = t.choose || (av.choices[0] && av.choices[0].story);
-        state = QC.talk(model, state, t.quest, t.start, r, chosen);
         const ch = av.choices.find((c) => c.story === chosen);
+        // the story plays as the player picks its choices: its beats, choices and end set flags before the quest's onEnd
+        let walk;
+        if (r === "end" && ch && ch.id && walkStory) {
+          walk = await walkStory(pack, ch.id, t.choices, state.flags, ex);
+          if (walk && walk.flags_set) state = Object.assign({}, state, { flags: Object.assign({}, state.flags, walk.flags_set) });
+        } else if (t.choices != null && r !== "end") throw new UserError(`talk ${i}: "choices" needs a story that plays to its end (result "end")`, "leave choices out", ex);
+        state = QC.talk(model, state, t.quest, t.start, r, chosen);
         steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}` + (r !== result ? " (no story can play for these actors now)" : ""), plays: r === "refused" ? undefined : ch ? ch.id : undefined,
-          menu: av.pick === "menu" && av.choices.length > 1 ? av.choices.map((c) => c.story) : undefined, log: state.log.slice(n), lines: lines(state), forms: Object.fromEntries(Object.entries(state.forms).filter(([k, v]) => v !== QC.actorType(model.npcs[k]))), journal: QC.journal(model, state) });
+          menu: av.pick === "menu" && av.choices.length > 1 ? av.choices.map((c) => c.story) : undefined, story: walk, log: state.log.slice(n), lines: lines(state), forms: Object.fromEntries(Object.entries(state.forms).filter(([k, v]) => v !== QC.actorType(model.npcs[k]))), journal: QC.journal(model, state) });
       }
       return { text: j({ pack: pack.rel, player_sex: state.playerSex, hour: state.hour, steps, flags: state.flags, affection: Object.keys(state.affection || {}).length ? state.affection : undefined, note: "a simulation of the plugin's conditions and OStimVN.dll's quest rules; the game itself is not involved" }) };
     });
