@@ -79,7 +79,10 @@ namespace OSV::Scene
 					std::this_thread::sleep_for(std::chrono::milliseconds(GetSettings().pollMs));
 					if (g_epoch.load() != a_epoch) break;
 					SKSE::GetTaskInterface()->AddTask([a_epoch]() {
-						if (g_epoch.load() == a_epoch && g_active.load()) Push("tick", false);
+						if (g_epoch.load() == a_epoch && g_active.load()) {
+							Camera::Tick(g_threadId.load());
+							Push("tick", false);
+						}
 					});
 				}
 			}).detach();
@@ -261,6 +264,7 @@ namespace OSV::Scene
 			ChainClear();
 			if (!g_active.exchange(false)) return;
 			++g_epoch;
+			Camera::SceneEnd();
 			logger::info("scene end (thread {})", a_id);
 			g_test.clear();
 			g_script.clear();
@@ -1001,6 +1005,7 @@ namespace OSV::Scene
 	void OnPreLoad()
 	{
 		ChainClear();
+		Camera::SceneEnd();
 		g_test.clear();
 		g_pendingTest.clear();
 		g_script.clear();

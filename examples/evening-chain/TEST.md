@@ -34,12 +34,12 @@ shop's beds disabled, "Carry her to bed" showed "No bed near: the scene ends her
 5. With a chair but no bed near: "Carry her to bed" shows "No bed near: the scene ends here" and the scene ends as
    usual (the actors are freed by OStim).
 
-## Known issue
+## Camera after a move
 
-- With Cinematic OStim Camera: after a move the view is OStim's plain scene camera at the player's head (it looks
-  black or blurred) until the scene ends. OStim's `ChangeFurniture` ends and restarts its scene camera mode, and the
-  cinematic camera keeps planning shots without taking the camera back. A story started on the chair directly films
-  fine. Not fixed in OStim VN (the camera belongs to the other mod).
+- Fixed (tested 2026-12-05 with Cinematic OStim Camera): after a move OStim restarted its scene camera and the view
+  stayed at the player's head (black or blurred). OStim VN now puts the camera back. `OStimVN.log` for each move:
+  `camera: thread 0 changed furniture; before: third person, zoom -0.02, now: third person (zoom -0.20)`, then
+  `... put back`; the cinematic camera films the chair and the bed.
 
 ## Not tested in game yet
 
