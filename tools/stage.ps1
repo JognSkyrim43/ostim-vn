@@ -63,10 +63,10 @@ Copy-Item -Recurse (Join-Path $root "scripts\*") $scripts
 if ($Release) {
 	# dev tests (trigger "test", played by OSVTest) stay out of the player file; a pack left without scripts goes too
 	Get-ChildItem $scripts -Directory | ForEach-Object {
-		Get-ChildItem $_.FullName -Filter *.json | Where-Object { $_.Name -ne "pack.json" } | ForEach-Object {
+		Get-ChildItem $_.FullName -Filter *.json | Where-Object { $_.Name -ne "pack.json" -and $_.Name -ne "quests.json" } | ForEach-Object {
 			if ((Get-Content -Raw $_.FullName) -match '"trigger"\s*:\s*"test"') { Remove-Item $_.FullName }
 		}
-		if (-not (Get-ChildItem $_.FullName -Filter *.json | Where-Object { $_.Name -ne "pack.json" })) { Remove-Item -Recurse -Force $_.FullName }
+		if (-not (Get-ChildItem $_.FullName -Filter *.json | Where-Object { $_.Name -ne "pack.json" -and $_.Name -ne "quests.json" })) { Remove-Item -Recurse -Force $_.FullName }
 	}
 	if (-not (Get-ChildItem $scripts)) { Remove-Item -Force $scripts }
 }

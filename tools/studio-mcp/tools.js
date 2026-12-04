@@ -113,6 +113,8 @@ function checkOpts(S, pack) {
 /** a fix for a checker message: the call or snippet that fixes it */
 function fixFor(it) {
   const m = it.msg, b = it.beatId, pk = it.pack || "<pack>", ref = `"pack": "${pk}", "story": "${it.scriptId}"`;
+  if (/^quests\.json/.test(it.where || "")) return it.start ? `change the start: add_start {"quest": "${it.quest}", "id": "${it.start}", ..., "replace": true}` : `change the quest: edit_quest {"quest": "${it.quest || "<quest>"}", ...} (list_quests shows it)`;
+  if (/"api": 2/.test(m)) return `export_esp or any quest tool sets it; or add "api": 2 to pack.json`;
   const R = [
     [/start beat '(.*)' does not exist/, (x) => `set "start" to a beat that exists: edit_story {${ref}, "set": {"start": "<beat id>"}}, or add_beat {"id": "${x[1]}"}`],
     [/has none of next \/ choices \/ end/, () => `give it an ending: edit_beat {${ref}, "beat": "${b}", "set": {"end": true}} or {"set": {"next": "<beat>"}}`],
@@ -640,9 +642,10 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk" };
     const S = await D.scenes();
-    const pack = D.loadPack(packDir(a, ex));
+    const dir = packDir(a, ex), pack = D.loadPack(dir);
     let its = runCheck(S, pack, pack.scripts).items;
     if (a.story) { const id = storyOf(pack, a, ex); its = mine(its, groupIds(pack.scripts, id)); }
+    else its = its.concat(require("./quest-tools.js").questItems(dir, pack));
     for (const [f, e] of Object.entries(pack.broken)) its.unshift({ level: "error", where: `${pack.rel}/${f}`, msg: "does not load: " + e + " (the game skips this file)", scriptId: "", beatId: "" });
     const errors = its.filter((x) => x.level === "error").length;
     return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix) }, null, 1) };
@@ -813,5 +816,8 @@ tool("import_text", "Merge a script text (from export_text, rewritten or transla
     const res = await edit(a, ex, () => ({ changed, file: a.file || Object.values(pack.owner)[0] || Object.keys(changed)[0] + ".json", did: [`imported ${Object.keys(changed).join(", ")} (language ${r.lang})`].concat(r.report.map((x) => `${x.level}: ${x.where}: ${x.msg}`)), focus: Object.keys(changed) }));
     return res;
   });
+
+// quests (docs/quests.md): list_quests, new_quest, edit_quest, add_start, preview_quest, export_esp
+require("./quest-tools.js")(tool, { P, packDir, character });
 
 module.exports = { TOOLS, outline, runCheck };

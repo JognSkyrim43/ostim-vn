@@ -13,6 +13,9 @@ const PACK = `out/mcp-test-${process.pid}`;
 const PACK_ABS = path.join(ROOT, PACK);
 const TEST_ACTIONS = ["hug", "holdinghand", "kissing", "cuddling", "holdinghead", "pattinghead", "holdingbody"];
 const STORY = "osvtest-walk";
+// the quest steps' pack (a story written as a file: they need no installed scenes) and the mod folder export_esp makes
+const QPACK_ID = `mcp-quest-${process.pid}`, QPACK = `out/${QPACK_ID}`;
+const QPACK_ABS = path.join(ROOT, QPACK), QMOD_ABS = path.join(ROOT, "out", "studio-mods", QPACK_ID);
 
 // characters always from the mock's fixture list: a running game (or a mod adding a second "Lydia") must not change the result
 const env = Object.assign({}, process.env, { OSV_GAME_URL: "http://127.0.0.1:9", OSV_SERVE_URL: "http://127.0.0.1:9" });
@@ -63,7 +66,8 @@ async function main() {
   notify("notifications/initialized");
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name);
-  const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "list_characters", "list_actor_types", "would_play", "export_text", "import_text"];
+  const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "list_characters", "list_actor_types", "would_play", "export_text", "import_text",
+    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp"];
   ok(want.every((n) => names.includes(n)), `tools/list has ${want.length} tools`, names.join(", "));
   ok(list.result.tools.every((t) => /Example:/.test(t.description) && t.inputSchema.type === "object"), "every tool has an example and a schema");
   ok((await rpc("ping", {})).result !== undefined, "ping");
@@ -71,6 +75,8 @@ async function main() {
 
   const g = await call("guide", { topic: "rules" });
   ok(good(g) && /exactly one of: next/.test(g.text), "guide");
+
+  await quests();
 
   // the story and scene steps need base OStim's scenes (local.config.json "mo2" / "ostimScenes", or OSTIM_SCENES);
   // without them (CI, a fresh clone) those steps are skipped, and the server-only steps still run
@@ -193,9 +199,58 @@ async function main() {
   JSON.parse(fs.readFileSync(path.join(PACK_ABS, STORY + ".json"), "utf8"));
 }
 
+// ---- quests (docs/quests.md): need no installed scenes, so they run everywhere. The story is written as a file
+async function quests() {
+  fs.mkdirSync(QPACK_ABS, { recursive: true });
+  fs.writeFileSync(path.join(QPACK_ABS, "pack.json"), JSON.stringify({ id: QPACK_ID, name: "MCP quest test", author: "test" }, null, 2) + "\n");
+  fs.writeFileSync(path.join(QPACK_ABS, "talks.json"), JSON.stringify({ "osvtest-talk": { title: "A talk", trigger: ["manual", "quest"], pairing: "MF", start: "a",
+    beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } } }, null, 2) + "\n");
+  let r = await call("new_quest", { pack: QPACK, quest: "favor", title: "A Favor", stages: [
+    { stage: 10, journal: "Lydia wants a word.", objectives: [{ text: "Talk to Lydia", target: "Lydia" }] },
+    { stage: 20, journal: "We talked.", complete: true }] });
+  ok(good(r) && r.json.ok && r.json.people[0].key === "lydia" && r.json.people[0].ref === "Skyrim.esm|0A2C94", "new_quest: quests.json with Lydia (id and placed ref)", r.text);
+  ok(JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "pack.json"), "utf8")).api === 2, "new_quest sets pack.json \"api\": 2");
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
+    when: { stage: 10, hour: "18-4", pairing: "mf", flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20, flags: { "osvtest.done": 1 } } });
+  ok(good(r) && r.json.check.errors === 0 && r.json.conditions.includes("the player is male") && /18:00/.test(r.json.in_words), "add_start with time, pairing and flags", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "x", reply: "y" });
+  ok(r.isError && /already/.test(r.text) && /FIX:/.test(r.text), "add_start refuses a second 'evening'", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "other", npc: "lydia", say: "x", reply: "y", story: "no-such-story" });
+  ok(r.isError && /no story 'no-such-story'/.test(r.text), "add_start refuses a story the pack doesn't have", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "other", npc: "lydia", say: "x", reply: "y", when: { pairing: "MM" }, on_end: { complete: true } });
+  ok(r.isError && /never happens/.test(r.text), "add_start refuses two men with Lydia (a check error)", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", hour: 20, flags: { "osvtest.ok": 1 }, talk: [{ quest: "favor", start: "evening" }] });
+  const last = good(r) && r.json.steps[r.json.steps.length - 1];
+  ok(good(r) && r.json.steps[0].lines[0].shown && last.journal[0].completed && r.json.flags["osvtest.done"] === 1, "preview_quest: the line shows, the story ends, the quest completes", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "F", hour: 12, talk: [{ quest: "favor", start: "evening" }] });
+  ok(good(r) && r.json.steps[1].shown === false && r.json.steps[1].why_not.length >= 2, "preview_quest: a woman at noon without the flag gets no line", r.text);
+  r = await call("edit_quest", { pack: QPACK, quest: "favor", set: { title: "A Small Favor" }, add_stage: { stage: 15, journal: "Lydia will think about it." } });
+  ok(good(r) && r.json.quests[0].title === "A Small Favor" && r.json.quests[0].stages.length === 3, "edit_quest: title and a stage", r.text);
+  r = await call("list_quests", { pack: QPACK });
+  ok(good(r) && r.json[0].quests[0].starts[0].id === "evening" && r.json[0].check.errors === 0, "list_quests", r.text);
+  r = await call("check", { pack: QPACK });
+  ok(good(r) && r.json.errors === 0 && r.json.items.some((i) => /quests\.json/.test(i.where) && /stage 15/.test(i.where)), "check includes the quests (stage 15 is never set: a warning)", r.text);
+  r = await call("export_esp", { pack: QPACK });
+  const espFile = path.join(QMOD_ABS, "OSVQ_" + QPACK_ID.split("-").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("") + ".esp");
+  ok(good(r) && r.json.lint === "clean" && fs.existsSync(espFile) && r.json.files.length === 2, "export_esp writes the plugin and the SEQ file", r.text);
+  const saved = JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8"));
+  ok(saved.quests.favor.fids && saved.quests.favor.starts[0].fids.gate && saved.nextFormId, "export_esp saves the form ids back to quests.json", JSON.stringify(saved));
+  const Esp = require(path.join(ROOT, "view/dev/studio/js/esp.js"));
+  const first = fs.existsSync(espFile) ? fs.readFileSync(espFile) : Buffer.alloc(0);
+  const parsed = Esp.parse(new Uint8Array(first));
+  ok(!parsed.errors.length && parsed.tes4.header.light && Esp.lint(parsed, { light: true }).length === 0, "the plugin parses, is light and lints clean");
+  r = await call("export_esp", { pack: QPACK });
+  ok(good(r) && fs.existsSync(espFile) && Buffer.compare(first, fs.readFileSync(espFile)) === 0, "a second export gives the same bytes (stable ids)");
+  const cs = spawnSync(process.execPath, [path.join(ROOT, "tools", "check-scripts.js"), QPACK_ABS], { encoding: "utf8" });
+  ok(cs.status === 0, "tools/check-scripts.js passes the quest pack", cs.stdout + cs.stderr);
+  r = await call("edit_quest", { pack: QPACK, quest: "favor", delete: true });
+  ok(good(r) && !JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")).quests.favor, "edit_quest delete", r.text);
+}
+
 main().catch((e) => { failed++; console.log("  FAIL " + e.stack); }).finally(() => {
   srv.stdin.end();
   srv.kill();
+  for (const d of [QPACK_ABS, QMOD_ABS]) try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + d + ": " + e.message); }
   try { fs.rmSync(PACK_ABS, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + PACK_ABS + ": " + e.message); }
   console.log(`${passed} passed, ${failed} failed${fs.existsSync(PACK_ABS) ? "" : " (temp pack removed)"}`);
   if (failed && stderr.trim()) console.log("server stderr:\n" + stderr.slice(-3000));

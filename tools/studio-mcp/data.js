@@ -231,8 +231,8 @@ function fixtureCharacters() {
   let src = "";
   try { src = readText(path.join(ROOT, "tools", "ui-serve.py")); } catch (e) { return []; }
   const out = [];
-  const re = /\{"id": "([^"]+)", "name": "([^"]+)"[^}]*?"race": "([^"]*)", "female": (True|False), "unique": (True|False)\}/g;
-  for (const m of src.matchAll(re)) out.push({ id: m[1], name: m[2], race: m[3], female: m[4] === "True", unique: m[5] === "True" });
+  const re = /\{"id": "([^"]+)", "name": "([^"]+)"[^}]*?"race": "([^"]*)", "female": (True|False), "unique": (True|False)(?:, "ref": "([^"]+)")?\}/g;
+  for (const m of src.matchAll(re)) out.push(Object.assign({ id: m[1], name: m[2], race: m[3], female: m[4] === "True", unique: m[5] === "True" }, m[6] ? { ref: m[6] } : {}));
   return out;
 }
 /** characters: the game's DLL web server when the game runs, else the preview server's mock, else the mock's fixture */
@@ -298,7 +298,7 @@ function findPack(arg) {
 /** a pack folder's files: { dir, rel, meta, files: { name: { text, data } }, broken: { name: error }, scripts, owner } */
 function loadPack(dir) {
   const files = {}, broken = {}, scripts = {}, owner = {};
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "pack.json").sort()) {
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "pack.json" && n !== "quests.json").sort()) {
     const text = readText(path.join(dir, f));
     try {
       const data = parseJson(text);

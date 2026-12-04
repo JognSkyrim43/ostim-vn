@@ -4,6 +4,9 @@
   const handlers = {};
   const changedFiles = new Set();
   let savedJson = {};   // file -> its JSON as loaded or last saved: what undo compares against to know what is dirty
+  // the pack's quests (quests.json, docs/quests.md) are edited in Quest mode, outside undo: their own dirty flag
+  let questDirty = false;
+  const normalized = new WeakSet();
   const S = window.Store = {
     state: { packs: [], pack: null, scriptId: "", beatId: "", lang: "en", mode: "build", dirty: false, scenes: {}, actorTypes: [], typeSpelling: {} },
     on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); },
@@ -42,7 +45,7 @@
     },
     changed(id) {
       const f = S.fileOf(id); if (f) changedFiles.add(f);
-      S.state.dirty = changedFiles.size > 0;
+      S.state.dirty = changedFiles.size > 0 || questDirty;
       S.emit("change", { scriptId: id });
     },
     /** the pack's files as JSON text (an undo snapshot) */
@@ -53,10 +56,10 @@
       p.files = JSON.parse(json);
       changedFiles.clear();
       for (const f of Object.keys(p.files)) if (savedJson[f] !== JSON.stringify(p.files[f])) changedFiles.add(f);
-      S.state.dirty = changedFiles.size > 0;
+      S.state.dirty = changedFiles.size > 0 || questDirty;
       S.emit("change", { restore: true });
     },
-    changedFile(f) { if (f) changedFiles.add(f); S.state.dirty = changedFiles.size > 0; S.emit("change", { file: f }); },
+    changedFile(f) { if (f) changedFiles.add(f); S.state.dirty = changedFiles.size > 0 || questDirty; S.emit("change", { file: f }); },
     removeScript(id) {
       const f = S.fileOf(id); if (!f) return false;
       delete S.state.pack.files[f][id]; S.changedFile(f);
@@ -72,6 +75,22 @@
       }
       if (beatId != null && beatId !== S.state.beatId) { S.state.beatId = beatId; S.emit("beat", beatId); }
     },
+    /** the open pack's quests.json model, or null when it has none (quests() with make: an empty one is made) */
+    quests(make) {
+      const p = S.state.pack; if (!p) return null;
+      if (!p.quests && make && window.QuestCore) {
+        const id = String((p.meta && p.meta.id) || String(p.dir).split("/").pop());
+        const base = QuestCore.camel(id.replace(/[^A-Za-z0-9_-]+/g, "-")).replace(/[^A-Za-z0-9]/g, "") || "MyQuests";
+        p.quests = QuestCore.empty(`OSVQ_${base}`.slice(0, 50) + ".esp");
+      }
+      if (!p.quests) return null;
+      // normalized once: Quest mode's editors hold on to this object, so later calls must return the same one
+      if (!normalized.has(p.quests)) { p.quests = QuestCore.normalize(p.quests); normalized.add(p.quests); }
+      return p.quests;
+    },
+    /** quests.json doesn't load: Quest mode shows it read-only and never writes it */
+    questsBroken() { return S.broken()["quests.json"] || ""; },
+    questsChanged(what) { questDirty = true; S.state.dirty = true; S.emit("quests", what || {}); },
     setMode(m) { if (m === S.state.mode) return; S.state.mode = m; S.emit("mode", m); },
     setLang(l) { if (l === S.state.lang) return; S.state.lang = l; S.emit("lang", l); },
     play(scriptId, beatId) { S.select(scriptId || S.state.scriptId, beatId); S.setMode("play"); S.emit("play", { scriptId: S.state.scriptId, beatId: beatId || "" }); },
@@ -105,7 +124,7 @@
     async loadPacks() { S.state.packs = await S.api("/api/studio/packs"); S.emit("packs", S.state.packs); return S.state.packs; },
     async loadPack(dir) {
       S.state.pack = await S.api("/api/studio/pack?dir=" + encodeURIComponent(dir));
-      changedFiles.clear(); S.state.dirty = false;
+      changedFiles.clear(); questDirty = false; S.state.dirty = false;
       savedJson = {}; for (const f of Object.keys(S.state.pack.files)) savedJson[f] = JSON.stringify(S.state.pack.files[f]);
       const first = Object.keys(S.scripts())[0] || "";
       S.state.scriptId = ""; S.state.beatId = "";
@@ -130,9 +149,39 @@
         }
         p.stamps[f] = r.stamp; changedFiles.delete(f); savedJson[f] = sent; results.push(r);
       }
-      S.state.dirty = changedFiles.size > 0;
+      // quests.json, and pack.json's "api": 2 (OStim VN versions without quests leave such a pack out)
+      if (questDirty && p.quests && !S.questsBroken()) {
+        const r = await S.saveJson("quests.json", p.quests);
+        results.push(r);
+        if (!r.skipped) {
+          questDirty = false;
+          const meta = p.meta || {};
+          if (!(Number.isInteger(meta.api) && meta.api >= 2) && !S.broken()["pack.json"]) {
+            const m2 = Object.assign({}, meta, { api: 2 });
+            const r2 = await S.saveJson("pack.json", m2);
+            results.push(r2);
+            if (!r2.skipped) p.meta = m2;
+          }
+        }
+      }
+      S.state.dirty = changedFiles.size > 0 || questDirty;
       S.emit("saved", results);
       return results;
+    },
+    /** one pack file written whole (quests.json, pack.json), with the changed-on-disk question. -> the save reply, or { file, skipped } */
+    async saveJson(f, content) {
+      const p = S.state.pack;
+      p.stamps = p.stamps || {};
+      const body = { dir: p.dir, file: f, content: JSON.parse(JSON.stringify(content)), base: p.stamps[f] ? p.stamps[f].hash : null };
+      let r;
+      try { r = await S.api("/api/studio/save", body); }
+      catch (e) {
+        if (!(e.status === 409 && e.data && e.data.error === "changed")) throw e;
+        if (!(await S.confirmOverwrite(f, e.message))) return { file: f, skipped: true };
+        r = await S.api("/api/studio/save", Object.assign(body, { force: true }));
+      }
+      p.stamps[f] = r.stamp;
+      return r;
     },
     async loadScenes() {
       const scenes = {};

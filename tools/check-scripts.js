@@ -15,13 +15,16 @@
 // Pairing versions (docs/versions.md sections 2 and 3): `pairing` (letters or a list of slots with actor types), `versionOf` targets, and each beat's scene and
 // fallbacks against the pairing (actor count, slot sexes) for base OStim scenes; transition scenes as a beat's scene.
 // A file that doesn't load, a pack.json without a name and a script id defined twice are reported, never thrown.
+// A pack's quests.json (docs/quests.md) is checked with the Studio's quest checker (js/quest-core.js) against the
+// pack's own stories; a pack with quests needs "api": 2 in pack.json.
 // Also lists each language's missing lines (translation coverage).
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const CheckCore = require("../view/dev/studio/js/check-core.js");
+const QuestCore = require("../view/dev/studio/js/quest-core.js");
 
 const root = path.join(__dirname, "..");
-const API_VERSION = 1;   // the API version of this OStim VN (dll/src/OSV.h kApiVersion; docs/api.md section 1)
+const API_VERSION = 2;   // the API version of this OStim VN (dll/src/OSV.h kApiVersion; docs/api.md section 1)
 let errors = 0, warnings = 0;
 const rel = (f) => path.relative(root, f) || f;
 // trigger lines (a JS file)
@@ -54,21 +57,28 @@ function warnLater(w, m) { later.push(() => warn(w, m)); }
 // a JSON file as the game reads it: a UTF-8 BOM is fine (nlohmann skips it), anything else that doesn't parse is an error
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8").replace(/^\uFEFF/, ""));
 const scripts = {}, origin = {}, packOf = {};
+const questPacks = [];   // [{ dir, data, api, own: { id: script } }]: checked once every pack is read
 for (const d of packDirs) {
-  let packName = path.basename(d);
+  let packName = path.basename(d), packApi = 1;
   try {
     const m = readJson(path.join(d, "pack.json"));
     if (!m || typeof m !== "object" || Array.isArray(m)) errLater(rel(d) + "/pack.json", "is not a JSON object");
     else {
       if (!m.name) warnLater(rel(d) + "/pack.json", "no name");
       if (m.id) packName = String(m.id);
-      // "api": the lowest OStim VN API version the pack needs (docs/api.md section 1); OStim VN 0.9.0 has API 1
+      // "api": the lowest OStim VN API version the pack needs (docs/api.md section 1); quests need API 2
       if ("api" in m && !(Number.isInteger(m.api) && m.api >= 1)) errLater(rel(d) + "/pack.json", "\"api\" is not a whole number >= 1");
       else if (m.api > API_VERSION) warnLater(rel(d) + "/pack.json", `needs API ${m.api}; this OStim VN has API ${API_VERSION}, which leaves the pack out`);
+      if (Number.isInteger(m.api)) packApi = m.api;
     }
   } catch (e) { errLater(rel(d) + "/pack.json", "does not load: " + e.message); }
-  const inPack = {};
-  for (const f of fs.readdirSync(d).filter((n) => n.endsWith(".json") && n !== "pack.json").sort()) {
+  const inPack = {}, own = {};
+  // quests.json: the pack's quests (docs/quests.md), not scripts
+  if (fs.existsSync(path.join(d, "quests.json"))) {
+    try { questPacks.push({ dir: d, data: readJson(path.join(d, "quests.json")), api: packApi, own }); }
+    catch (e) { errLater(`${rel(d)}/quests.json`, "does not load: " + e.message + " (the game leaves out the pack's quests)"); }
+  }
+  for (const f of fs.readdirSync(d).filter((n) => n.endsWith(".json") && n !== "pack.json" && n !== "quests.json").sort()) {
     let data;
     try { data = readJson(path.join(d, f)); }
     catch (e) { errLater(`${rel(d)}/${f}`, "does not load: " + e.message + " (the game skips this file)"); continue; }
@@ -76,7 +86,7 @@ for (const d of packDirs) {
     for (const [id, sc] of Object.entries(data)) {
       if (inPack[id]) errLater(`script '${id}'`, `defined twice in one pack: ${inPack[id]} and ${f} (the later file wins)`);
       else if (scripts[id]) warnLater(`script '${id}'`, `defined in ${origin[id]} and ${rel(d)}/${f}: the later pack wins`);
-      inPack[id] = f;
+      inPack[id] = f; own[id] = sc;
       scripts[id] = sc; origin[id] = `${rel(d)}/${f}`; packOf[id] = packName;
     }
   }
@@ -103,6 +113,12 @@ D.notInstalled(S, scripts).forEach((i) => warn(i.where, i.msg));
 const langs = result.langs, texts = result.texts;
 
 later.forEach((f) => f());
+// quests (docs/quests.md): each pack's quests.json against the pack's own stories
+for (const qp of questPacks) {
+  const r = QuestCore.check(qp.data, { scripts: qp.own });
+  for (const i of r.items) (i.level === "error" ? err : warn)(`${rel(qp.dir)}/quests.json: ${i.where}`, i.msg);
+  if (qp.api < 2) err(`${rel(qp.dir)}/pack.json`, 'the pack has quests (quests.json): set "api": 2 (older OStim VN versions don\'t know quests)');
+}
 // translation coverage
 const coverage = [...langs].filter((c) => c !== "en").map((c) => {
   const missing = texts.filter((x) => typeof x.t !== "object" || x.t[c] == null).length;

@@ -1,0 +1,8 @@
+{
+  "id": "osvex-quest-demo",
+  "name": "Quest editor demo: Lydia's trust",
+  "author": "OStim VN examples",
+  "version": "1.0.0",
+  "description": "A small quest made with the Studio's Quest editor (docs/quests.md): two talks with Lydia, a journal and objectives, no Papyrus.",
+  "api": 2
+}

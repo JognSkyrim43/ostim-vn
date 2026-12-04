@@ -4,6 +4,7 @@
 #include "OSV.h"
 
 #include <future>
+#include <unordered_map>
 
 namespace OSV::Characters
 {
@@ -45,14 +46,47 @@ namespace OSV::Characters
 			return std::string(file->GetFilename()) + "|" + Hex6(a_npc->GetLocalFormID());
 		}
 
+		/** the one placed reference of each unique NPC that has exactly one (base form id -> reference form id). The
+		    Studio's quest editor forces a quest alias to it (the compass marker). Read once from every loaded form, on the
+		    game thread; unique NPCs' references are persistent, so they are all loaded. */
+		const std::unordered_map<RE::FormID, RE::FormID>& UniqueRefs()
+		{
+			static std::unordered_map<RE::FormID, RE::FormID> refs;
+			static bool                                       built = false;
+			if (built) return refs;
+			built = true;
+			std::unordered_map<RE::FormID, int> count;
+			auto [map, lock] = RE::TESForm::GetAllForms();
+			if (!map) return refs;
+			RE::BSReadLockGuard guard{ lock.get() };
+			for (const auto& [id, form] : *map) {
+				if (!form || form->GetFormType() != RE::FormType::ActorCharacter || form->IsDynamicForm()) continue;
+				const auto ref = static_cast<RE::TESObjectREFR*>(form);
+				const auto base = ref->GetBaseObject();
+				const auto npc = base ? base->As<RE::TESNPC>() : nullptr;
+				if (!npc || !npc->IsUnique()) continue;
+				if (++count[npc->GetFormID()] == 1) refs[npc->GetFormID()] = ref->GetFormID();
+				else refs.erase(npc->GetFormID());
+			}
+			logger::info("characters: {} unique NPCs with one placed reference", refs.size());
+			return refs;
+		}
+
 		json Describe(RE::TESNPC* a_npc)
 		{
 			const auto race = a_npc->GetRace();
 			const auto file = a_npc->GetFile(0);
-			return { { "id", IdOfNPC(a_npc) }, { "name", std::string(a_npc->GetName()) },
+			json out = { { "id", IdOfNPC(a_npc) }, { "name", std::string(a_npc->GetName()) },
 				{ "plugin", file ? std::string(file->GetFilename()) : std::string() },
 				{ "formId", Hex6(a_npc->GetLocalFormID()) }, { "race", race ? std::string(race->GetName()) : std::string() },
 				{ "female", a_npc->IsFemale() }, { "unique", a_npc->IsUnique() } };
+			if (a_npc->IsUnique()) {
+				const auto& refs = UniqueRefs();
+				if (const auto it = refs.find(a_npc->GetFormID()); it != refs.end())
+					if (const auto ref = RE::TESForm::LookupByID(it->second))
+						if (const auto rf = ref->GetFile(0)) out["ref"] = std::string(rf->GetFilename()) + "|" + Hex6(ref->GetLocalFormID());
+			}
+			return out;
 		}
 
 		std::string Lower(std::string a_s)

@@ -30,12 +30,15 @@ Field rules: `docs/reference.md`. Short rules: `docs/rules.md`.
 | `ERROR <pack>/pack.json: is not a JSON object` | `pack.json` is a list or a value | Make it an object: `{ "name": "My pack" }` |
 | `warn  <pack>/pack.json: no name` | `pack.json` has no `name` | Add `"name": "My pack"` |
 | `ERROR <pack>/pack.json: "api" is not a whole number >= 1` | `api` is text, a decimal, or below 1 | `"api": 1`, or leave it out |
-| `warn  <pack>/pack.json: needs API <n>; this OStim VN has API 1, which leaves the pack out` | `api` is higher than this OStim VN's API version | Lower it to the version you need (`docs/api.md` section 1) |
+| `warn  <pack>/pack.json: needs API <n>; this OStim VN has API 2, which leaves the pack out` | `api` is higher than this OStim VN's API version | Lower it to the version you need (`docs/api.md` section 1) |
 | `ERROR <pack>/<file>: does not load: <JSON error> (the game skips this file)` | A pack file is not valid JSON | Fix the JSON at the position the message gives |
 | `ERROR <pack>/<file>: is not a JSON object { "<script id>": script }` | The file's top level is a list or a value | Wrap the scripts: `{ "my-story": { ... } }` |
 | `ERROR script '<id>': defined twice in one pack: <file a> and <file b> (the later file wins)` | Two files of one pack use the same script id | Rename one of them |
 | `warn  script '<id>': defined in <file a> and <file b>: the later pack wins` | Two packs use the same script id | Prefix your ids with your mod name (`mylydia-walk`) |
 | `ERROR checker: stopped on an unexpected value: <stack>` | A value the checker can't read (for example `"beats": null`) | Compare the script with `docs/reference.md`; give each field the listed type |
+| `ERROR <pack>/quests.json: does not load: <JSON error> (the game leaves out the pack's quests)` | `quests.json` is not valid JSON | Fix the JSON; the Studio never writes over a file that doesn't load |
+| `ERROR <pack>/quests.json: <where>: <what>` | A quest check (the same list the Studio's Quest mode shows under Checks, in the same words) | Fix it in Quest mode; `docs/quests.md` explains each part |
+| `ERROR <pack>/pack.json: the pack has quests (quests.json): set "api": 2 ...` | Quests need OStim VN API 2 | Add `"api": 2` to `pack.json` (saving in the Studio or any quest tool does it) |
 
 ## Script
 

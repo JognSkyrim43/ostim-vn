@@ -15,7 +15,8 @@ Start here. Find what you want to do, then read that one file.
 | Know the rules a story must follow, in one page | `rules.md` |
 | Understand a checker error or warning | `errors.md` |
 | Know why a story doesn't play in game (reason keys) | `api.md` section 4 |
-| Start a story from Papyrus, a quest or a dialogue | `api.md` sections 3–4, `recipes.md` recipe 7 |
+| Give my stories a quest (journal, objectives, a line to pick when talking to someone), no code | `quests.md` |
+| Start a story from Papyrus, a quest or a dialogue | `quests.md` (no code), `api.md` sections 3–4 and 7 ("Quests"), `recipes.md` recipe 7 |
 | Make versions for other pairings, creatures, 3+ people, a solo story | `api.md` section 3 ("Pairing versions"), `recipes.md` recipes 2–4 |
 | React to a story in Papyrus (events, flags, saves) | `api.md` section 7 |
 | Translate a story | `recipes.md` recipe 8, `script-text.md` |
@@ -29,7 +30,7 @@ Start here. Find what you want to do, then read that one file.
 
 Other files: `schema.md` (portraits, the web server, languages and long text in the overlay), `versions.md` (the
 design record of pairing versions; the current behaviour is in `api.md` and `reference.md`), `studio-plan.md` (the
-Studio's design), `studio-onboarding-plan.md` (the Studio's start page, tutorial and live AI edits: planned), `script.schema.json` and `pack.schema.json` (JSON schemas), `reviews/` (audits) and `ux/` (UX
+Studio's design), `studio-onboarding-plan.md` (the Studio's start page, tutorial and live AI edits: planned), `script.schema.json`, `pack.schema.json` and `quests.schema.json` (JSON schemas), `reviews/` (audits) and `ux/` (UX
 reviews), which are working notes kept out of the public repo.
 
 ## Glossary
@@ -60,4 +61,6 @@ reviews), which are working notes kept out of the public repo.
 | **Director** | The part of the overlay that plays a script and moves OStim to each beat's scene | |
 | **checker** | `node tools/check-scripts.js`; the Studio runs the same checks | |
 | **Studio** | The browser tool to write and play stories: http://127.0.0.1:8777/dev/studio/ | |
+| **quest** | A pack's quest in `quests.json`: title, stages with journal text and objectives, starts. Exported as a light plugin | `trust` |
+| **start** | One line the player can pick when talking to someone; the reply, the story it plays and what changes after | `evening` |
 | **reason key** | The word `CheckScript` returns when a story can't play | `sexes` |
