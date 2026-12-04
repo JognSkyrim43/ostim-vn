@@ -537,6 +537,16 @@
           warn(`${W} beat '${bid}'`, `only narrator lines in an intimate scene step (${LEVEL_WORDS[lv]}): a line or two from the people in it, and a face (expression) or excitement, make it more vivid`);
         }
       }
+      // a strap-on put on over a scene where nothing goes in: the toy is only in the text
+      const PEN = /^(vaginalsex|analsex|vaginaltoying|analtoying|oraltoying|blowjob|deepthroat\w*|sex)$/;
+      for (const [bid, b] of Object.entries(beats)) {
+        if (!b || typeof b !== "object" || !b.equip || typeof b.equip !== "object") continue;
+        if (!Object.values(b.equip).some((v) => (Array.isArray(v) ? v : [v]).some((x) => String(x).toLowerCase() === "strapon"))) continue;
+        const d = at[bid] && dataOf(sceneData, at[bid]);
+        if (!d || !Array.isArray(d.actions) || !d.actions.length) continue;
+        const pen = d.actions.some((a) => PEN.test(String(typeof a === "string" ? a : (a && a.type) || "").toLowerCase().replace(/^3pp_/, "")));
+        if (!pen) { cur.beatId = bid; warn(`${W} beat '${bid}' equip`, `the strap-on goes on over scene '${at[bid]}', where nothing goes in (${LEVEL_WORDS[sceneLevel(d)] || "no sex"}): play a scene where the wearer uses it (vaginal or anal sex, oral on it), or the toy is only in the lines`); }
+      }
       // a big jump: from a scene with little contact straight into foreplay or sex, with no OStim move between them
       const said = new Set(), bigInto = new Set();
       for (const [a, list] of Object.entries(edges)) for (const n of list) {

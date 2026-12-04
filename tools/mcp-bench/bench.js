@@ -362,14 +362,17 @@ async function score(sc, dir, packDir, ctx) {
     const actors = (spec.actors || []).map((a) => a.type === "@creature" ? Object.assign({}, a, { type: creatureType(pack) || "wolf" }) : a);
     const res = { player_sex: spec.player_sex, actors: actors.map((a) => a.name || a.type).join(", "), plays: false, story: null, why: [] };
     for (const id of packDir ? mains : []) {
-      const w = await call("would_play", { pack: rel(packDir), story: id, player_sex: spec.player_sex, actors });
+      // the hour: the spec's, else the story's own requires.hour (a night story checked at noon would never play)
+      const rh = (pack.stories[id].requires || {}).hour;
+      const hour = spec.hour != null ? spec.hour : Array.isArray(rh) && rh.length === 2 ? Number(rh[0]) : undefined;
+      const w = await call("would_play", Object.assign({ pack: rel(packDir), story: id, player_sex: spec.player_sex, actors }, hour != null ? { hour } : {}));
       if (w.json && w.json.plays) { res.plays = true; res.story = id; res.version = w.json.version; break; }
       res.why.push(`${id}: ${w.json ? `${w.json.reason || ""} ${w.json.detail || ""}`.trim() : w.text.split("\n")[0]}`.slice(0, 200));
     }
     s.would_play.push(res);
   }
 
-  // preview_quest: walk the quests (talk to whatever shows, else let 6 hours pass)
+  // preview_quest: walk the quests (talk to whatever shows, else let an hour pass)
   if (pack.quests && sc.preview) s.preview = await walkQuests(pack, packDir, sc.preview, call);
 
   // the checklist
@@ -438,8 +441,22 @@ async function walkQuests(pack, packDir, pv, call) {
   if (pv.followers) base.followers = pv.followers;
   const talk = [], played = [];
   let idle = 0, last = null, out = { played: 0, complete: false };
-  for (let i = 0; i < 60; i++) {
-    const r = await call("preview_quest", Object.assign({}, base, { talk }));
+  // no preview.where: stand where the next start not talked yet wants the player (its when.where)
+  const startWhere = () => {
+    for (const [qk, q] of Object.entries((pack.quests && pack.quests.quests) || {})) for (const st of q.starts || []) {
+      const w = st && st.when && st.when.where;
+      if (!w || played.includes(qk + "/" + st.id)) continue;
+      const places = Array.isArray(w.places) ? w.places : w.places ? [w.places] : [];
+      const out = {};
+      if (places.length) out.place = places[0];
+      if (typeof w.indoors === "boolean") out.indoors = w.indoors;
+      if (Object.keys(out).length) return out;
+    }
+    return null;
+  };
+  for (let i = 0; i < 300; i++) {
+    const wh = pv.where ? null : startWhere();
+    const r = await call("preview_quest", Object.assign({}, base, wh ? { where: wh } : {}, { talk }));
     if (!r.json) { out.error = r.text.split("\n").slice(0, 2).join(" ").slice(0, 300); break; }
     const steps = r.json.steps || [];
     const withLines = steps.filter((x) => x.lines).pop();
@@ -452,7 +469,7 @@ async function walkQuests(pack, packDir, pv, call) {
     // a start not talked yet first; the same start twice in a row only after time passed
     const pick = shown.find((l) => !played.includes(l.quest + "/" + l.start)) || shown.find((l) => l.quest + "/" + l.start !== last);
     if (pick) { talk.push({ quest: pick.quest, start: pick.start }); played.push(pick.quest + "/" + pick.start); last = pick.quest + "/" + pick.start; idle = 0; }
-    else { talk.push({ wait: 6 }); last = null; if (++idle > 24) break; }
+    else { talk.push({ wait: 1 }); last = null; if (++idle > 96) break; } // an hour at a time, so short windows (21-0) are hit
   }
   out.played = played.length;
   out.talks = played;

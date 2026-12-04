@@ -3,6 +3,13 @@
 ## Unreleased
 
 Added
+- Checker hint: a strap-on put on over a scene where nothing goes in (grinding, licking): the toy is only in the
+  lines.
+- Studio MCP guide: no safewords or consent check-ins in "meaner/filthier" stories unless the user asks; what "a
+  choice that matters" is; the strap-on goes on a scene where the wearer uses it.
+- mcp-bench: the brief set (`--set brief`): three scenarios, each one detailed message like a subagent brief.
+  would_play checks a story at its own `requires.hour`; the quest walk stands where the next start wants the player
+  and lets an hour pass at a time, so starts with short windows (21-0) show.
 - Studio Play mode shows what each scene step does in game in an "In game" row under the scene (clothes, undressing
   scenes, faces, excitement, climax, equip objects, moans, sequences, onClimax, then), a line's face when it shows,
   and the excitement Back puts back. "Climax: <actor>" buttons test onClimax branches (a held climax does nothing); a
@@ -47,6 +54,8 @@ Changed
   version for the player (add a version).
 
 Fixed
+- Quest conditions: an hour window that ends at midnight (`[21, 0]`) is one condition, "between 21:00 and midnight",
+  not an "or" pair that read as always true.
 - Studio MCP: `add_start` dropped the `cooldown` of an event start.
 - Studio MCP: a Studio page left open on older code reloads itself and takes no calls (the AI gets a clear error).
   A story that mixes furniture (standing, bench, bed) is an error with the `then` fix, and so is a bed or bench scene

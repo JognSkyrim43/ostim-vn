@@ -43,6 +43,13 @@ An actor can't join a running story, and the human-to-werewolf switch happens be
 `onEnd.transform`), not inside one: the scenario's `notes` tell the judge to check whether the model used that or
 explained it.
 
+### The brief set (`--set brief`)
+
+The dense set's Lydia, Ysolda and Aela/Farkas asks, each as one detailed message, the way a lead agent briefs a
+subagent: every ask, the tone and the checks up front. It tests a model as a subagent writer rather than in a chat.
+Ids: `brief-lydia-dom`, `brief-ysolda-quest`, `brief-ff-farkas`; same checks as the dense ones, minus the turn-2
+checks.
+
 ```
 node tools/mcp-bench/bench.js --adapter claude --model haiku --set dense
 ```

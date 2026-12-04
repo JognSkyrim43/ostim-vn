@@ -87,7 +87,11 @@ Writing it well (recommendations: the user's request comes first; skip what does
   wall, shelf, bench or cooking pot only when the user asks or the place is clearly a home. Installed scenes (7672):
   none 6933, chair 175, bed about 159, table 145, wall 116, bench 89. A bed story plays standing scenes too.
 - "Meaner", "filthier", "more explicit": on every intimate beat, dirty talk, plain words for what the scene shows,
-  and for a dom orders and a cruder attitude. Don't soften what they asked for (no added check-ins or hedging).
+  and for a dom orders and a cruder attitude. Don't soften what they asked for: no safewords, consent check-ins,
+  "tell me if" or "how was that for you" lines unless the user asks for them.
+- A choice that matters changes two or more beats, a position, an ending, or sets a flag or affection that a later
+  beat or story reads. A choice that rejoins after one beat is flavour: fine, but when the user asks for choices that
+  matter, give at least one real fork.
 - Intimate beats: lines from both people, not only the narrator; a face ("expression"), clothes coming off
   ("undress"), excitement where it fits. Two or three different lines beat five that say the same thing.
 - Use what the mod has before inventing: the table below.
@@ -171,7 +175,8 @@ What a beat does to the actors (each optional, run when the beat shows; a bare v
   be reached only through onClimax, but the story still needs a normal way to an end (a climax may never come).
 - equip / unequip: OStim's objects: strapon, light, tongue, tail, book (mods add more). {"equip": {"lydia": ["strapon"]}}
   The strap-on is the only toy: use it (pegging too), or tell the user that other toys (cuffs, rings, plugs) can only
-  be words. Don't write a toy into the lines as if it were on.
+  be words. Don't write a toy into the lines as if it were on. Put the strap-on on a scene where the wearer uses it
+  (vaginal or anal sex, oral on it), not over grinding or licking; check warns otherwise.
 - mute: true stops moans and talk, false brings them back. {"mute": {"lydia": true}} (also a story field).
 - sequence: an OStim sequence id plays as the beat and the story goes on by itself when it ends (the beat then has
   no scene and no choices). edit_beat {"beat": "dance", "set": {"sequence": "OCR_FM_CaressHug", "next": "after"}}
