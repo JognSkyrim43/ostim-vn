@@ -58,7 +58,7 @@
     if (!(await okToLeave("Make a new mod"))) return;
     const name = h("input", { placeholder: "e.g. Lydia's Evening", "aria-label": "Mod name", maxLength: 120 });
     const err = h("p", { class: "bad", role: "alert" });
-    let start = "story";
+    let start = "quest";
     const opt = (v, title, text) => {
       const b = h("button", { class: "hm-opt" + (v === start ? " on" : ""), role: "radio", "aria-checked": String(v === start), "data-start": v },
         h("b", { text: title }), h("span", { text }));
@@ -66,8 +66,8 @@
       return b;
     };
     const seg = h("div", { class: "hm-opts", role: "radiogroup", "aria-label": "Start with" },
-      opt("story", "A story", "Lines and choices that play during an OStim scene."),
-      opt("quest", "A quest with a story", "Talking to someone gives a line that plays the story."),
+      opt("quest", "A quest with a story", "Talking to someone gives a line that plays the story. Pick this if unsure."),
+      opt("story", "Only a story (for developers)", "No quest: your own Papyrus or another mod starts it."),
       opt("empty", "Empty", "Nothing yet: add stories and quests yourself."));
     const make = h("button", { class: "primary", text: "Create mod" });
     const lang = TranslateUI.languageSelect(Prefs.get("language", "en"));

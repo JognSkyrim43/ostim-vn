@@ -46,7 +46,7 @@
       if (!s) return "Open your story in Stories.";
       const beats = s.beats || {};
       const withChoices = Object.entries(beats).filter(([, b]) => b && Array.isArray(b.choices) && b.choices.length);
-      if (!withChoices.length) return "Under the lines, set After this scene step to Player chooses.";
+      if (!withChoices.length) return "Under the lines, set \"After this scene step\" to \"Player chooses\".";
       let best = "";
       for (const [bid, b] of withChoices) {
         const named = b.choices.filter((c) => c && lib.txt(c.text));
@@ -54,12 +54,29 @@
         const to = [...new Set(named.map((c) => c.next).filter((n) => n && n !== bid && beats[n]))];
         if (to.length < 2) { best = best || "Send each choice to its own scene step: pick New scene step… in each choice's list."; continue; }
         const empty = to.find((n) => !lib.beatLines(beats[n]));
-        if (empty) { best = best || `Write a line in scene step ${q(empty)}. A choice that leads to an empty step gets stuck in game.`; continue; }
+        if (empty) { best = best || `Write a line in scene step ${q(empty)} (the highlighted one). A choice that leads to an empty step gets stuck in game.`; continue; }
         const stuck = window.OsvStuck ? OsvStuck.story(s) : [];
         if (stuck.length) return `Scene step ${q(stuck[0].beat)} ${stuck[0].why}: the story would get stuck there.`;
         return "";
       }
       return best;
+    },
+    /** the scene step the choice step points at: an empty step a choice leads to, else the step with the choice */
+    choiceBeat(s) {
+      const beats = (s && s.beats) || {};
+      let first = "";
+      for (const [bid, b] of Object.entries(beats)) {
+        if (!b || !Array.isArray(b.choices) || !b.choices.length) continue;
+        first = first || bid;
+        const empty = b.choices.map((c) => c && c.next).find((n) => n && n !== bid && beats[n] && !lib.beatLines(beats[n]));
+        if (empty) return empty;
+      }
+      return first;
+    },
+    /** the scene step section of an empty step a choice leads to, if any */
+    emptyBranch(ctx) {
+      const s = lib.story(ctx), bid = lib.choiceBeat(s);
+      return bid && s.beats[bid] && !(s.beats[bid].choices && s.beats[bid].choices.length) ? document.getElementById("beat-" + bid) : null;
     },
     quests() { const m = S().quests(false); return m ? Object.entries(m.quests || {}) : []; },
     npcName(st) { const m = S().quests(false); return (m && st && window.QuestCore && QuestCore.npcName(m, st.npc)) || "them"; },
@@ -166,8 +183,8 @@
         const [, st] = all.find(([, s]) => lib.startNeeds(s)) || all[0];
         const need = lib.startNeeds(st), m = S().quests(false);
         if (need === "npc") return "Pick who the player talks to." + (m && Object.keys(m.npcs || {}).length ? "" : " The list is empty at first: Add an actor… finds them, e.g. Lydia.");
-        if (need === "say") return st.interact != null ? "Write the prompt's word, e.g. Pet." : st.spell != null ? "Name the spell." : `Write what the player says to ${lib.npcName(st)}.`;
-        return `Write what ${lib.npcName(st)} replies.`;
+        if (need === "say") return st.interact != null ? "Write the prompt's word, e.g. Pet." : st.spell != null ? "Name the spell." : `Write what the player says to ${lib.npcName(st)}. Write your own, or copy and paste this one: You look like you need a break. Walk with me?`;
+        return `Write what ${lib.npcName(st)} replies. Write your own, or copy and paste: Gladly. Lead the way.`;
       },
       go: () => lib.toQuest(),
       goLabel: "Open Quests",
@@ -216,7 +233,7 @@
       text: () => {
         if (S().state.mode !== "build") return `Click ${lib.stepName("build")} at the top.`;
         const l = lib.lang(), ed = S().state.lang;
-        return "Type the first line, press Enter, type the second. The name in front says who speaks." +
+        return "Type the first line, press Enter, type the second. The name in front says who speaks. For example: It's quiet here. Then: Quiet is good. Stay a while." +
           (ed && ed !== l ? ` Switch Language to ${lib.langName(l)}: the mod is written in ${lib.langName(l)} first.` : l !== "en" ? ` Write them in ${lib.langName(l)}.` : "");
       },
       go: () => lib.toBuild(),
@@ -230,12 +247,19 @@
       text: (ctx) => {
         if (S().state.mode !== "build") return `Click ${lib.stepName("build")} at the top.`;
         const need = lib.choiceNeeds(lib.story(ctx));
-        return need === "Under the lines, set After this scene step to Player chooses." ? need + " Type two choices and send each to its own scene step with a line in it." : need;
+        return need === "Under the lines, set \"After this scene step\" to \"Player chooses\"." ? need + " Type two choices (e.g. Kiss her and Talk instead) and send each to its own scene step with a line in it." : need;
       },
       go: () => lib.toBuild(),
       goLabel: "Open Stories",
-      target: () => S().state.mode !== "build" ? lib.step("build") : lib.pick("section.beat .ending", "section.beat:last-of-type .ending", ".doc-end"),
-      avoid: () => S().state.mode === "build" ? lib.all("section.beat .ending") : [],
+      target: (ctx) => {
+        if (S().state.mode !== "build") return lib.step("build");
+        const e = lib.emptyBranch(ctx);
+        if (e) return e.querySelector(".lines") || e.querySelector(".add-line") || e;
+        const bid = lib.choiceBeat(lib.story(ctx)), sec = bid && document.getElementById("beat-" + bid);
+        return (sec && sec.querySelector(".ending")) || lib.pick("section.beat .ending", ".doc-end");
+      },
+      // an empty branch: only its lines stay free; else the endings, where the choices are made
+      avoid: (ctx) => S().state.mode !== "build" ? [] : lib.emptyBranch(ctx) ? [] : lib.all("section.beat .ending"),
       done: (ctx) => lib.onMod(ctx) && lib.choiceNeeds(lib.story(ctx)) === "",
     },
     {
