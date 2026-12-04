@@ -237,7 +237,8 @@
         const n = m.npcs[k];
         subs.push(sub("ALST", u32(id)), sub("ALID", zstring(QC.camel(k))), sub("FNAM", u32(ALIAS_FLAGS)));
         subs.push(n.ref ? sub("ALFR", u32(formOf(n.ref))) : sub("ALUA", u32(formOf(n.id))));
-        subs.push(sub("ALED", new Uint8Array(0)));
+        // VTCK: no voice types (a null link), as every reference alias the Creation Kit writes has
+        subs.push(sub("VTCK", u32(0)), sub("ALED", new Uint8Array(0)));
       }
       qusts.push(record("QUST", qid, subs));
       if (entries.length && q.fids.perk) {
