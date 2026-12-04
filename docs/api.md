@@ -335,7 +335,7 @@ thread:
 |---|---|---|
 | "Add actors?" (a list of nearby people), "Who do you want to be?" | OStim | skipped: `StartScript` and `OSVTest` always give a starting scene the actors fulfil (`CheckScript` says `"requirements"` otherwise) |
 | "Use bed?", furniture choice | OStim | skipped: `StartScript` sets the furniture or turns it off |
-| "Configure Scene" (intent and roles), AI evaluation, undressing, narration, AI actions in the scene (position, pace, intent, stop, join) | OStimNet for SkyrimNet | every OStim VN thread carries the metadata `ostimnet:ignore`. OStimNet doesn't read it yet; until it does it treats the thread like any other. Its window's Cancel / Keep leaves the thread to OStim VN |
+| "Configure Scene" (intent and roles), AI evaluation, undressing, narration, AI actions in the scene (position, pace, intent, stop, join) | OStimNet for SkyrimNet | every OStim VN thread carries the metadata `ostimnet:ignore`. OStimNet doesn't read it yet; until it does it treats the thread like any other. Its window's Cancel leaves the thread to OStim VN; any other choice hands it to OStimNet's AI |
 
 `OStimVN.Start(builder, ...)` starts your builder as it is: give it `OThreadBuilder.SetStartingAnimation` and furniture
 (or `NoFurniture`), or OStim may ask these questions, and "add actors" can bring a third actor into a two-person story.
