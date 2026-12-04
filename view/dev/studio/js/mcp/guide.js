@@ -27,7 +27,12 @@ session), "example" (a finished story).`;
 const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 1. Plan. Who is in it (pairing; a named partner or anyone), where (standing, a chair, a bed), the mood, about how
    many beats and choices. A short beat list helps: per beat, what the bodies do and who says what.
-2. People. list_characters {"query": "lydia"} gives a named character's id. Leave the partner out for "anyone".
+2. People and lore. list_characters {"query": "lydia"} gives a named character's id. Leave the partner out for
+   "anyone". For a named character, check who they are, where they live and what happened to them before writing:
+   find_dialogue {"npc": "Camilla Valerius"} shows what they already say, find_quests the quests they are in (with the
+   journal text), find_places their places. When you extend a mod, read that mod's lines first (find_dialogue
+   {"npc": ..., "first": "TheirMod.esp"}) so the names, the voice and the events match. When the user wants a
+   relationship to grow, plan more than one beat per meeting and more than one meeting.
 3. Scenes. For each beat, find a scene that shows what the beat describes:
    find_scenes {"pairing": "MF", "furniture": "none", "text": "kiss", "intent": "romantic"}
    scene_words {"kind": "all", "pairing": "MF"} lists the real action, tag and position names to filter by.
@@ -65,6 +70,11 @@ Scenes
 Furniture and chains
 - One story plays on one kind of furniture: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}}. Every beat
   then uses scenes for it (standing scenes also play on a bed). find_scenes {"furniture": "chair"} finds them.
+  new_story on a furniture scene sets it for you; a bench or bed scene in a story without it is an error.
+- Standing, then a bench, then a bed is three stories joined with "then", not one story:
+  mymod-meet (standing; end beat "then": {"story": "mymod-bench", "furniture": "bench"})
+  mymod-bench (setup.furniture bench; end beat "then": {"story": "mymod-bed", "furniture": "bed"})
+  mymod-bed (setup.furniture bed; a plain end)
 - Chain stories ("then"): the same people go on in another story on other furniture, in one OStim scene, e.g. talk
   standing, then sit on a chair, then a bed. Write each part as its own story (each with its own furniture), then
   give the first story's end beat a "then":
@@ -89,7 +99,8 @@ Choices and branches
   "prompt" sets the question over the choices. Two or three choices is common; at most about six.
 - Branches can join again (both choices' beats go on to the same beat) or end in different ways.
 - Remember what happened: "sets": {"mymod.trust": "+1"} on a choice or a beat. Another story can then use it:
-  edit_story {"set": {"requires": {"flags": {"mymod.trust": ">=1"}}}}.
+  edit_story {"set": {"requires": {"flags": {"mymod.trust": ">=1"}}}} (the story is offered only then).
+  Name flags with your pack's own prefix ("mymod."), not "osvn." or another mod's.
 
 Emotions and faces
 - "emotion" on a line changes the speaker's portrait from that line on: happy, sad, angry, shy, surprised, default.
@@ -119,7 +130,8 @@ People
 
 How it starts
 - trigger "manual" (default): the Play button in a running OStim scene offers it. "scene": it starts by itself in
-  its start scene. "quest": a quest start begins it.
+  its start scene. "quest": a quest start begins it. A story a quest starts should be "quest" (add_start sets an
+  unset one), or it also shows as a Play button any time.
 - requires (edit_story "set"): the story is offered only when they pass, e.g. {"hour": [18, 4]},
   {"follower": "lydia"}, {"where": {"places": ["inn"]}}, {"flags": {"mymod.trust": ">=2"}}.
 - Quests: new_quest (journal and stages), add_actor, add_start, preview_quest (plays it without the game), export_esp.
@@ -141,6 +153,10 @@ Suggestions only; skip what doesn't fit the story.
 - Sequences: would an OStim sequence play a stretch of the story better than single scenes?
 - Furniture: would the story fit a chair or a bed, or a chain ("then" on an end beat) into another story?
 - Fallbacks: does each animation-pack scene have a base OStim fallback?
+- Lore: do the names, places and events match the character's own (find_dialogue, find_quests)? When extending a
+  mod, do the new lines sound like that mod's?
+- Relationship: when the user wants one to develop, does it have more than one beat per meeting and more than one
+  meeting (flags or affection carrying it from one to the next)?
 - People: would a version for another pairing, or a creature, be worth it?
 - Start: the Play button, a "scene" trigger, or a quest start (talk, event, Where, cooldown, affection)?
 - Extending a mod that has its own scene there: do the options say whose scene plays ("Play the original scene
@@ -186,7 +202,34 @@ A start is how the player begins a story with an actor, while a quest runs.
 - Extending another mod: "quests" / "globals" with its plugin's ids ("OtherMod.esp|000D62") read its state
   (docs/extend-a-mod.md). When that mod already plays its own scene at that point, let the player pick, and say
   whose scene each option plays, with the real mod names: "Play the original scene (Amorous Adventures)" and "Play
-  the new scene (OStim VN)".`;
+  the new scene (OStim VN)". Read the mod's own lines first (find_dialogue {"npc": ..., "first": "TheirMod.esp"},
+  find_quests for its stages and journal) so names, voice and events match.
+- The stories a quest starts get trigger "quest" (add_start sets an unset one); otherwise they also show as a Play
+  button any time.
+- Affection in quests.json (edit_quest) uses the actor's key (add_actor's "key": "lydia", "aela-the-huntress"), not
+  the name; add_start's on_end.affection takes a name and writes the key.
+- on_end runs when the start's story ends. With a chain ("then" on its end beat) that is at the handoff, before the
+  next story plays: the journal changes while the scene goes on. Write that stage's journal for that moment.
+- A story the start's own condition stops (when.flags {"mymod.met": 0}, on_end.flags {"mymod.met": 1}) doesn't need a
+  cooldown; a cooldown or a stage change also keeps an event start from happening every time.
+
+Recipes (suggestions; adapt them)
+- N days between two starts: there is no "N days after X" field. Count mornings with an "hour" start that has no
+  story (its end applies right away) and start the second one after enough of them:
+  add_start {"quest": "q", "id": "day", "how": "event", "on": "hour", "at": 6, "cooldown": "20", "when": {"stage": 20},
+             "on_end": {"flags": {"mymod.days": "+1"}}}
+  add_start {"quest": "q", "id": "later", ..., "when": {"stage": 20, "flags": {"mymod.days": ">=3"}}, "on_end": {"stage": 30}}
+  The first start's on_end moves the quest to stage 20. (The clock start skips a day when the game jumps a whole day,
+  e.g. waiting 24 hours.) For "again after 3 days" on the same start, a "cooldown": "72" is enough.
+- The player picks one of two characters: a start has one actor, so give each character a start (two talk starts:
+  the player picks by whom they talk to; or two arrive starts with "near", the first that passes plays). To offer a
+  menu with one actor, use "stories" with "pick": "menu" (e.g. her alone, or a version where the other one joins).
+- The other one is jealous next time: each character's story sets one "last pick" flag with its own value ("sets":
+  {"mymod.last": 1} on the Lydia story, 2 on the Aela one). Give each start "stories": ["<her jealous story>", "<her
+  story>"] (pick "first"); the jealous one has requires.flags {"mymod.last": 2} (the other was picked last). One flag
+  says who came last; counters for each would need more conditions.
+- A relationship that grows: several meetings (one start per stage, or flags), each with a few beats, and affection or
+  flags carrying what happened into the next one.`;
 
 const RULES = `## Format rules (check refuses or warns about these)
 - Story id: lower-case kebab-case, prefixed with your mod ("mymod-evening-walk"). Beat ids: short words ("meet", "talk").
@@ -199,7 +242,8 @@ const RULES = `## Format rules (check refuses or warns about these)
   (the player alone), "MFF". Creatures: [{"sex": "F"}, {"type": "troll"}]. Every beat's scene must fit it:
   find_scenes {"fits_story": {...}} lists only scenes that do.
 - All beats of one story use scenes with the same actor slots and the same furniture (a chain with "then" moves to
-  other furniture).
+  other furniture). A bench or bed scene needs setup.furniture; mixing furniture kinds in one story is an error.
+- Flags: "<your prefix>.<name>" ("mymod.trust"), with your pack's own prefix; not "osvn." or another mod's.
 - A scene from an animation pack (not base OStim) needs a "fallback" base OStim scene, or the story is off for
   players without that pack.
 - The first beat's scene can't be a transition (an undressing scene); a later beat's can.

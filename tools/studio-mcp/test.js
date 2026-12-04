@@ -448,6 +448,10 @@ async function questOrder() {
     r = await call("add_start", { pack: QP, quest: "claw", id: "visit2", how: "event", on: "arrive", npc: "Camilla Valerius", story: "osvtest-camilla",
       when: { stage: 20, flags: { "osvtest.night": 1 }, where: { near: 1500 } } });
     ok(good(r) && r.json.check.items.some((i) => /nothing here changes osvtest\.night/.test(i)), "a flag nothing changes: the softer warning names it", r.text);
+    // an event start keeps its cooldown (the "N days between two starts" recipe: a clock start with no story)
+    r = await call("add_start", { pack: QP, quest: "claw", id: "day", how: "event", on: "hour", at: 6, cooldown: "20", when: { stage: 20 }, on_end: { flags: { "osvtest.days": "+1" } } });
+    q = JSON.parse(fs.readFileSync(path.join(QA, "quests.json"), "utf8")).quests.claw;
+    ok(good(r) && q.starts.find((s) => s.id === "day").cooldown === 20 && !r.json.check.items.some((i) => /happens again/.test(i)), "an event start keeps its cooldown", r.text);
   } finally { fs.rmSync(QA, { recursive: true, force: true }); }
 }
 
