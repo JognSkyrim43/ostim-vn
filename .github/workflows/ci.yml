@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # privacy-check reads the history too
+          fetch-depth: 0          # privacy-check reads the pushed commits
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -73,7 +73,12 @@ jobs:
       - name: Committed .pex files are scrubbed
         run: node tools/pex-scrub.js --check dll/papyrus/OStimVN.pex mcm/Scripts/OStimVN_MCM.pex
       - name: Privacy check (generic patterns; .privacy.local is never committed)
-        run: node tools/privacy-check.js
+        shell: bash
+        # only the commits this push or PR adds: old history is not re-judged on every run
+        env:
+          RANGE: ${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || github.event_name == 'push' && format('{0}..{1}', github.event.before, github.sha) || '' }}
+        run: |
+          if [ -n "$RANGE" ]; then node tools/privacy-check.js --range "$RANGE"; else node tools/privacy-check.js --range "HEAD~1..HEAD"; fi
       - name: osv-anim builds
         working-directory: tools/osv-anim
         run: cargo build --release --locked
