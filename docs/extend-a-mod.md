@@ -64,6 +64,16 @@ If you make such an override yourself (xEdit, the Creation Kit), the last plugin
 override and theirs (or another patch's) fight, an update of their mod can be undone by your stale copy, and two
 extensions that override the same record can't both work. Keep to new records where you can.
 
+## When their mod has its own scene there
+
+If the mod you extend already plays its own sex scene at the point where your story starts, both can be on offer. A
+good start lets the player pick and says plainly whose scene each option plays, with the real mod names:
+
+- "Play the original scene (Amorous Adventures)"
+- "Play the new scene (OStim VN)"
+
+That works for a start's line, a menu of stories, or a choice in your story. It is a recommendation, not a rule.
+
 ## Before you share it
 
 - Read the other mod's permissions on its Nexus page. A mod that only lists theirs as a master and ships none of

@@ -177,6 +177,10 @@ Test: `node tools/studio-mcp/test.js` drives the server over stdio in a temp pac
 - **Errors say what and how**: `ERROR: <what is wrong>`, `FIX: <how>`, `EXAMPLE: <a corrected call>`.
 - **Every edit replies** with what it did, the files written, an outline of the story (beats, lines, links) and its
   check result. `"dry_run": true` on an edit shows the result without writing.
+- **Replies point to the next useful call** (`next_step`, or `tip` on `find_scenes`): after `new_story` and
+  `add_beat`, `next_scenes` from the beat's scene; after `set_choice`, how to go on with the branch; after a `check`
+  with no errors, `would_play` (and `preview_quest` when the pack has quests) and the guide's checklist; after a
+  `would_play` that plays, versions for other actors.
 - **Forgiving input**: a line can be `{ "who", "text", "emotion" }` or `"lydia (shy): Hello."`; `who` in any case;
   scene ids in any case; objects sent as JSON strings are parsed.
 - `pack` is a repo folder (`"out/studio/my-stories"`) or a pack id / folder name (`"my-stories"`).
@@ -184,8 +188,15 @@ Test: `node tools/studio-mcp/test.js` drives the server over stdio in a temp pac
 ## The tools
 
 ### guide
-The writing rules, the steps, a worked session and a finished story. `{"topic": "rules"}` (or `all`, `session`,
-`example`). Reply: Markdown.
+The writing guide, in parts: `workflow` (plan, find scenes, build beats, choices, extras, check, fix), `features`
+(every feature with one example call: scene search and descriptions, natural scene order, fallbacks, furniture and
+chains, clothes, choices and flags, emotions and faces, excitement, climax and onClimax, objects, mute, sequences,
+versions, creatures, how a story starts, quests, extending another mod, language), `checklist` (suggestions to go over before finishing), `rules` (the format), `session` (a worked session),
+`example` (a finished story). `{"topic": "features"}`; `all` (the default) gives every part. Reply: Markdown.
+
+The guide gives recommendations, not rules: nothing in it asks for a scene order, undressing or any content. It is
+written for any model, including smaller and non-Claude ones (DeepSeek, Qwen, Kimi, GLM): short lines, one example
+per feature, and tool descriptions that stand on their own, since many clients read only the tool schema.
 
 ### list_packs
 ```json
