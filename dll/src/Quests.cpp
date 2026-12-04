@@ -25,7 +25,11 @@
 //     (Actor.SetRelationshipRank: only raised unless the author allows lowering).
 //   - another mod's quest changes stage, starts, or a game loads: a quest with startsAfter (docs/extend-a-mod.md)
 //     starts at its first stage once each quest it names is at its stage;
-//   - the end effects can set another mod's globals (onEnd.globals: a number, "+N", or "days+N" for a cooldown).
+//   - the end effects can set another mod's globals (onEnd.globals: a number, "+N", or "days+N" for a cooldown) and
+//     another mod's quest stages (onEnd.quests with a form id: set once the player and the actor are out of OStim,
+//     because that stage often starts the other mod's own scene);
+//   - a start's endings: more end effects for the end beat the story reached (the Director's "end" event names it),
+//     e.g. "original": hand over to the other mod's own scene (docs/extend-a-mod.md, "Their scene or yours").
 //   - event starts (no player action): the player arrives somewhere (TESActorLocationChangeEvent), wakes up
 //     (TESSleepStopEvent) or the clock reaches an hour (a timer): a few seconds later the first event start of that
 //     kind whose conditions pass (a hidden magic effect in the plugin holds them; TESCondition::IsTrue on the start's
@@ -73,6 +77,7 @@ namespace OSV::Quests
 			RE::FormID  spell = 0;            // the SPEL whose effect it is (its conditions are checked when it lands)
 			json        flags = json::object();   // when.flags: { key: comparison }
 			json        onEnd = json::object();
+			json        endings = json::object();   // { "<end beat>": onEnd fields }: added when the story ends there
 			RE::FormID  cooldown = 0;           // the cooldown's global (the day the start is ready again)
 			float       cooldownHours = 0.0f;   // game hours; < 0: only once
 		};
@@ -104,6 +109,7 @@ namespace OSV::Quests
 			std::string     story;
 			RE::FormID      info = 0;
 			RE::ActorHandle actor;   // the start's actor (a turn back after the story)
+			std::string     endBeat;   // the beat the story ended on (the Director's "end" event)
 		};
 		std::optional<Pending> g_pending;
 		// the story menu on screen: its token and what it offers
@@ -495,10 +501,44 @@ namespace OSV::Quests
 		}
 
 		// a_actor: the start's actor (the speaker, the one the spell or prompt was on), when known
-		void ApplyEnd(const StartDef& a_s, RE::Actor* a_actor = nullptr)
+		// another mod's quest stage after a story: its stage often starts that mod's own OStim scene, which can't start
+		// while ours ends, so it waits until the player and the actor are out of every OStim thread (up to 15 s)
+		void SetTheirStageSoon(RE::FormID a_quest, std::uint16_t a_stage, RE::ActorHandle a_actor, std::string a_why)
+		{
+			auto attempt = std::make_shared<std::function<void(int)>>();
+			*attempt = [a_quest, a_stage, a_actor, a_why, attempt](int a_left) {
+				const auto player = RE::PlayerCharacter::GetSingleton();
+				const auto a = a_actor.get();
+				const bool busy = (player && Scene::InAnyThread(player)) || (a && Scene::InAnyThread(a.get()));
+				if (busy && a_left > 0) {
+					std::thread([attempt, a_left]() {
+						std::this_thread::sleep_for(std::chrono::milliseconds(500));
+						SKSE::GetTaskInterface()->AddTask([attempt, a_left]() { (*attempt)(a_left - 1); });
+					}).detach();
+					return;
+				}
+				// a moment more: OStim lets go of the actors after the thread ends
+				std::thread([a_quest, a_stage, a_why]() {
+					std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+					SKSE::GetTaskInterface()->AddTask([a_quest, a_stage, a_why]() { SetStage(RE::TESForm::LookupByID<RE::TESQuest>(a_quest), a_stage, a_why); });
+				}).detach();
+				SKSE::GetTaskInterface()->AddTask([attempt]() { *attempt = nullptr; });
+			};
+			(*attempt)(30);
+		}
+
+		// a_endBeat: the beat the story ended on; a start's endings[a_endBeat] adds to (and overrides) its onEnd
+		void ApplyEnd(const StartDef& a_s, RE::Actor* a_actor = nullptr, const std::string& a_endBeat = {})
 		{
 			const auto d = Snapshot();
-			const auto& e = a_s.onEnd;
+			json e = a_s.onEnd.is_object() ? a_s.onEnd : json::object();
+			if (!a_endBeat.empty() && a_s.endings.contains(a_endBeat) && a_s.endings[a_endBeat].is_object()) {
+				for (const auto& [k, v] : a_s.endings[a_endBeat].items()) {
+					if (v.is_object() && e.contains(k) && e[k].is_object()) e[k].update(v);
+					else e[k] = v;
+				}
+				logger::info("quests: start '{}': the story ended on '{}': its ending adds {}", a_s.id, a_endBeat, a_s.endings[a_endBeat].dump());
+			}
 			logger::info("quests: start '{}' ({} / {}): applying its end {}", a_s.id, a_s.pack, a_s.quest, e.dump());
 			StartCooldown(a_s);
 			if (e.contains("affection") && e["affection"].is_object()) ApplyAffection(a_s, e["affection"], a_actor);
@@ -510,8 +550,21 @@ namespace OSV::Quests
 			};
 			if (e.contains("stage") && e["stage"].is_number_integer()) SetStage(quest(a_s.quest), static_cast<std::uint16_t>(e["stage"].get<int>()), "after start '" + a_s.id + "'");
 			if (e.contains("quests") && e["quests"].is_object())
-				for (const auto& [k, v] : e["quests"].items())
-					if (v.is_number_integer()) SetStage(quest(k), static_cast<std::uint16_t>(v.get<int>()), "after start '" + a_s.id + "'");
+				for (const auto& [k, v] : e["quests"].items()) {
+					if (!v.is_number_integer()) continue;
+					const auto stage = static_cast<std::uint16_t>(v.get<int>());
+					if (k.find('|') == std::string::npos) {
+						SetStage(quest(k), stage, "after start '" + a_s.id + "'");
+						continue;
+					}
+					// another mod's quest ("Their.esp|504852")
+					const auto other = ResolveId(k);
+					if (!RE::TESForm::LookupByID<RE::TESQuest>(other)) {
+						logger::warn("quests: start '{}': {} is not a quest in the game (is that mod enabled?): its stage is not set", a_s.id, k);
+						continue;
+					}
+					SetTheirStageSoon(other, stage, a_actor ? a_actor->GetHandle() : RE::ActorHandle(), "after start '" + a_s.id + "' (" + k + ")");
+				}
 			if (e.value("complete", false))
 				if (const auto q = quest(a_s.quest); q && !CallQuest(q, "CompleteQuest")) logger::warn("quests: Quest.CompleteQuest could not be called");
 			if (e.contains("transform") && e["transform"].is_object()) {
@@ -1035,6 +1088,7 @@ namespace OSV::Quests
 						}
 					}
 					sd.onEnd = st.value("onEnd", json::object());
+					if (st.contains("endings") && st["endings"].is_object()) sd.endings = st["endings"];
 					for (const auto& sid : sd.stories)
 						if (!Scripts::Get(sid).is_object()) logger::warn("quests: pack {}: start '{}' plays story '{}', which no pack has", pack, sd.id, sid);
 					prompts = prompts || (sd.interact && !spell);
@@ -1115,7 +1169,12 @@ namespace OSV::Quests
 			return;
 		}
 		const auto d = Snapshot();
-		if (const auto it = d->starts.find(p.info); it != d->starts.end()) ApplyEnd(it->second, p.actor.get().get());
+		if (const auto it = d->starts.find(p.info); it != d->starts.end()) ApplyEnd(it->second, p.actor.get().get(), p.endBeat);
+	}
+
+	void NoteEndBeat(const std::string& a_script, const std::string& a_beat)
+	{
+		if (g_pending && Scripts::Story(a_script) == Scripts::Story(g_pending->story)) g_pending->endBeat = a_beat;
 	}
 
 	void OnMenu(std::uint64_t a_token, const std::string& a_story)

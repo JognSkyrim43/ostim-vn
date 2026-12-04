@@ -173,7 +173,7 @@ Named roles. Keys are role names; values are role entries.
 | `next` | beat id | none | `"walk"` | After the last line, Next goes there |
 | `choices` | list of choices (section 9b), at least 1 | none | see below | After the last line, the choices show |
 | `prompt` | text | `"What do you do?"` | `"What do you say?"` | The line over the choices |
-| `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops |
+| `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops. A quest start's `endings` key on the end beat's id (`docs/extend-a-mod.md`, "Their scene or yours": an end beat `original` hands over to the extended mod's own scene) |
 | `then` | object | none | `{ "story": "mymod-by-the-fire", "furniture": "chair" }` | Only with `end`: instead of stopping, the same OStim scene moves to that furniture and plays the next story with the same people. Fields `story` (required), `furniture`, `ref`, `radius`, `fallback`: `docs/api.md` section 5, "Then" |
 | `speed` | integer ≥ 0 | none | `1` | OStim's speed when the beat shows |
 | `undress` | clothes (section 9c) | none | `{ "lydia": ["top"] }` | OStim takes these clothes off when the beat shows going forward |

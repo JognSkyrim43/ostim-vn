@@ -474,6 +474,30 @@
     box.append(h("button", { class: "add", text: add, onclick: () => write(entries.concat([["Skyrim.esm|000000", conv(def)]])) }));
     return box;
   }
+  /** onEnd.quests split: this pack's quests (own) or other mods' (form ids) */
+  function ownQuests(m, obj, own) {
+    return Object.fromEntries(Object.entries(isObj(obj) ? obj : {}).filter(([k]) => !!m.quests[k] === own));
+  }
+  /** a start's endings: more end effects when its story ends on a given end beat ("original": hand over to the
+      extended mod's own scene, docs/extend-a-mod.md). Shown in words, each removable; Extend a mod adds them */
+  function endingsField(m, st) {
+    const en = isObj(st.endings) ? st.endings : {};
+    if (!Object.keys(en).length) return null;
+    const box = h("div", { class: "qm-flags" });
+    for (const [beat, e] of Object.entries(en)) {
+      const parts = [];
+      if (isObj(e)) {
+        for (const [k, n] of Object.entries(isObj(e.quests) ? e.quests : {})) parts.push(`${(m.quests[k] && m.quests[k].title) || (window.QuestExtend && QuestExtend.label(k)) || k} to stage ${n}`);
+        if (e.stage != null) parts.push(`this quest to stage ${e.stage}`);
+        for (const k of Object.keys(e)) if (!["quests", "stage"].includes(k)) parts.push(k);
+      }
+      const rm = h("button", { class: "x", text: "×", "aria-label": "Remove the ending " + beat });
+      rm.onclick = () => { delete st.endings[beat]; if (!Object.keys(st.endings).length) delete st.endings; changed(true); };
+      box.append(h("div", { class: "qm-row" }, h("span", { text: `Ends on "${beat}": ${parts.join(", ") || "nothing more"}` }), rm));
+    }
+    return h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "If the story ends on a beat" }), box,
+      h("p", { class: "qm-help", text: "Added to the effects above when the story ends on that end beat (Extend a mod adds \"original\": their own scene)." }));
+  }
   /** the form the actor must be in for the start: any, human, or a creature form ("Only as a werewolf") */
   function formCond(m, st) {
     const n = m.npcs[st.npc];
@@ -743,10 +767,13 @@
           h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Flags" }), flagRows(e.flags, "end", setObj(e, "flags"))),
           affectionEnd(m, st),
           againField(st),
-          otherQuestsCond(m, qk, e.quests, "end", setObj(e, "quests")),
-          h("details", { class: "qm-more", open: !!e.globals }, h("summary", { text: "Set a global of the base game or another mod" }),
+          otherQuestsCond(m, qk, ownQuests(m, e.quests, true), "end", (v) => { const o = Object.assign({}, ownQuests(m, e.quests, false), v || {}); setObj(e, "quests")(Object.keys(o).length ? o : null); }),
+          h("details", { class: "qm-more", open: !!e.globals || Object.keys(ownQuests(m, e.quests, false)).length > 0 }, h("summary", { text: "Set a global or a quest of the base game or another mod" }),
             formRows(e.globals, "+ Set a global", setObj(e, "globals"), { set: true, def: "1", placeholder: "1, +1, days+3" }),
-            h("p", { class: "qm-help", text: "A number sets it, +1 / -1 adds, days+3 is the days passed plus 3 (a cooldown the other mod reads)." })),
+            h("p", { class: "qm-help", text: "A number sets it, +1 / -1 adds, days+3 is the days passed plus 3 (a cooldown the other mod reads)." }),
+            formRows(ownQuests(m, e.quests, false), "+ Set another mod's quest stage", (v) => { const o = Object.assign({}, ownQuests(m, e.quests, true), v || {}); setObj(e, "quests")(Object.keys(o).length ? o : null); }, { set: true, def: "10", placeholder: "50" }),
+            h("p", { class: "qm-help", text: "Their quest moves to that stage once the scene is over. If that stage plays their own scene, it plays then." })),
+          endingsField(m, st),
           transformEnd(m, st),
           QC.storiesOf(st).length ? h("p", { class: "qm-help", text: `A story that stops early (the scene ends first) changes nothing: ${kind === "event" ? "it can happen again" : `the ${interact ? "prompt" : "line"} shows again`}.` }) : null)));
     card.addEventListener("focusin", () => { sel.start = st.id; });
@@ -817,7 +844,8 @@
       const e = s.onEnd, then = [];
       if (e.stage != null) then.push("stage " + e.stage);
       if (e.complete) then.push("completes");
-      if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) then.push(`${(m.quests[k] && m.quests[k].title) || k} ${n}`);
+      if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) then.push(`${(m.quests[k] && m.quests[k].title) || (window.QuestExtend && QuestExtend.label(k)) || k} ${n}`);
+      if (isObj(s.endings)) for (const b of Object.keys(s.endings)) then.push(`on "${b}": more`);
       if (isObj(e.flags)) then.push(Object.keys(e.flags).length + " flag(s)");
       if (isObj(e.transform)) then.push(`${QC.npcName(m, e.transform.npc)} turns`);
       if (e.turnBack) then.push(`${QC.npcName(m, e.turnBack)} turns back`);

@@ -31,7 +31,8 @@
         ],
         "prompt": "Aela waits, grinning.",
         "choices": [
-          { "text": "Let her take the lead", "next": "hunt" },
+          { "text": "Play the new scene (OStim VN)", "next": "hunt" },
+          { "text": "Play the original scene (Amorous Adventures)", "next": "original" },
           { "text": "Just hold her tonight", "next": "hold" }
         ]
       },
@@ -42,6 +43,13 @@
           { "who": "narrator", "text": "She pins your wrists and laughs low in her throat." },
           { "who": "aela", "text": "Mine. Say it.", "emotion": "pleasure" },
           { "who": "player", "text": "Yours." }
+        ],
+        "end": true
+      },
+      "original": {
+        "say": [
+          { "who": "aela", "text": "Then come here. You know how I like it.", "emotion": "aroused" },
+          { "who": "narrator", "text": "Amorous Adventures plays its own scene with Aela next." }
         ],
         "end": true
       },

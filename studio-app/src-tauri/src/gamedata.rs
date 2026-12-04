@@ -203,6 +203,21 @@ impl GameData {
         out
     }
 
+    /// GET /api/studio/script?name=: the compiled script `Scripts/<name>.pex` as the game loads it from loose files
+    /// (MO2's overwrite folder first, then the layers: the highest one wins), for "Extend a mod": which quest stages
+    /// of another mod start a scene (js/pex-read.js). Scripts packed in a BSA are not read. As tools/ui-serve.py.
+    pub fn script_file(&self, name: &str) -> Option<PathBuf> {
+        if name.is_empty() || name.len() > 128 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+        let file = format!("{name}.pex");
+        self.overwrite.iter().cloned().chain(self.layers.iter().map(|(_, d)| d.clone())).find_map(|r| {
+            let dir = path_ci(&r, &["Scripts"])?;
+            std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path())
+                .find(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&file)))
+        })
+    }
+
     /// GET /api/ostimnet: an installed OStimNet's scene data as the game sees it (SKSE/Plugins/OStimNet:
     /// animationsDescriptions/*.json and OStimNetMetaData.json; MO2's overwrite folder first, then the layers, the
     /// higher one wins a file): `{ descriptions: { id: text }, meta: { lower id: [intent, positions] }, files }`, or

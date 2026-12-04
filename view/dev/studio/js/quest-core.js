@@ -718,65 +718,23 @@
           }
         }
         checkCooldownAffection(m, st, wst, add, qk);
+        checkEnd(m, st.onEnd || {}, "onEnd", wst, add, qk, st.id, seen, setBy);
+        if (st.endings != null) {
+          if (!isObj(st.endings)) add("error", wst, 'endings is not { "<end beat>": { ...end effects } }', qk, st.id);
+          else for (const [beat, en] of Object.entries(st.endings)) {
+            if (!isObj(en)) { add("error", wst, `endings.${beat} is not an object of end effects (like onEnd)`, qk, st.id); continue; }
+            checkEnd(m, en, `endings.${beat}`, wst, add, qk, st.id, seen, setBy);
+            const ends = plays.map((sid) => scripts[sid]).filter(isObj).map((s) => isObj(s.beats) ? s.beats : {});
+            if (ends.length && !ends.some((b) => isObj(b[beat]) && b[beat].end === true)) add("error", wst, `endings.${beat}: ${plays.length === 1 ? `story '${plays[0]}' has` : "the stories have"} no end beat '${beat}'`, qk, st.id);
+          }
+        }
         const e = st.onEnd || {};
-        if (e.globals != null) {
-          if (!isObj(e.globals)) add("error", wst, 'onEnd.globals is not { "<plugin>|<6 hex>": 1 | "+1" | "days+3" }', qk, st.id);
-          else for (const [k, v] of Object.entries(e.globals)) {
-            if (!CHAR.test(k)) add("error", wst, `onEnd.globals: '${k}' is not a global's form id "<plugin>|<6 hex>"`, qk, st.id);
-            if (!globalSetOk(v)) add("error", wst, `onEnd.globals '${k}': ${JSON.stringify(v)} is not a number, "+1" / "-1", or "days+3" (the days passed plus 3)`, qk, st.id);
-          }
-        }
-        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack", "affection", "globals"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
-        if (e.transform != null) {
-          const t = e.transform;
-          if (!isObj(t)) add("error", wst, 'onEnd.transform is not { "npc": "<actor>", "into": "werewolf" }', qk, st.id);
-          else {
-            if (!m.npcs[t.npc]) add("error", wst, `onEnd.transform: '${t.npc}' is not one of the actors`, qk, st.id);
-            else if (isGroup(m.npcs[t.npc])) add("error", wst, `onEnd.transform: '${t.npc}' is anyone of a kind: only one character can turn`, qk, st.id);
-            else if (isCreature(m.npcs[t.npc])) add("error", wst, `onEnd.transform: ${actorLabel(m, t.npc)} is a creature already: give the actor the kind Human, and the start that needs the beast form "Only as a ${typeWords(actorType(m.npcs[t.npc])).toLowerCase()}"`, qk, st.id);
-            if (typeof t.into !== "string" || !t.into || formType(t.into) === "npc" && !CHAR.test(t.into)) add("error", wst, `onEnd.transform.into '${t.into == null ? "" : t.into}' is not a form: ${Object.keys(FORM_RACES).join(", ")} or a race id "<plugin>|<6 hex>"`, qk, st.id);
-            else if (!formRace(t.into)) add("error", wst, `onEnd.transform.into '${t.into}': the Studio doesn't know its race (it knows ${Object.keys(FORM_RACES).join(", ")}): give the race id`, qk, st.id);
-            if (t.back != null && typeof t.back !== "boolean") add("error", wst, "onEnd.transform.back is not true or false", qk, st.id);
-            if (t.as != null && !(typeof t.as === "string" && /^[a-z0-9_ -]{1,64}$/i.test(t.as))) add("error", wst, "onEnd.transform.as is not an OStim actor type", qk, st.id);
-            const rq = t.requires;
-            if (rq != null) {
-              if (!isObj(rq)) add("error", wst, "onEnd.transform.requires is not { quests, globals, property }", qk, st.id);
-              else {
-                for (const k of Object.keys(rq)) if (!["quests", "globals", "property"].includes(k)) add("error", wst, `onEnd.transform.requires: unknown field '${k}'`, qk, st.id);
-                for (const part of ["quests", "globals"]) for (const [k, v] of Object.entries(isObj(rq[part]) ? rq[part] : {})) {
-                  if (!CHAR.test(k) && !(part === "quests" && m.quests[k])) add("error", wst, `onEnd.transform.requires.${part}: '${k}' is not a form id "<plugin>|<6 hex>"`, qk, st.id);
-                  for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `onEnd.transform.requires.${part} '${k}': '${c}' is not a comparison`, qk, st.id);
-                }
-                const pr = rq.property;
-                if (pr != null && !(isObj(pr) && CHAR.test(String(pr.quest)) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(pr.script)) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(pr.name)) && ["boolean", "number"].includes(typeof (pr.value === undefined ? true : pr.value))))
-                  add("error", wst, 'onEnd.transform.requires.property is not { "quest": "<plugin>|<6 hex>", "script": "ScriptName", "name": "Property", "value": true }', qk, st.id);
-              }
-            }
-          }
-        }
-        for (const k of list(e.turnBack)) if (!m.npcs[k]) add("error", wst, `onEnd.turnBack: '${k}' is not one of the actors`, qk, st.id);
-        if (e.stage != null) {
-          if (!Number.isInteger(e.stage) || !seen.has(e.stage)) add("error", wst, `onEnd.stage ${e.stage} is not a stage of this quest (${[...seen].join(", ")})`, qk, st.id);
-          else setBy.add(e.stage);
-        }
-        if (e.complete != null && typeof e.complete !== "boolean") add("error", wst, "onEnd.complete is not true or false", qk, st.id);
-        if (e.quests != null) {
-          if (!isObj(e.quests)) add("error", wst, 'onEnd.quests is not { "<quest>": <stage> }', qk, st.id);
-          else for (const [k, v] of Object.entries(e.quests)) {
-            if (!m.quests[k]) add("error", wst, `onEnd.quests: '${k}' is not a quest of this pack`, qk, st.id);
-            else if (!Number.isInteger(v) || !stageOf(m.quests[k], v)) add("error", wst, `onEnd.quests: quest '${k}' has no stage ${v}`, qk, st.id);
-          }
-        }
-        if (e.flags != null) {
-          if (!isObj(e.flags)) add("error", wst, 'onEnd.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, st.id);
-          else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `onEnd.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, st.id);
-        }
         if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection && !e.globals) add("warn", wst, isEvent(st) ? "has no story and changes nothing: the event does nothing" : interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "story", "stories", "pick", "refuse", "when", "onEnd", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "story", "stories", "pick", "refuse", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
-      for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null) setBy.add(st.onEnd.quests[qk]);
+      for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st)) for (const en of [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : [])) if (isObj(en) && isObj(en.quests) && en.quests[qk] != null) setBy.add(en.quests[qk]);
       for (const s of stagesOf(q)) if (!setBy.has(s.stage)) add("warn", `${wq} stage ${s.stage}`, "nothing moves the quest to this stage: give a start's \"After the story\" this stage", qk);
       if (q.startsWithGame === false && !isObj(q.startsAfter) && ![...Object.values(m.quests)].some((q2) => isObj(q2) && (q2.starts || []).some((st) => isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null)))
         add("warn", wq, "doesn't start with the game and no start of another quest sets its stage: it never starts", qk);
@@ -787,6 +745,62 @@
     formCount += affectionActors(m).length;
     if (formCount > LAST_ID - FIRST_ID + 1) add("error", "quests.json", `needs ${formCount} records; a light plugin holds ${LAST_ID - FIRST_ID + 1}`);
     return done(items);
+  }
+  /** a start's end effects (onEnd, or one of its endings): their form ids, stages and fields */
+  function checkEnd(m, e, where, wst, add, qk, sid, seen, setBy) {
+    if (e.globals != null) {
+      if (!isObj(e.globals)) add("error", wst, where + '.globals is not { "<plugin>|<6 hex>": 1 | "+1" | "days+3" }', qk, sid);
+      else for (const [k, v] of Object.entries(e.globals)) {
+        if (!CHAR.test(k)) add("error", wst, `${where}.globals: '${k}' is not a global's form id "<plugin>|<6 hex>"`, qk, sid);
+        if (!globalSetOk(v)) add("error", wst, `${where}.globals '${k}': ${JSON.stringify(v)} is not a number, "+1" / "-1", or "days+3" (the days passed plus 3)`, qk, sid);
+      }
+    }
+    for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack", "affection", "globals"].includes(k)) add("error", wst, `${where}: unknown field '${k}'`, qk, sid);
+    if (e.transform != null) {
+      const t = e.transform;
+      if (!isObj(t)) add("error", wst, where + '.transform is not { "npc": "<actor>", "into": "werewolf" }', qk, sid);
+      else {
+        if (!m.npcs[t.npc]) add("error", wst, `${where}.transform: '${t.npc}' is not one of the actors`, qk, sid);
+        else if (isGroup(m.npcs[t.npc])) add("error", wst, `${where}.transform: '${t.npc}' is anyone of a kind: only one character can turn`, qk, sid);
+        else if (isCreature(m.npcs[t.npc])) add("error", wst, `${where}.transform: ${actorLabel(m, t.npc)} is a creature already: give the actor the kind Human, and the start that needs the beast form "Only as a ${typeWords(actorType(m.npcs[t.npc])).toLowerCase()}"`, qk, sid);
+        if (typeof t.into !== "string" || !t.into || formType(t.into) === "npc" && !CHAR.test(t.into)) add("error", wst, `${where}.transform.into '${t.into == null ? "" : t.into}' is not a form: ${Object.keys(FORM_RACES).join(", ")} or a race id "<plugin>|<6 hex>"`, qk, sid);
+        else if (!formRace(t.into)) add("error", wst, `${where}.transform.into '${t.into}': the Studio doesn't know its race (it knows ${Object.keys(FORM_RACES).join(", ")}): give the race id`, qk, sid);
+        if (t.back != null && typeof t.back !== "boolean") add("error", wst, where + ".transform.back is not true or false", qk, sid);
+        if (t.as != null && !(typeof t.as === "string" && /^[a-z0-9_ -]{1,64}$/i.test(t.as))) add("error", wst, where + ".transform.as is not an OStim actor type", qk, sid);
+        const rq = t.requires;
+        if (rq != null) {
+          if (!isObj(rq)) add("error", wst, where + ".transform.requires is not { quests, globals, property }", qk, sid);
+          else {
+            for (const k of Object.keys(rq)) if (!["quests", "globals", "property"].includes(k)) add("error", wst, `${where}.transform.requires: unknown field '${k}'`, qk, sid);
+            for (const part of ["quests", "globals"]) for (const [k, v] of Object.entries(isObj(rq[part]) ? rq[part] : {})) {
+              if (!CHAR.test(k) && !(part === "quests" && m.quests[k])) add("error", wst, `${where}.transform.requires.${part}: '${k}' is not a form id "<plugin>|<6 hex>"`, qk, sid);
+              for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `${where}.transform.requires.${part} '${k}': '${c}' is not a comparison`, qk, sid);
+            }
+            const pr = rq.property;
+            if (pr != null && !(isObj(pr) && CHAR.test(String(pr.quest)) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(pr.script)) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(String(pr.name)) && ["boolean", "number"].includes(typeof (pr.value === undefined ? true : pr.value))))
+              add("error", wst, where + '.transform.requires.property is not { "quest": "<plugin>|<6 hex>", "script": "ScriptName", "name": "Property", "value": true }', qk, sid);
+          }
+        }
+      }
+    }
+    for (const k of list(e.turnBack)) if (!m.npcs[k]) add("error", wst, `${where}.turnBack: '${k}' is not one of the actors`, qk, sid);
+    if (e.stage != null) {
+      if (!Number.isInteger(e.stage) || !seen.has(e.stage)) add("error", wst, `${where}.stage ${e.stage} is not a stage of this quest (${[...seen].join(", ")})`, qk, sid);
+      else setBy.add(e.stage);
+    }
+    if (e.complete != null && typeof e.complete !== "boolean") add("error", wst, where + ".complete is not true or false", qk, sid);
+    if (e.quests != null) {
+      if (!isObj(e.quests)) add("error", wst, where + '.quests is not { "<quest>": <stage> }', qk, sid);
+      else for (const [k, v] of Object.entries(e.quests)) {
+        if (CHAR.test(k)) { if (!Number.isInteger(v) || v < 0 || v > 65535) add("error", wst, `${where}.quests '${k}': ${JSON.stringify(v)} is not a stage number`, qk, sid); }
+        else if (!m.quests[k]) add("error", wst, `${where}.quests: '${k}' is not a quest of this pack, nor another mod's quest "<plugin>|<6 hex>"`, qk, sid);
+        else if (!Number.isInteger(v) || !stageOf(m.quests[k], v)) add("error", wst, `${where}.quests: quest '${k}' has no stage ${v}`, qk, sid);
+      }
+    }
+    if (e.flags != null) {
+      if (!isObj(e.flags)) add("error", wst, where + '.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, sid);
+      else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `${where}.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, sid);
+    }
   }
   /** a start's cooldown, when.affection and onEnd.affection */
   function checkCooldownAffection(m, st, wst, add, qk) {

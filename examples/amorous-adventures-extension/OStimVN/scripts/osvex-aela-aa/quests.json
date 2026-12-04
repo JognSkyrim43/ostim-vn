@@ -64,6 +64,13 @@
               "SexLab-AmorousAdventures.esp|504853": "days+5"
             }
           },
+          "endings": {
+            "original": {
+              "quests": {
+                "SexLab-AmorousAdventures.esp|504852": 50
+              }
+            }
+          },
           "fids": {
             "topic": "000802",
             "info": "000803",

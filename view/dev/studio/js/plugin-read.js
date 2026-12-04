@@ -5,7 +5,7 @@
 
    await PluginRead.read(bytes, { inflate }) -> {
      plugin, masters, localized, counts: { TYPE: n },
-     quests:   [{ id, edid, title, stages: [{ stage, journal: [text] }], objectives: [{ index, text }] }],
+     quests:   [{ id, edid, title, stages: [{ stage, journal: [text], fragment?: { script, fn } }], objectives: [{ index, text }] }],
      npcs:     [{ id, edid, name, female }],
      globals:  [{ id, edid, value }],
      factions: [{ id, edid, name }],
@@ -25,6 +25,44 @@
   // the condition functions a topic's lines use that say who speaks and at which stage
   const GET_IS_ID = 72, GET_STAGE = 58;
   const OPS = { 0x00: "==", 0x20: "!=", 0x40: ">", 0x60: ">=", 0x80: "<", 0xa0: "<=" };
+
+  /** a quest's VMAD: its stage fragments { stage: { script, fn } } (the script a stage runs; js/pex-read.js follows
+      it), or {} when it has none or doesn't read */
+  function questFragments(d) {
+    const out = {};
+    try {
+      const v = dv(d);
+      let o = 0;
+      const u16 = () => { const x = v.getUint16(o, true); o += 2; return x; };
+      const wstr = () => { const n = u16(); const t = Esp.decode(d.slice(o, o + n)); o += n; return t; };
+      const version = u16(), objFormat = u16();
+      const value = (t) => {
+        if (t === 1) o += 8;
+        else if (t === 2) wstr();
+        else if (t === 3 || t === 4) o += 4;
+        else if (t === 5) o += 1;
+        else if (t >= 11 && t <= 15) {
+          const n = v.getUint32(o, true); o += 4;
+          for (let i = 0; i < n; i++) value(t - 10);
+        } else throw new Error("property type " + t);
+      };
+      void objFormat;
+      for (let n = u16(); n > 0; n--) {
+        wstr(); o += 1;   // script name, flags
+        for (let k = u16(); k > 0; k--) { wstr(); const t = d[o++]; if (version >= 4) o += 1; value(t); }
+      }
+      if (o >= d.length) return out;
+      o += 1;   // extra bind data version
+      const count = u16();
+      wstr();   // the fragment script's file name
+      for (let i = 0; i < count; i++) {
+        const stage = u16(); o += 2 + 4 + 1;   // stage, unknown, stage index, unknown
+        const script = wstr(), fn = wstr();
+        if (!out[stage]) out[stage] = { script, fn };
+      }
+    } catch (e) { /* a VMAD this reader doesn't know: no fragments */ }
+    return out;
+  }
 
   /** a plugin's subrecords from a compressed record body: u32 size, then zlib */
   async function inflated(r, inflate) {
@@ -75,6 +113,8 @@
           else if (s.type === "NNAM" && obj && section === 3) obj.text = localized ? "(localized)" : zstr(s.data);
           else if (s.type === "ANAM" || s.type === "ALST") section = 5;
         }
+        const vmad = r.subs.find((x) => x.type === "VMAD");
+        if (vmad) { const fr = questFragments(vmad.data); for (const st of q.stages) if (fr[st.stage]) st.fragment = fr[st.stage]; }
         out.quests.push(q);
       } else if (r.type === "NPC_") {
         const subs = await inflated(r, opts.inflate);
