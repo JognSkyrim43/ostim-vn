@@ -233,7 +233,7 @@ return function installQuestTools(tool, h, D) {
 
   tool("edit_quest", "Change a quest: its title, type, whether it starts with the game, its stages (the whole list, or add / remove one), remove a start; or delete the quest. Also renames the plugin.\n" +
     'Example: {"pack": "my-stories", "quest": "coin", "set": {"title": "Jenassa\'s Coin"}, "add_stage": {"stage": 30, "journal": "Done.", "complete": true}}\n' +
-    'Other forms: {"stages": [...]} replaces every stage (objectives keep their numbers when their text stays), {"remove_stage": 20}, {"remove_start": "evening"}, {"delete": true}, {"plugin": "New.esp"}.',
+    'Other forms: {"stages": [...]} replaces every stage (objectives keep their numbers when their text stays), {"remove_stage": 20}, {"remove_start": "evening"}, {"delete": true}, {"plugin": "New.esp"}. In quests.json, affection uses actor keys (add_actor\'s "key"), not names.',
     { pack: P, quest: QUEST, set: { type: "object", description: '{"title", "type": "side"|"misc", "starts_with_game": true|false}' },
       stages: { type: "array", items: { type: "object" } }, add_stage: { type: "object" }, remove_stage: { type: "integer" }, remove_start: { type: "string" },
       delete: { type: "boolean" }, plugin: { type: "string" }, allow_errors: ALLOW },
@@ -338,7 +338,7 @@ return function installQuestTools(tool, h, D) {
   tool("add_start", "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (no click: \"on\" \"arrive\", \"wake\" or \"hour\" with \"at\").\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}\n' +
-      '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play.\n' +
+      '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play. on_end runs when the story ends (with a "then" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {"topic": "quests"}, Recipes.\n' +
       'guide {"topic": "quests"} has every option, with examples (events, creatures, transforms, extending another mod).',
     { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
       actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
@@ -462,6 +462,7 @@ return function installQuestTools(tool, h, D) {
     if (on === "hour") st.at = a.at;
     if (a.story) st.story = a.story;
     if (a.stories) { st.stories = a.stories.slice(); if (a.pick === "menu") st.pick = "menu"; }
+    if (a.cooldown != null && a.cooldown !== "") st.cooldown = String(a.cooldown).trim().toLowerCase() === "once" ? "once" : Number(a.cooldown);
     const w = isObj(a.when) ? clone(a.when) : {};
     if (w.hour != null) w.hour = hours(w.hour, ex);
     if (w.follower === false) delete w.follower;

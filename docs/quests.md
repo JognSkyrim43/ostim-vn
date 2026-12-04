@@ -150,7 +150,37 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
   you tick "Lower it again"; "No notices" hides the notices.
 - **Flags** are OStim VN's flags (`api.md` section 7): stories set them with `sets`, Papyrus reads them with
   `GetFlag`. Prefix them with your mod (`mymod.trust`).
-- Quests need **OStim VN API 2**. Saving a pack with quests sets `"api": 2` in `pack.json`; an older OStim VN leaves
+- **Trigger "quest".** A story a quest starts should have trigger `"quest"`; with `"manual"` it also shows as a Play
+  button any time (the checks warn). The MCP's `add_start` sets an unset trigger.
+- **After the story** runs when the start's story ends. With a chain (`then` on its end beat) that is at the
+  handoff, before the next story plays, so the journal changes while the scene goes on: write that stage's journal
+  for that moment.
+- **Affection in `quests.json`** uses the actor's key (`"lydia"`, `"aela-the-huntress"`), not the name.
+- **Your own world.** Before writing for a named character, check who they are, where they live and what happened to
+  them. When you extend a mod, read its own lines first, so the names, the voice and the events match. The MCP's
+  `find_dialogue`, `find_quests` and `find_places` read them from the load order (`mcp.md`).
+- Quests need **OStim VN API 2**.
+
+## Patterns
+
+Suggestions; adapt them.
+
+- **N days between two starts.** There is no "N days after X" field. Count mornings with a clock start that has no
+  story (its end applies right away), and give the second start a flag condition:
+  `{"id": "day", "on": "hour", "at": 6, "cooldown": 20, "when": {"stage": 20}, "onEnd": {"flags": {"mymod.days": "+1"}}}`,
+  then `"when": {"stage": 20, "flags": {"mymod.days": ">=3"}}` on the next start. A jump of a whole day (waiting 24
+  hours) skips that morning. For "again after 3 days" on the same start, `"cooldown": 72` is enough.
+- **The player picks one of two characters.** A start has one actor: give each character a start (two Talk starts,
+  the player picks by whom they talk to; or two arrive starts with a distance, the first that passes plays). To offer
+  a menu with one actor, list stories with `"pick": "menu"` (her alone, or a version where the other one joins).
+- **The other one is jealous next time.** Each character's story sets one "last pick" flag with its own value
+  (`"sets": {"mymod.last": 1}` on Lydia's story, `2` on Aela's). Each start lists `["<her jealous story>", "<her
+  story>"]` (pick first); the jealous story has `"requires": {"flags": {"mymod.last": 2}}`. One flag that says who
+  came last is simpler than a counter per character.
+- **One furniture per story.** Standing, then a bench, then a bed is three stories joined with `then`, each with its
+  own `setup.furniture` (`reference.md` section 10).
+- **A relationship that grows.** Several meetings (one start per stage, or flags), each with a few beats, and
+  affection or flags carrying what happened into the next one. Saving a pack with quests sets `"api": 2` in `pack.json`; an older OStim VN leaves
   the pack out (and says so in `OStimVN.log`).
 
 ## With an AI assistant or the command line

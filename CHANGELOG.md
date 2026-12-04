@@ -3,6 +3,11 @@
 ## Unreleased
 
 Changed
+- Studio MCP guide and docs: check the lore before writing for a named character, and read an extended mod's own lines
+  first (find_dialogue, find_quests, find_places); one furniture per story with a standing -> bench -> bed chain
+  example; a story a quest starts uses trigger "quest"; on_end runs at a `then` handoff; affection keys in
+  quests.json; flags with the pack's own prefix; patterns for N days between two starts, picking one of two
+  characters, and "the other one is jealous next time" (`quests.md`, "Patterns").
 - Studio MCP guidance: shorter add_beat, edit_beat and add_start descriptions (the optional extras one line each, the
   details in the guide); a "first story" path at the top of the guide and a "quests" topic; the extras marked
   optional; the "then" chain in the workflow and features with an example; a passing check lists a short checklist;
@@ -10,6 +15,7 @@ Changed
   version for the player (add a version).
 
 Fixed
+- Studio MCP: `add_start` dropped the `cooldown` of an event start.
 - Studio MCP: a Studio page left open on older code reloads itself and takes no calls (the AI gets a clear error).
   A story that mixes furniture (standing, bench, bed) is an error with the `then` fix, and so is a bed or bench scene
   in a story without `setup.furniture`; a new story on furniture sets it. `add_actor` with only a form id fills the

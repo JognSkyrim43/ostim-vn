@@ -668,7 +668,9 @@ The workflow is the same as the steps above:
 1. **Read the guide:** call `guide` once.
 2. **Find scenes:** call `find_scenes` with the people (for example a man and a woman, no furniture), or
    `next_scenes` from a scene you have. `scene_info` tells you more about one. Use only ids these tools return.
-3. **Find characters:** call `list_characters` for cast ids (and `list_actor_types` for creature pairings).
+3. **Find characters:** call `list_characters` for cast ids (and `list_actor_types` for creature pairings). For a
+   named character, check the lore first: `find_dialogue` shows what they already say, `find_quests` the quests they
+   are in, `find_places` their places. When extending a mod, read that mod's lines first.
 4. **Make the story:** call `new_story` with the pack, the story id, the title, the pairing, the partner and the
    start scene. It makes a valid one-beat story (step 2).
 5. **Write beats, lines and choices:** `add_beat`, `add_line`, `set_choice`; change them with `edit_beat` and the
