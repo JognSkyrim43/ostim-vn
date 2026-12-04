@@ -801,40 +801,41 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
     const ex = { pairing: "MF", furniture: "none", actions_within: ["hug", "holdinghand"], limit: 20 };
     const cc = D.CheckCore(), S = await D.scenes();
     const low = (l) => (l || []).map((x) => String(x).toLowerCase());
-    const fs_ = [];
-    if (!a.include_transitions && !a.connects_from) fs_.push((s) => !s.destination);
-    if (a.actors != null) fs_.push((s) => s.actors.length === a.actors);
+    const fs_ = [], names = [];
+    const add = (name, f) => { fs_.push(f); names.push(name); };
+    if (!a.include_transitions && !a.connects_from) add("include_transitions", (s) => !s.destination);
+    if (a.actors != null) add("actors", (s) => s.actors.length === a.actors);
     if (a.pairing != null) {
       const e = cc.pairingError(a.pairing); if (e) throw new UserError("pairing: " + e, 'use "MF", "FF", "M", or [{"sex":"F"},{"type":"troll"}]', ex);
-      fs_.push((s) => (a.in_order ? cc.fitsSlots(a.pairing, cc.sceneSlots(s)) : !!cc.seatSlots(a.pairing, cc.sceneSlots(s))));
+      add("pairing", (s) => (a.in_order ? cc.fitsSlots(a.pairing, cc.sceneSlots(s)) : !!cc.seatSlots(a.pairing, cc.sceneSlots(s))));
     }
-    if (a.types) { const t = low(a.types); fs_.push((s) => t.every((x) => s.actors.some((y) => (y.type || "npc") === x))); }
-    if (a.furniture) { const f = String(a.furniture).toLowerCase(); fs_.push((s) => (f === "none" ? !s.furniture : !!s.furniture && cc.furnitureChildOf(s.furniture, f))); }
-    if (a.actions) { const t = low(a.actions); fs_.push((s) => t.every((x) => s.actions.some((y) => y.type === x))); }
-    if (a.actions_any) { const t = low(a.actions_any); fs_.push((s) => s.actions.some((y) => t.includes(y.type))); }
-    if (a.actions_within) { const t = low(a.actions_within); fs_.push((s) => s.actions.every((y) => t.includes(y.type))); }
-    if (a.tags) { const t = low(a.tags); fs_.push((s) => t.every((x) => s.tags.includes(x) || s.actorTags.some((l) => l.includes(x)))); }
-    if (a.pack) { const p = String(a.pack).toLowerCase(); fs_.push((s) => (p === "base" ? S.base.has(s.id) : String(s.pack).toLowerCase().includes(p) || String(s.mod).toLowerCase().includes(p))); }
-    if (a.text) fs_.push((s) => SD().matches(s, S.notes, a.text));
+    if (a.types) { const t = low(a.types); add("types", (s) => t.every((x) => s.actors.some((y) => (y.type || "npc") === x))); }
+    if (a.furniture) { const f = String(a.furniture).toLowerCase(); add("furniture", (s) => (f === "none" ? !s.furniture : !!s.furniture && cc.furnitureChildOf(s.furniture, f))); }
+    if (a.actions) { const t = low(a.actions); add("actions", (s) => t.every((x) => s.actions.some((y) => y.type === x))); }
+    if (a.actions_any) { const t = low(a.actions_any); add("actions_any", (s) => s.actions.some((y) => t.includes(y.type))); }
+    if (a.actions_within) { const t = low(a.actions_within); add("actions_within", (s) => s.actions.every((y) => t.includes(y.type))); }
+    if (a.tags) { const t = low(a.tags); add("tags", (s) => t.every((x) => s.tags.includes(x) || s.actorTags.some((l) => l.includes(x)))); }
+    if (a.pack) { const p = String(a.pack).toLowerCase(); add("pack", (s) => (p === "base" ? S.base.has(s.id) : String(s.pack).toLowerCase().includes(p) || String(s.mod).toLowerCase().includes(p))); }
+    if (a.text) add("text", (s) => SD().matches(s, S.notes, a.text));
     if (a.intent != null) {
       const want = lowList(a.intent), known = SD().INTENTS.concat("femdom");
       const bad = want.filter((x) => !known.includes(x));
       if (bad.length) throw new UserError(`intent '${bad.join(", ")}' is not one of ${known.join(", ")}`, "use one of them (most scenes have no intent: leave it out to see all)", ex);
-      fs_.push((s) => !!s.intent && s.intent.split(",").some((x) => want.includes(x.trim())));
+      add("intent", (s) => !!s.intent && s.intent.split(",").some((x) => want.includes(x.trim())));
     }
     if (a.positions != null) {
       const al = SD().POSITION_ALIASES, want = lowList(a.positions).map((x) => al[x] || x.replace(/[\s-]+/g, ""));
       const bad = want.filter((x) => !SD().POSITIONS.includes(x));
       if (bad.length) throw new UserError(`position '${bad.join(", ")}' is not known`, `use one of: ${SD().POSITIONS.join(", ")}`, ex);
-      fs_.push((s) => (s.positions || []).some((x) => want.includes(x)));
+      add("positions", (s) => (s.positions || []).some((x) => want.includes(x)));
     }
-    if (a.previewed != null) fs_.push((s) => s.preview === !!a.previewed);
-    if (a.connects_from) { const f = D.sceneOf(S, sceneId(S, a.connects_from, "connects_from", ex)); const set = new Set(movesOf(S, f).map((m) => m.id)); fs_.push((s) => set.has(s.id)); }
-    if (a.connects_to) { const t = sceneId(S, a.connects_to, "connects_to", ex); fs_.push((s) => movesOf(S, s).some((m) => m.id === t)); }
+    if (a.previewed != null) add("previewed", (s) => s.preview === !!a.previewed);
+    if (a.connects_from) { const f = D.sceneOf(S, sceneId(S, a.connects_from, "connects_from", ex)); const set = new Set(movesOf(S, f).map((m) => m.id)); add("connects_from", (s) => set.has(s.id)); }
+    if (a.connects_to) { const t = sceneId(S, a.connects_to, "connects_to", ex); add("connects_to", (s) => movesOf(S, s).some((m) => m.id === t)); }
     if (a.fits_story) {
       const r = a.fits_story; if (!isObj(r)) throw new UserError('fits_story must be {"pack": "...", "story": "..."}', "name the story", ex);
       const pack = await D.loadPack(await packDir(r, ex)); const id = storyOf(pack, r, ex);
-      fs_.push(storyFilter(S, pack.scripts, id, r.beat));
+      add("fits_story", storyFilter(S, pack.scripts, id, r.beat));
     }
     const hits = S.list.filter((s) => fs_.every((f) => f(s)));
     hits.sort((x, y) => (S.base.has(y.id) - S.base.has(x.id)) || (x.id < y.id ? -1 : 1));
@@ -846,7 +847,18 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
     const out = { total: hits.length, shown: Math.max(0, Math.min(limit, hits.length - off)), offset: off, installed: S.list.length, by_pack: Object.fromEntries(top), scenes: hits.slice(off, off + limit).map((s) => sceneShort(S, s, dl)) };
     if (hits.length > off + limit) out.more = `${hits.length - off - limit} more: repeat with "offset": ${off + limit}`;
     if (hits.length) out.tip = `scene_info {"scene": "<id>"} for the whole description; next_scenes {"scene": "<id>"} for OStim's smooth moves from it`;
-    if (!hits.length) out.hint = "nothing fits: drop a filter (furniture, actions, intent, text) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture";
+    if (!hits.length) {
+      out.hint = "nothing fits: drop a filter (furniture, actions, intent, text) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture. \"without\": how many scenes fit with only that filter left out";
+      // which single filter to drop: how many scenes fit without each one, and the furniture there is for the rest
+      const without = {};
+      names.forEach((n, i) => { if (n === "include_transitions") return; const c = S.list.filter((s) => fs_.every((f, j) => j === i || f(s))).length; if (c) without[n] = c; });
+      if (Object.keys(without).length) out.without = without;
+      if (a.furniture) {
+        const i = names.indexOf("furniture"), kinds = {};
+        S.list.filter((s) => fs_.every((f, j) => j === i || f(s))).forEach((s) => { const k = s.furniture || "none"; kinds[k] = (kinds[k] || 0) + 1; });
+        if (Object.keys(kinds).length) out.furniture_here = kinds;
+      }
+    }
     return { text: jl(out) };
   });
 

@@ -29,7 +29,9 @@ const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 6. Extras. Go over guide {"topic": "features"} and use what fits the story: clothes, emotions and faces,
    excitement and climax, objects, sequences, furniture, chains, versions, quests.
 7. Check. check {"pack", "story"}; every item has a FIX. Then would_play for the actors you have in mind.
-8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has ideas for a last pass.`;
+8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has ideas for a last pass.
+9. Tell the user how the story starts in game (would_play names the route, e.g. the overlay's Play button). The
+   replies already showed the outline, so there is no need to read the story back.`;
 
 const FEATURES = `## Features you can use (pick what fits; none is required)
 
