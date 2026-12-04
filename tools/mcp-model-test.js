@@ -65,11 +65,11 @@ function startServer(args) {
   return { rpc, notify: (method) => srv.stdin.write(JSON.stringify({ jsonrpc: "2.0", method }) + "\n"), stop: () => srv.kill() };
 }
 
-async function chat(key, messages, tools, model, maxTokens) {
+async function chat(key, messages, tools, model, maxTokens, extra) {
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST", signal: AbortSignal.timeout(300000),
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json", "X-Title": "OStim VN MCP model test" },
-    body: JSON.stringify({ model: model || MODEL, messages, tools, tool_choice: "auto", max_tokens: maxTokens || MAX_TOKENS, usage: { include: true } }),
+    body: JSON.stringify({ model: model || MODEL, messages, tools, tool_choice: "auto", max_tokens: maxTokens || MAX_TOKENS, usage: { include: true }, ...(extra || {}) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(`OpenRouter ${r.status}: ${JSON.stringify(j.error || j).slice(0, 500)}`);
