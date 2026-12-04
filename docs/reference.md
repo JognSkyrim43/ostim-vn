@@ -45,6 +45,8 @@ game. Words in **bold** are defined in the glossary in `docs/README.md`.
 | `order` | integer | none | `5` | The order within its category on the home page (smaller first; simple before advanced). The DLL does not read it |
 | `requires` | list | none | `[{ "name": "OCreatures", "link": "https://www.loverslab.com/files/file/49059-ocreatures/", "detect": { "plugin": "OCreaturesReforged.esp", "type": "canine", "scene": "OCr" }, "for": "the dog scenes" }]` | What the mod needs besides OStim VN. `detect` is how the Studio finds it in the scene scan: a plugin name, an actor type, or a scene id prefix (any one found counts). `optional: true` when a fallback plays without it. The Studio shows "Needs OCreatures (not detected)" under Start from an example and warns when a story uses a scene of a pack that isn't detected. The DLL does not read it |
 | `id` | string | the folder name | `"my-lydia-story"` | Only `tools/check-scripts.js` reads it (for the "same pack" rule of versions). The DLL always uses the folder name. Leave it out |
+| `language` | two-letter code | `"en"` | `"de"` | The main language: every text of the pack is written in it (section 12). A text with no translation for the player's language shows in it. The Studio asks for it when a mod is made (Mod settings changes it). The DLL hands it to the page with each script (`language`). The checker errors on a value that is not two lower-case letters |
+| `translatedFrom` | object | none | `{ "en": ["1a2b3c4d", ...] }` | Written by the Studio's Translate screen, `set_translations` / `import_text` (MCP) and `tools/script-text.js import`: per language, a short hash of each main-language text a translation was made from. A translation whose main text no longer matches is shown as outdated (section 12). Leave it to the tools. The DLL does not read it |
 
 ## 3. Pack file
 
@@ -237,17 +239,33 @@ All listed requirements must pass. The first one that fails is the reason key `C
 - A comparison is a string `">=20"`, `"<=3"`, `">5"`, `"<5"`, `"==1"`, `"!=0"`, or a bare whole number (means
   `==`). Use whole numbers: the checker refuses decimals.
 
-## 12. Text
+## 12. Text and translations
 
-A text is an English string, or a map of two-letter lower-case language codes to strings.
+A pack has one **main language**: `pack.json` `"language"` (section 2), English when it has none. A text is a string in
+the main language, or a map of two-letter lower-case language codes to strings: the main language and its
+translations.
 
 ```json
 "text": "Your hands are cold."
 "text": { "en": "Your hands are cold.", "de": "Deine Hände sind kalt." }
 ```
 
-- Always include `en`. A missing language shows the English text (else the first language). Each miss is logged
-  once (`i18n: no 'de' text for: ...`).
+In a pack with `"language": "de"` the same line is `"Deine Hände sind kalt."`, or
+`{ "de": "Deine Hände sind kalt.", "en": "Your hands are cold." }` with an English translation.
+
+- Every text has the main language. A map without it (or with it empty) is a checker error.
+- Translations are optional. A text without the player's language shows the main language (else English, else the
+  first language it has). Each miss is logged once (`i18n: no 'fr' text for: ...`). A missing translation is no
+  checker problem: the Studio's Translate screen (Mod menu > Translate) and the MCP tool `list_translations` list
+  them, and `node tools/check-scripts.js` prints a count per language.
+- Outdated: when a main text changes after it was translated, the translation is kept and marked as outdated
+  (pack.json `translatedFrom`) on the Translate screen, in `list_translations` and as `# changed` in a translation
+  export (`docs/script-text.md`).
+- In the Studio every text is edited in the main language. Translating is a separate step: the Translate screen lists
+  each text with its main text next to the translation, or the text goes to an AI chat and back (Export for an AI /
+  Import from an AI, `docs/script-text.md`). Play mode's Preview language plays a translation.
+- Quest texts (`quests.json`: journal, objectives, the lines to pick) are in the main language only: the quest plugin
+  holds one language.
 - Placeholders, filled in when the line shows:
 
 | Placeholder | Becomes |

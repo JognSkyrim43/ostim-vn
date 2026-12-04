@@ -1,6 +1,8 @@
 /* Build mode: the script as a document. A header card (title, settings), then the beats in story order: each with its
    scene, its dialogue as rows, and how it ends (continues, choices, or the end). Edits go into the Store's live objects.
-   BuildDoc(el, ctx) -> { render(), renderBeat(id), problems(items), scrollTo(beatId, focus), firstUntranslated() } */
+   Every text is edited in the mod's main language (Store.state.lang); translations are made on the Translate screen
+   (js/translate/translate.js).
+   BuildDoc(el, ctx) -> { render(), renderBeat(id), problems(items), scrollTo(beatId, focus) } */
 (function () {
   "use strict";
   const { h, clear, textIn, putText } = BuildUtil;
@@ -14,25 +16,21 @@
     const script = () => Store.script();
 
     // ------------------------------------------------------------ text fields
-    // a text field for owner[key] in the current language; when that is not English the English source shows above it
+    // a text field for owner[key] in the main language
     function textField(owner, key, o) {
       o = o || {};
       const L = lang(), multi = o.multi !== false;
-      const src = L !== "en" ? textIn(owner[key], "en") : "";
       const inp = h(multi ? "textarea" : "input", { class: "t " + (o.cls || ""), rows: multi ? 1 : null, value: textIn(owner[key], L), lang: L, spellcheck: true,
-        placeholder: L !== "en" && src ? "Not translated" : o.ph || "", "aria-label": o.label || key,
+        placeholder: o.ph || "", "aria-label": o.label || key,
         "data-key": o.key || "" });
-      const mark = () => wrap.classList.toggle("untr", L !== "en" && !!src && !inp.value);
       inp.addEventListener("input", () => {
         // a newline typed with Shift+Enter (or pasted) stays in the text; Enter alone adds the next line row
         putText(owner, key, L, multi ? inp.value.replace(/\r\n?/g, "\n") : inp.value, { optional: o.optional });
         if (multi) grow(inp);
-        mark(); ctx.changed(o.texty !== false);
+        ctx.changed(o.texty !== false);
       });
       const wrap = h("div", { class: "tf" + (o.wrapCls ? " " + o.wrapCls : "") },
-        o.lead ? h("span", { class: "lead", text: o.lead }) : null,
-        L !== "en" && (src || !o.optional) ? h("div", { class: "src", lang: "en", text: src || "No English text" }) : null, inp);
-      mark();
+        o.lead ? h("span", { class: "lead", text: o.lead }) : null, inp);
       wrap.input = inp;
       return wrap;
     }
@@ -258,7 +256,6 @@
     // ------------------------------------------------------------ header card
     function headCard(s) {
       const id = Store.state.scriptId;
-      const L = lang();
       if (s.versionOf != null) return versionCard(s, id);
       const title = textField(s, "title", { key: "title", label: "Story title", ph: "Story title", multi: false, wrapCls: "title" });
       title.input.addEventListener("input", () => ctx.titleChanged());
@@ -274,7 +271,6 @@
         h("div", { class: "sprobs" }),
         settingsOpen ? idRow(id, idIn) : null,
         settingsOpen ? BuildSettings.form(s, { changed: () => ctx.changed(), refresh: () => ctx.refreshHead(), refreshHead: () => ctx.refreshHead(), editPairing: () => ctx.editPairing() }) : null);
-      if (L !== "en") card.classList.add("xl");
       return card;
     }
 
@@ -406,8 +402,7 @@
       el.scrollTo({ top: sec.offsetTop - 56, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       if (focus) { const t = sec.querySelector(".lines textarea"), f = t || sec.querySelector("input.bid"); f.focus({ preventScroll: true }); if (!t) f.select(); }
     }
-    function firstUntranslated() { return el.querySelector(".tf.untr textarea, .tf.untr input"); }
 
-    return { render, renderBeat, renderHead, problems, scrollTo, firstUntranslated, growAll: () => growAll(el) };
+    return { render, renderBeat, renderHead, problems, scrollTo, growAll: () => growAll(el) };
   };
 })();

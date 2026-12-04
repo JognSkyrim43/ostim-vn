@@ -1,16 +1,17 @@
-/* Studio shell: the top bar (Home, the open mod and its menu, the steps 1 Quests > 2 Stories > 3 Play, language, undo,
-   AI, Guide, Save). The modes register themselves as window.Home, window.BuildMode, window.PlayMode and
-   window.QuestMode with init(Store, element); mode "build" is the Stories step. On screen a "pack" is a "mod" (the
+/* Studio shell: the top bar (Home, the open mod and its menu, the steps 1 Quests > 2 Stories > 3 Play, undo, AI, Guide,
+   Save). The modes register themselves as window.Home, window.BuildMode, window.PlayMode, window.QuestMode and
+   window.TranslateUI with init(Store, element); mode "build" is the Stories step, mode "translate" the Translate screen
+   (Mod menu). Every editor edits in the mod's main language (pack.json "language"). On screen a "pack" is a "mod" (the
    folders and the JSON keep the word). Other mods are opened from the home page. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const LANGS = BuildUtil.LANGS;
+  const MODES = ["home", "build", "play", "quest", "translate"];
 
   function showMode(m) {
     document.querySelectorAll("[data-mode]").forEach((b) => { b.classList.toggle("on", b.dataset.mode === m); if (b.getAttribute("role") === "tab") b.setAttribute("aria-selected", String(b.dataset.mode === m)); });
     document.querySelectorAll("[data-only]").forEach((x) => { x.hidden = !x.dataset.only.split(" ").includes(m); });
-    $("home").hidden = m !== "home"; $("build").hidden = m !== "build"; $("play").hidden = m !== "play"; $("quest").hidden = m !== "quest";
+    for (const id of MODES) $(id).hidden = m !== id;
   }
   /** the top bar for the open mod (or none): its name, and the steps only when a mod is open */
   function showMod(p) {
@@ -20,7 +21,7 @@
     $("packMenu").querySelector("summary").title = p ? `${name}: ${p.dir}` : "Open or create a mod on the home page";
     // with no mod open there is nothing to step through or save: Home has the rest
     $("steps").hidden = $("packMenu").hidden = $("save").hidden = !p;
-    for (const id of ["modSettings", "importText", "exportText", "exportMod"]) $(id).disabled = !p;
+    for (const id of ["modSettings", "translateMod", "importText", "exportText", "exportMod"]) $(id).disabled = !p;
     $("copyPack").hidden = !ro;
   }
 
@@ -57,8 +58,6 @@
   function saveState(clean) { if (window.Autosave) return Autosave.paint(); $("save").disabled = clean; $("save").textContent = clean ? "Saved" : "Save"; $("save").title = clean ? "Everything is saved" : "Save the mod (Ctrl+S)"; }
 
   async function start() {
-    Object.entries(LANGS).forEach(([l, name]) => $("lang").add(new Option(`${name} (${l})`, l)));
-    $("lang").onchange = () => Store.setLang($("lang").value);
     document.querySelectorAll("[data-mode]").forEach((b) => { b.onclick = () => Store.setMode(b.dataset.mode); });
     $("save").onclick = async () => {
       try {
@@ -78,6 +77,7 @@
     menu.addEventListener("keydown", (e) => { if (e.key === "Escape" && menu.open) { menu.open = false; menu.querySelector("summary").focus(); } });
     $("newPack").onclick = () => Home.createMod();
     $("modSettings").onclick = () => Home.modSettings();
+    $("translateMod").onclick = () => Store.setMode("translate");
     $("otherMod").onclick = () => Home.show();
     $("copyPack").onclick = copyPack;
     await Store.loadApp();
@@ -107,7 +107,6 @@
     Autosave.init(Store);
     HistoryNav.init(Store);
     setInterval(() => { if (!document.hidden) Store.watch(); }, 2500);
-    Store.on("lang", (l) => { $("lang").value = l; });
     addEventListener("beforeunload", (e) => { if (Store.state.dirty) { e.preventDefault(); e.returnValue = ""; } });
     addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("save").click(); } });
 
@@ -119,6 +118,7 @@
     });
     if (window.PlayMode) PlayMode.init(Store, $("play"));
     if (window.QuestMode) QuestMode.init(Store, $("quest"));
+    if (window.TranslateUI) TranslateUI.init(Store, $("translate"));
     Home.init(Store, $("home"));
     Tour.init(Store);
     OsvMcpBridge.init(Store);

@@ -6,5 +6,6 @@
   "category": "Recipes",
   "summary": "English and German in one file.",
   "order": 5,
-  "requires": []
+  "requires": [],
+  "language": "en"
 }

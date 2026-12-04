@@ -2,13 +2,16 @@
    and back. docs/script-text.md describes the format. UMD: the global ScriptText in the browser, require() in node
    (tools/script-text.js).
 
-   toText(scripts, { lang, source, ids })  -> string        scripts: { id: script } (as in a pack file)
-   fromText(text, scripts, { lang })        -> { scripts, report: [{ level, where, msg }] }
+   toText(scripts, { lang, source, ids, main, outdated })  -> string   scripts: { id: script } (as in a pack file)
+   fromText(text, scripts, { lang, main })  -> { scripts, lang, report: [{ level, where, msg }], translated: [key] }
      Returns new script objects: the text's structure and words, merged into the given scripts so that
      other languages, unknown fields and anything the text does not mention are kept.
-     A text in another language than English is a translation: only the words of that language change. Any
-     structural difference from the existing script (beats, @fields, lines, speakers, choices, targets) is an error,
-     and English is never touched.
+     `main` is the pack's main language (pack.json "language", default "en"): a plain string text is in it. A text in
+     the main language is the story itself; a text in another language is a translation: only the words of that
+     language change. Any structural difference from the existing script (beats, @fields, lines, speakers, choices,
+     targets) is an error, and the main language is never touched. `translated` lists the keys (keyOf) of the texts a
+     translation filled in.
+   keyOf(scriptId, beatId, kind, index): a text's place, "id/title", "id/beat/line/2", "id/beat/prompt", "id/beat/choice/0".
    In a text, a newline inside a line is written \n and a backslash \\ (escape / unescape). */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -29,29 +32,35 @@
   const unescape = (s) => String(s).replace(/\\(\\|n)/g, (_, c) => (c === "n" ? "\n" : "\\"));
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  /** a text value (string = English, or { lang: text }) in one language; "" when missing */
-  function textIn(v, lang) {
+  /** a text value (a string in the main language, or { lang: text }) in one language; "" when missing */
+  function textIn(v, lang, main) {
     if (v == null) return "";
-    if (typeof v === "string") return lang === "en" ? v : "";
+    if (typeof v === "string") return lang === (main || "en") ? v : "";
     return isObj(v) && typeof v[lang] === "string" ? v[lang] : "";
   }
-  /** set one language of a text value; keeps a plain string plain while only English is set */
-  function setText(v, lang, s) {
+  /** set one language of a text value; keeps a plain string plain while only the main language is set. In a new map the
+      main language comes first */
+  function setText(v, lang, s, main) {
+    main = main || "en";
     if (s === "" && v != null) return v;   // an untranslated (empty) text keeps what was there
-    if (lang === "en" && (v == null || typeof v === "string")) return s;
-    const m = isObj(v) ? Object.assign({}, v) : typeof v === "string" ? { en: v } : {};
+    if (lang === main && (v == null || typeof v === "string")) return s;
+    const m = isObj(v) ? Object.assign({}, v) : typeof v === "string" ? { [main]: v } : {};
     m[lang] = s;
     return m;
   }
+  const keyOf = (id, beat, kind, i) => [id].concat(beat == null ? [kind] : i == null ? [beat, kind] : [beat, kind, i]).join("/");
   const json = (v) => JSON.stringify(v);
 
   // ---------------------------------------------------------------- export
 
   function toText(scripts, opt) {
     opt = opt || {};
-    const lang = opt.lang || "en";
-    const source = opt.source || (lang === "en" ? "" : "en");
+    const main = opt.main || "en";
+    const lang = opt.lang || main;
+    const source = opt.source || (lang === main ? "" : main);
+    const outdated = opt.outdated || null;   // a Set of keys whose main text changed after the translation
     const ids = opt.ids || Object.keys(scripts);
+    const tIn = (v, l) => textIn(v, l, main);
     const out = [];
     out.push(`# OStim VN script text v1 | language: ${lang}`);
     out.push("# Rewrite the words freely. Keep the markers: lines starting with ==, --, @ and * keep their shape.");
@@ -63,8 +72,11 @@
       const sc = scripts[id];
       if (!isObj(sc)) continue;
       out.push("", `== script ${id}`);
-      const src = (v) => { if (source) { const s = textIn(v, source); if (s) out.push(`# ${source}: ${oneLine(s)}`); } };
-      if (sc.title != null) { src(sc.title); out.push(`@title ${oneLine(textIn(sc.title, lang))}`); }
+      const src = (v, key) => {
+        if (outdated && outdated.has(key)) out.push(`# changed: the ${source || main} text below changed after this was translated`);
+        if (source) { const s = tIn(v, source); if (s) out.push(`# ${source}: ${oneLine(s)}`); }
+      };
+      if (sc.title != null) { src(sc.title, keyOf(id, null, "title")); out.push(`@title ${oneLine(tIn(sc.title, lang))}`); }
       for (const k of SCRIPT_KEYS_SIMPLE) if (sc[k] != null) out.push(`@${k} ${typeof sc[k] === "string" ? sc[k] : json(sc[k])}`);
       for (const k of Object.keys(sc)) {
         if (k === "beats" || SCRIPT_KEYS_TEXT.includes(k) || SCRIPT_KEYS_SIMPLE.includes(k)) continue;
@@ -78,18 +90,18 @@
         if (b.fallback != null) out.push(`@fallback ${typeof b.fallback === "string" ? b.fallback : json(b.fallback)}`);
         if (b.speed != null) out.push(`@speed ${b.speed}`);
         for (const k of Object.keys(b)) if (!BEAT_KEYS_DONE.includes(k)) out.push(`@${k} ${json(b[k])}`);
-        for (const l of Array.isArray(b.say) ? b.say : []) {
-          src(l.text);
-          out.push(`${l.who || "narrator"}${l.emotion ? ` (${l.emotion})` : ""}: ${oneLine(textIn(l.text, lang))}`);
+        (Array.isArray(b.say) ? b.say : []).forEach((l, i) => {
+          src(l.text, keyOf(id, bid, "line", i));
+          out.push(`${l.who || "narrator"}${l.emotion ? ` (${l.emotion})` : ""}: ${oneLine(tIn(l.text, lang))}`);
           const extra = Object.keys(l).filter((k) => !["who", "text", "emotion"].includes(k));
           if (extra.length) out.push(`@line ${json(Object.fromEntries(extra.map((k) => [k, l[k]])))}`);
-        }
-        if (b.prompt != null) { src(b.prompt); out.push(`@prompt ${oneLine(textIn(b.prompt, lang))}`); }
-        for (const c of Array.isArray(b.choices) ? b.choices : []) {
-          src(c.text);
+        });
+        if (b.prompt != null) { src(b.prompt, keyOf(id, bid, "prompt")); out.push(`@prompt ${oneLine(tIn(b.prompt, lang))}`); }
+        (Array.isArray(b.choices) ? b.choices : []).forEach((c, i) => {
+          src(c.text, keyOf(id, bid, "choice", i));
           const extra = Object.keys(c).filter((k) => !["text", "next"].includes(k));
-          out.push(`* ${oneLine(textIn(c.text, lang))} -> ${c.next || ""}${extra.length ? " " + json(Object.fromEntries(extra.map((k) => [k, c[k]]))) : ""}`);
-        }
+          out.push(`* ${oneLine(tIn(c.text, lang))} -> ${c.next || ""}${extra.length ? " " + json(Object.fromEntries(extra.map((k) => [k, c[k]]))) : ""}`);
+        });
         if (b.next != null) out.push(`@next ${b.next}`);
         if (b.end) out.push("@end");
       }
@@ -160,9 +172,11 @@
 
   /** a translation: the existing script with only the words of `lang` replaced. Every structural difference between
       the text and the script is an error (nothing is applied from a text with errors). */
-  function translate(p, old, lang, report) {
+  function translate(p, old, lang, main, report, filled) {
     const where = `script ${p.id}`;
-    const bad = (w, msg) => report.push({ level: "error", where: w, msg: msg + " (a translation changes only the words; import English to change the story)" });
+    const bad = (w, msg) => report.push({ level: "error", where: w, msg: msg + ` (a translation changes only the words; import the main language (${main}) to change the story)` });
+    // one text of the translation: set when it is not empty (an empty one keeps what was there)
+    const put = (v, s, key) => { if (s !== "") filled.push(key); return setText(v, lang, s, main); };
     if (!old) { bad(where, `there is no script '${p.id}' to translate`); return null; }
     const sc = clone(old);
     // script fields: the same set and values (title is words)
@@ -174,7 +188,7 @@
       if (sub.length || !same(v, old[k])) bad(where, `@${k} differs from the script`);
     }
     for (const k of oldKeys) if (!txtKeys.includes(k)) bad(where, `@${k} is missing`);
-    if (p.fields.title != null) { if (old.title == null) bad(where, "@title is new"); else sc.title = setText(sc.title, lang, p.fields.title); }
+    if (p.fields.title != null) { if (old.title == null) bad(where, "@title is new"); else sc.title = put(sc.title, p.fields.title, keyOf(p.id, null, "title")); }
     const oldBeats = isObj(old.beats) ? old.beats : {};
     const ids = p.beats.map((b) => b.id), oldIds = Object.keys(oldBeats);
     ids.filter((id) => !oldBeats[id]).forEach((id) => bad(`${where}, beat ${id}`, "is a new beat"));
@@ -199,10 +213,10 @@
         if (l.who !== o.who) bad(bw, `line ${i + 1}: speaker '${l.who}'; the script has '${o.who}'`);
         else if ((l.emotion || undefined) !== (o.emotion || undefined)) bad(bw, `line ${i + 1}: emotion '${l.emotion || ""}'; the script has '${o.emotion || ""}'`);
         else if (!same(l.extra || {}, oextra)) bad(bw, `line ${i + 1}: @line differs from the script`);
-        else b.say[i].text = setText(o.text, lang, l.text);
+        else b.say[i].text = put(o.text, l.text, keyOf(p.id, pb.id, "line", i));
       });
       if ((pb.prompt !== undefined) !== (ob.prompt != null)) bad(bw, pb.prompt !== undefined ? "@prompt is new" : "@prompt is missing");
-      else if (pb.prompt !== undefined) b.prompt = setText(ob.prompt, lang, pb.prompt);
+      else if (pb.prompt !== undefined) b.prompt = put(ob.prompt, pb.prompt, keyOf(p.id, pb.id, "prompt"));
       const ch = Array.isArray(ob.choices) ? ob.choices : [];
       if (ch.length !== pb.choices.length) bad(bw, `has ${pb.choices.length} choice${pb.choices.length === 1 ? "" : "s"}; the script has ${ch.length}`);
       else pb.choices.forEach((c, i) => {
@@ -210,7 +224,7 @@
         const oextra = Object.fromEntries(Object.keys(o).filter((k) => !["text", "next"].includes(k)).map((k) => [k, o[k]]));
         if (c.next !== o.next) bad(bw, `choice ${i + 1} goes to '${c.next}'; the script has '${o.next}'`);
         else if (!same(c.extra || {}, oextra)) bad(bw, `choice ${i + 1}: its {json} differs from the script`);
-        else b.choices[i].text = setText(o.text, lang, c.text);
+        else b.choices[i].text = put(o.text, c.text, keyOf(p.id, pb.id, "choice", i));
       });
     }
     return sc;
@@ -218,14 +232,16 @@
 
   function fromText(text, scripts, opt) {
     opt = opt || {};
-    const lang = opt.lang || (String(text).match(/^# OStim VN script text v1 \| language: (\S+)/m) || [])[1] || "en";
-    const report = [];
+    const main = opt.main || "en";
+    const lang = opt.lang || (String(text).match(/^# OStim VN script text v1 \| language: (\S+)/m) || [])[1] || main;
+    const setText = (v, l, s) => setTextIn(v, l, s, main);
+    const report = [], filled = [];
     const parsed = parse(text, report);
     const out = {};
     for (const p of parsed) {
       const old = isObj(scripts && scripts[p.id]) ? scripts[p.id] : null;
       const where = `script ${p.id}`;
-      if (lang !== "en") { const t = translate(p, old, lang, report); if (t) out[p.id] = t; continue; }
+      if (lang !== main) { const t = translate(p, old, lang, main, report, filled); if (t) out[p.id] = t; continue; }
       if (!old) report.push({ level: "info", where, msg: "new script" });
       const sc = old ? clone(old) : {};
       // script fields: the text lists them all, so a field missing from the text is removed (except title in another language)
@@ -257,7 +273,7 @@
         }
         if (pb.lines.length) b.say = pb.lines.map((l, i) => {
           const o = sameShape ? oldSay[i] : null;
-          if (o && lang !== "en" && o.who !== l.who) report.push({ level: "warn", where: bw, msg: `line ${i + 1}: speaker changed in a translation (${o.who} -> ${l.who})` });
+          if (o && lang !== main && o.who !== l.who) report.push({ level: "warn", where: bw, msg: `line ${i + 1}: speaker changed in a translation (${o.who} -> ${l.who})` });
           const line = Object.assign({}, l.extra || {}, { who: l.who, text: setText(o ? o.text : undefined, lang, l.text) });
           if (l.emotion) line.emotion = l.emotion;
           if (!l.text) report.push({ level: "warn", where: bw, msg: `line ${i + 1} has no ${lang} text` });
@@ -295,8 +311,9 @@
       out[p.id] = res;
     }
     if (!parsed.length) report.push({ level: "error", where: "text", msg: 'no "== script <id>" found' });
-    return { scripts: out, lang, report };
+    return { scripts: out, lang, report, translated: filled };
   }
+  const setTextIn = setText;
 
-  return { toText, fromText, textIn, setText };
+  return { toText, fromText, textIn, setText, keyOf };
 });

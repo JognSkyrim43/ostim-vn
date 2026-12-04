@@ -37,6 +37,10 @@ The game moves OStim to each beat's scene by itself, so beats don't need to be n
 - trigger: "manual" (default: the Play button offers it), "quest" (a mod starts it), "scene" (starts by itself in
   its start scene), "test" (dev tests only).
 - Lines are dialogue and narration.
+- Language: a pack has one main language (list_packs shows "language"; "en" when unset; a new pack takes
+  "language"). Write every text in it, as a plain string. Translations are a later, optional step: list_translations
+  shows what has no translation (or an outdated one), set_translations fills them by key. A missing translation shows
+  the main language in game and is no check problem.
 
 ## Errors
 Every tool error says what is wrong, how to fix it, and gives a corrected call. Edits that would add a check error

@@ -80,6 +80,8 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 
 ## Good to know
 
+- **One language.** Quest texts (the journal, objectives, the lines to pick, the replies) are in the mod's main
+  language only: the plugin holds one language. The stories they start can be translated (Mod menu > Translate…).
 - **Keep the plugin name** once people play your mod. Saves remember the quest by plugin and form id. The Studio
   keeps the form ids in `quests.json` (`fids`), so a new export points at the same records: change the text,
   add stages or starts freely.

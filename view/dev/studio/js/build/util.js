@@ -2,10 +2,12 @@
 (function () {
   "use strict";
   const U = window.BuildUtil = {};
-  // the languages the Studio offers (the top bar's Language list)
+  // the languages the Studio offers (a new mod's main language, the Translate screen's languages)
   U.LANGS = { en: "English", ru: "Russian", de: "German", fr: "French", es: "Spanish", it: "Italian", pt: "Portuguese", pl: "Polish",
     cs: "Czech", uk: "Ukrainian", tr: "Turkish", ja: "Japanese", ko: "Korean", zh: "Chinese" };
   U.langName = (l) => U.LANGS[l] || l;
+  // the open mod's main language (pack.json "language"; packs without one are English): every text is written in it
+  U.mainLang = () => (window.TranslateCore ? TranslateCore.mainOf(Store.state.pack && Store.state.pack.meta) : "en");
 
   // ---- furniture (setup.furniture: false = no furniture, { type, radius, required } = that furniture, unset = OStim decides)
   const FURN_WORDS = { singlebed: "single bed", doublebed: "double bed", cookingpot: "cooking pot", craftingtable: "crafting table" };
@@ -41,22 +43,24 @@
   U.clear = (el) => { while (el.firstChild) el.removeChild(el.firstChild); return el; };
   U.clone = (o) => JSON.parse(JSON.stringify(o));
 
-  // Translatable text: a string (English) or { en, de, ... } (docs/schema.md "Languages"). Reads and writes go through
-  // ScriptText (js/script-text.js), so a plain string stays a string until a second language is added.
+  // Translatable text: a string (in the mod's main language) or { en, de, ... } (docs/reference.md, "Text and
+  // translations"). Reads and writes go through ScriptText (js/script-text.js), so a plain string stays a string until
+  // a translation is added.
   U.isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
-  U.textIn = (v, lang) => ScriptText.textIn(v, lang);
+  U.textIn = (v, lang) => ScriptText.textIn(v, lang, U.mainLang());
   // writes one language of owner[key]. An empty value clears that language (ScriptText.setText keeps the old text on
   // "", which suits import but not an editor). opts.optional: drop the key when no text is left.
   U.putText = function (owner, key, lang, s, opts) {
     const v = owner[key];
     if (s === "") {
-      if (U.isObj(v)) { if (lang === "en") v.en = ""; else delete v[lang]; }
-      else if (lang === "en") owner[key] = "";
+      const main = U.mainLang();
+      if (U.isObj(v)) { if (lang === main) v[main] = ""; else delete v[lang]; }
+      else if (lang === main) owner[key] = "";
       const left = owner[key];
       if (opts && opts.optional && (left === "" || (U.isObj(left) && !Object.values(left).some((x) => x)))) delete owner[key];
       return;
     }
-    owner[key] = ScriptText.setText(v, lang, s);
+    owner[key] = ScriptText.setText(v, lang, s, U.mainLang());
   };
   // every translatable text of a script: [{ v, kind, beatId, index }] (title, prompts, lines, choices)
   U.textsOf = function (s) {
@@ -70,7 +74,7 @@
     }
     return out;
   };
-  U.titleOf = (s, lang) => (s ? U.textIn(s.title, lang) || U.textIn(s.title, "en") || (U.isObj(s.title) ? Object.values(s.title)[0] || "" : "") : "");
+  U.titleOf = (s, lang) => (s ? U.textIn(s.title, lang) || U.textIn(s.title, U.mainLang()) || U.textIn(s.title, "en") || (U.isObj(s.title) ? Object.values(s.title)[0] || "" : "") : "");
 
   // Story order: the start beat, then depth first along next and the choices; beats not reached from the start last.
   // -> { order: [id], tree: [{ id, depth, via: "next"|"choice", choice: n, ref: bool }], lost: [id] }

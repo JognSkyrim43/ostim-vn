@@ -97,11 +97,11 @@
   /** what the DLL's "scripts" op returns: every script of the open pack, versions with their main script's fields filled
       in (docs/versions.md), the fallbacks resolved */
   function scripts() {
-    const src = Store.scripts(), all = clone(src) || {}, pid = packId();
+    const src = Store.scripts(), all = clone(src) || {}, pid = packId(), language = BuildUtil.mainLang();
     for (const [id, s] of Object.entries(all)) {
       if (!s || typeof s !== "object") continue;
       if (s.versionOf != null && window.CheckCore) all[id] = Object.assign(s, CheckCore.effective(src, s), { beats: s.beats });
-      s.pack = pid;
+      s.pack = pid; s.language = language;
       if (!H.standIns) continue;
       for (const b of Object.values(s.beats || {})) {
         if (!b || !b.scene || b.fallback == null || known(b.scene)) continue;

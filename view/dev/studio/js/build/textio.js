@@ -1,5 +1,6 @@
 /* Export text / Import text (docs/script-text.md): a window with the script text to copy, or to paste back.
-   BuildText.openExport(), BuildText.openImport(). Import checks first and shows what Apply would change (scripts and
+   BuildText.openExport({ lang }), BuildText.openImport({ lang }): the main language by default (the stories themselves);
+   the Translate screen opens them with its language (a translation: the main text shows as # comments). Import checks first and shows what Apply would change (scripts and
    beats added, removed, changed; texts changed); Apply puts each script back into the file that holds it (new ones
    into the selected script's file) and leaves saving to Save. Undo (js/build/history.js) takes an import back.
    BuildText.openExportMod(): the saved pack as an MO2 mod folder (POST /api/studio/export). */
@@ -9,8 +10,9 @@
   const PROMPT_REWRITE = "Rewrite the dialogue in this OStim VN script text. Keep every line that starts with ==, --, @ or * in the same shape, " +
     "keep the beat ids and the -> beat targets, keep speaker: at the start of each line. You may change the words, add or remove dialogue lines, " +
     "and change the choice texts.";
-  const PROMPT_TRANSLATE = (l) => `Translate the text of this OStim VN script text into the language with the code "${l}". Translate only the words after ` +
-    "speaker: and after @title, @prompt and * (before the ->). Keep every line that starts with ==, --, @ or * in the same shape, keep the beat ids, " +
+  const PROMPT_TRANSLATE = (l, from) => `Translate this OStim VN script text into ${BuildUtil.langName(l)} (language code "${l}"). Each text's ${BuildUtil.langName(from)} ` +
+    `original is the "# ${from}:" comment above it. Write the translation after speaker: and after @title, @prompt and * (before the ->); where a translation ` +
+    "is already there, keep it unless a \"# changed\" comment says the original changed. Keep every line that starts with ==, --, @ or * in the same shape, keep the beat ids, " +
     "the -> beat targets and the speakers. Keep {player}, {partner} and the other {names} as they are. Lines starting with # are comments.";
 
   let modal = null;
@@ -40,36 +42,38 @@
   const lines = (s) => (s.match(/\n/g) || []).length;
 
   // ---------------------------------------------------------------- export
-  function openExport() {
+  function openExport(opt) {
     if (!Store.state.pack) return;
-    const L = Store.state.lang;
-    let scope = Store.script() ? "script" : "pack";
+    const main = BuildUtil.mainLang(), L = (opt && opt.lang) || main, tr = L !== main;
+    let scope = Store.script() && !tr ? "script" : "pack";
     const ta = h("textarea", { class: "md-text", spellcheck: false, "aria-label": "Story text" });
     const info = h("span", { class: "dim" });
     function fill() {
       const ids = scope === "script" ? [Store.state.scriptId] : Object.keys(Store.scripts());
-      ta.value = ScriptText.toText(Store.scripts(), { lang: L, ids }); ta.scrollTop = 0;
-      info.textContent = `${ids.length} script${ids.length > 1 ? "s" : ""}, ${lines(ta.value)} lines, in ${L}` + (L !== "en" ? " with the English as # en: comments" : "");
+      const outdated = tr && window.TranslateCore ? new Set(TranslateCore.entries(Store.scripts(), { main, lang: L, meta: Store.state.pack.meta }).filter((e) => e.status === "outdated").map((e) => e.key)) : null;
+      ta.value = ScriptText.toText(Store.scripts(), { lang: L, ids, main, outdated }); ta.scrollTop = 0;
+      info.textContent = `${ids.length} script${ids.length > 1 ? "s" : ""}, ${lines(ta.value)} lines, in ${BuildUtil.langName(L)}` + (tr ? ` with the ${BuildUtil.langName(main)} as # ${main}: comments` : "");
       seg.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.v === scope); b.setAttribute("aria-checked", String(b.dataset.v === scope)); });
     }
     const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "What to export" },
       [["script", "This story"], ["pack", "Whole mod"]].map(([v, t]) => h("button", { "data-v": v, role: "radio", text: t, disabled: v === "script" && !Store.script(), onclick: () => { scope = v; fill(); } })));
-    const prompt = L === "en" ? PROMPT_REWRITE : PROMPT_TRANSLATE(L);
+    const prompt = tr ? PROMPT_TRANSLATE(L, main) : PROMPT_REWRITE;
     const pBtn = h("button", { text: "Copy prompt" }); pBtn.onclick = () => copy(prompt, pBtn);
     const cBtn = h("button", { class: "primary", text: "Copy text" }); cBtn.onclick = () => copy(ta.value, cBtn);
     const body = h("div", { class: "md-col" },
       h("div", { class: "md-row" }, seg, info),
       ta,
-      h("details", { class: "md-prompt" }, h("summary", { text: L === "en" ? "Prompt for an AI chat (rewrite)" : "Prompt for an AI chat (translate)" }),
-        h("p", { class: "quote", text: prompt }), h("div", { class: "md-row" }, pBtn, h("span", { class: "dim", text: "Paste the prompt and the text into the chat, then bring the answer back with Import text." }))));
-    open("Export text", body, [h("span", { class: "dim", text: "Edits here are not applied. Use Import text for that." }), h("span", { class: "grow" }), cBtn, h("button", { text: "Close", onclick: close })]);
+      h("details", { class: "md-prompt", open: tr }, h("summary", { text: tr ? "Prompt for an AI chat (translate)" : "Prompt for an AI chat (rewrite)" }),
+        h("p", { class: "quote", text: prompt }), h("div", { class: "md-row" }, pBtn, h("span", { class: "dim", text: `Paste the prompt and the text into the chat, then bring the answer back with ${tr ? "Import translation" : "Import text"}.` }))));
+    open(tr ? `Export for translation into ${BuildUtil.langName(L)}` : "Export text", body, [h("span", { class: "dim", text: "Edits here are not applied. Use Import text for that." }), h("span", { class: "grow" }), cBtn, h("button", { text: "Close", onclick: close })]);
     fill();
     ta.focus(); ta.setSelectionRange(0, 0);
   }
 
   // ---------------------------------------------------------------- import
-  function openImport() {
+  function openImport(opt) {
     if (!Store.state.pack) return;
+    const main = BuildUtil.mainLang(), want = (opt && opt.lang) || main;
     let res = null;
     const ta = h("textarea", { class: "md-text", spellcheck: false, "aria-label": "Script text to import",
       placeholder: "Paste story text here, as Export text gives it, edited by hand or by an AI chat." });
@@ -82,20 +86,20 @@
       if (!text.trim()) { rep.append(h("p", { class: "bad", text: "Paste the text first." })); return; }
       const hasLang = /^# OStim VN script text v1 \| language: \S+/m.test(text);
       let r;
-      try { r = ScriptText.fromText(text, Store.scripts(), hasLang ? {} : { lang: Store.state.lang }); }
+      try { r = ScriptText.fromText(text, Store.scripts(), hasLang ? { main } : { main, lang: want }); }
       catch (e) { rep.append(h("p", { class: "bad", text: "The text could not be read: " + e.message })); return; }
       const items = r.report.slice();
       // the checker's errors on the result, as warnings: they don't stop Apply (the Store can hold a broken script)
       const merged = Object.assign({}, Store.scripts(), r.scripts);
-      const chk = CheckCore.check(merged, { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
+      const chk = CheckCore.check(merged, { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo, mainOf: BuildUtil.mainLang });
       chk.items.filter((i) => r.scripts[i.scriptId] && i.level === "error").forEach((i) => items.push({ level: "warn", where: i.where, msg: i.msg + " (after import)" }));
       const errs = items.filter((i) => i.level === "error"), warns = items.filter((i) => i.level === "warn"), infos = items.filter((i) => i.level === "info");
       const ids = Object.keys(r.scripts), fresh = ids.filter((id) => !Store.scripts()[id]);
       rep.append(h("p", { class: errs.length ? "bad" : "okc", text: errs.length
         ? `${errs.length} error${errs.length > 1 ? "s" : ""}. Fix the text and check again.`
-        : `Ready: ${ids.length} script${ids.length > 1 ? "s" : ""} in ${r.lang}` + (fresh.length ? `, ${fresh.length} new` : "") + (warns.length ? `, ${warns.length} warning${warns.length > 1 ? "s" : ""}` : "") + "." }));
-      if (r.lang !== "en") rep.append(h("p", { class: "dim", text: `A translation: only the ${r.lang} words change. Beats, lines, speakers, choices and @fields must match the scripts; English is never changed.` }));
-      if (r.lang !== Store.state.lang) rep.append(h("p", { class: "wn", text: `The text is in ${r.lang}; the editor shows ${Store.state.lang}. It goes into ${r.lang}.` }));
+        : `Ready: ${ids.length} script${ids.length > 1 ? "s" : ""} in ${BuildUtil.langName(r.lang)}` + (fresh.length ? `, ${fresh.length} new` : "") + (warns.length ? `, ${warns.length} warning${warns.length > 1 ? "s" : ""}` : "") + "." }));
+      if (r.lang !== main) rep.append(h("p", { class: "dim", text: `A translation: only the ${BuildUtil.langName(r.lang)} words change. Scene steps, lines, speakers, choices and @fields must match the stories; the ${BuildUtil.langName(main)} text is never changed.` }));
+      if (r.lang !== want) rep.append(h("p", { class: "wn", text: r.lang === main ? `The text is in the main language (${BuildUtil.langName(main)}): it changes the stories themselves, not a translation.` : `The text is in ${BuildUtil.langName(r.lang)}, not ${BuildUtil.langName(want)}. It goes into ${BuildUtil.langName(r.lang)}.` }));
       const ul = h("ul");
       const newIn = (i) => fresh.some((id) => i.where.startsWith(`script ${id},`));   // "new beat" in a new script says nothing
       errs.concat(warns, infos.filter((i) => !(i.msg === "new beat" && newIn(i)))).forEach((i) => {
@@ -118,9 +122,10 @@
         const f = Store.fileOf(id) || home;
         p.files[f][id] = sc; touched.add(f);
       }
+      // a translation: the texts it filled count as translated from today's main text (the Translate screen)
+      if (res.lang !== main && window.TranslateUI) TranslateUI.confirm(res.lang, res.translated || []);
       touched.forEach((f) => Store.changedFile(f));
       const ids = Object.keys(res.scripts);
-      if (Store.state.lang !== res.lang) Store.setLang(res.lang);
       const keep = Store.scripts()[Store.state.scriptId] ? Store.state.scriptId : ids[0];
       Store.state.scriptId = "";
       Store.select(keep);
@@ -136,7 +141,8 @@
     }
     checkBtn.onclick = run; applyBtn.onclick = apply;
     ta.onkeydown = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (res) apply(); else run(); } };
-    open("Import text", h("div", { class: "md-col" }, ta, rep),
+    if (want !== main) ta.placeholder = `Paste the ${BuildUtil.langName(want)} text here, as the AI chat gave it back.`;
+    open(want !== main ? `Import translation (${BuildUtil.langName(want)})` : "Import text", h("div", { class: "md-col" }, ta, rep),
       [h("span", { class: "dim", text: "Replaces the stories named in the text. Other stories stay as they are." }), h("span", { class: "grow" }), checkBtn, applyBtn, h("button", { text: "Cancel", onclick: close })]);
     ta.focus();
   }
@@ -197,7 +203,7 @@
     const fill = () => { where.textContent = `${modsRoot}/${name.value.trim() || "…"}/OStimVN/scripts/${packId}/`; };
     name.oninput = fill; fill();
     const broken = Object.keys(Store.broken());
-    const chk = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
+    const chk = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo, mainOf: BuildUtil.mainLang });
     const go = h("button", { class: "primary", text: Store.state.dirty ? "Save and export" : "Export", disabled: !!broken.length });
     // the quests (Quest mode) go out as a plugin next to the scripts: js/esp.js, written by POST /api/studio/mod-file
     const qm = window.QuestCore && window.Esp ? Store.quests(false) : null;

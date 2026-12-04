@@ -54,7 +54,7 @@
         const ids = [];
         for (const sc of Object.values(Store.scripts())) for (const b of Object.values((sc && sc.beats) || {})) if (b) ids.push(b.scene, ...[].concat(b.fallback == null ? [] : b.fallback));
         BuildUtil.askScenes(ids);
-        result = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo });
+        result = CheckCore.check(Store.scripts(), { isBase: BuildUtil.isBase, scenes: Store.state.scenes, typo: BuildUtil.typo, mainOf: BuildUtil.mainLang });
         // an empty line or choice is work in progress, not a fault: a warning that says what to do (a new story starts with one)
         for (const i of result.items) if (i.level === "error" && i.msg === "no text" && / (line|choice) \d+$/.test(i.where)) {
           i.level = "warn"; i.msg = / line \d+$/.test(i.where) ? "is empty: type what is said, or remove the line" : "is empty: type what the player picks";
@@ -133,7 +133,7 @@
         outEl.append(h("h2", { text: "Scene steps", title: "A scene step is one moment of the story: a scene and the lines said in it" }));
         const row = (t, lost) => {
           const b = s.beats[t.id];
-          const lbl = t.via && t.via.choice != null ? BuildUtil.textIn(t.via.text, Store.state.lang) || BuildUtil.textIn(t.via.text, "en") : "";
+          const lbl = t.via && t.via.choice != null ? BuildUtil.textIn(t.via.text, Store.state.lang) || BuildUtil.textIn(t.via.text, BuildUtil.mainLang()) : "";
           if (t.ref) return h("button", { class: "ol ref", style: `--d:${t.depth}`, title: "Goes back to " + t.id, onclick: () => go(t.id) },
             lbl ? h("span", { class: "via", text: lbl }) : null, h("span", { class: "nm", text: "back to " + t.id }));
           return h("button", { class: "ol" + (t.id === Store.state.beatId ? " on" : "") + (lost ? " lost" : ""), style: `--d:${t.depth}`, "data-beat": t.id, onclick: () => go(t.id),
@@ -158,15 +158,6 @@
         const seg = h("div", { class: "seg", role: "tablist" }, [["story", "Story"], ["map", "Map"]].map(([v, t]) =>
           h("button", { role: "tab", "aria-selected": String(view === v), class: view === v ? "on" : "", text: t, onclick: () => setView(v) })));
         barEl.append(seg);
-        const L = Store.state.lang;
-        if (L !== "en") {
-          const all = BuildUtil.textsOf(s).filter((t) => BuildUtil.textIn(t.v, "en"));
-          const done = all.filter((t) => BuildUtil.textIn(t.v, L)).length;
-          barEl.append(h("button", { class: "tr" + (done === all.length ? " full" : ""), title: done < all.length ? "Go to the first untranslated text" : "", disabled: done === all.length,
-            onclick: () => { setView("story"); const f = doc.firstUntranslated(); if (f) { f.focus(); f.scrollIntoView({ block: "center" }); } } },
-            done < all.length ? `Next untranslated (${done} of ${all.length} done)` : `All ${all.length} translated`));
-          barEl.append(h("span", { class: "trnote", text: `Translating to ${BuildUtil.langName(L)}: the English shows above each field; dashed fields still need a translation.` }));
-        }
         const mine = result.items.filter((i) => i.scriptId === Store.state.scriptId);
         const e = mine.filter((i) => i.level === "error").length, w = mine.length - e;
         barEl.append(h("span", { class: "grow" }));

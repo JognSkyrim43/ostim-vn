@@ -221,7 +221,8 @@ The pack is made when missing. Without `start_scene` a standing scene that fits 
 A version for other actors: `{"pack": "doc-session", "version_of": "mymod-lydia-walk", "pairing": "FF",
 "start_scene": "OStim2PStandingCloseFF"}` (a one-beat skeleton), or without `start_scene` a copy of the main story's
 beats (refused when those scenes don't fit the new pairing, with the fix). Also `role` (the cast name for `partner`),
-`trigger`, `file`, and for a new pack `pack_name` and `author`.
+`trigger`, `file`, and for a new pack `pack_name`, `author` and `language` (the main language, default `"en"`; every
+text is then written in it).
 
 ### edit_story
 ```json
@@ -385,12 +386,39 @@ as listed. A version that fits them only in another order says so in its `detail
 ```json
 {"pack": "doc-session", "stories": ["mymod-lydia-walk"]}
 ```
-returns the script text (`docs/script-text.md`); `"lang": "de"` exports for a translation (`"source"`: the language
-to translate from).
+returns the script text (`docs/script-text.md`) in the pack's main language; `"lang": "de"` exports for a
+translation (`"source"`: the language to translate from, default the main language; a translation whose main text
+changed since is marked `# changed`).
 ```json
 {"pack": "doc-session", "text": "# OStim VN script text v1 | language: en\n== script mymod-lydia-walk\n...", "dry_run": true}
 ```
-merges it back, refused with the importer's report when the text is broken or the result has new check errors.
+merges it back, refused with the importer's report when the text is broken or the result has new check errors. A
+translation import records the texts it filled as translated from today's main text (`pack.json` `translatedFrom`).
+
+### list_translations / set_translations
+A pack is written in one main language (`pack.json` `"language"`, default `en`; `list_packs` shows `language` and
+`translations`, the other languages its texts have). Translating into another language:
+```json
+{"pack": "doc-session", "lang": "de"}
+```
+```json
+{ "pack": "out/studio/doc-session", "main_language": "en", "lang": "de", "total": 3, "done": 0, "missing": 3,
+  "outdated": 0, "other_languages": [],
+  "texts": [{ "key": "mymod-lydia-walk/title", "where": "mymod-lydia-walk title", "source": "A walk with Lydia",
+              "status": "missing" },
+            { "key": "mymod-lydia-walk/meet/line/1", "where": "mymod-lydia-walk beat meet line 1 (lydia)",
+              "source": "You're quiet tonight, {player}.", "status": "missing" }, ...] }
+```
+`"status": "all"` lists the done ones too, `"story"` one story with its versions. A status is `missing` (the game
+shows the main language), `outdated` (the main text changed after it was translated) or `done`. Missing translations
+are never check problems.
+```json
+{"pack": "doc-session", "lang": "de", "texts": {"mymod-lydia-walk/title": "Ein Spaziergang mit Lydia",
+ "mymod-lydia-walk/meet/line/1": "Du bist still heute Abend, {player}."}}
+```
+sets them (only that language's words; `""` removes a translation). `"confirm": ["<key>"]` keeps an outdated
+translation that still fits. Refused for the main language, an unknown key, or placeholders that differ from the
+source.
 
 ### Quests: list_quests, new_quest, edit_quest, add_actor, add_start, preview_quest, export_esp
 

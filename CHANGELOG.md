@@ -45,7 +45,23 @@ Added
 - `tools/studio-mock.js` (a fake game and MO2 instance for testing the Studio on any OS) and `tools/studio-e2e.js`
   (headless tests of the home page, both tutorials and the MCP link).
 
+- A mod's **main language** (`pack.json` `"language"`, default English): the Studio asks for it in Create a mod and
+  changes it in Mod settings (with a choice: relabel, or make the old texts a translation). Every editor writes in it.
+- Studio: a **Translate** screen (Mod menu > Translate…): each text next to its translation in a chosen language,
+  marked Not translated / Original changed / Translated, with Export for an AI / Import from an AI. No structure
+  edits there. `pack.json` `translatedFrom` records what each translation was made from.
+- Studio: Play mode's **Preview language** (when the mod has a translation).
+- Studio MCP: `list_translations` and `set_translations`; `language` for a new pack; `list_packs` shows `language`
+  and `translations`.
+
 Changed
+- Studio: no language switch in the top bar; stories are always edited in the main language.
+- The overlay falls back to a text's pack main language (then English) when the player's language has no translation.
+  `OStimVN.dll`, the Studio app and `tools/ui-serve.py` pass the main language with each script (`language`).
+- Checker: a text without the main language is an error (was a warning about a missing English text); missing
+  translations are counted, never problems. An invalid `pack.json` `"language"` is an error.
+- `tools/script-text.js` and `export_text` / `import_text` default to the main language and mark outdated
+  translations with `# changed`.
 - The Python version of the Studio, the checker and the MCP server for AI agents are now
   `OStimVN-Studio-Tools-<version>.zip`.
 

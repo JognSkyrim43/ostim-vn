@@ -57,7 +57,9 @@ section 14. The formal schema is `docs/script.schema.json`. This file keeps how 
 ### Languages
 
 Only the dialogue is translated (lines, choices, script titles). The page's own controls stay English.
-Any `text` (a line, a choice) and a script's `title` is either a string (English) or a map of language codes:
+A script pack has one main language (`pack.json` `"language"`, default English; the DLL puts it on each script as
+`language`). Any `text` (a line, a choice) and a script's `title` is either a string in the main language or a map of
+language codes with the main language in it (`docs/reference.md` section 12):
 
 ```js
 { who: "partner", text: { en: "Your hands are cold.", ru: "У вас холодные руки.", de: "Eure Hände sind kalt." } }
@@ -66,8 +68,10 @@ Any `text` (a line, a choice) and a script's `title` is either a string (English
 - **Which language:** Settings → Language (the row shows only when the lines come in more than one language).
   "Auto" follows the game's language (`sLanguage` in Skyrim.ini, which the DLL reports as `state.lang`), else the
   browser's, else English.
-- **Missing text:** a line without the language in use shows its English text (else the first language it has). Each
-  miss is logged once to `OStimVN.log` (`i18n: no 'de' text for: …`), so a translator can find the gaps.
+- **Missing text:** a line without the language in use shows its pack's main language (else English, else the first
+  language it has). Each miss is logged once to `OStimVN.log` (`i18n: no 'de' text for: …`), so a translator can find
+  the gaps. The trigger lines (`view/data/lines.js`) are English.
+- **The languages offered:** each pack's main language, every language a text has, and English (the trigger lines).
 - `{partners}` joins names with that language's "and" (`view/js/i18n.js`, `WORDS`).
 - `osvdev-basic` is in English, Russian, German, French, Spanish, Polish and Chinese, and serves as the example. The
   translations are machine-quality: a native speaker should review them.

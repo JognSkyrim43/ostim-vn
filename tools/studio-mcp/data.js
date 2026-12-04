@@ -38,6 +38,8 @@ function requireFresh(file) { return fresh(file, (f) => { delete require.cache[r
 const CheckCore = () => requireFresh(path.join(STUDIO_JS, "check-core.js"));
 /** script-text.js (docs/script-text.md) */
 const ScriptText = () => requireFresh(path.join(STUDIO_JS, "script-text.js"));
+/** translate-core.js: the main language and the translations of a pack */
+const TranslateCore = () => requireFresh(path.join(STUDIO_JS, "translate-core.js"));
 /** wouldplay.js: a browser script (window.WouldPlay); run in a sandbox whose window has CheckCore */
 function WouldPlay() {
   const cc = CheckCore();
@@ -396,6 +398,11 @@ function loadQuests(dir) {
   try { return parseJson(readText(f)); }
   catch (e) { throw new UserError(`${relOf(f)} does not load: ${e.message}`, "fix it in a text editor (the tools never overwrite a file that doesn't load)"); }
 }
+/** writes pack.json whole (the main language, the translation record) */
+function saveMeta(dir, meta) {
+  if (!writable(dir)) throw new UserError(`the pack '${relOf(dir)}' is read-only`, "copy it first");
+  writeAtomic(path.join(dir, "pack.json"), JSON.stringify(meta, null, 2) + "\n");
+}
 /** writes quests.json and makes sure pack.json says "api": 2 (older OStim VN versions don't know quests) */
 function saveQuests(dir, model) {
   writeAtomic(questFile(dir), pretty(model) + "\n");
@@ -420,6 +427,6 @@ function writeModFiles(dir, pack, files, example) {
   }
 }
 
-module.exports = { ROOT, SCENES_DIR, UserError, CheckCore, ScriptText, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters,
+module.exports = { ROOT, SCENES_DIR, UserError, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters,
   listPacks, findPack, loadPack, createPack, savePack, writable, relOf, isPackDir, readJson, pretty, fileText, topEntries, writeAtomic,
   newPackDir, hasQuests, packMeta, loadQuests, saveQuests, modRoot, writeModFiles };

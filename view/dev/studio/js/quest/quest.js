@@ -20,7 +20,7 @@
 
   const model = () => Store.quests(false);
   const scripts = () => Store.scripts();
-  const mainStories = () => Object.entries(scripts()).filter(([, s]) => isObj(s) && !s.versionOf).map(([id, s]) => ({ id, title: U().textIn(s.title, "en") || id }));
+  const mainStories = () => Object.entries(scripts()).filter(([, s]) => isObj(s) && !s.versionOf).map(([id, s]) => ({ id, title: U().textIn(s.title, U().mainLang()) || id }));
   const changed = (structural) => { Store.questsChanged({ structural: !!structural }); if (structural) render(); else sideSoon(); };
   function slug(s, taken, fallback) {
     let k = window.StudioNames ? StudioNames.slug(s, 24) : String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
@@ -204,7 +204,7 @@
   function niceWhere(where) {
     const m = model() || { quests: {}, npcs: {} };
     return String(where)
-      .replace(/quest '([^']*)'/g, (x, k) => (m.quests[k] && U().textIn(m.quests[k].title, "en") ? `"${U().textIn(m.quests[k].title, "en")}"` : x))
+      .replace(/quest '([^']*)'/g, (x, k) => (m.quests[k] && U().textIn(m.quests[k].title, U().mainLang()) ? `"${U().textIn(m.quests[k].title, U().mainLang())}"` : x))
       .replace(/start '([^']*)'/g, (x, id) => {
         for (const q of Object.values(m.quests)) {
           const st = (q.starts || []).find((t) => t.id === id);
@@ -634,7 +634,7 @@
       else svg.append(node(COLX[1], yy, "start", `${who}: ${s.say ? `"${s.say}"` : "(no line yet)"}`, s.reply ? `"${s.reply}"` : "", QC.describe(m, qk, s), open));
       const ss = QC.storiesOf(s), story = ss.length ? scripts()[ss[0]] : null;
       const sub = ss.length > 1 ? (QC.pickOf(s) === "menu" ? `the player picks 1 of ${ss.length}` : `or ${ss.length - 1} more, in order`) : ss[0] || "the reply only";
-      svg.append(node(COLX[2], yy, ss.length ? (ss.every((x) => scripts()[x]) ? "story" : "story bad") : "none", ss.length ? (story && U().textIn(story.title, "en")) || ss[0] : "No story", sub, ss.join(", "), null));
+      svg.append(node(COLX[2], yy, ss.length ? (ss.every((x) => scripts()[x]) ? "story" : "story bad") : "none", ss.length ? (story && U().textIn(story.title, U().mainLang())) || ss[0] : "No story", sub, ss.join(", "), null));
       edge(COLX[1] + W, yy + NH / 2, COLX[2], yy + NH / 2);
       const e = s.onEnd, then = [];
       if (e.stage != null) then.push("stage " + e.stage);

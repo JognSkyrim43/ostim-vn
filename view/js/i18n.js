@@ -1,9 +1,12 @@
 /* Languages for the dialogue (docs/schema.md, "Languages").
    Any text in a script pack and data/lines.js (a line's `text`, a choice's `text`, a script's `title`) is either a
-   plain string (English) or a map of language code -> text: { en: "Come here.", ru: "Иди сюда." }.
+   plain string or a map of language code -> text: { en: "Come here.", ru: "Иди сюда." }. A pack has one main language
+   (pack.json "language", default English; the DLL puts it on each of the pack's scripts as `language`): a plain string
+   is in it, and every text has it. data/lines.js is English.
    Which language shows: the player's pick in Settings, or "auto": the game's language (the DLL reports Skyrim's
-   sLanguage), else the browser's, else English. A text without that language falls back to English, then to the first
-   language it has; each miss is logged once, so a translator can find the gaps in OStimVN.log.
+   sLanguage), else the browser's, else English. A text without that language falls back to its pack's main language,
+   then English, then the first language it has; each miss is logged once, so a translator can find the gaps in
+   OStimVN.log.
    The few words the page itself puts into lines ({partners} joins names with "and"; a missing name reads "you",
    "them") come from WORDS below. Only the dialogue is translated; the page's own controls stay English. */
 (function () {
@@ -30,7 +33,7 @@
   let forced = (() => { try { return new URLSearchParams(location.search).get("lang") || ""; } catch (e) { return ""; } })();
   const missed = new Set();
 
-  /** every language the data has text in (English always) */
+  /** every language the data has text in: the trigger lines' English, each script's main language and its translations */
   function languages() {
     if (known) return known;
     const codes = new Set(["en"]);
@@ -40,6 +43,7 @@
       ["text", "title"].forEach((k) => { if (v[k] && typeof v[k] === "object") Object.keys(v[k]).forEach((c) => codes.add(c)); });
       Object.keys(v).forEach((k) => { if (k !== "text" && k !== "title") walk(v[k]); });
     };
+    Object.values(window.OSV_SCRIPTS || {}).forEach((s) => { if (s && typeof s.language === "string" && s.language) codes.add(s.language); });
     walk(window.OSV_SCRIPTS); walk(window.OSV_LINES);
     known = Array.from(codes).map((code) => ({ code, name: NAMES[code] || code }));
     return known;
@@ -55,13 +59,19 @@
     return has(nav) ? nav : "en";
   }
 
-  /** a text in the language in use (see the top of this file) */
-  function text(t) {
+  /** the main language of the script that plays (its pack's), else English */
+  function playing() {
+    const D = window.Director, s = D && D.active && D.script;
+    return (s && typeof s.language === "string" && s.language) || "en";
+  }
+  /** a text in the language in use (see the top of this file). main: the main language of the text's pack (default:
+      the playing script's) */
+  function text(t, main) {
     if (t == null) return "";
     if (typeof t !== "object") return String(t);
-    const L = lang();
+    const L = lang(), M = main || playing();
     if (t[L] != null) return String(t[L]);
-    const fallback = t.en != null ? t.en : t[Object.keys(t)[0]];
+    const fallback = t[M] != null ? t[M] : t.en != null ? t.en : t[Object.keys(t)[0]];
     const key = L + ":" + fallback;
     if (!missed.has(key) && window.Bridge) { missed.add(key); Bridge.log("i18n: no '" + L + "' text for: " + String(fallback).slice(0, 80)); }
     return fallback == null ? "" : String(fallback);

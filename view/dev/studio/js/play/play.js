@@ -2,8 +2,9 @@
    (js/stage3d.js), with js/play/host.js standing in for the DLL. The toolbar picks the script and the beat to start
    from, restarts and ends the scene, and names the cast. Before a script plays, "would it play?" (js/play/wouldplay.js)
    runs the DLL's checks with the actors typed in the cast fields, the pairing switch and the game state set in the
-   check panel; when the game would not play it, the reason shows with "Play anyway". Plain script; registers
-   window.PlayMode for main.js. */
+   check panel; when the game would not play it, the reason shows with "Play anyway". "Preview language" (shown when
+   the mod has translations) plays it in a translation, as a player with that game language sees it: a text with no
+   translation shows in the mod's main language. Plain script; registers window.PlayMode for main.js. */
 (function () {
   "use strict";
   const H = window.PlayHost;
@@ -11,12 +12,24 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   let Store, root, $ = {}, frame = null, stageReady = null, pending = null, lastBeat = "", editedHint = false, verdict = null;
   const logs = [];
+  // the language the overlay plays in: the main language, or a translation ("Preview language")
+  let preview = "";
+  const previewLang = () => preview || BuildUtil.mainLang();
 
   function text(t) {
     if (t == null) return "";
     if (typeof t !== "object") return String(t);
-    const l = Store.state.lang;
-    return String(t[l] != null ? t[l] : t.en != null ? t.en : t[Object.keys(t)[0]] || "");
+    const l = previewLang(), m = BuildUtil.mainLang();
+    return String(t[l] != null ? t[l] : t[m] != null ? t[m] : t.en != null ? t.en : t[Object.keys(t)[0]] || "");
+  }
+  /** the Preview language picker: the main language and the mod's translations; hidden when there are none */
+  function fillLangs() {
+    const m = BuildUtil.mainLang(), list = [m].concat(window.TranslateCore ? TranslateCore.languages(Store.scripts(), m) : []);
+    if (!list.includes(preview)) preview = "";
+    const html = list.map((l) => `<option value="${esc(l)}">${esc(BuildUtil.langName(l))}${l === m ? " (main)" : ""}</option>`).join("");
+    if ($.lang.innerHTML !== html) $.lang.innerHTML = html;
+    $.lang.value = previewLang();
+    $.langWrap.hidden = list.length < 2;
   }
 
   // ---------------------------------------------------------------- DOM
@@ -27,6 +40,7 @@
         <label title="The story to play">Story <select data-k="script"></select></label>
         <label title="The scene step the story starts at">Start at <select data-k="beat"></select></label>
         <label title="Who the actors are, in actor order (setup.positions): men, women, or a creature a version is written for. The version of the story that fits them plays, as in game; the mannequins follow (blue for men, warm for women, grey-green with a label for creatures).">Who <select data-k="pairing"></select></label>
+        <label data-k="langWrap" title="Play the story in a translation, as a player whose game is in that language sees it. A text with no translation shows in the main language." hidden>Preview language <select data-k="lang"></select></label>
         <button type="button" data-k="restart" title="Start the story again (unsaved edits included)">Restart</button>
         <button type="button" data-k="questbtn" aria-pressed="false" title="Talk to the mod's actors as a new game has them: pick a line, play its story, see the journal (Quests makes them)">Talk</button>
         <span class="pl-status" data-k="status"></span>
@@ -416,7 +430,7 @@
     frame = document.createElement("iframe");
     frame.className = "pl-page"; frame.title = "OStim VN overlay";
     H.attach(frame);
-    frame.src = "/index.html?studio=1&lang=" + encodeURIComponent(Store.state.lang || "en");
+    frame.src = "/index.html?studio=1&lang=" + encodeURIComponent(previewLang());
     $.view.insertBefore(frame, $.cursorHint);
     renderStatus();
   }
@@ -527,6 +541,7 @@
       if (window.BuildUtil && BuildUtil.onAsked) BuildUtil.onAsked.push(() => { if (Store.state.mode === "play") check(); });
       $.end.onclick = () => H.stop("studio: End scene");
       $.standins.onchange = () => { H.standIns = $.standins.checked; restart(); };
+      $.lang.onchange = () => { preview = $.lang.value === BuildUtil.mainLang() ? "" : $.lang.value; H.setLang(previewLang()); fillScripts(); };
       $.cam.onclick = () => stageReady.then((s) => s && s.resetCamera());
       $.logbtn.onclick = () => { $.log.hidden = !$.log.hidden; $.logbtn.setAttribute("aria-pressed", String(!$.log.hidden)); if (!$.log.hidden) renderLog(); };
       $.logclear.onclick = () => { logs.length = 0; renderLog(); };
@@ -565,18 +580,19 @@
       });
       Store.on("pack", () => {
         H.drop(); if (frame) { frame.remove(); frame = null; }
-        H.scriptId = ""; H.startBeat = ""; lastBeat = "";
-        fillScripts(); renderStatus();
+        H.scriptId = ""; H.startBeat = ""; lastBeat = ""; preview = "";
+        fillLangs(); fillScripts(); renderStatus();
         if (Store.state.mode === "play") schedule(Store.state.scriptId || $.script.value, "");
       });
       Store.on("script", () => { if (!H.st) fillScripts(); });
       Store.on("change", (d) => {
-        fillScripts();
+        fillLangs(); fillScripts();
         if (Store.state.mode === "play") check();
         if (H.st && d && d.scriptId === H.scriptId) { editedHint = true; renderStatus(); }
         H.event("scripts");   // the page takes the scripts again (the story on screen keeps its copy until Restart)
       });
-      Store.on("lang", (l) => { H.setLang(l); fillScripts(); });
+      // a new main language (Mod settings) or Preview language
+      Store.on("lang", () => { fillLangs(); H.setLang(previewLang()); fillScripts(); });
       Store.on("scenes", () => { if (H.st) renderStatus(); });
     },
     // for tests and the console
