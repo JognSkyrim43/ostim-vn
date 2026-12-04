@@ -11,6 +11,13 @@ Added
   lover at the values you pick; only raised unless you allow lowering), so other mods see it. The Play preview has a
   Wait button and shows the values. Example: `examples/lydia-aela-campfire` (not tested in game yet).
 - Fixed: `examples/lydia-aela-campfire/TEST.md` named 20:00 for a line that shows from 18:00.
+- Studio: **Extend a mod** (`docs/extend-a-mod.md`). Pick an installed mod's plugin, browse its quests (stages with
+  journal text), people, globals, factions and dialogue, and use them as hooks: start my quest when theirs reaches a
+  stage, show a line only at their stage / with their global / in their faction, a new line for their character, set
+  their global after a story. The export has that mod's plugin as a master and copies none of its records; its
+  README says to install that mod first. Quest fields `startsAfter`, `when.factions`, `onEnd.globals`, `extends`;
+  OStimVN.dll starts `startsAfter` quests and sets the globals. Example: `examples/amorous-adventures-extension`
+  (a story for Aela after Amorous Adventures' romance).
 - OStim VN Studio as a desktop app (`OStimVN-Studio-<version>.7z`): one portable `OStimVNStudio.exe` you install like
   a mod and start from MO2, like BodySlide. Run from MO2 it reads your game's Data folder with every enabled mod; on
   its own it finds your MO2 instance and profile. A first-run setup scans your scenes and makes the 3D previews (no

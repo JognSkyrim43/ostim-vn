@@ -16,6 +16,7 @@ Start here. Find what you want to do, then read that one file.
 | Understand a checker error or warning | `errors.md` |
 | Know why a story doesn't play in game (reason keys) | `api.md` section 4 |
 | Give my stories a quest (journal, objectives, a line to pick when talking to someone), no code | `quests.md` |
+| Add stories to another mod's quests and characters (an extension, e.g. Amorous Adventures) | `extend-a-mod.md`, `examples/amorous-adventures-extension` |
 | Start a story from Papyrus, a quest or a dialogue | `quests.md` (no code), `api.md` sections 3–4 and 7 ("Quests"), `recipes.md` recipe 7 |
 | Make versions for other pairings, creatures, 3+ people, a solo story | `api.md` section 3 ("Pairing versions"), `recipes.md` recipes 2–4 |
 | React to a story in Papyrus (events, flags, saves) | `api.md` section 7 |

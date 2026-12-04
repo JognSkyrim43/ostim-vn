@@ -40,6 +40,13 @@
      value is the actor's rank in it (0 to 100, not in it = 0), so conditions read it with GetFactionRank and no
      script. npcs[k].affection: { ranks: { friend: 3, confidant: 6, ally: 8, lover: 10 } (vanilla relationship ranks,
      SetRelationshipRank, so other mods see it; only raised unless lower: true), quiet: true (no notices) }.
+   when.factions: { "<plugin>|<id>": ">=0" } (the actor's rank in a faction of the game or another mod; -1 is "not in
+     it", so ">=0" is "in the faction").
+   onEnd.globals: { "<plugin>|<id>": 5 | "+1" | "-1" | "days+3" } (set, add to, or set to the game's days passed plus N,
+     a cooldown another mod reads); OStimVN.dll writes it.
+   A quest's startsAfter: { "<plugin>|<quest id>": ">=50" }: the quest starts (at its first stage) once another mod's
+     quest is at that stage, instead of with the game. Top level `extends`: { plugin, name } names the mod a pack
+     extends (docs/extend-a-mod.md): its plugin is always a master of the pack's plugin.
    onEnd.transform: { npc, into: "werewolf" | "<plugin>|<race id>", back: true (turn back after their next story),
      requires: { quests: {id: cmp}, globals: {id: cmp}, property: { quest, script, name, value } } }; onEnd.turnBack:
    an actor key. OStimVN.dll does the change (dll/src/Transform.cpp); the plugin needs no record for it.
@@ -269,6 +276,8 @@
     }
     for (const [g, v] of Object.entries(isObj(w.globals) ? w.globals : {}))
       for (const c of cmpList(v)) { const x = parseCmp(c); add({ fn: "GetGlobalValue", param: g, op: x.op, value: x.value, label: `global ${g} is ${stageWords(c)}` }); }
+    for (const [f, v] of Object.entries(isObj(w.factions) ? w.factions : {}))
+      for (const c of cmpList(v)) { const x = parseCmp(c); add({ fn: "GetFactionRank", param: f, op: x.op, value: x.value, label: factionWords(m, st, f, c) }); }
     if (isObj(w.flags) && Object.keys(w.flags).length)
       add({ fn: "GetGlobalValue", param: { gate: true }, label: "the flags pass: " + Object.entries(w.flags).map(([k, v]) => `${k} ${String(v).match(/^[<>=!]/) ? v : "== " + v}`).join(", ") });
     affectionConditions(m, st, add);
@@ -294,6 +303,21 @@
     const c = cooldownOf(st);
     if (!c) return;
     add({ fn: "GetGlobalValue", param: { cooldown: true }, op: "<=", value: 0, valueGlobal: GAME_DAYS, label: c.once ? "it hasn't happened yet (only once)" : `the last time was long enough ago (${cooldownWords(st)})` });
+  }
+  function factionWords(m, st, f, c) {
+    const { op, value } = parseCmp(c), who = npcName(m, st.npc);
+    if ((op === ">=" && value === 0) || (op === ">" && value === -1)) return `${who} is in faction ${f}`;
+    if ((op === "<" && value === 0) || (op === "==" && value === -1)) return `${who} is not in faction ${f}`;
+    return `${who}'s rank in faction ${f} is ${stageWords(c)}`;
+  }
+  /** an onEnd.globals value: a number (set), "+N" / "-N" (add), "days+N" (the game's days passed plus N) */
+  const GLOBAL_SET = /^(days)?[+-]\d+(\.\d+)?$/;
+  const globalSetOk = (v) => (typeof v === "number" && isFinite(v)) || (typeof v === "string" && GLOBAL_SET.test(v.replace(/\s+/g, "")));
+  function globalSetWords(g, v) {
+    const s = String(v).replace(/\s+/g, "");
+    if (/^days/.test(s)) return `global ${g} = days passed ${s.slice(4)}`;
+    if (/^[+-]/.test(s)) return `global ${g} ${s[0] === "+" ? "+" : "-"}${s.slice(1)}`;
+    return `global ${g} = ${s}`;
   }
   /** Skyrim's order of evaluation: OR-ed neighbours form a group, the groups are ANDed. -> { ok, failed: [labels] } */
   function evalConditions(conds, value, rhs) {
@@ -397,9 +421,18 @@
     const cc = (() => { try { return checkCore(); } catch (e) { return null; } })();
     const add = (level, where, msg, quest, start) => items.push({ level, where, msg, quest: quest || "", start: start || "" });
     if (!isObj(model)) { add("error", "quests.json", "is not a JSON object"); return done(items); }
-    for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
+    for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema", "extends"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
     if (typeof m.plugin !== "string" || !PLUGIN.test(m.plugin)) add("error", "quests.json", `plugin '${m.plugin == null ? "" : m.plugin}' is not a plugin file name: letters, digits, spaces and . _ ' ( ) & + -, ending in .esp`);
     else if (/^(skyrim|update|dawnguard|hearthfires|dragonborn|ostimvn)\.es[pml]$/i.test(m.plugin)) add("error", "quests.json", `plugin '${m.plugin}' is the name of another plugin: pick your own`);
+    if (m.extends != null) {
+      const x = m.extends;
+      if (!isObj(x) || typeof x.plugin !== "string" || !/^[^|\\/:*?"<>]+\.(esm|esp|esl)$/i.test(x.plugin)) add("error", "quests.json", 'extends is not { "plugin": "TheirMod.esp", "name": "Their mod" }');
+      else {
+        if (typeof m.plugin === "string" && x.plugin.toLowerCase() === m.plugin.toLowerCase()) add("error", "quests.json", `extends: '${x.plugin}' is this pack's own plugin: pick the other mod's`);
+        for (const k of Object.keys(x)) if (!["plugin", "name", "url"].includes(k)) add("warn", "quests.json", `extends: unknown field '${k}'`);
+        if (!JSON.stringify({ n: m.npcs, q: m.quests }).toLowerCase().includes(`"${x.plugin.toLowerCase()}|`)) add("warn", "quests.json", `extends ${x.plugin}, but nothing here uses its forms yet (its quests, characters, globals or factions)`);
+      }
+    }
     if (m.nextFormId != null && !(typeof m.nextFormId === "string" && FID.test(m.nextFormId))) add("error", "quests.json", "nextFormId is not 6 hex digits (the export writes it: delete it to start again)");
 
     for (const [k, n] of Object.entries(m.npcs)) {
@@ -431,6 +464,14 @@
       if (!txt(q.title).trim()) add("error", wq, "has no title (the journal shows it)", qk);
       if (q.type != null && !TYPES[q.type]) add("error", wq, `type '${q.type}' is not "side" or "misc"`, qk);
       if (q.startsWithGame != null && typeof q.startsWithGame !== "boolean") add("error", wq, "startsWithGame is not true or false", qk);
+      if (q.startsAfter != null) {
+        if (!isObj(q.startsAfter) || !Object.keys(q.startsAfter).length) add("error", wq, 'startsAfter is not { "<plugin>|<6 hex>": ">=50" } (another mod\'s quest and its stage)', qk);
+        else for (const [k, v] of Object.entries(q.startsAfter)) {
+          if (!CHAR.test(k)) add("error", wq, `startsAfter: '${k}' is not a quest's form id "<plugin>|<6 hex>"`, qk);
+          for (const c of list(v)) if (!CMP.test(String(c))) add("error", wq, `startsAfter '${k}': '${c}' is not a comparison like ">=50"`, qk);
+        }
+        if (q.startsWithGame === true) add("warn", wq, "has startsAfter and startsWithGame: it starts when the other quest reaches the stage, not with the game", qk);
+      }
       const stages = q.stages;
       if (!stages.length) add("error", wq, "has no stages: add one (its journal text is what the player reads first)", qk);
       const seen = new Set(), idx = new Set();
@@ -507,7 +548,15 @@
             for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `when.globals '${k}': '${c}' is not a comparison`, qk, st.id);
           }
         }
-        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals", "affection"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
+        if (w.factions != null) {
+          if (!isObj(w.factions)) add("error", wst, 'when.factions is not { "<plugin>|<6 hex>": ">=0" }', qk, st.id);
+          else for (const [k, v] of Object.entries(w.factions)) {
+            if (!CHAR.test(k)) add("error", wst, `when.factions: '${k}' is not a form id "<plugin>|<6 hex>"`, qk, st.id);
+            for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `when.factions '${k}': '${c}' is not a comparison (">=0" is "in the faction")`, qk, st.id);
+          }
+          if (isGroup(actor)) add("warn", wst, "when.factions on anyone of a kind: only those in the faction count", qk, st.id);
+        }
+        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals", "affection", "factions"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
         for (const c of list(w.stage)) {
           if (!CMP.test(String(c))) add("error", wst, `when.stage '${c}' is not a comparison like ">=20", "<40" or 10`, qk, st.id);
           else { const x = parseCmp(c); if (x.op === "==" && !seen.has(x.value)) add("warn", wst, `when.stage ${x.value}: the quest has no stage ${x.value}, so the line never shows`, qk, st.id); }
@@ -593,7 +642,14 @@
         }
         checkCooldownAffection(m, st, wst, add, qk);
         const e = st.onEnd || {};
-        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack", "affection"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
+        if (e.globals != null) {
+          if (!isObj(e.globals)) add("error", wst, 'onEnd.globals is not { "<plugin>|<6 hex>": 1 | "+1" | "days+3" }', qk, st.id);
+          else for (const [k, v] of Object.entries(e.globals)) {
+            if (!CHAR.test(k)) add("error", wst, `onEnd.globals: '${k}' is not a global's form id "<plugin>|<6 hex>"`, qk, st.id);
+            if (!globalSetOk(v)) add("error", wst, `onEnd.globals '${k}': ${JSON.stringify(v)} is not a number, "+1" / "-1", or "days+3" (the days passed plus 3)`, qk, st.id);
+          }
+        }
+        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack", "affection", "globals"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
         if (e.transform != null) {
           const t = e.transform;
           if (!isObj(t)) add("error", wst, 'onEnd.transform is not { "npc": "<actor>", "into": "werewolf" }', qk, st.id);
@@ -638,14 +694,14 @@
           if (!isObj(e.flags)) add("error", wst, 'onEnd.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, st.id);
           else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `onEnd.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, st.id);
         }
-        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
+        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection && !e.globals) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
         for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "story", "stories", "pick", "refuse", "when", "onEnd", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null) setBy.add(st.onEnd.quests[qk]);
       for (const s of stagesOf(q)) if (!setBy.has(s.stage)) add("warn", `${wq} stage ${s.stage}`, "nothing moves the quest to this stage: give a start's \"After the story\" this stage", qk);
-      if (q.startsWithGame === false && ![...Object.values(m.quests)].some((q2) => isObj(q2) && (q2.starts || []).some((st) => isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null)))
+      if (q.startsWithGame === false && !isObj(q.startsAfter) && ![...Object.values(m.quests)].some((q2) => isObj(q2) && (q2.starts || []).some((st) => isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null)))
         add("warn", wq, "doesn't start with the game and no start of another quest sets its stage: it never starts", qk);
       if (q.starts.some(isInteract)) formCount += 1;
       if (!q.starts.length) add("warn", wq, "has no starts: nothing in game leads the player to it", qk);
@@ -777,9 +833,24 @@
     for (const [k, n] of Object.entries(m.npcs)) state.forms[k] = actorType(n);
     for (const [qk, q] of Object.entries(m.quests)) {
       state.quests[qk] = { running: false, stage: 0, done: [], completed: false };
-      if (q.startsWithGame !== false && firstStage(q) != null) setStage(m, state, qk, firstStage(q), "the quest starts with the game");
+      if (startsWithGame(q) && firstStage(q) != null) setStage(m, state, qk, firstStage(q), "the quest starts with the game");
     }
+    startAfter(m, state);
     return state;
+  }
+  /** a quest starts with the game unless it is off or waits for another mod's quest (startsAfter) */
+  const startsWithGame = (q) => isObj(q) && q.startsWithGame !== false && !isObj(q.startsAfter);
+  /** the quests with startsAfter whose other quests are at their stages now start (as OStimVN.dll does on a stage
+      change of the other quest, and on load) */
+  function startAfter(m, state) {
+    for (const [qk, q] of Object.entries(m.quests)) {
+      if (!isObj(q.startsAfter) || firstStage(q) == null) continue;
+      const qs = state.quests[qk];
+      if (qs && (qs.running || qs.completed || qs.done.length)) continue;
+      const ext = state.external || {};
+      const pass = Object.entries(q.startsAfter).every(([k, v]) => cmpList(v).every((c) => { const x = parseCmp(c); return compare(+ext[k] || 0, x.op, x.value); }));
+      if (pass) setStage(m, state, qk, firstStage(q), "after " + Object.entries(q.startsAfter).map(([k, v]) => `${k} reached stage ${cmpList(v).map(stageWords).join(" and ")}`).join(", "));
+    }
   }
   function setStage(m, state, qk, n, why) {
     const q = m.quests[qk], qs = state.quests[qk] || (state.quests[qk] = { running: false, stage: 0, done: [], completed: false });
@@ -834,6 +905,7 @@
       case "GetPlayerTeammate": return state.followers && state.followers[st.npc] ? 1 : 0;
       case "GetFactionRank":
         if (isObj(c.param) && c.param.affection) { const a = state.affection && state.affection[c.param.affection]; return a == null ? -1 : a; }
+        if (String(c.param).toLowerCase() !== FOLLOWER_FACTION.toLowerCase()) return isObj(state.external) && state.external[c.param] != null ? +state.external[c.param] : -1;
         return state.followers && state.followers[st.npc] ? 0 : -1;
       case "GetGlobalValue":
         if (isObj(c.param) && c.param.cooldown) return (state.cooldowns && state.cooldowns[`${qk}|${st.id}`]) || 0;
@@ -941,6 +1013,16 @@
       state.cooldowns[`${qk}|${st.id}`] = cd.once ? NEVER : gameDays(state) + cd.hours / 24;
       state.log.push(cd.once ? `'${st.id}' won't show again (only once)` : `'${st.id}' rests: ${cooldownWords(st)}`);
     }
+    if (isObj(e.globals)) {
+      if (!isObj(state.external)) state.external = {};
+      for (const [g, v] of Object.entries(e.globals)) {
+        const s = String(v).replace(/\s+/g, "");
+        const mm = /^(days)?([+-]\d+(?:\.\d+)?)$/.exec(s);
+        state.external[g] = mm ? (mm[1] ? gameDays(state) : +state.external[g] || 0) + +mm[2] : +v;
+        state.log.push(`${globalSetWords(g, v)} (now ${state.external[g]})`);
+      }
+      startAfter(m, state);
+    }
     if (e.stage != null) setStage(m, state, qk, e.stage, `after '${st.id}'`);
     if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) if (m.quests[k]) setStage(m, state, k, n, `after '${st.id}'`);
     if (e.complete) { const qs = state.quests[qk]; if (!qs.completed) { qs.completed = true; state.log.push(`${txt(m.quests[qk].title) || qk}: completed`); } }
@@ -1018,6 +1100,8 @@
     if (w.affection != null) bits.push("affection " + cmpList(w.affection).map(affectionWords).join(" and "));
     if (cooldownOf(st)) bits.push(cooldownWords(st));
     if (isObj(e.affection)) for (const [k, v] of Object.entries(e.affection)) then.push(`${npcName(m, k)}'s affection ${/^[+-]/.test(String(v)) ? String(v) : "= " + v}`);
+    if (isObj(w.factions) && Object.keys(w.factions).length) bits.push("factions " + Object.entries(w.factions).map(([k, v]) => `${k} ${v}`).join(", "));
+    if (isObj(e.globals)) for (const [g, v] of Object.entries(e.globals)) then.push(globalSetWords(g, v));
     const head = isInteract(st) ? `Interact with ${actorLabel(m, st.npc)}: ${st.interact || "(no word yet)"}` : isSpell(st) ? `Cast ${st.spell || "(no name yet)"} at ${actorLabel(m, st.npc)}` : `Talk to ${npcName(m, st.npc)}`;
     const ss = storiesOf(st);
     const story = !ss.length ? "" : ss.length === 1 ? `: story ${ss[0]}` : pickOf(st) === "menu" ? `: the player picks ${ss.join(", ")}` : `: the first that can play of ${ss.join(", ")}`;
@@ -1039,5 +1123,5 @@
     GAME_DAYS, NEVER, AFFECTION_MAX, RELATIONSHIP_RANKS, RANK_WORDS, requiresFailed, propertyKey, storyFits, storiesNow, pairingsFor, actorLabel, guessType,
  KEY, CHAR, CMP, FID, PLUGIN, FOLLOWER_FACTION, FIRST_ID, LAST_ID,
     empty, normalize, stagesOf, firstStage, stageOf, parseCmp, compare, conditionsOf, evalConditions, gateValue, versionFor, pairSexes,
-    check, assignIds, initial, available, talk, setStage, applyEnd, objectiveState, journal, describe, edidPrefix, camel, npcName, hex6 };
+    check, assignIds, initial, startAfter, startsWithGame, globalSetOk, GLOBAL_SET, available, talk, setStage, applyEnd, objectiveState, journal, describe, edidPrefix, camel, npcName, hex6 };
 });

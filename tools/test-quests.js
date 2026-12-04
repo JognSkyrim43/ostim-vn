@@ -10,6 +10,9 @@
 //   - creature actors and Interact starts: the pairings that fit a creature, the version the DLL would pick (type and
 //     sex per slot), the prompt's conditions, and the perk / spell / effect records, compared with
 //     the hand-made "Pet" perk of tests/fixtures/OSVEx_DogPetting.esp (layout and bytes);
+//   - extending another mod (docs/extend-a-mod.md): the made-up tools/lib/fake-plugin.js reads back with
+//     js/plugin-read.js, and a model that hooks into it (extends, startsAfter, when.factions, onEnd.globals) builds a
+//     plugin with that mod as a master, faction conditions on its forms, no start-game flag, and simulates the same;
 //   - every examples/*/OStimVN/scripts/*/quests.json checks clean and its committed plugin matches a fresh build.
 //   node tools/test-quests.js        exit 0 when every step passes
 "use strict";
@@ -412,6 +415,73 @@ console.log("cooldowns and affection");
   ok(/once a day/.test(QC.describe(m, "q", m.quests.q.starts[0])) && /affection at least 2, only once/.test(QC.describe(m, "q", m.quests.q.starts[1])), "in plain words: once a day, affection at least 2, only once", QC.describe(m, "q", m.quests.q.starts[1]));
 }
 function isObjC(v) { return v != null && typeof v === "object" && !Array.isArray(v); }
+async function extendTests() {
+  console.log("extending another mod");
+  const PR = require(path.join(ROOT, "view/dev/studio/js/plugin-read.js"));
+  const { fakePlugin, FAKE } = require("./lib/fake-plugin.js");
+  const zlib = require("zlib");
+  const theirs = await PR.read(fakePlugin(), { name: FAKE.plugin, inflate: (b) => new Uint8Array(zlib.inflateSync(b)) });
+  ok(theirs.plugin === FAKE.plugin && theirs.quests.length === 1 && theirs.npcs.length === 1 && theirs.globals.length === 1 && theirs.factions.length === 2 && theirs.topics.length === 1,
+    "plugin-read: the fake mod's quest, person, global, two factions and topic", JSON.stringify(theirs.counts));
+  const tq = theirs.quests[0];
+  ok(tq.id === FAKE.quest && tq.title === "A Mock Courtship" && tq.stages.map((x) => x.stage).join() === "10,30,50" && tq.stages[2].journal[0] === "Mira and I are lovers now." && tq.objectives[0].text === "Talk to Mira",
+    "plugin-read: the quest's stages, journal text and objective", JSON.stringify(tq));
+  ok(theirs.npcs[0].id === FAKE.npc && theirs.npcs[0].name === "Mira" && theirs.npcs[0].female === true, "plugin-read: the person (female)", JSON.stringify(theirs.npcs[0]));
+  const tt = theirs.topics[0];
+  ok(tt.text === "Shall we walk by the river?" && tt.speakers[0] === FAKE.npc && tt.stages[0].quest === FAKE.quest && tt.stages[0].op === ">=" && tt.stages[0].value === 30,
+    "plugin-read: the topic, who it is said to and from which stage", JSON.stringify(tt));
+  ok(PR.forms(theirs).get(FAKE.lover.toLowerCase()).label.includes("Mock Lovers"), "plugin-read: the forms map names a faction");
+
+  const ext = {
+    plugin: "OSVQ_Ext.esp",
+    extends: { plugin: FAKE.plugin, name: "Mock Romance" },
+    npcs: { mira: { id: FAKE.npc, name: "Mira", female: true, unique: true } },
+    quests: {
+      walk: {
+        title: "A Walk with Mira",
+        startsAfter: { [FAKE.quest]: ">=50" },
+        stages: [{ stage: 10, journal: "Mira wants to walk by the river again.", objectives: [{ text: "Talk to Mira", target: "mira" }] }, { stage: 20, journal: "We walked by the river.", complete: true }],
+        starts: [{ id: "walk", npc: "mira", say: "The river?", reply: "Lead on.", when: { stage: 10, quests: { [FAKE.quest]: ">=30" }, factions: { [FAKE.lover]: ">=0" } },
+          onEnd: { stage: 20, globals: { [FAKE.global]: "days+3" } } }],
+      },
+    },
+  };
+  const c = QC.check(ext, {});
+  ok(c.errors === 0, "a model that extends another mod checks", show(c.items));
+  const eb = Esp.build(ext, {});
+  const ep = Esp.parse(eb.bytes);
+  ok(!errs(Esp.lint(ep, { light: true })).length, "its plugin passes the lint", show(Esp.lint(ep, { light: true })));
+  const mi = ep.tes4.header.masters.indexOf(FAKE.plugin);
+  ok(mi >= 0 && ep.tes4.header.masters.includes("Skyrim.esm"), "the extended mod is a master", ep.tes4.header.masters.join());
+  const eq = ep.records.find((x) => x.type === "QUST");
+  const dnam = eq.subs.find((x) => x.type === "DNAM").data;
+  ok((dnam[0] & 1) === 0 && !eb.seq.length, "startsAfter: no start-game flag and no SEQ entry (OStimVN.dll starts it)");
+  const ei = ep.records.find((x) => x.type === "INFO");
+  const ec = ei.subs.filter((x) => x.type === "CTDA").map((x) => Esp.ctda(x.data));
+  const fr = ec.find((x) => x.fnIndex === 73);
+  ok(fr && fr.p1 === ((mi << 24) | 0xd65) >>> 0 && fr.op === ">=" && fr.value === 0, "when.factions: GetFactionRank >= 0 on their faction (their plugin's master index)", JSON.stringify(ec));
+  const gs = ec.find((x) => x.fnIndex === 58 && (x.p1 >>> 24) === mi);
+  ok(gs && gs.p1 === ((mi << 24) | 0xd62) >>> 0 && gs.value === 30, "when.quests: GetStage >= 30 on their quest", JSON.stringify(ec));
+
+  const bad = JSON.parse(JSON.stringify(ext));
+  bad.extends.plugin = "OSVQ_Ext.esp";
+  bad.quests.walk.starts[0].onEnd.globals[FAKE.global] = "days*3";
+  bad.quests.walk.starts[0].when.factions[FAKE.lover] = "lover";
+  const bc = QC.check(bad, {}).items.filter((x) => x.level === "error").map((x) => x.msg).join(" | ");
+  ok(/extends/.test(bc) && /days\*3/.test(bc) && /lover/.test(bc), "the checks catch extending itself, a bad global value and a bad faction rank", bc);
+  ok(QC.globalSetOk(5) && QC.globalSetOk("+1") && QC.globalSetOk("days+2.5") && !QC.globalSetOk("days") && !QC.globalSetOk("x"), "global values: a number, +N / -N, days+N");
+
+  let s = QC.initial(ext, { external: { [FAKE.quest]: 30 } });
+  ok(!s.quests.walk.running, "simulation: before their quest reaches 50, mine waits");
+  s = QC.initial(ext, { external: { [FAKE.quest]: 50, [FAKE.lover]: 1 }, day: 7 });
+  ok(s.quests.walk.running && s.quests.walk.stage === 10, "simulation: at 50 mine starts at its first stage");
+  const a = QC.available(ext, s, {}).find((x) => x.start === "walk");
+  ok(a && a.shown, "simulation: the line shows in their faction at their stage", JSON.stringify(a));
+  const s2 = QC.initial(ext, { external: { [FAKE.quest]: 50 } });
+  ok(!QC.available(ext, s2, {}).find((x) => x.start === "walk").shown, "simulation: not in their faction, no line");
+  s = QC.talk(ext, s, "walk", "walk", "end");
+  ok(s.quests.walk.completed && s.external[FAKE.global] === QC.gameDays(s) + 3, "simulation: the end sets their global to days passed + 3", JSON.stringify(s.external));
+}
 
 console.log("example packs");
 
@@ -437,5 +507,7 @@ for (const m of fs.readdirSync(path.join(ROOT, "examples")).sort()) {
   }
 }
 
-console.log(`${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+extendTests().catch((e) => ok(false, "extending another mod: " + e.stack)).then(() => {
+  console.log(`${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+});

@@ -34,6 +34,7 @@ async function tool(name, args) {
 const CATEGORIES = ["Showcase", "Tutorials", "Recipes", "Examples", "For modders"];
 // the set of docs/examples-plan.md, by folder
 const SET = ["tutorial-first-story", "jenassa-showcase", "farkas-blood-of-the-wolf", "meeko-a-good-dog", "lydia-chapters", "lydia-aela-campfire",
+  "amorous-adventures-extension",
   "custom-follower", "open-animations-walk", "recipe-two-person", "recipe-versions", "recipe-branching", "recipe-flags", "recipe-translation", "recipe-quest-start"];
 const OCR_WORDS = "Requires OCreatures";
 

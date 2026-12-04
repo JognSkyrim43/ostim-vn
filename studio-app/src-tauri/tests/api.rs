@@ -49,6 +49,11 @@ fn fixture() -> Fx {
     write(&mo2.join("mods/Top Pack/skse/plugins/ostim/scenes/TopSceneMM.json"), &scene(r#"{"intendedSex": "male"}, {"intendedSex": "male"}"#, ""));
     write(&mo2.join("mods/Disabled/SKSE/Plugins/OStim/scenes/NotThere.json"), &scene("", ""));
     write(&mo2.join("mods/Someone Else/readme.txt"), "not ours");
+    // plugins: the top mod's copy wins a name; a disabled mod's and the base game's are not listed
+    write(&mo2.join("mods/Top Pack/Their Mod.esp"), "TES4 top");
+    write(&mo2.join("mods/OStim Standalone/Their Mod.esp"), "TES4 lower");
+    write(&mo2.join("mods/OStim Standalone/Skyrim.esm"), "");
+    write(&mo2.join("mods/Disabled/Hidden.esp"), "");
     let layout = Layout::portable(&bundle, &root.join("state"), &root.join("Documents"));
     let app = App::new(layout, Env::default(), None, Box::new(NoHooks)).without_origin_check();
     Fx { _t: t, root, app }
@@ -170,6 +175,7 @@ fn export_mod_file_and_install() {
     assert_eq!(v["files"], json!(["OStimVN/scripts/demo/pack.json", "OStimVN/scripts/demo/scripts.json", "README.txt", "meta.ini"]));
     let mod_ = f.root.join("Documents/OStim VN Studio/mods/My Demo");
     assert!(std::fs::read_to_string(mod_.join("README.txt")).unwrap().contains("  demo-1 - Hi\r\n"));
+    assert!(std::fs::read_to_string(mod_.join("README.txt")).unwrap().contains("It has no plugin"));
     assert!(std::fs::read_to_string(mod_.join("meta.ini")).unwrap().starts_with("[General]\r\ngameName=SkyrimSE\r\n"));
     assert_eq!(call(&f.app, "POST", "/api/studio/export", Some(json!({"dir": "examples/demo/OStimVN/scripts/demo", "name": "../x"}))).0, 400);
 
@@ -244,6 +250,13 @@ fn game_data_from_data_folder_and_mo2() {
     let (_, info) = call(&f.app, "GET", "/api/app/info", None);
     assert_eq!(info["source"]["profile"], json!("Default"));
     assert_eq!(PathBuf::from(info["mo2Mods"].as_str().unwrap()), mo2.join("mods"));
+
+    // "Extend a mod": the plugins of the enabled mods, and one plugin's bytes
+    let (_, plugins) = call(&f.app, "GET", "/api/studio/plugins", None);
+    assert_eq!(plugins, json!([{"name": "Their Mod.esp", "mod": "Top Pack", "size": 8}]));
+    let r = raw(&f.app, "GET", "/api/studio/plugin?name=their%20mod.esp", Vec::new(), None, None);
+    assert_eq!((r.status, r.body.as_slice()), (200, b"TES4 top".as_slice()));
+    assert_eq!(call(&f.app, "GET", "/api/studio/plugin?name=Hidden.esp", None).0, 404);
 }
 
 #[test]

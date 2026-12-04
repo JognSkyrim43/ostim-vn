@@ -23,6 +23,7 @@ Keep each one small: a few stages, short stories, one idea more than the last.
 | Lydia and Aela: campfire | three actors, "Aela must be near" (the start brings the rest of the cast), a start once a day, affection and the relationship rank | (Open Animations 3P Plus, optional) | recipe-three-person |
 | Ingrid: a follower of her own | an NPC from the mod's own plugin, a portrait pack (not playable: `TODO.md`) | | recipe-portrait-pack |
 | An evening walk | another mod's animations, and what happens without them | Open Animations RE | |
+| Aela: after the hunt (Amorous Adventures extension) | extending another mod (`extend-a-mod.md`): its plugin as a master, a quest that starts at their stage, a faction condition, setting their global; no files of theirs | **Amorous Adventures for OStim** | |
 | Recipes (tiny, one feature each) | two-person, versions, branching, flags, translation | | |
 | For modders | starting a story from your own Papyrus | | recipe-quest-start (kept, re-filed) |
 

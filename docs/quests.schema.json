@@ -69,6 +69,7 @@
             "follower": { "type": "boolean" },
             "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/cmp" } },
             "globals": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<plugin>|<6 hex>\": \">=1\" }: a global of the game or another mod" },
+            "factions": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<plugin>|<6 hex>\": \">=0\" }: the actor's rank in a faction of the game or another mod (-1: not in it)" },
             "form": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "description": "the actor's current form: \"human\" or a creature form (\"werewolf\"); a Transform changes it" },
             "pairing": { "enum": ["any", "MF", "FF", "MM", "M", "F"], "description": "with a human actor: any, MF, FF, MM (the pair); with a creature actor: any, M, F (the player's sex)" },
             "affection": { "$ref": "#/$defs/cmps", "description": "the start's actor's affection (0 to 100): \">=3\". A faction rank in the plugin (GetFactionRank)" }
@@ -83,6 +84,8 @@
             "complete": { "type": "boolean" },
             "quests": { "type": "object", "additionalProperties": { "type": "integer" } },
             "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/set" } },
+            "globals": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "description": "{ \"<plugin>|<6 hex>\": 5 | \"+1\" | \"days+3\" }: set a global of the game or another mod (\"days+N\": the days passed plus N)",
+              "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string", "pattern": "^(days)?[+-][0-9]+([.][0-9]+)?$" }] } },
             "transform": {
               "type": "object", "required": ["npc", "into"], "additionalProperties": false,
               "description": "Then <npc> turns into <into> (OStimVN.dll: the change effect, then a race switch); back: turns back when their next story ends",
@@ -118,6 +121,8 @@
   "properties": {
     "$schema": { "type": "string" },
     "description": { "type": "string" },
+    "extends": { "type": "object", "required": ["plugin"], "additionalProperties": false, "description": "the mod this pack extends (docs/extend-a-mod.md): its plugin is a master of this pack's plugin",
+      "properties": { "plugin": { "type": "string" }, "name": { "type": "string" }, "url": { "type": "string" } } },
     "plugin": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.'()&+-]{0,58}\\.(esp|esl)$", "description": "the exported plugin's file name; keep it once players have it" },
     "nextFormId": { "$ref": "#/$defs/fid" },
     "npcs": {
@@ -160,6 +165,7 @@
           "title": { "type": "string", "minLength": 1 },
           "type": { "enum": ["side", "misc"] },
           "startsWithGame": { "type": "boolean" },
+          "startsAfter": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<plugin>|<6 hex>\": \">=50\" }: the quest starts once another mod's quest is at that stage (docs/extend-a-mod.md)" },
           "stages": { "type": "array", "items": { "$ref": "#/$defs/stage" }, "minItems": 1 },
           "starts": { "type": "array", "items": { "$ref": "#/$defs/start" } },
           "fids": { "type": "object", "additionalProperties": false, "properties": { "quest": { "$ref": "#/$defs/fid" }, "view": { "$ref": "#/$defs/fid" }, "perk": { "$ref": "#/$defs/fid" } } },

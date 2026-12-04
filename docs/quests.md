@@ -229,7 +229,11 @@ no marker. A start with `spell` is a Cast a spell start, one with `interact` an 
 `reply`); with a creature (or `when.form` a creature form) its `when.pairing` is `"M"` or `"F"` (the player's sex).
 `story` is one story; `stories` a list, with `pick` `"first"` (default) or `"menu"`. `when.form` is `"human"` or a
 form (`"werewolf"`); `when.quests` takes this pack's quest keys or any quest's form id; `when.globals` a global's form
-id and a comparison. `onEnd.transform` is `{ npc, into, back, requires: { quests, globals, property } }`,
+id and a comparison; `when.factions` a faction's form id and the actor's rank (`">=0"`: in it, `"<0"`: not).
+`onEnd.globals` sets a global: a number sets it, `"+1"` / `"-1"` adds, `"days+3"` is the days passed plus 3.
+`startsAfter` (on a quest) starts it when another quest reaches a stage (`{ "Their.esp|0376E9": ">=50" }`); such a
+quest doesn't start with the game. `extends` (top level) names the mod a pack extends (`{ plugin, name, url }`): its
+plugin is always a master (`extend-a-mod.md`). `onEnd.transform` is `{ npc, into, back, requires: { quests, globals, property } }`,
 `onEnd.turnBack` an actor key. `cooldown` is `"once"` or game hours. `when.affection` compares the start's actor's
 affection (`">=3"`); `onEnd.affection` is `{ "<actor key>": "+1" | "-1" | 3 }`; an actor's `affection` is `{ "ranks":
 { "friend": 1, "confidant": 2, "lover": 4 }, "lower": false, "quiet": false }` (`examples/lydia-aela-campfire`).
@@ -273,6 +277,9 @@ ones, keeps its form ids across exports, and the example's committed plugin is w
 
 The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.md` section 7, "Quests"):
 
+- A quest with `startsAfter`: the DLL watches the other quests' stage changes (`TESQuestStageEvent`) and checks
+  them on every load; once each is at its stage, it sets the quest's first stage (Papyrus `SetStage`, which starts it).
+  `onEnd.globals` sets the globals' values when a story ends (`days+N` reads the game's days passed).
 - The player picks a start's line: the DLL sees the topic end (`TESTopicInfoEvent`) for an INFO that a `quests.json`
   names, and calls `OStimVN.CheckScript(story, actors)`, then `OStimVN.StartScript(story, actors)` (the speaker and
   the story's other cast near the player): the same calls a dialogue fragment would make. With several stories it

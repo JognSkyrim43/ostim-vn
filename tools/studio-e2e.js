@@ -5,6 +5,8 @@
      2. home page and the first-launch choice; the "By hand" guide, step by step, to its end
      3. the "With an AI assistant" guide: this script plays the AI app, calling the tools over POST /mcp, and checks
         that each change shows in the page (the activity list, one undo step named "AI: ...", the open mod)
+     2b. Extend a mod (docs/extend-a-mod.md), at the end of the By hand group: the made-up "Mock Romance.esp" of the
+        mock game is picked and browsed, and its quest stage, faction, global and topic become hooks of the quest
      3b. Play's states and the layout: a mod with no story (an empty state, no scene), a quest's Talk (the start's
         actor plays the partner, the dialogue box beside the panel, the quest moves on by itself), a choice that leads
         to a scene step with no lines (a note with a way on), the toolbar's More menu, and the top bar, the steps and
@@ -360,10 +362,47 @@ async function handPath(B, stamp) {
   await B.key("Enter");
   await waitFor(() => B.eval(`!document.querySelector('.md input[aria-label="Character name"]')`), 4000, "Enter to pick").catch(() => {});
   ok(await B.eval(`!document.querySelector('.md input[aria-label="Character name"]') && Object.values(Store.quests(false).npcs).some((n) => n.name === "Lydia")`), "in the actor search, Enter picks the first one found");
+  await extendPath(B);
   // saved, so the next page load has no "unsaved changes" prompt
   await B.eval(`(document.getElementById("save").click(), true)`);
   await waitFor(() => B.eval(`!Store.state.dirty`), 8000, "the save").catch(() => ok(false, "the mod saves after the actor search"));
   return dir;
+}
+
+/** Extend a mod: the mock game's made-up romance plugin, browsed, its forms used as hooks of the open quest */
+async function extendPath(B) {
+  log("Extend a mod (the mock's Mock Romance.esp)");
+  await B.eval(`(Store.setMode("quest"), true)`);
+  await B.click("button.qm-ext-pick");
+  await waitFor(() => B.eval(`[...document.querySelectorAll(".md .qm-pick")].some((b) => /Mock Romance\\.esp/.test(b.textContent))`), 5000, "the plugin list");
+  ok(true, "the plugin list has the enabled mods' plugins (Mock Romance.esp)");
+  await B.click(".md .qm-pick", "Mock Romance.esp");
+  await waitFor(() => B.eval(`!!document.querySelector(".qm-extrow")`), 5000, "the plugin to read");
+  ok(await B.eval(`Store.quests(false).extends.plugin === "Mock Romance.esp" && /1 quests, 1 people, 1 globals, 2 factions, 1 dialogue topics/.test(document.querySelector(".qm-extbody").textContent)`), "the mod's plugin reads: its quest, person, global, factions and topic");
+  ok(await B.eval(`/Mira and I are lovers now\\./.test(document.querySelector(".qm-extlist").textContent)`), "its quest's stages show their journal text");
+  log("  shot " + path.relative(ROOT, await B.shot("05b-extend-browse")));
+  const stage50 = `[...document.querySelectorAll(".qm-extstage")].find((r) => /stage 50/.test(r.textContent))`;
+  await B.eval(`(${stage50}.querySelector(".qm-extact").click(), true)`);
+  await B.click(".md .qm-seg button", "Factions");
+  await B.click(".qm-extact", "Line shows only if the actor is in it");
+  await B.click(".md .qm-seg button", "Globals");
+  await B.click(".qm-extact", "After the story, days passed");
+  await B.click(".md .qm-seg button", "Dialogue");
+  await B.click(".qm-extact", "New line for Mira");
+  const m = await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0]; return { m, q }; })()`);
+  const id = "Mock Romance.esp|000D62";
+  ok(m.q.startsAfter && m.q.startsAfter[id] === ">=50" && m.q.startsWithGame === false, "Start my quest at this stage: startsAfter, and not with the game", m.q.startsAfter);
+  const st0 = m.q.starts[0];
+  ok(st0.when.factions && st0.when.factions["Mock Romance.esp|000D65"] === ">=0", "a faction condition on the start", st0.when.factions);
+  ok(st0.onEnd.globals && st0.onEnd.globals["Mock Romance.esp|000D64"] === "days+1", "a global set after the story (a cooldown)", st0.onEnd.globals);
+  const mira = Object.entries(m.m.npcs).find(([, n]) => n.id === "Mock Romance.esp|000D63");
+  const st1 = mira && m.q.starts.find((s) => s.npc === mira[0]);
+  ok(!!st1 && st1.when.quests && st1.when.quests[id] === ">=30", "New line for Mira: their person as an actor, a start with their topic's stage condition", st1 && st1.when);
+  await B.key("Escape");
+  const built = await B.eval(`(() => { const r = Esp.build(Store.quests(false), Esp.packOptions(Store.state.pack.meta)); return { masters: r.masters, lint: Esp.lint(Esp.parse(r.bytes)).filter((x) => x.level === "error").map((x) => x.where + ": " + x.msg) }; })()`);
+  ok(built.masters.includes("Mock Romance.esp") && !built.lint.length, "the plugin export has the mod as a master and lints clean", built);
+  ok(await B.eval(`/Mock Lovers/.test(document.querySelector("#quest").textContent)`), "the start card names the faction it reads (from the plugin)");
+  log("  shot " + path.relative(ROOT, await B.shot("05c-extend-hooks")));
 }
 
 // ---------------------------------------------------------------- a careless user
