@@ -551,7 +551,7 @@
           const t = c && beats[c.next], ct = plain(c && c.text);
           if (!t || !ct) continue;
           const lt = lvAt(c.next);
-          const dressed = off && (t.dress != null || /\b(stay|keep|remain)\w*\b.*\b(dressed|clothes on|clothed)\b|\bclothes on\b/i.test(ct));
+          const dressed = off && (/\b(stay|keep|remain)\w*\b.*\b(dressed|clothes on|clothed)\b|\bclothes on\b/i.test(ct));
           const less = lv != null && lv >= 4 && ((lt != null && lt < lv) || /\b(foreplay|just kiss\w*|only kiss\w*|slow down|not yet|wait)\b/i.test(ct));
           if (!dressed && !less) continue;
           cur.beatId = bid;
