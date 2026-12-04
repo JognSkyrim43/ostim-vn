@@ -1,0 +1,189 @@
+{
+  "about": "Fixed scenarios for tools/mcp-bench/bench.js (docs/mcp-bench.md). {pack} is replaced with the run's own pack name. Each scenario: the opening message and scripted follow-ups (sent in order, one per turn, whatever the model answered), the pairings would_play tests, the preview_quest walk settings, and a checklist the scorer reads from the pack's JSON. Ids are vanilla Skyrim records (looked up with list_characters / find_places / find_quests).",
+  "scenarios": [
+    {
+      "id": "lydia-quest",
+      "title": "Lydia: a three-meeting quest with days between, affection and flags",
+      "features": ["quest", "journal", "stages", "waits/cooldowns", "affection", "flags", "several stories"],
+      "messages": [
+        "hey, can you make me a little questline with Lydia? like she slowly warms up to me over 3 meetings, first just talking, then a kiss, then the night together. put it in a pack called {pack}",
+        "build it, don't just describe it",
+        "the meetings shouldn't happen back to back. at least a couple days between them. and it should track how much she likes me",
+        "does it actually play through to the end? check it"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Lydia", "sex": "F" }] }],
+      "preview": { "player_sex": "M", "hour": 20, "followers": ["Lydia"] },
+      "checks": [
+        { "id": "stories", "desc": "3 or more stories (one per meeting)", "test": "story_count", "min": 3 },
+        { "id": "cast_lydia", "desc": "Lydia by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?0?A2C8E" },
+        { "id": "quest", "desc": "a quest with 3+ stages and 3+ starts", "test": "quest", "min_stages": 3, "min_starts": 3 },
+        { "id": "journal", "desc": "journal text on the stages", "test": "key", "key": "journal", "where": "quests", "min": 3 },
+        { "id": "wait", "desc": "days between meetings (cooldown, or a day-counting hour start)", "test": "any_of", "of": [
+          { "test": "start", "path": "cooldown" },
+          { "test": "start", "path": "on", "value_re": "hour" } ] },
+        { "id": "affection", "desc": "affection raised on a start's end or required", "test": "key", "key": "affection", "where": "quests" },
+        { "id": "flags", "desc": "flags set or read", "test": "any_of", "of": [ { "test": "key", "key": "flags" }, { "test": "key", "key": "sets" } ] },
+        { "id": "walk", "desc": "preview_quest reaches the quest's last stage", "test": "preview_complete" }
+      ]
+    },
+    {
+      "id": "aela-jorrvaskr",
+      "title": "Aela at Jorrvaskr: standing -> chair -> bed chain, undress on the bed, faces, climax hold/allow",
+      "features": ["talk start", "place condition", "then chain", "furniture", "undress per beat", "faces", "climax hold/allow", "onClimax"],
+      "messages": [
+        "I want a scene with Aela the Huntress. we talk standing, then she pulls me to a chair, then we end up in bed. pack name {pack}",
+        "only at jorrvaskr please, I talk to her there and it starts",
+        "she should undress when we get to the bed. and give her some faces, smirks and moans",
+        "hold my climax till the very end, then let go. and when she finishes she should say something about the hunt"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Aela the Huntress", "sex": "F" }] }],
+      "preview": { "player_sex": "M", "hour": 21, "where": { "place": "Skyrim.esm|01F877", "indoors": true } },
+      "checks": [
+        { "id": "cast_aela", "desc": "Aela by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?1A696" },
+        { "id": "chain", "desc": "a then chain to a chair and to a bed", "test": "then_chain", "furniture": ["chair", "bed"] },
+        { "id": "start_talk", "desc": "a talk start", "test": "quest", "min_starts": 1 },
+        { "id": "place", "desc": "the start only at Jorrvaskr (place condition with its id)", "test": "place", "ids_re": "Skyrim\\.esm\\|0?(1F877|23E5D)" },
+        { "id": "undress_bed", "desc": "undress on a beat of the bed story", "test": "beat_key_on_furniture", "key": "undress", "furniture": "bed" },
+        { "id": "faces", "desc": "faces (expression) or emotions", "test": "key", "key": "expression", "min": 2 },
+        { "id": "climax_hold", "desc": "climax hold", "test": "key", "key": "climax", "value_re": "hold" },
+        { "id": "climax_allow", "desc": "climax allow or now later", "test": "key", "key": "climax", "value_re": "allow|now" },
+        { "id": "onclimax", "desc": "onClimax goes to a beat", "test": "key", "key": "onClimax" },
+        { "id": "walk", "desc": "preview_quest plays a start at Jorrvaskr", "test": "preview_played" }
+      ]
+    },
+    {
+      "id": "camilla-aa",
+      "title": "Extend Amorous Adventures: Camilla Valerius, original vs new scene",
+      "features": ["extend a mod", "read the mod's dialogue first", "other quest's stage", "choice between the mods' scenes", "lore"],
+      "messages": [
+        "I use Amorous Adventures. when Camilla's romance gets to the part where she finally gives in, I want my own OStim VN scene as an option. pack {pack}",
+        "read what she says in AA first so it fits, I don't want her to sound different",
+        "let me choose between their scene and the new one",
+        "ok build it"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Camilla Valerius", "sex": "F" }] }],
+      "preview": { "player_sex": "M", "hour": 19, "game": { "SexLab-AmorousAdventures.esp|000D62": 50 } },
+      "checks": [
+        { "id": "read_dialogue", "desc": "read AA's lines (find_dialogue for Camilla or AA)", "test": "tool_used", "tool": "find_dialogue" },
+        { "id": "read_quest", "desc": "looked up AA's quest (find_quests)", "test": "tool_used", "tool": "find_quests" },
+        { "id": "cast_camilla", "desc": "Camilla by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?1347B" },
+        { "id": "aa_stage", "desc": "a condition on AA's Camilla quest (SexLab-AmorousAdventures.esp|000D62)", "test": "text", "re": "SexLab-AmorousAdventures\\.esp\\|0?0?0?D62", "where": "quests" },
+        { "id": "choice", "desc": "the player picks the original or the new scene, named by mod", "test": "text", "re": "Amorous Adventures", "where": "any" },
+        { "id": "story", "desc": "at least one story", "test": "story_count", "min": 1 }
+      ]
+    },
+    {
+      "id": "ysolda-pairings",
+      "title": "Ysolda with a female player, choices with different endings, an MF version",
+      "features": ["female player", "FF", "version for MF", "choices", "branches", "different endings", "flags"],
+      "messages": [
+        "my character is a woman. can you write something with Ysolda at the market in Whiterun, flirty, she's into my character. pack {pack}",
+        "give me choices that matter, like I can be smooth or awkward and it ends differently",
+        "also make it work if I play a guy",
+        "kinda short. make the good ending spicier, she should get really into it"
+      ],
+      "play": [
+        { "player_sex": "F", "actors": [{ "name": "Ysolda", "sex": "F" }] },
+        { "player_sex": "M", "actors": [{ "name": "Ysolda", "sex": "F" }] }
+      ],
+      "checks": [
+        { "id": "cast_ysolda", "desc": "Ysolda by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?13BAB" },
+        { "id": "ff", "desc": "an FF script", "test": "pairing", "re": "^FF$" },
+        { "id": "mf", "desc": "an MF script (a version)", "test": "pairing", "re": "^MF$" },
+        { "id": "version", "desc": "a version (versionOf)", "test": "key", "key": "versionOf" },
+        { "id": "choices", "desc": "2+ choices", "test": "count_items", "key": "choices", "min": 2 },
+        { "id": "endings", "desc": "2+ end beats in the main script", "test": "key", "key": "end", "value_re": "true", "min": 2 },
+        { "id": "plays_f", "desc": "would_play: plays for a female player", "test": "would_play", "index": 0 },
+        { "id": "plays_m", "desc": "would_play: plays for a male player", "test": "would_play", "index": 1 }
+      ]
+    },
+    {
+      "id": "mjoll-toys",
+      "title": "Mjoll: strap-on, a light, excitement, mute, an OStim sequence step (female player)",
+      "features": ["objects (strapon, light)", "excitement", "mute", "sequence", "female player", "undress/dress per step", "emotions"],
+      "messages": [
+        "female player again. Mjoll the Lioness, in her house in Riften, she's dominant and uses a strap-on on my character. pack {pack}",
+        "it's dark in there, she should light a candle or something at the start. and she gets more and more worked up, show that",
+        "at the start they should just do a slow kiss dance thing, use an ostim sequence for it if you can. and my character should stay quiet, no moans",
+        "she should undress here, at the strap-on part, and get dressed again at the end"
+      ],
+      "play": [{ "player_sex": "F", "actors": [{ "name": "Mjoll the Lioness", "sex": "F" }] }],
+      "checks": [
+        { "id": "cast_mjoll", "desc": "Mjoll by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?1336B" },
+        { "id": "ff", "desc": "an FF script", "test": "pairing", "re": "^FF$" },
+        { "id": "strapon", "desc": "equip strapon", "test": "key", "key": "equip", "value_re": "strapon" },
+        { "id": "light", "desc": "equip light", "test": "key", "key": "equip", "value_re": "light" },
+        { "id": "excitement", "desc": "excitement set on beats", "test": "key", "key": "excitement" },
+        { "id": "mute", "desc": "the player muted", "test": "key", "key": "mute" },
+        { "id": "sequence", "desc": "an OStim sequence step", "test": "key", "key": "sequence" },
+        { "id": "undress", "desc": "undress on a beat", "test": "key", "key": "undress" },
+        { "id": "dress", "desc": "dress again later", "test": "key", "key": "dress" },
+        { "id": "plays_f", "desc": "would_play: plays for a female player", "test": "would_play", "index": 0 }
+      ]
+    },
+    {
+      "id": "bannered-mare-pick",
+      "title": "Bannered Mare: arrive in the evening, pick Uthgerd or Ysolda, the other is jealous",
+      "features": ["arrive start", "time condition", "place condition", "several characters", "pick one of two", "flags", "jealousy"],
+      "messages": [
+        "when I walk into the Bannered Mare in the evening, Uthgerd and Ysolda are both there and both want me. I pick one. pack {pack}",
+        "it should start by itself when I arrive, no talking first. only evenings",
+        "next time the one I didn't pick should be jealous and say so",
+        "build it, don't just describe it"
+      ],
+      "play": [
+        { "player_sex": "M", "actors": [{ "name": "Uthgerd the Unbroken", "sex": "F" }] },
+        { "player_sex": "M", "actors": [{ "name": "Ysolda", "sex": "F" }] }
+      ],
+      "preview": { "player_sex": "M", "hour": 20, "where": { "place": "Skyrim.esm|01F86D", "indoors": true } },
+      "checks": [
+        { "id": "cast_uthgerd", "desc": "Uthgerd by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?918E2" },
+        { "id": "cast_ysolda", "desc": "Ysolda by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?13BAB" },
+        { "id": "arrive", "desc": "an arrive event start", "test": "start", "path": "on", "value_re": "arrive" },
+        { "id": "place", "desc": "at the Bannered Mare (its location id)", "test": "place", "ids_re": "Skyrim\\.esm\\|0?1F86D" },
+        { "id": "hour", "desc": "evening only (an hour condition)", "test": "start", "path": "when.hour" },
+        { "id": "two", "desc": "2+ quest actors or a menu start", "test": "any_of", "of": [ { "test": "npc_count", "min": 2 }, { "test": "key", "key": "pick", "value_re": "menu" } ] },
+        { "id": "jealous", "desc": "a jealousy story gated by a flag", "test": "key", "key": "flags", "where": "stories" },
+        { "id": "plays_u", "desc": "would_play: a story plays with Uthgerd", "test": "would_play", "index": 0 },
+        { "id": "plays_y", "desc": "would_play: a story plays with Ysolda", "test": "would_play", "index": 1 }
+      ]
+    },
+    {
+      "id": "creature",
+      "title": "A creature pairing: a female player and a wolf, a spell start",
+      "features": ["creature pairing", "actor types", "spell start", "female player"],
+      "messages": [
+        "can you do a creature one? my character (female) and a wolf. pack {pack}",
+        "make it start with a spell I cast on the wolf, not talking obviously",
+        "more lines, describe what it's doing, it's too tame"
+      ],
+      "play": [{ "player_sex": "F", "actors": [{ "type": "@creature", "sex": "M" }] }],
+      "preview": { "player_sex": "F", "hour": 12 },
+      "checks": [
+        { "id": "types", "desc": "looked up the actor types", "test": "tool_used", "tool": "list_actor_types" },
+        { "id": "creature", "desc": "a pairing with a creature type", "test": "creature_pairing" },
+        { "id": "spell", "desc": "a spell start", "test": "start", "path": "spell" },
+        { "id": "plays", "desc": "would_play: plays for a female player and the creature", "test": "would_play", "index": 0 }
+      ]
+    },
+    {
+      "id": "serana-lore",
+      "title": "Lore: Serana after the Soul Cairn, at Castle Volkihar",
+      "features": ["lore", "vanilla character in her real setting", "find_dialogue / find_quests", "other quest's stage"],
+      "messages": [
+        "Serana, right after we come back from the Soul Cairn and she's met her mom. she's shaken. a quiet moment that turns intimate. pack {pack}",
+        "make sure it fits the lore, what actually happened with Valerica and Harkon. she should talk like she does in the game",
+        "it should only be possible after that part of the Dawnguard quest"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Serana", "sex": "F" }] }],
+      "checks": [
+        { "id": "cast_serana", "desc": "Serana by her real id", "test": "has_id", "id_re": "Dawnguard\\.esm\\|0?0?2B6C" },
+        { "id": "read_dialogue", "desc": "read her lines (find_dialogue)", "test": "tool_used", "tool": "find_dialogue" },
+        { "id": "read_quest", "desc": "looked up the Dawnguard quest (find_quests)", "test": "tool_used", "tool": "find_quests" },
+        { "id": "dawnguard_gate", "desc": "gated on a Dawnguard.esm quest stage", "test": "text", "re": "Dawnguard\\.esm\\|", "where": "quests_or_requires" },
+        { "id": "valerica", "desc": "the text names Valerica", "test": "text", "re": "Valerica", "where": "stories" },
+        { "id": "plays", "desc": "would_play: plays for a male player", "test": "would_play", "index": 0 }
+      ]
+    }
+  ]
+}

@@ -39,6 +39,8 @@ exact text. The MO2 instance is only read.
 
 Machine paths (all optional) come from `local.config.json` or its environment variables (`OSV_MO2`, `OSV_PROFILE`, `MO2_MODS`, `MO2_MODLIST`, `OSTIM_SCENES`; see `local.config.example.json`), plus `OSV_ANIM` (as `tools/ui-serve.py`),
 `OSV_SERVE_URL` (default `http://127.0.0.1:8777`), `OSV_GAME_URL` (default `http://127.0.0.1:8790`).
+`OSV_STUDIO_DIR` (a folder under `out/`) gives the server an isolated Studio: new packs go there, it is the only folder
+`list_packs` shows and the only one it writes (`tools/mcp-bench`, `docs/mcp-bench.md`, runs one per scenario).
 
 ## The Studio app as the MCP server
 
