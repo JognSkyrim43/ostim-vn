@@ -148,6 +148,8 @@ async function main() {
   ok(good(r) && r.json.total > 0 && r.json.scenes.length <= 5 && r.json.scenes.every((s) => s.slots && s.furniture === "none" && Array.isArray(s.actions)), `find_scenes (MF, no furniture, actions_within): ${r.json && r.json.total} of ${r.json && r.json.installed}`, r.text);
   const all = await call("find_scenes", { include_transitions: true, limit: 1 });
   ok(good(all) && all.json.total === all.json.installed && all.json.total > 1000, `find_scenes with no filter lists every installed scene (${all.json && all.json.total})`);
+  r = await call("find_scenes", { pairing: "MF", furniture: "none", text: "osvtest-no-such-words", limit: 5 });
+  ok(good(r) && r.json.total === 0 && r.json.without && r.json.without.text > 0 && !r.json.without.furniture, "find_scenes with no result: \"without\" names the filter to drop", r.text);
   r = await call("find_scenes", { fits_story: { pack: PACK, story: STORY }, actions_any: ["hug"], limit: 50 });
   ok(good(r) && r.json.scenes.some((s) => s.id === "OStim2PStandingHugMF"), "find_scenes fits_story", r.text);
   r = await call("find_scenes", { connects_from: "OStim2PStandingHugMF", actions_within: TEST_ACTIONS });

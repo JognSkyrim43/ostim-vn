@@ -168,6 +168,9 @@ The transport is newline-delimited JSON-RPC 2.0 on stdin/stdout (logs go to stde
 `osv://example`) and one prompt (`write-story`, arguments `idea`, `characters`, `pack`).
 
 Test: `node tools/studio-mcp/test.js` drives the server over stdio in a temp pack under `out/` and removes it after.
+`node tools/mcp-model-test.js --model <openrouter id>` checks how another model uses the guidance: it plays the AI
+app over OpenRouter (key in `OPENROUTER_API_KEY` or `~/.config/ostimvn/openrouter.key`) with one short user prompt on
+the mock game, and writes the tool calls, errors, check results and cost to `out/mcp-model-test/`.
 
 ## How the tools behave
 
