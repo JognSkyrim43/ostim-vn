@@ -34,8 +34,9 @@ How to read it: "check" is the Studio's checker, "critic" is the Opus review wit
 ### MiMo V2.6 Flash (free)
 - Aela (live chat in OpenCode): asked whether standing -> chair -> bed is possible, then made two separate stories
   even after "check the guide". Critic 2/5 (requests 1).
-- Cause partly ours: the guide led with "one story = one furniture" and "OStim can't leave a chair". Fix planned:
-  move_to first, "several places -> chain them", the chair line reworded, a check for unchained stories.
+- Cause partly ours: the guide led with "one story = one furniture" and "OStim can't leave a chair". Fixed: the
+  guide says "several places -> chain them" (move_to), the chair line is reworded, and check hints at unchained
+  stories; furniture stays in moderation (mostly none).
 
 ### GPT-6 Luna (Codex)
 - Low effort: like a weak open model. On the first turn it wrote the story as prose without calling the tools;

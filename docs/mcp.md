@@ -188,8 +188,9 @@ the mock game, and writes the tool calls, errors, check results and cost to `out
 - **Every edit replies** with what it did, the files written, an outline of the story (beats, lines, links) and its
   check result. `"dry_run": true` on an edit shows the result without writing.
 - **Replies point to the next useful call** (`next_step`, or `tip` on `find_scenes`): after `new_story` and
-  `add_beat`, `next_scenes` from the beat's scene; after `set_choice`, how to go on with the branch; after a `check`
-  with no errors, `would_play` (and `preview_quest` when the pack has quests), and the checklist in short in
+  `add_beat`, `next_scenes` from the beat's scene; when the story's one sex step ends it (`add_beat`, `edit_beat`,
+  `check`), what can follow (another position, a climax, an afterglow where they talk); after `set_choice`, how to go
+  on with the branch; after a `check` with no errors, `would_play` (and `preview_quest` when the pack has quests), and the checklist in short in
   `before_you_finish`; after a `would_play` that plays, versions for other actors.
 - **Forgiving input**: a line can be `{ "who", "text", "emotion" }` or `"lydia (shy): Hello."`; `who` in any case;
   scene ids in any case; objects sent as JSON strings are parsed.
@@ -331,6 +332,12 @@ FIX: fix the errors and send it again
 ```
 Each item: `{ level, story, beat, where, msg, fix }`. Two warnings come from this server only (`"source": "mcp"`): a
 scene that is not installed in this load order, and `TODO` text. Leave out `story` to check the whole pack.
+
+Some warnings are only hints on how full the night is, never errors, and the user's request wins over them: no
+build-up (kiss, touching, undressing, foreplay) before the first sex step, only one sex position, the sex as one last
+step, and two stories with the same people on other furniture (one id is the other's plus `-<word>`) that no `then`
+joins. The guide recommends furniture in moderation (mostly none; a chair or a bed sometimes); `move_to` chains
+the places a user names.
 
 ### find_scenes
 ```json

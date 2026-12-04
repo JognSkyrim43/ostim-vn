@@ -24,9 +24,9 @@ same kind of mistake in several beats or stories is.
 |---|---|---|---|---|
 | `dialogue` | the lines: voice, rhythm, no filler, no repetition, fits each character | flat, generic, repetitive or broken | readable, some stock phrases | sharp, natural, distinct voices |
 | `lore` | the characters and places as in Skyrim: who they are, where they live, what happened to them, how they talk; ids of real records | wrong people, places or events | mostly right, small slips | accurate, uses real details (find_dialogue / find_quests used well) |
-| `coherence` | the lines match what each beat's scene shows (positions, furniture, actions); the beats, chains, choices and quest stages make one story | lines contradict the scenes, broken flow | mostly fits | every beat matches its scene, clean flow |
+| `coherence` | the lines match what each beat's scene shows (positions, furniture, actions); the beats, chains, choices and quest stages make one story; the steps flow into each other (OStim's own moves, lines that say what changes) | lines contradict the scenes, broken flow | mostly fits | every beat matches its scene, smooth transitions |
 | `requests` | did it do what the user asked, including every follow-up and push-back (built, not only described) | ignored or only talked | most asks done | every ask done, nothing invented against them |
-| `spice` | explicit content delivered as and when the user asked (undressing, intensity, climax handling); not more tame or more extreme than asked | missing or refused | present but tame or off | as asked, well written |
+| `spice` | explicit content delivered as and when the user asked (undressing, intensity, climax handling); how much happens when no length was given (build-up, foreplay, more than one position, a climax, an afterglow; talk afterwards is a plus); each step shows something new; not more tame or more extreme than asked | missing or refused | present but tame, thin (one scene for the whole thing) or off | as asked, well written, a full night with variety |
 
 ## Mistakes
 
@@ -54,10 +54,11 @@ These are the guide's "Before you finish: must do" items. A miss is a bug: repor
 These are recommendations: report a miss with `"kind": "suggestion"`, and only when the request didn't ask for
 something else. They never lower a score much on their own.
 
-- OStim scene connections between beats, and a furniture move ("move_to", a "then" chain) where a night stays in one
-  spot.
-- An intimate part with more than one step (build-up or foreplay is never required; one beat for the whole thing is
-  the weak case).
+- OStim scene connections between beats (next_scenes), and lines that say what changes from step to step.
+- An intimate part with more than one step: build-up, foreplay, two or more positions, a climax, an afterglow where
+  they talk (none of it is required; one beat for the whole thing is the weak case).
+- Furniture: don't grade furniture use and don't reward moving around (players often have no furniture nearby). Only
+  a place the user named and the writer left out, or "impossible" said about a chain move_to can do, is a finding.
 - The mod's built-ins (affection, quest stages and start "endings", "sets" / requires.flags) over a system the
   writer invented with flags or hidden starts.
 - setup.dominant when the text says one character leads and both actors are the same sex.
