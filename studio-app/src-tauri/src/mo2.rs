@@ -16,8 +16,6 @@ pub struct Instance {
     pub profile_list: Vec<String>,
     pub selected_profile: Option<String>,
     pub portable: bool,
-    /// The game folder MO2 runs (`gamePath`); its Data folder, seen from a program MO2 started, is the VFS.
-    pub game_path: Option<PathBuf>,
 }
 
 impl Instance {
@@ -106,7 +104,6 @@ pub fn read_instance(path: &Path) -> Option<Instance> {
         game: ini_map.get("general/gamename").cloned().unwrap_or_default(),
         selected_profile: ini_map.get("general/selected_profile").cloned().filter(|p| profile_list.contains(p)),
         portable,
-        game_path: ini_map.get("general/gamepath").filter(|s| !s.is_empty()).map(PathBuf::from),
         dir,
         mods,
         profiles,
@@ -198,7 +195,7 @@ mod tests {
     fn reads_portable_and_global_instances() {
         let t = tempfile::tempdir().unwrap();
         let portable = t.path().join("Games/MO2");
-        fake_instance(&portable, "[General]\ngameName=Skyrim Special Edition\ngamePath=@ByteArray(D:\\\\Games\\\\Skyrim)\nselected_profile=@ByteArray(Second)\n\n[Settings]\n");
+        fake_instance(&portable, "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Second)\n\n[Settings]\n");
         std::fs::write(portable.join("portable.txt"), "").unwrap();
         let global = t.path().join("Local/ModOrganizer/Skyrim Special Edition");
         let base = t.path().join("Elsewhere");
@@ -215,7 +212,6 @@ mod tests {
         let p = found.iter().find(|i| i.portable).unwrap();
         assert_eq!(p.selected_profile.as_deref(), Some("Second"));
         assert_eq!(p.profile_list, vec!["Default", "Second"]);
-        assert_eq!(p.game_path, Some(PathBuf::from("D:\\Games\\Skyrim")));
         assert_eq!(p.mods, portable.join("mods"));
         let g = found.iter().find(|i| !i.portable).unwrap();
         assert_eq!(g.mods, PathBuf::from(format!("{}/mods", base.to_string_lossy())));

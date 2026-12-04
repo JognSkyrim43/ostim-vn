@@ -39,21 +39,30 @@ pub fn detect() -> Env {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let cwd = std::env::current_dir().ok();
     let starts: Vec<PathBuf> = exe.into_iter().chain(cwd).collect();
+    let data = find_data_dir(&starts);
     let parent = win::parent_exe();
     let parent_is_mo2 = parent.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("ModOrganizer.exe"));
-    let vfs = win::usvfs_loaded();
-    let under_mo2 = vfs || parent_is_mo2;
+    let under_mo2 = win::usvfs_loaded() || parent_is_mo2;
     let mo2_instance = if parent_is_mo2 { parent.as_ref().and_then(|p| win::instance_of(p)) } else { None };
-    // an exe MO2 runs from outside Data (any folder, or a mod's folder) still sees the VFS in the game's Data folder
-    let data = find_data_dir(&starts).or_else(|| {
-        let game = crate::mo2::read_instance(mo2_instance.as_deref()?)?.game_path?;
-        let d = game.join("Data");
-        (vfs && is_data_dir(&d)).then_some(d)
-    });
     Env { under_mo2, data, mo2_instance, game_data: win::game_data_dirs() }
 }
 
-pub use win::{open_url, show_message, vfs_skip, webview2_version};
+pub use win::{open_url, show_message, usvfs_loaded, webview2_version};
+
+/// The exe as a file outside MO2's VFS: run from MO2 through the Data folder (`Data/Tools/...`), the file is in one of
+/// the instance's mod folders (or its overwrite folder), which exist outside the VFS too.
+pub fn real_exe(exe: &Path, mods: Option<&Path>, overwrite: Option<&Path>) -> PathBuf {
+    let Some(data) = exe.parent().and_then(|d| find_data_dir(&[d.to_path_buf()])) else { return exe.to_path_buf() };
+    let Ok(rel) = exe.strip_prefix(&data) else { return exe.to_path_buf() };
+    let mod_dirs = mods.map(|m| std::fs::read_dir(m).into_iter().flatten().flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    overwrite.map(Path::to_path_buf).into_iter().chain(mod_dirs).map(|d| d.join(rel)).find(|p| p.is_file()).unwrap_or_else(|| exe.to_path_buf())
+}
+
+/// Starts `exe` from Windows' shell (Explorer starts it, not this process), so MO2's VFS is not hooked into it.
+pub fn start_from_shell(exe: &Path) -> bool {
+    let explorer = std::env::var_os("WINDIR").map(|w| PathBuf::from(w).join("explorer.exe")).unwrap_or_else(|| PathBuf::from("explorer.exe"));
+    std::process::Command::new(explorer).arg(exe).spawn().is_ok()
+}
 
 #[cfg(windows)]
 mod win {
@@ -73,26 +82,6 @@ mod win {
 
     pub fn usvfs_loaded() -> bool {
         ["usvfs_x64.dll", "usvfs_x86.dll"].iter().any(|n| unsafe { !GetModuleHandleW(wide(n).as_ptr()).is_null() })
-    }
-
-    /// Keeps MO2's VFS out of the programs this one starts that are named `exe` (as MO2's executables blacklist does).
-    /// WebView2's helper processes crash with the VFS hooked into them (0xc0000005), which closed the Studio's window
-    /// at once when run from MO2. Returns false when usvfs is not loaded or has no such function.
-    pub fn vfs_skip(exe: &str) -> bool {
-        use windows_sys::Win32::System::LibraryLoader::GetProcAddress;
-        type Blacklist = unsafe extern "system" fn(*const u16);
-        unsafe {
-            let m = GetModuleHandleW(wide("usvfs_x64.dll").as_ptr());
-            if m.is_null() {
-                return false;
-            }
-            // usvfsBlacklistExecutable since usvfs 0.5 (MO2 2.5), BlacklistExecutable before
-            let f = GetProcAddress(m, c"usvfsBlacklistExecutable".as_ptr().cast()).or_else(|| GetProcAddress(m, c"BlacklistExecutable".as_ptr().cast()));
-            let Some(f) = f else { return false };
-            let f: Blacklist = std::mem::transmute(f);
-            f(wide(exe).as_ptr());
-            true
-        }
     }
 
     /// The full path of the parent process's exe.
@@ -197,9 +186,6 @@ mod win {
     pub fn usvfs_loaded() -> bool {
         false
     }
-    pub fn vfs_skip(_: &str) -> bool {
-        false
-    }
     pub fn parent_exe() -> Option<PathBuf> {
         None
     }
@@ -232,5 +218,22 @@ mod tests {
         assert_eq!(find_data_dir(&[tools.clone()]), None);
         std::fs::write(data.join("Skyrim.esm"), b"").unwrap();
         assert_eq!(find_data_dir(&[t.path().to_path_buf(), tools]), Some(data));
+    }
+
+    #[test]
+    fn real_exe_in_a_mod_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let data = t.path().join("Game").join("Data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("Skyrim.esm"), b"").unwrap();
+        let virt = data.join("Tools").join("OStim VN Studio").join("OStimVNStudio.exe");
+        let mods = t.path().join("mods");
+        let real = mods.join("OStim VN Studio").join("Tools").join("OStim VN Studio").join("OStimVNStudio.exe");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(mods.join("Other")).unwrap();
+        std::fs::write(&real, b"").unwrap();
+        assert_eq!(real_exe(&virt, Some(&mods), None), real);
+        let elsewhere = t.path().join("tools").join("OStimVNStudio.exe");
+        assert_eq!(real_exe(&elsewhere, Some(&mods), None), elsewhere);
     }
 }

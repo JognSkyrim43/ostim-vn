@@ -101,6 +101,9 @@
       found.append(row); select({ kind: "data", data: info.data }, row);
       return;
     }
+    // started from MO2 outside its Data folder: the app left MO2's VFS (its window can't run in it) and reads the instance
+    $("mo2run").hidden = !info.underMo2; $("mo2hint").hidden = !!info.underMo2;
+    if (info.underMo2) $("mo2run").textContent = "Started from MO2: the Studio reads that MO2 instance and the profile you started it with (picked below).";
     found.append(el("p", { class: "dim", text: "Looking for MO2…" }));
     let d;
     try { d = await api("/api/app/detect"); } catch (e) { found.textContent = ""; $("sourceErr").textContent = "Could not look for MO2: " + e.message; return; }

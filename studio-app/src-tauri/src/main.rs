@@ -9,8 +9,8 @@
 
 use osv_studio::layout::{find_repo, Layout};
 use osv_studio::server::{self, App, Hooks};
-use osv_studio::settings::DevConfig;
-use osv_studio::{assets, platform};
+use osv_studio::settings::{DevConfig, Settings, Source};
+use osv_studio::{assets, mo2, platform};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -73,6 +73,53 @@ fn layout(a: &Args) -> (Layout, Option<DevConfig>) {
     (Layout::portable(&bundle, &state, &docs), None)
 }
 
+/// Run from MO2 (its VFS is hooked into this process and into every process it starts), WebView2's processes crash
+/// (0xc0000005) and the window closes at once. So the app starts itself again from Windows' shell, outside the VFS,
+/// and leaves a note (`<state>/from-mo2.json`: the instance and profile MO2 ran) for the new one, which then reads
+/// that MO2 instance directly, as when it is picked in the setup. Returns only when that did not work.
+const FROM_MO2: &str = "from-mo2.json";
+
+fn leave_vfs(a: &Args) {
+    let env = platform::detect();
+    let inst = env.mo2_instance.as_deref().and_then(mo2::read_instance);
+    let (l, _) = layout(a);
+    let _ = std::fs::create_dir_all(&l.state);
+    if let Some(i) = &inst {
+        let note = serde_json::json!({ "instance": i.dir, "profile": i.selected_profile });
+        let _ = std::fs::write(l.state.join(FROM_MO2), note.to_string());
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = platform::real_exe(&exe, inst.as_ref().map(|i| i.mods.as_path()), inst.as_ref().map(|i| i.dir.join("overwrite")).as_deref());
+    let server = l.state.join("server.json");
+    let before = std::fs::metadata(&server).and_then(|m| m.modified()).ok();
+    // if Explorer started it inside the VFS after all, the new one must not try again (it sees this variable then)
+    std::env::set_var("OSV_LEFT_VFS", "1");
+    if !platform::start_from_shell(&exe) {
+        return;
+    }
+    // the new one writes server.json once it is up; MO2 waits for this process, so wait for that, then end
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if std::fs::metadata(&server).and_then(|m| m.modified()).ok() != before {
+            std::process::exit(0);
+        }
+    }
+}
+
+/// The note `leave_vfs` left (fresh only): the MO2 instance and profile to read, for the setup.
+fn from_mo2(state: &Path) -> Option<(mo2::Instance, Option<String>)> {
+    let path = state.join(FROM_MO2);
+    let fresh = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?.elapsed().is_ok_and(|e| e.as_secs() < 60);
+    let note: serde_json::Value = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
+    let _ = std::fs::remove_file(&path);
+    if !fresh {
+        return None;
+    }
+    let inst = mo2::read_instance(Path::new(note["instance"].as_str()?))?;
+    let profile = note["profile"].as_str().map(str::to_owned).filter(|p| inst.profile_list.contains(p));
+    Some((inst, profile))
+}
+
 struct WindowHooks(Arc<OnceLock<tauri::AppHandle>>);
 
 impl Hooks for WindowHooks {
@@ -119,10 +166,27 @@ fn main() {
         }
         std::process::exit(1);
     }
+    if !a.serve && platform::usvfs_loaded() {
+        if std::env::var_os("OSV_LEFT_VFS").is_none() {
+            leave_vfs(&a);
+        }
+        fail("OStim VN Studio could not start outside MO2's virtual file system, and its window can't run inside it.\n\nStart OStimVNStudio.exe by itself (double-click it), or in MO2's settings (Workarounds > Executables Blacklist) add msedgewebview2.exe.");
+    }
     let (layout, dev) = layout(&a);
     let _ = std::fs::create_dir_all(&layout.state);
     let handle: Arc<OnceLock<tauri::AppHandle>> = Arc::new(OnceLock::new());
-    let env = platform::detect();
+    let mut env = platform::detect();
+    if let Some((inst, profile)) = from_mo2(&layout.state) {
+        // started from MO2 (leave_vfs): read that instance and profile, as if picked in the setup
+        let mut s = Settings::load(&layout.state);
+        if let Some(p) = profile.or(inst.selected_profile.clone()) {
+            s.source = Some(Source::Mo2 { mods: inst.mods.clone(), modlist: inst.profiles.join(&p).join("modlist.txt"), instance: Some(inst.dir.clone()), profile: Some(p) });
+        }
+        s.mo2_mods = Some(inst.mods.clone());
+        let _ = s.save(&layout.state);
+        env.under_mo2 = true;
+        env.mo2_instance = Some(inst.dir);
+    }
     let app = App::new(layout, env, dev, Box::new(WindowHooks(handle.clone())));
     let listener = server::bind(a.port).unwrap_or_else(|e| fail(&format!("Could not open a local port: {e}")));
     let port = listener.local_addr().map(|x| x.port()).unwrap_or(a.port);
@@ -145,10 +209,6 @@ fn main() {
         println!("OStim VN Studio server: {base}{first}  (state: {})", app.layout.state.display());
         let _ = server_thread.join();
         return;
-    }
-    if app.env.under_mo2 {
-        // the window's WebView2 processes crash inside MO2's VFS: the server (this process) keeps the VFS, they don't
-        platform::vfs_skip("msedgewebview2.exe");
     }
     let state = app.layout.state.clone();
     let url: tauri::Url = format!("{base}{first}").parse().unwrap();
