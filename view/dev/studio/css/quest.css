@@ -155,3 +155,10 @@
 .qm-extj { font-size: 12px; color: var(--dim); }
 .qm-extact { font-size: 12px; }
 .qm-formname { margin: -2px 0 2px; }
+
+/* Where (when.where): the places as chips, then the situation in rows of two */
+.qm-where { gap: 6px; }
+.qm-where .qm-row > select { flex: 1 1 160px; min-width: 0; }
+.qm-chips:empty { display: none; }
+.qm-chip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 4px 1px 9px; font-size: 12.5px; }
+.qm-chip .x { padding: 0 5px; min-height: 0; line-height: 1.2; }

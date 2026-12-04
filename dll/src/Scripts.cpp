@@ -395,6 +395,7 @@ namespace OSV::Scripts
 				if (rq.contains("hour") && !(rq["hour"].is_array() && rq["hour"].size() == 2 && rq["hour"][0].is_number() && rq["hour"][1].is_number())) return "requires.hour is not [from, to]";
 				for (const auto k : { "condition", "furniture" })
 					if (rq.contains(k) && !rq[k].is_string()) return std::string("requires.") + k + " is not a string";
+				if (rq.contains("where") && !rq["where"].is_object()) return "requires.where is not an object";
 			}
 			if (a_sc.contains("setup")) {
 				const auto& su = a_sc["setup"];
@@ -914,6 +915,51 @@ namespace OSV::Scripts
 
 	namespace
 	{
+		// requires.where: the player's place and situation, as the quest plugin's conditions read them (js/quest-core.js
+		// PLACES: a kind of place is its Skyrim.esm LocType* keyword on the current location, LocationHasKeyword; a
+		// location id passes in it or its children, GetInCurrentLoc). true when every given part holds
+		bool WherePasses(const json& a_w)
+		{
+			static const std::map<std::string, RE::FormID> kPlaces = {
+				{ "inn", 0x01CB87 }, { "home", 0x0FC1A3 }, { "house", 0x01CB85 }, { "dwelling", 0x0130DC }, { "city", 0x013168 },
+				{ "town", 0x013166 }, { "settlement", 0x013167 }, { "store", 0x01CB86 }, { "temple", 0x01CD56 }, { "castle", 0x01CD57 },
+				{ "guild", 0x01CD5A }, { "farm", 0x018EF0 }, { "mine", 0x018EF1 }, { "jail", 0x01CD59 }, { "dungeon", 0x0130DB }, { "camp", 0x0130DF }
+			};
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			if (!pc || !a_w.is_object()) return true;
+			if (a_w.contains("places") && a_w["places"].is_array() && !a_w["places"].empty()) {
+				const auto loc = pc->GetCurrentLocation();
+				bool any = false;
+				for (const auto& p : a_w["places"]) {
+					if (!p.is_string() || !loc) continue;
+					const auto name = p.get<std::string>();
+					if (const auto it = kPlaces.find(name); it != kPlaces.end()) {
+						const auto kw = RE::TESForm::LookupByID<RE::BGSKeyword>(it->second);
+						any = any || (kw && loc->HasKeyword(kw));
+					} else if (const auto want = FormOf(name) ? FormOf(name)->As<RE::BGSLocation>() : nullptr) {
+						for (auto l = loc; l && !any; l = l->parentLoc) any = l == want;
+					}
+				}
+				if (!any) return false;
+			}
+			const auto flag = [&](const char* k, bool v) { return !(a_w.contains(k) && a_w[k].is_boolean()) || a_w[k].get<bool>() == v; };
+			const auto cell = pc->GetParentCell();
+			if (!flag("indoors", cell && cell->IsInteriorCell())) return false;
+			if (!flag("sneaking", pc->IsSneaking()) || !flag("riding", pc->IsOnMount()) || !flag("fighting", pc->IsInCombat())) return false;
+			if (a_w.contains("weather") && a_w["weather"].is_string()) {
+				const auto sky = RE::Sky::GetSingleton();
+				const auto wx = sky ? sky->currentWeather : nullptr;
+				const auto w = a_w["weather"].get<std::string>();
+				using F = RE::TESWeather::WeatherDataFlag;
+				const auto has = [&](F a_f) { return wx && wx->data.flags.any(a_f); };
+				if (w == "clear" && !has(F::kPleasant)) return false;
+				if (w == "cloudy" && !has(F::kCloudy)) return false;
+				if (w == "rain" && !has(F::kRainy)) return false;
+				if (w == "snow" && !has(F::kSnow)) return false;
+			}
+			return true;
+		}
+
 		// the script's `requires` (all but furniture, which OStimVN.CheckScript checks in Papyrus): "" or the key
 		std::string RequiresWhy(const json& sc, std::map<std::string, RE::Actor*>& roles)
 		{
@@ -973,6 +1019,7 @@ namespace OSV::Scripts
 					}
 				}
 			}
+			if (rq.contains("where") && !WherePasses(rq["where"])) return "where";
 			if (rq.contains("condition") && rq["condition"].is_string()) {
 				const auto f = FormOf(rq["condition"].get<std::string>());
 				const auto perk = f ? f->As<RE::BGSPerk>() : nullptr;

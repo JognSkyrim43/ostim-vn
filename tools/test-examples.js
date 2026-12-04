@@ -7,6 +7,8 @@
 //     mode's) and the versions that play and the end effects are asserted, among them Farkas's transform changing
 //     which version of the next story plays, and Meeko's menu start;
 //   - the exported plugins carry the spells (lesser powers) and the conditions of "anyone of a kind";
+//   - Lydia: a night at the inn walks its event starts (arriving at an inn, waking up) with the place set, and its
+//     plugin carries them as hidden effects with place conditions;
 //   - the requirement words are the same everywhere ("Needs OCreatures (not detected)").
 // Usage: node tools/test-examples.js
 "use strict";
@@ -34,7 +36,7 @@ async function tool(name, args) {
 const CATEGORIES = ["Showcase", "Tutorials", "Recipes", "Examples", "For modders"];
 // the set of docs/examples-plan.md, by folder
 const SET = ["tutorial-first-story", "jenassa-showcase", "farkas-blood-of-the-wolf", "meeko-a-good-dog", "lydia-chapters", "lydia-aela-campfire",
-  "amorous-adventures-extension",
+  "lydia-inn-night", "amorous-adventures-extension",
   "custom-follower", "open-animations-walk", "recipe-two-person", "recipe-versions", "recipe-branching", "recipe-flags", "recipe-translation", "recipe-quest-start"];
 const OCR_WORDS = "Requires OCreatures";
 
@@ -175,6 +177,20 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   ok(close && close.conditions.some((c) => /^GetFactionRank\(\w+\) >= 3$/.test(c)) && fireEsp.some((r) => r.type === "FACT" && /LydiaAffection/.test(r.edid)), "the plugin: Lydia's affection is a faction rank", close && close.conditions.join("; "));
   const trio = json(fire + "/campfire.json")["lydia-aela-campfire"];
   ok(trio.pairing === "MFF" && trio.requires.nearby.aela === 2000 && Object.values(trio.beats).some((b) => /^OA3PP_/.test(b.scene) && b.fallback), "three actors, Aela must be near, an animation-pack scene with a base fallback");
+
+  console.log("Lydia: a night at the inn");
+  const inn = packsOf("lydia-inn-night")[0];
+  s = await walk(inn, { player_sex: "M", where: { place: "inn", indoors: true } }, [{ quest: "inn", start: "arrive" }, { quest: "inn", start: "drink" }, { quest: "inn", start: "morning" }]);
+  ok(line(s[0], "arrive").shown && !line(s[0], "drink").shown, "stage 10 at an inn: the arrival happens; the drink line waits for stage 20");
+  ok(s[1].plays === "osvex-inn-arrive" && s[2].plays === "osvex-inn-drink" && s[3].plays === "osvex-inn-morning" && s[3].journal[0].completed, "arrive, a drink, the morning: the quest completes", s.map((x) => x.plays).join(" "));
+  s = await walk(inn, { player_sex: "M", where: { place: "town" } }, []);
+  ok(!line(s[0], "arrive").shown && line(s[0], "arrive").why_not.some((w) => /inn/.test(w)), "arriving in a town: nothing", JSON.stringify(line(s[0], "arrive").why_not));
+  s = await walk(inn, { player_sex: "M", where: { place: "inn", indoors: true, sneaking: true } }, []);
+  ok(!line(s[0], "arrive").shown && line(s[0], "arrive").why_not.some((w) => /not sneaking/.test(w)), "sneaking in: no arrival");
+  const ip = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/lydia-inn-night/OSVEx_InnNight.esp"))));
+  const eff = ip.records.filter((r) => r.type === "MGEF");
+  ok(eff.length === 2 && eff.every((r) => r.subs.some((x) => x.type === "CTDA" && Esp.ctda(x.data).fn === "LocationHasKeyword" && Esp.ctda(x.data).p1 === 0x01cb87)), "two event effects, each checks LocationHasKeyword LocTypeInn");
+  ok(!Esp.lint(ip, { light: true }).length, "the plugin lints clean");
 
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

@@ -33,6 +33,7 @@ showcase (`examples/jenassa-showcase`, its README has the beat graph and flags).
 | Studio MCP / `osv-studio.js` | `would_play`, `find_scenes`, `check` | `docs/mcp.md` |
 | Translations | not in this story | `examples/recipe-translation`, `docs/script-text.md` |
 | Three people | not in this story | `examples/lydia-aela-campfire` |
+| A story that starts on its own, at a place | not in this story | `examples/lydia-inn-night` |
 | Creatures (Requires OCreatures) | not in this story | `examples/farkas-blood-of-the-wolf` (a transform), `examples/meeko-a-good-dog` (spells, a menu) |
 | Quests made in the Studio | not in this story | `examples/lydia-chapters`, `examples/farkas-blood-of-the-wolf`, `examples/meeko-a-good-dog` |
 | Solo stories | not in this story | `tests/packs/ostimvn-dev/osvdev-solo.json` |

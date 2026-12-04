@@ -483,6 +483,127 @@ async function extendTests() {
   ok(s.quests.walk.completed && s.external[FAKE.global] === QC.gameDays(s) + 3, "simulation: the end sets their global to days passed + 3", JSON.stringify(s.external));
 }
 
+console.log("event starts and places (when.where)");
+{
+  const sc = {
+    "inn-talk": { title: "At the inn", pairing: "MF", start: "a", beats: { a: { say: [{ who: "partner", text: "Here?" }], end: true } } },
+    "dream": { title: "A dream", pairing: "M", start: "a", beats: { a: { say: [{ who: "player", text: "A dream." }], end: true } } },
+  };
+  const em = {
+    plugin: "OSVQ_Places.esp",
+    npcs: { lydia: { id: "Skyrim.esm|0A2C8E", ref: "Skyrim.esm|0A2C94", name: "Lydia", female: true, unique: true } },
+    quests: { inn: { title: "A Night at the Inn", stages: [{ stage: 10, journal: "Lydia wants to rest." }, { stage: 20, journal: "We rested at the inn." }, { stage: 30, journal: "A dream.", complete: true }],
+      starts: [
+        { id: "arrive-inn", on: "arrive", npc: "lydia", story: "inn-talk", when: { stage: 10, where: { places: ["inn", "home"], near: 1500, sneaking: false, riding: false, fighting: false } }, onEnd: { stage: 20 } },
+        { id: "wake", on: "wake", story: "dream", when: { stage: 20, where: { indoors: true } }, onEnd: { stage: 30 } },
+        { id: "evening", on: "hour", at: 20, when: { stage: 20 }, onEnd: { flags: { "places.evenings": "+1" }, stage: 20 } },
+        { id: "talk-rain", npc: "lydia", say: "Some rain.", reply: "Mm.", when: { stage: 10, where: { weather: "rain", indoors: false } }, onEnd: {} },
+      ] } },
+  };
+  const c = QC.check(em, { scripts: sc });
+  ok(c.errors === 0, "a quest with event starts and places checks clean", show(c.items));
+  const st0 = em.quests.inn.starts[0];
+  const conds = QC.conditionsOf(QC.normalize(em), "inn", st0);
+  const fns = conds.map((x) => x.fn);
+  ok(fns[0] === "GetQuestRunning" && fns.includes("GetIsID") && fns.includes("GetDead"), "an event start needs its quest running and its actor alive (like a prompt)", fns.join(" "));
+  const loc = conds.filter((x) => x.fn === "LocationHasKeyword");
+  ok(loc.length === 2 && loc[0].or && !loc[1].or && loc.every((x) => x.run === "player") && loc[0].param === "Skyrim.esm|01CB87" && loc[1].param === "Skyrim.esm|0FC1A3", "places: LocationHasKeyword LocTypeInn OR LocTypePlayerHouse, on the player");
+  ok(["IsSneaking", "IsRidingMount", "IsInCombat"].every((f) => conds.some((x) => x.fn === f && x.run === "player" && x.value === 0)), "not sneaking, not riding, not fighting: on the player, == 0");
+  const gd = conds.find((x) => x.fn === "GetDistance");
+  ok(gd && gd.op === "<" && gd.value === 1500 && gd.param === "Skyrim.esm|000014" && gd.run === "subject", "near: GetDistance(PlayerRef) < 1500 on the actor");
+  const w0 = QC.conditionsOf(QC.normalize(em), "inn", em.quests.inn.starts[1]).map((x) => x.fn);
+  ok(!w0.includes("GetIsID") && !w0.includes("GetDead") && w0.includes("IsInInterior"), "an event without an actor: no actor conditions; indoors is IsInInterior", w0.join(" "));
+  const rain = QC.conditionsOf(QC.normalize(em), "inn", em.quests.inn.starts[3]);
+  ok(rain.some((x) => x.fn === "IsRaining" && x.value === 1) && rain.some((x) => x.fn === "IsInInterior" && x.value === 0) && !rain.some((x) => x.fn === "GetQuestRunning"), "a Talk line can ask for rain and outdoors");
+
+  const eb = Esp.build(em, { description: "places" });
+  const ep = Esp.parse(eb.bytes);
+  const el = errs(Esp.lint(ep, { light: true }));
+  ok(!el.length && !ep.errors.length, "the plugin with event starts passes the lint", show(el) + ep.errors.join("\n"));
+  ok(same(Esp.serialize(ep), eb.bytes), "and round-trips");
+  const effOf = (id) => ep.records.find((r) => r.type === "MGEF" && (r.fid & 0xffffff) === parseInt(eb.model.quests.inn.starts.find((s) => s.id === id).fids.effect, 16));
+  const me = effOf("arrive-inn");
+  ok(me && /^EDID FULL DATA CTDA\*?$/.test(Esp.layout(me).join(" ").replace(/( CTDA)+$/, " CTDA*")), "an event start is one hidden MGEF that carries its conditions", me && Esp.layout(me).join(" "));
+  ok(eb.model.quests.inn.starts.every((s) => s.on == null || (s.fids.effect && !s.fids.spell && !s.fids.info)), "an event start gets only an effect id");
+  ok(!ep.records.some((r) => r.type === "SPEL" || r.type === "PERK"), "no spell and no perk for event starts");
+  const cts = me.subs.filter((x) => x.type === "CTDA").map((x) => new DataView(x.data.buffer, x.data.byteOffset, 32));
+  const sneak = cts.find((d) => d.getUint16(8, true) === 286);
+  ok(sneak && sneak.getUint32(20, true) === 2 && sneak.getUint32(24, true) === 0x14, "IsSneaking runs on the reference PlayerRef (Skyrim.esm 000014), as in Inigo.esp");
+  const lhk = cts.find((d) => d.getUint16(8, true) === 562);
+  ok(lhk && lhk.getUint32(12, true) === 0x01cb87, "LocationHasKeyword (562) names LocTypeInn (Skyrim.esm 01CB87)");
+  const dist = cts.find((d) => d.getUint16(8, true) === 1);
+  ok(dist && dist.getUint32(12, true) === 0x14 && dist.getUint32(20, true) === 0 && (dist.getUint8(0) & 0xe0) === 0x80, "GetDistance (1) to PlayerRef, on the subject, <");
+  const info = ep.records.find((r) => r.type === "INFO");
+  const icts = info.subs.filter((x) => x.type === "CTDA").map((x) => new DataView(x.data.buffer, x.data.byteOffset, 32).getUint16(8, true));
+  ok(icts.includes(62) && icts.includes(300), "the Talk line's INFO has IsRaining (62) and IsInInterior (300)");
+  ok(same(Esp.build(eb.model, { description: "places" }).bytes, eb.bytes), "a second export keeps the same plugin");
+
+  // the simulation: where the player is
+  let s = QC.initial(em, { playerSex: "M" });
+  const av = (st) => QC.available(em, st, { scripts: sc });
+  const arrive = (st) => av(st).find((x) => x.start === "arrive-inn");
+  ok(!arrive(s).shown && arrive(s).how === "event", "arriving somewhere else: the inn event doesn't happen", arrive(s).why.join("; "));
+  s.where = { place: "inn" };
+  ok(arrive(s).shown && arrive(s).version.id === "inn-talk", "arriving at an inn with Lydia near: it happens and plays the story", arrive(s).why.join("; "));
+  s.where = { place: "inn", sneaking: true };
+  ok(!arrive(s).shown, "not while sneaking");
+  s.where = { place: "home", distance: 3000 };
+  ok(!arrive(s).shown && arrive(s).why.some((x) => /within 1500/.test(x)), "not when Lydia is far", arrive(s).why.join("; "));
+  s.where = { place: "home" };
+  s = QC.talk(em, s, "inn", "arrive-inn", "end");
+  ok(s.quests.inn.stage === 20 && s.log.some((l) => /arrives at an inn or the player's home/.test(l)), "after the story: stage 20", s.log.join("\n"));
+  const wake = (st) => av(st).find((x) => x.start === "wake");
+  ok(!wake(s).shown && wake(s).why.some((x) => /indoors/.test(x)), "waking up outdoors: nothing", wake(s).why.join("; "));
+  s.where = { indoors: true };
+  ok(wake(s).shown && wake(s).version.solo, "waking up indoors: the player's dream plays (a story for the player alone)");
+  const rainLine = (st) => av(st).find((x) => x.start === "talk-rain");
+  const s2 = QC.initial(em, { playerSex: "M" });
+  s2.where = { weather: "rain" };
+  ok(rainLine(s2).shown, "the rain line shows outdoors in the rain");
+  s2.where = { weather: "snow" };
+  ok(!rainLine(s2).shown, "and not in the snow");
+  ok(/^When the player arrives at an inn or the player's home, with Lydia near \(stage 10, not sneaking, not on a horse, not in a fight, Lydia is within 1500 units\)/.test(QC.describe(em, "inn", st0)), "describe: in plain words", QC.describe(em, "inn", st0));
+
+  // the checks
+  const bad = (patch, re, what) => {
+    const x = JSON.parse(JSON.stringify(em));
+    patch(x.quests.inn.starts);
+    const r = QC.check(x, { scripts: sc });
+    ok(r.items.some((i) => re.test(i.msg)), what, show(r.items));
+  };
+  bad((ss) => { ss[0].on = "dance"; }, /is not an event/, "an unknown event");
+  bad((ss) => { ss[2].at = 25; }, /at is not an hour/, "an hour event without a good hour");
+  bad((ss) => { ss[0].when.where.places = ["pub"]; }, /not a kind of place/, "an unknown place");
+  bad((ss) => { ss[0].when.where.weather = "fog"; }, /weather 'fog'/, "an unknown weather");
+  bad((ss) => { ss[0].when.where.sneaky = true; }, /unknown field 'sneaky'/, "an unknown where field");
+  bad((ss) => { ss[0].when.where.near = -1; }, /not a distance/, "a bad distance");
+  bad((ss) => { delete ss[0].npc; }, /needs a partner, and the start has no actor/, "an event without an actor can only play a story for the player alone");
+  bad((ss) => { ss[0].onEnd = {}; }, /happens again every time/, "an event that changes nothing repeats: a warning");
+  bad((ss) => { delete ss[0].when.where.near; }, /only when Lydia is near/, "an event with an actor and a story but no distance: a warning");
+}
+
+console.log("a story's requires.where (the first that can play, by place)");
+{
+  const CC = require(path.join(ROOT, "view/dev/studio/js/check-core.js"));
+  ok(JSON.stringify(CC.WHERE_PLACES) === JSON.stringify(Object.keys(QC.PLACES)), "check-core and quest-core know the same kinds of place");
+  const cpp = fs.readFileSync(path.join(ROOT, "dll/src/Scripts.cpp"), "utf8");
+  ok(Object.entries(QC.PLACES).every(([k, [id]]) => cpp.includes(`{ "${k}", 0x${id.split("|")[1]} }`)), "and so does OStimVN.dll (Scripts.cpp WherePasses), with the same keywords");
+  const sc = {
+    "w-inn": { title: "At the inn", pairing: "MF", requires: { where: { places: ["inn"], indoors: true } }, start: "a", beats: { a: { say: [{ who: "partner", text: "Here." }], end: true } } },
+    "w-any": { title: "Anywhere", pairing: "MF", start: "a", beats: { a: { say: [{ who: "partner", text: "Here." }], end: true } } },
+  };
+  const m = { plugin: "OSVQ_W.esp", npcs: { lydia: { id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true } },
+    quests: { w: { title: "W", stages: [{ stage: 10 }], starts: [{ id: "t", npc: "lydia", say: "Hm?", reply: "Hm.", stories: ["w-inn", "w-any"], when: { stage: 10 }, onEnd: {} }] } } };
+  ok(QC.check(m, { scripts: sc }).errors === 0, "a start whose first story needs an inn checks clean");
+  let s = QC.initial(m, { playerSex: "M" });
+  ok(QC.available(m, s, { scripts: sc })[0].version.story === "w-any", "outside: the second story plays");
+  s.where = { place: "inn", indoors: true };
+  ok(QC.available(m, s, { scripts: sc })[0].version.story === "w-inn", "inside an inn: the first plays");
+  const bad = JSON.parse(JSON.stringify(sc["w-inn"])); bad.requires.where = { places: ["pub"], near: 3 };
+  const r = CC.check({ "w-bad": bad }, {});
+  ok(r.items.some((i) => /places is a list/.test(i.msg)) && r.items.some((i) => /unknown field 'near'/.test(i.msg)), "the checker catches a bad requires.where", r.items.map((i) => i.msg).join("\n"));
+}
+
 console.log("example packs");
 
 for (const m of fs.readdirSync(path.join(ROOT, "examples")).sort()) {

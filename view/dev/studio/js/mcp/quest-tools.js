@@ -289,21 +289,24 @@ return function installQuestTools(tool, h, D) {
       return { text: j({ ok: true, actor: Object.assign({ key: k }, model.npcs[k]) }) };
     });
 
-  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor. \"how\": \"talk\" (default for a human): when the player talks to the actor, a line to pick shows; the actor replies, then the story plays. \"spell\" (Cast a spell; best for creatures, and it can't clash with other mods' prompts): the player gets a lesser power named \"spell\" (e.g. \"Pet\") while the quest runs and casts it at the actor. \"interact\": the player looks at the actor and the activate prompt shows \"prompt\" instead of Talk (other mods that add prompts to the same actors can clash with it). Either shows only when its conditions pass (quest stage, time of day, the actor is a follower, flags, who the player and the actor are, the actor's affection). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, set flags, or raise or lower an actor's affection; \"cooldown\" keeps it from showing again for a while (\"once\", or game hours: 24 is once a day).\n" +
+  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor. \"how\": \"talk\" (default for a human): when the player talks to the actor, a line to pick shows; the actor replies, then the story plays. \"spell\" (Cast a spell; best for creatures, and it can't clash with other mods' prompts): the player gets a lesser power named \"spell\" (e.g. \"Pet\") while the quest runs and casts it at the actor. \"interact\": the player looks at the actor and the activate prompt shows \"prompt\" instead of Talk (other mods that add prompts to the same actors can clash with it). \"event\": no click; OStimVN.dll starts it when \"on\" happens: \"arrive\" (the player comes to a new place; when.where.places says which), \"wake\" (wakes up after sleeping) or \"hour\" (the clock reaches \"at\", 0-23); its \"npc\" is optional (they must be near; without one only a story for the player alone plays). Each shows only when its conditions pass (quest stage, time of day, the actor is a follower, flags, who the player and the actor are, the actor's affection). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, set flags, or raise or lower an actor's affection; \"cooldown\" keeps it from showing again for a while (\"once\", or game hours: 24 is once a day).\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}. "actor_type" (OStim\'s actor type, list_actor_types) makes the actor a creature, or someone in a creature form ("Farkas" with "werewolf"); "human" makes it a human again.\n' +
       'Stories: "story" (one), or "stories" [ids] with "pick": "first" (default: the first that can play now; the last is the fallback) or "menu" (a menu lists those that can play now and the player picks; the overlay shows it).\n' +
-      'when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>" or "<plugin>|<6 hex>": ">=10"}, "globals" {"<plugin>|<6 hex>": ">=1"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags" {"mymod.trust": ">=2"}, "form" "human" | "werewolf" (the actor\'s current form), "pairing": with a human actor any|MF|FF|MM, with a creature (or a creature form) any|M|F (the player\'s sex), "affection" ">=3" (the actor\'s affection, 0 to 100).\n' +
+      'when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>" or "<plugin>|<6 hex>": ">=10"}, "globals" {"<plugin>|<6 hex>": ">=1"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags" {"mymod.trust": ">=2"}, "form" "human" | "werewolf" (the actor\'s current form), "pairing": with a human actor any|MF|FF|MM, with a creature (or a creature form) any|M|F (the player\'s sex), "affection" ">=3" (the actor\'s affection, 0 to 100), "where" {"places": ["inn", "home", "city", "dungeon", ... or a location id], "indoors": true|false, "sneaking": false, "riding": false, "fighting": false, "near": 500 (the actor within 500 units), "weather": "clear"|"cloudy"|"rain"|"snow"}.\n' +
+      'An event: {"pack": "my-stories", "quest": "coin", "id": "inn", "how": "event", "on": "arrive", "npc": "Jenassa", "story": "osvex-coin-inn", "when": {"stage": 20, "where": {"places": ["inn"], "near": 1500}}, "on_end": {"stage": 30}}\n' +
       'on_end: "stage" (a stage of this quest), "complete" true, "quests" {"<other quest>": 10}, "flags" {"mymod.trust": "+1"}, "transform" {"npc": "Farkas", "into": "werewolf", "back": true (turn back after their next story), "requires": {"quests": {"Skyrim.esm|06E803": ">=200"}, "globals": {...}, "property": {"quest": "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true}}}, "turn_back" "Farkas", "affection" {"Lydia": "+1"} ("-1" lowers, a number sets; the player sees "Lydia liked that."). "cooldown": "once" or game hours (24, 72) after the story reaches its end. "refuse": what the actor says (a notice for a prompt or a spell) when no story can play now. Without a story the end applies right away.',
     { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
       actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
-      how: { type: "string", enum: ["talk", "spell", "interact"], description: '"talk" (a dialogue line; default for a human), "spell" (Cast a spell: a lesser power the player casts at the actor; default for a creature) or "interact" (a prompt on the actor)' },
+      how: { type: "string", enum: ["talk", "spell", "interact", "event"], description: '"talk" (a dialogue line; default for a human), "spell" (Cast a spell: a lesser power the player casts at the actor; default for a creature), "interact" (a prompt on the actor) or "event" (no click: "on" happens)' },
+      on: { type: "string", enum: ["arrive", "wake", "hour"], description: 'event: "arrive" (the player comes to a new place), "wake" (wakes up) or "hour" (the clock reaches "at")' },
+      at: { type: "integer", description: 'an "hour" event: the hour, 0-23' },
       say: { type: "string", description: "talk: the player's line in the dialogue menu (short)" }, reply: { type: "string", description: "talk: what the actor answers" },
       prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, spell: { type: "string", description: 'spell: the lesser power\'s name, e.g. "Pet"' },
       story: { type: "string", description: "a story id of this pack (optional)" }, stories: { type: "array", items: { type: "string" }, description: "several stories, tried in order or offered in a menu (pick)" },
       pick: { type: "string", enum: ["first", "menu"], description: '"first" (default) or "menu"' },
       refuse: { type: "string" }, cooldown: { type: "string", description: '"once" (never again after its end), or game hours until it shows again ("24": once a day). "" removes it' }, when: { type: "object" }, on_end: { type: "object" }, replace: { type: "boolean", description: "replace a start with the same id" }, allow_errors: ALLOW },
-    ["pack", "quest", "id", "npc"],
+    ["pack", "quest", "id"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", id: "evening", npc: "Jenassa", say: "Got a moment?", reply: "For you, always.", story: "osvex-coin-evening", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } };
       const exI = { pack: "my-stories", quest: "dog", id: "pet", npc: "Meeko", actor_type: "canine", how: "interact", prompt: "Pet", story: "osvex-meeko", when: { stage: 10, pairing: "F" }, on_end: { stage: 20 } };
@@ -319,6 +322,9 @@ return function installQuestTools(tool, h, D) {
       const at = q.starts.findIndex((s) => s.id === id);
       if (at >= 0 && !a.replace) throw new UserError(`the quest has a start '${id}' already`, 'pass "replace": true to replace it, or pick another id', ex);
       if (a.story && !pack.scripts[a.story]) throw new UserError(`the pack has no story '${a.story}'`, `use one of: ${Object.keys(pack.scripts).join(", ") || "none (new_story makes one)"}`, ex);
+      const event = String(a.how || "").toLowerCase() === "event" || (a.on != null && !a.how);
+      if (!event && !a.npc) throw new UserError('a talk, spell or interact start needs "npc": the actor', '"npc": "Jenassa"', ex);
+      if (event) return addEvent(a, model, q, qk, id, at, pack, dir, before, ex);
       const npc = await actor(model, String(a.npc), character, ex);
       if (a.actor_type != null && a.actor_type !== "") {
         const t = String(a.actor_type).trim().toLowerCase();
@@ -346,8 +352,8 @@ return function installQuestTools(tool, h, D) {
         else if (k === "globals") when.globals = v;
         else if (k === "hour") when.hour = hours(v, ex);
         else if (k === "follower") { if (v) when.follower = true; }
-        else if (k === "stage" || k === "quests" || k === "flags" || k === "affection") when[k] = v;
-        else throw new UserError(`when: unknown field '${k}'`, "stage, quests, globals, hour, follower, flags, form, pairing, affection", ex);
+        else if (k === "stage" || k === "quests" || k === "flags" || k === "affection" || k === "where") when[k] = v;
+        else throw new UserError(`when: unknown field '${k}'`, "stage, quests, globals, hour, follower, flags, form, pairing, affection, where", ex);
       }
       const onEnd = {};
       for (const [k, v] of Object.entries(e)) {
@@ -385,11 +391,46 @@ return function installQuestTools(tool, h, D) {
         next: `preview_quest {"pack": "${pack.rel}", "talk": [{"quest": "${qk}", "start": "${id}"}]}` }) };
     });
 
+  /** add_start with "how": "event": no say/reply/prompt; the actor is optional */
+  async function addEvent(a, model, q, qk, id, at, pack, dir, before, ex0) {
+    const ex = { pack: "my-stories", quest: "coin", id: "inn", how: "event", on: "arrive", npc: "Jenassa", story: "osvex-coin-inn", when: { stage: 20, where: { places: ["inn"], near: 1500 } }, on_end: { stage: 30 } };
+    const on = String(a.on || "").toLowerCase();
+    if (!QC.EVENTS.includes(on)) throw new UserError(`on '${a.on == null ? "" : a.on}' is not an event`, '"arrive" (the player comes to a new place), "wake" (wakes up) or "hour" (with "at": 0-23)', ex);
+    if (on === "hour" && !(Number.isInteger(a.at) && a.at >= 0 && a.at <= 23)) throw new UserError('an "hour" event needs "at": the hour, 0-23', '"at": 20', ex);
+    if (a.say || a.reply || a.prompt || a.spell) throw new UserError("an event start has no line, prompt or spell", 'leave out "say", "reply", "prompt" and "spell"', ex);
+    if (a.story && !pack.scripts[a.story]) throw new UserError(`the pack has no story '${a.story}'`, `use one of: ${Object.keys(pack.scripts).join(", ")}`, ex);
+    for (const sid of a.stories || []) if (!pack.scripts[sid]) throw new UserError(`the pack has no story '${sid}'`, `use one of: ${Object.keys(pack.scripts).join(", ")}`, ex);
+    if (a.when != null && !isObj(a.when)) throw new UserError("when must be an object", '{"stage": 20, "where": {"places": ["inn"]}}', ex);
+    if (a.on_end != null && !isObj(a.on_end)) throw new UserError("on_end must be an object", '{"stage": 30}', ex);
+    const st = { id, on };
+    if (a.npc) st.npc = await actor(model, String(a.npc), character, ex);
+    if (on === "hour") st.at = a.at;
+    if (a.story) st.story = a.story;
+    if (a.stories) { st.stories = a.stories.slice(); if (a.pick === "menu") st.pick = "menu"; }
+    const w = isObj(a.when) ? clone(a.when) : {};
+    if (w.hour != null) w.hour = hours(w.hour, ex);
+    if (w.follower === false) delete w.follower;
+    st.when = w;
+    const e = isObj(a.on_end) ? clone(a.on_end) : {};
+    if (e.turn_back) { e.turnBack = await actor(model, String(e.turn_back), character, ex); delete e.turn_back; }
+    if (isObj(e.transform)) e.transform.npc = await actor(model, String(e.transform.npc || a.npc), character, ex);
+    st.onEnd = e;
+    if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
+    const after = checkOf(pack, model);
+    guard(before, after, a.allow_errors, ex);
+    await saveQuests(dir, model);
+    const mine = after.items.filter((i) => i.quest === qk && i.start === id);
+    return { text: j({ ok: true, start: id, how: "event", in_words: QC.describe(model, qk, st), conditions: QC.conditionsOf(model, qk, st).map((c) => c.label),
+      check: { errors: mine.filter((i) => i.level === "error").length, items: mine.map((i) => `${i.level}: ${i.msg}`) },
+      next: `preview_quest {"pack": "${pack.rel}", "where": {"place": "inn"}, "talk": [{"quest": "${qk}", "start": "${id}"}]}` }) };
+  }
+
   tool("preview_quest", "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\n" +
     'Example: {"pack": "my-stories", "player_sex": "M", "hour": 20, "talk": [{"quest": "coin", "start": "evening"}]}\n' +
-    'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused", "choose": "<story id>" (a menu start: the story the player picks; default the first that can play)}, or {"wait": 24} (game hours pass: a cooldown runs out). Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F, "game" {"Skyrim.esm|06E803": 200}.',
+    'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused", "choose": "<story id>" (a menu start: the story the player picks; default the first that can play)}, or {"wait": 24} (game hours pass: a cooldown runs out). Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F, "game" {"Skyrim.esm|06E803": 200}, "where" {"place": "inn" (a kind of place or a location id), "indoors": true, "sneaking", "riding", "fighting": true, "distance": 300 (the actors to the player), "weather": "rain"}. An event start is "talked" the same way: it happens.',
     { pack: P, player_sex: { type: "string", enum: ["M", "F"] }, hour: { type: "number" }, flags: { type: "object" }, followers: { type: "array", items: { type: "string" } },
       game: { type: "object", description: 'the game outside the mod: {"Skyrim.esm|06E803": 200} (another quest\'s stage, a global), {"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true} (a script property)' },
+      where: { type: "object", description: 'where the player is: {"place": "inn", "indoors": true, "weather": "rain", "distance": 300}' },
       talk: { type: "array", items: { type: "object" } } },
     ["pack"],
     async (a) => {
@@ -406,8 +447,9 @@ return function installQuestTools(tool, h, D) {
         followers[k] = true;
       }
       let state = QC.initial(model, { playerSex: a.player_sex || "M", hour: a.hour == null ? 12 : a.hour, flags: a.flags || {}, followers, external: isObj(a.game) ? a.game : {} });
+      if (isObj(a.where)) state.where = clone(a.where);
       const lines = (s) => QC.available(model, s, { scripts: pack.scripts }).map((x) => ({ quest: x.quest, start: x.start, how: x.how, actor: x.npcName, form: x.npcType !== "npc" ? x.npcType : undefined,
-        [x.how === "interact" ? "prompt" : x.how === "spell" ? "spell" : "say"]: x.say, shown: x.shown, why_not: x.shown ? undefined : x.why,
+        [x.how === "interact" ? "prompt" : x.how === "spell" ? "spell" : x.how === "event" ? "when" : "say"]: x.say, shown: x.shown, why_not: x.shown ? undefined : x.why,
         plays: x.story ? (x.version && x.version.id ? x.version.id : `no story can play (${(x.version && x.version.why) || "unknown story"})`) : undefined,
         menu: x.pick === "menu" && x.choices.length > 1 ? x.choices.map((c) => `${c.title} (${c.id})`) : undefined }));
       const steps = [{ step: "new game", log: state.log.slice(), lines: lines(state), journal: QC.journal(model, state) }];

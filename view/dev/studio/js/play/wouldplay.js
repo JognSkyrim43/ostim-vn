@@ -13,7 +13,7 @@
           versions: [{ id, why, detail }] }], toggles: [...] }
      The top-level verdict is one route's (`route`, `routeLabel`): the first that plays, else the one that got furthest.
    `reason` is the key the game gives (CheckScript, OStimVN.log): cast, actors, sexes, invalid, scenes, busy, quest,
-   global, not-follower, rank, item, hour, flags, nearby, condition, no-<furniture>, test. Plain script. */
+   global, not-follower, rank, item, hour, flags, nearby, where, condition, no-<furniture>, test. Plain script. */
 (function () {
   "use strict";
   const W = window.WouldPlay = {
@@ -50,11 +50,21 @@
     for (const [r, c] of Object.entries(rq.rank || {})) out.push({ key: "rank|" + r, label: `${r}'s relationship rank ${c}` });
     for (const [f, n] of Object.entries(rq.item || {})) out.push({ key: "item|" + f, label: `the player carries ${n} × ${f}` });
     for (const [r, d] of Object.entries(rq.nearby || {})) out.push({ key: "nearby|" + r, label: `${r} is within ${d} units` });
+    if (rq.where != null && typeof rq.where === "object") out.push({ key: "where", label: `the player is ${whereLabel(rq.where)}` });
     if (rq.condition != null) out.push({ key: "condition|" + rq.condition, label: `the conditions of perk ${rq.condition} pass` });
     const fur = furnitureOf(s);
     if (fur) out.push({ key: "furniture|" + fur, label: `a ${fur} is near (OStim's furniture search)` });
     return out;
   };
+  /** requires.where in words: "at an inn or a city, indoors, not sneaking" */
+  function whereLabel(w) {
+    const out = [];
+    if (Array.isArray(w.places) && w.places.length) out.push("at " + w.places.join(" or "));
+    if (w.indoors != null) out.push(w.indoors ? "indoors" : "outdoors");
+    for (const k of ["sneaking", "riding", "fighting"]) if (w[k] != null) out.push((w[k] ? "" : "not ") + k);
+    if (w.weather) out.push("in " + w.weather + " weather");
+    return out.join(", ") || "anywhere";
+  }
   function furnitureOf(s) {
     const rq = (s && s.requires) || {}, f = s && s.setup && s.setup.furniture;
     if (typeof rq.furniture === "string" && rq.furniture) return rq.furniture;
@@ -122,6 +132,7 @@
       if (!compare(v, c)) return { why: "flags", detail: `flag '${k}' is ${v}; the script wants ${typeof c === "string" ? c : "== " + c}` };
     }
     for (const [r] of Object.entries(rq.nearby || {})) if (!passes("nearby|" + r)) return { why: "nearby", detail: `${r} is not near (game state)` };
+    if (rq.where != null && typeof rq.where === "object" && !passes("where")) return { why: "where", detail: `the player is not ${whereLabel(rq.where)} (game state)` };
     if (rq.condition != null && !passes("condition|" + rq.condition)) return { why: "condition", detail: `the conditions of perk ${rq.condition} fail (game state)` };
     return null;
   }

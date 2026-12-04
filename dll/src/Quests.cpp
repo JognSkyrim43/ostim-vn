@@ -26,6 +26,10 @@
 //   - another mod's quest changes stage, starts, or a game loads: a quest with startsAfter (docs/extend-a-mod.md)
 //     starts at its first stage once each quest it names is at its stage;
 //   - the end effects can set another mod's globals (onEnd.globals: a number, "+N", or "days+N" for a cooldown).
+//   - event starts (no player action): the player arrives somewhere (TESActorLocationChangeEvent), wakes up
+//     (TESSleepStopEvent) or the clock reaches an hour (a timer): a few seconds later the first event start of that
+//     kind whose conditions pass (a hidden magic effect in the plugin holds them; TESCondition::IsTrue on the start's
+//     actor near the player, or on the player) plays its story or applies its end.
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
 
@@ -63,6 +67,8 @@ namespace OSV::Quests
 			std::vector<std::string> stories;   // story, or stories in order
 			bool        menu = false;       // pick "menu": the player picks one of those that can play
 			bool        interact = false;   // a prompt or a spell on the actor (its effect), not a dialogue line (its INFO)
+			std::string on;                 // an event start: "arrive" | "wake" | "hour" (info: the MGEF with its conditions)
+			int         at = -1;            // the hour of an "hour" event
 			RE::FormID  info = 0, gate = 0;   // info: the INFO of a Talk to start, the MGEF of an Interact or spell start
 			RE::FormID  spell = 0;            // the SPEL whose effect it is (its conditions are checked when it lands)
 			json        flags = json::object();   // when.flags: { key: comparison }
@@ -599,7 +605,7 @@ namespace OSV::Quests
 				if (t->next >= st.stories.size() || (!st.menu && !t->fit.empty())) {
 					if (t->fit.empty()) {
 						logger::info("quests: no story of '{}' can play now: {}", st.id, t->firstWhy.empty() ? "the actor is gone" : t->firstWhy);
-						Notify(!st.refuse.empty() ? t->who + ": " + st.refuse : t->who + ": Not now." + (t->firstWhy == "busy" || t->firstWhy.empty() ? "" : " (" + t->firstWhy + ")"));
+						if (st.on.empty()) Notify(!st.refuse.empty() ? t->who + ": " + st.refuse : t->who + ": Not now." + (t->firstWhy == "busy" || t->firstWhy.empty() ? "" : " (" + t->firstWhy + ")"));
 					} else if (st.menu && t->fit.size() > 1) ShowMenu(st, t->actor, t->fit, t->solo);
 					else Play(st, t->fit[0], t->solo[0], t->actor);
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
@@ -680,6 +686,110 @@ namespace OSV::Quests
 			}
 		}
 
+		// ---------------------------------------------------------------- event starts
+		// the clock of the "hour" events: the game days passed at the last look (-1: not yet, after a load)
+		double g_lastDays = -1.0;
+		std::atomic<bool> g_eventQueued{ false };
+
+		// the game is free for a story: no OStim scene, no story waiting, no menu, no dialogue, the player not in a fight
+		bool FreeForEvent()
+		{
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			const auto ui = RE::UI::GetSingleton();
+			if (!pc || !pc->Get3D() || !pc->GetParentCell()) return false;
+			if (Scene::Active() || g_pending || g_menu) return false;
+			if (ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME))) return false;
+			return !pc->IsInCombat() && !pc->IsDead();
+		}
+
+		// the conditions of an event start, on its actor (or the player) against the player
+		bool EventConditions(const StartDef& a_s, RE::TESObjectREFR* a_subject)
+		{
+			const auto mgef = RE::TESForm::LookupByID<RE::EffectSetting>(a_s.info);
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			return mgef && a_subject && mgef->conditions.IsTrue(a_subject, pc);
+		}
+
+		// fire the first event start of this kind whose conditions pass (a_only: the starts to try, empty = all of the kind)
+		void FireEvent(const std::string& a_kind, const std::set<RE::FormID>& a_only)
+		{
+			g_eventQueued = false;
+			if (!FreeForEvent()) {
+				logger::info("quests: event '{}': the game is busy (a scene, a menu, a fight): no event start", a_kind);
+				return;
+			}
+			const auto d = Snapshot();
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			for (const auto& [fid, s] : d->starts) {
+				if (s.on != a_kind || (!a_only.empty() && !a_only.contains(fid))) continue;
+				RE::Actor* subject = pc;
+				if (!s.npc.empty()) {
+					subject = ActorOf(s.pack, s.npc);
+					if (!subject || subject->IsDead()) continue;   // the actor is not near: not now
+				}
+				if (!EventConditions(s, subject)) continue;
+				logger::info("quests: event '{}': start '{}' ({} / {}) fires", a_kind, s.id, s.pack, s.quest);
+				OnStart(s, subject);
+				return;   // one story at a time
+			}
+		}
+
+		// an event came: look a few seconds later (after the load screen or the wake-up), on the game thread
+		void QueueEvent(const std::string& a_kind, std::set<RE::FormID> a_only = {})
+		{
+			const auto d = Snapshot();
+			if (std::ranges::none_of(d->starts, [&](const auto& p) { return p.second.on == a_kind; })) return;
+			if (g_eventQueued.exchange(true)) return;
+			std::thread([a_kind, only = std::move(a_only)]() {
+				std::this_thread::sleep_for(std::chrono::seconds(3));
+				if (const auto t = SKSE::GetTaskInterface()) t->AddTask([a_kind, only]() { FireEvent(a_kind, only); });
+				else g_eventQueued = false;
+			}).detach();
+		}
+
+		// the clock: the "hour" starts whose hour came since the last look (once per game day each)
+		void CheckClock()
+		{
+			const auto cal = RE::Calendar::GetSingleton();
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			if (!cal || !pc || !pc->GetParentCell()) return;
+			const double now = cal->GetDaysPassed();
+			const double last = g_lastDays;
+			g_lastDays = now;
+			if (last < 0.0 || now <= last || now - last > 1.0) return;   // a load, or a jump of a day or more (no flood)
+			const auto d = Snapshot();
+			std::set<RE::FormID> due;
+			for (const auto& [fid, s] : d->starts) {
+				if (s.on != "hour" || s.at < 0) continue;
+				double at = std::floor(last) + s.at / 24.0;
+				if (at <= last) at += 1.0;
+				if (at <= now) due.insert(fid);
+			}
+			if (!due.empty()) QueueEvent("hour", std::move(due));
+		}
+
+		class EventSink :
+			public RE::BSTEventSink<RE::TESActorLocationChangeEvent>,
+			public RE::BSTEventSink<RE::TESSleepStopEvent>
+		{
+		public:
+			static EventSink* Get()
+			{
+				static EventSink s;
+				return &s;
+			}
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESActorLocationChangeEvent* a_e, RE::BSTEventSource<RE::TESActorLocationChangeEvent>*) override
+			{
+				if (a_e && a_e->actor && a_e->actor->IsPlayerRef() && a_e->newLoc != a_e->oldLoc) QueueEvent("arrive");
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESSleepStopEvent*, RE::BSTEventSource<RE::TESSleepStopEvent>*) override
+			{
+				QueueEvent("wake");
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
+
 		class Sink :
 			public RE::BSTEventSink<RE::TESTopicInfoEvent>,
 			public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>,
@@ -697,7 +807,7 @@ namespace OSV::Quests
 				if (!a_e || a_e->type.get() != RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
 				const auto d = Snapshot();
 				const auto it = d->starts.find(a_e->topicInfoFormID);
-				if (it == d->starts.end() || it->second.interact) return RE::BSEventNotifyControl::kContinue;
+				if (it == d->starts.end() || it->second.interact || !it->second.on.empty()) return RE::BSEventNotifyControl::kContinue;
 				const auto ref = a_e->speakerRef.get();
 				const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
 				const RE::ActorHandle h = actor ? actor->GetHandle() : RE::ActorHandle();
@@ -871,7 +981,12 @@ namespace OSV::Quests
 					// an Interact start has "interact" (the prompt's word); its trigger is its effect, not a dialogue INFO
 					const bool spell = st.contains("spell") && !st.contains("interact");
 					sd.interact = st.contains("interact") || spell;
-					sd.info = Resolve(StrOf(st["fids"], sd.interact ? "effect" : "info"), plugin);
+					// an event start: its trigger is an event, its conditions sit on its effect
+					if (!sd.interact && st.contains("on")) {
+						sd.on = StrOf(st, "on");
+						sd.at = st.contains("at") && st["at"].is_number_integer() ? st["at"].get<int>() : -1;
+					}
+					sd.info = Resolve(StrOf(st["fids"], sd.interact || !sd.on.empty() ? "effect" : "info"), plugin);
 					if (sd.interact) sd.spell = Resolve(StrOf(st["fids"], "spell"), plugin);
 					if (spell && sd.spell) qd.powers.push_back(sd.spell);
 					if (!sd.info) {
@@ -929,12 +1044,22 @@ namespace OSV::Quests
 		src->AddEventSink<RE::TESMagicEffectApplyEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStageEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStartStopEvent>(Sink::Get());
+		// event starts: arriving somewhere, waking up, and a clock for the hours (every 5 seconds, on the game thread)
+		src->AddEventSink<RE::TESActorLocationChangeEvent>(EventSink::Get());
+		src->AddEventSink<RE::TESSleepStopEvent>(EventSink::Get());
+		std::thread([]() {
+			for (;;) {
+				std::this_thread::sleep_for(std::chrono::seconds(5));
+				if (const auto t = SKSE::GetTaskInterface()) t->AddTask([]() { CheckClock(); });
+			}
+		}).detach();
 	}
 
 	void OnGameLoaded()
 	{
 		g_pending.reset();
 		g_menu.reset();
+		g_lastDays = -1.0;   // the clock starts again from the loaded game's time
 		GrantPerks();
 		RefreshGates();
 

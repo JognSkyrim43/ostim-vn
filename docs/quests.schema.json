@@ -42,10 +42,11 @@
     },
     "start": {
       "type": "object",
-      "required": ["id", "npc"],
-      "description": "Talk to (say + reply: a dialogue line), Cast a spell (spell: a lesser power the player casts at the actor) or Interact (interact: a prompt on the actor). A creature has no dialogue menu: its starts are spells or prompts",
-      "oneOf": [{ "required": ["say", "reply"], "not": { "anyOf": [{ "required": ["interact"] }, { "required": ["spell"] }] } },
-                { "required": ["spell"], "not": { "required": ["interact"] } }, { "required": ["interact"], "not": { "required": ["spell"] } }],
+      "required": ["id"],
+      "description": "Talk to (say + reply: a dialogue line), Cast a spell (spell: a lesser power the player casts at the actor), Interact (interact: a prompt on the actor) or an event (on: no player action; the actor is optional). A creature has no dialogue menu: its starts are spells, prompts or events",
+      "oneOf": [{ "required": ["npc", "say", "reply"], "not": { "anyOf": [{ "required": ["interact"] }, { "required": ["spell"] }, { "required": ["on"] }] } },
+                { "required": ["npc", "spell"], "not": { "anyOf": [{ "required": ["interact"] }, { "required": ["on"] }] } }, { "required": ["npc", "interact"], "not": { "anyOf": [{ "required": ["spell"] }, { "required": ["on"] }] } },
+                { "required": ["on"], "not": { "anyOf": [{ "required": ["say"] }, { "required": ["interact"] }, { "required": ["spell"] }] } }],
       "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/$defs/key" },
@@ -53,6 +54,8 @@
         "say": { "type": "string", "minLength": 1, "description": "Talk to: the player's line in the dialogue menu" },
         "reply": { "type": "string", "minLength": 1, "maxLength": 1000, "description": "Talk to: what the actor answers" },
         "interact": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Interact: the word of the activate prompt on the actor, e.g. \"Pet\" (a perk entry in the plugin)" },
+        "on": { "enum": ["arrive", "wake", "hour"], "description": "an event start (OStimVN.dll fires it): the player arrives somewhere (when.where.places says where), wakes up, or the clock reaches at" },
+        "at": { "type": "integer", "minimum": 0, "maximum": 23, "description": "an \"hour\" event: the hour (0-23)" },
         "spell": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Cast a spell: the lesser power's name, e.g. \"Pet\" (SPEL + MGEF in the plugin, the conditions on the effect); the player has it while the quest runs" },
         "story": { "type": "string", "description": "a story id of this pack (its version for the player and the actor plays)" },
         "stories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "several stories instead of story: the first that can play now, or a menu (pick)" },
@@ -72,7 +75,21 @@
             "factions": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "additionalProperties": { "$ref": "#/$defs/cmps" }, "description": "{ \"<plugin>|<6 hex>\": \">=0\" }: the actor's rank in a faction of the game or another mod (-1: not in it)" },
             "form": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$", "description": "the actor's current form: \"human\" or a creature form (\"werewolf\"); a Transform changes it" },
             "pairing": { "enum": ["any", "MF", "FF", "MM", "M", "F"], "description": "with a human actor: any, MF, FF, MM (the pair); with a creature actor: any, M, F (the player's sex)" },
-            "affection": { "$ref": "#/$defs/cmps", "description": "the start's actor's affection (0 to 100): \">=3\". A faction rank in the plugin (GetFactionRank)" }
+            "affection": { "$ref": "#/$defs/cmps", "description": "the start's actor's affection (0 to 100): \">=3\". A faction rank in the plugin (GetFactionRank)" },
+            "where": {
+              "type": "object", "additionalProperties": false,
+              "description": "the place and the situation (plain conditions in the plugin)",
+              "properties": {
+                "places": { "type": "array", "items": { "anyOf": [{ "enum": ["inn", "home", "house", "dwelling", "city", "town", "settlement", "store", "temple", "castle", "guild", "farm", "mine", "jail", "dungeon", "camp"] }, { "$ref": "#/$defs/form" }] },
+                  "description": "the player is at one of these: a kind of place (its location keyword, LocType*) or a location id (GetInCurrentLoc)" },
+                "indoors": { "type": "boolean", "description": "true: the player is indoors; false: outdoors" },
+                "sneaking": { "type": "boolean", "description": "the player sneaks (false: not)" },
+                "riding": { "type": "boolean", "description": "the player is on a horse (false: not)" },
+                "fighting": { "type": "boolean", "description": "the player is in combat (false: not)" },
+                "near": { "type": "number", "exclusiveMinimum": 0, "description": "the actor is within this many units of the player (500: a room)" },
+                "weather": { "enum": ["clear", "cloudy", "rain", "snow"] }
+              }
+            }
           }
         },
         "onEnd": {

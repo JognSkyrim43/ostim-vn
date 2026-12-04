@@ -122,10 +122,19 @@
       const hset = () => { if (h0.value === "" && h1.value === "") delete mk().hour; else mk().hour = [Number(h0.value), Number(h1.value)]; touch(); };
       h0.oninput = hset; h1.oninput = hset;
       const one = (key, ph) => { const i = h("input", { class: "v", value: R[key] || "", placeholder: ph, oninput: () => { if (i.value) mk()[key] = i.value; else delete mk()[key]; touch(); } }); return i; };
+      // where the player is (requires.where): one kind of place (more by hand), inside or out, not sneaking
+      const W = R.where || {}, setW = (k, v) => { const w = Object.assign({}, (s.requires && s.requires.where) || {}); if (v == null) delete w[k]; else w[k] = v; if (Object.keys(w).length) mk().where = w; else if (s.requires) delete s.requires.where; touch(); };
+      const pick = (aria, opts, value, on) => { const e = h("select", { "aria-label": aria }, ...opts.map(([v, t]) => new Option(t, v))); e.value = value; e.onchange = () => on(e.value); return e; };
+      const placeWords = { home: "the player's home", dwelling: "someone's home", store: "a shop", guild: "a guild hall", camp: "a bandit camp" };
+      const places = Array.isArray(W.places) ? W.places : [];
+      const placeSel = places.length > 1 ? h("span", { class: "help", text: places.join(" or ") + " (edit in the JSON)" })
+        : pick("Place", [["", "Anywhere"]].concat(CheckCore.WHERE_PLACES.map((p) => [p, placeWords[p] || (/^[aeiou]/.test(p) ? "an " : "a ") + p])), places[0] || "", (v) => setW("places", v ? [v] : null));
+      const tri = (k, aria, yes, no) => pick(aria, [["", aria + ": either"], ["true", yes], ["false", no]], W[k] == null ? "" : String(W[k]), (v) => setW(k, v === "" ? null : v === "true"));
       const form = (o) => { let n = 0; const k = () => "Plugin.esp|" + String(n).padStart(6, "0"); while (k() in o) n++; return k(); };
       return sec("Only if", "The story is offered only when all of these hold. Forms are <plugin>|<6 hex>.",
         csv("follower", "Following you", "role names, e.g. lydia"),
         row("Hour", h0, h1, h("span", { class: "help", text: "e.g. 18 to 4" })),
+        row("Where", placeSel, tri("indoors", "Inside or out", "Indoors", "Outdoors"), tri("sneaking", "Sneaking", "While sneaking", "Not while sneaking")),
         map("quest", "Quest stage", { keyPh: "Plugin.esp|000D62", valPh: ">=10", fresh: (o) => [form(o), ">=10"] }),
         map("global", "Global value", { keyPh: "Plugin.esp|000D62", valPh: ">=1", fresh: (o) => [form(o), ">=1"] }),
         map("flags", "OStim VN flags", { keyPh: "lydia.trust", valPh: ">=3", fresh: (o) => { let n = 1; while (("flag" + n) in o) n++; return ["flag" + n, ">=1"]; } }),
