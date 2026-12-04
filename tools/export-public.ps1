@@ -94,7 +94,7 @@ Write-Host "EXPORTED $Out ($($list.Count) files, CommonLib $sha): $head"
 
 # 5. privacy check of the export: its files and its history, with this repo's personal strings
 $local = Join-Path $root ".privacy.local"
-$pcArgs = @((Join-Path $Out "tools\privacy-check.js"))
+$pcArgs = @((Join-Path $Out "tools\privacy-check.js"), "--history", "all")
 if (Test-Path $local) { $pcArgs += @("--local", $local) } else { Write-Warning "no .privacy.local: only the generic patterns are checked" }
 & node @pcArgs
 if ($LASTEXITCODE) { throw "privacy check failed inside the export ($Out): do not publish it" }

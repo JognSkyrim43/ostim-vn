@@ -7,8 +7,10 @@
 - **Before a pull request:**
   - `node tools/check-scripts.js` (script packs), `node tools/studio-mcp/test.js`, `node tools/test-seating.js`;
   - for UI changes, `tools\ui-shot.ps1` at 2560×1440 and 1920×1080, and a new scenario in `view/dev/scenarios.js`;
-  - `node tools/privacy-check.js`: no personal names, user folders or machine paths in the change. Put your own
-    paths in `local.config.json` (git-ignored), never in code or docs;
+  - CI runs only with a release, so run these yourself.
+  - `node tools/privacy-check.js` (tracked files and your unpushed commits): no personal names, e-mail addresses,
+    home folders or machine paths in the change. Put your own paths in `local.config.json` (git-ignored), never in
+    code or docs;
   - recompiled `.pex` files go through `node tools/pex-scrub.js` before they are committed.
 - **Logs** in issues and PRs: attach `OStimVN.log`, not save files.
 - **AI use:** say in the PR whether and how AI tools wrote the change. Most of this project was written by an AI agent

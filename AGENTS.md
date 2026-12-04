@@ -143,7 +143,10 @@ The DLL lands in the configured build folder (`buildOut`, default `out\build`). 
 - Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive, Studio zip, the
   optional Jenassa example archive, `SHA256SUMS.txt`; privacy-checked); `tools\export-public.ps1` → `out\public` (a
   fresh one-commit repo, privacy-checked; no push).
-  `tools/privacy-check.js`: no personal or machine data in tracked files, history or a release folder.
+  `tools/privacy-check.js`: no personal or machine data in tracked files, new commits (default: what is not yet on
+  `origin/main`; `--history all` for every commit) or a release folder. Intentional matches go in `.privacy-allow`.
+  Merge PRs with `gh pr merge --author-email 26386465+JognSkyrim43@users.noreply.github.com`: a squash merge on
+  GitHub otherwise takes the account's own e-mail as its author.
 
 ## Runtime
 
