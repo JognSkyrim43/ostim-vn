@@ -354,6 +354,20 @@ async function handPath(B, stamp) {
   ok(lyd === JSON.stringify({ ranks: { friend: 3, confidant: 6, lover: 10 } }), "the actor's Affection dialog sets the relationship ranks (friend 3, confidant 6, lover 10)", lyd);
   // the start's affection condition back off, so the rest of the run plays it as before
   await B.eval(`(() => { const st = Object.values(Store.quests(false).quests)[0].starts[0]; delete st.when.affection; delete st.cooldown; Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
+  // an event start: "On its own", When the player arrives at a place, Where: an inn, not sneaking
+  await B.eval(`(() => { const q = Object.values(Store.quests(false).quests)[0]; q.starts.push({ id: "inn", npc: "farkas", spell: "Approach", when: { stage: 10 }, onEnd: { stage: 20 } });
+    Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
+  const lastStart = `[...document.querySelectorAll(".qm-start")].pop()`;
+  await B.eval(`(() => { const b = [...${lastStart}.querySelectorAll(".qm-how button")].find((x) => x.textContent === "On its own"); b.click(); return true; })()`);
+  const pick = (aria, value) => B.eval(`(() => { const s = ${lastStart}.querySelector('select[aria-label="${aria}"]'); if (!s) return false; s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+  ok(await pick("When", "arrive"), "an On its own start has a When picker");
+  ok(await pick("Place", "inn"), "and a Where with the kinds of place");
+  ok(await pick("Sneaking", "false"), "and the player's situation");
+  await B.eval(`(() => { ${lastStart}.scrollIntoView({ block: "center" }); return true; })()`);
+  log("  shot " + path.relative(ROOT, await B.shot("11c-quest-event")));
+  ok(await B.eval(`(() => { const st = Object.values(Store.quests(false).quests)[0].starts.find((s) => s.id === "inn");
+    return st.on === "arrive" && st.spell == null && JSON.stringify(st.when.where) === JSON.stringify({ places: ["inn"], sneaking: false }); })()`), "the start is saved as on: arrive with where: an inn, not sneaking");
+  ok(await B.eval(`/Arrives at an inn/.test(document.querySelector("#quest svg").textContent) && /an inn/.test(${lastStart}.querySelector(".qm-chips").textContent)`), "the flow says Arrives at an inn; the place shows as a chip");
 
   // the actor search: Enter picks the first one found, also when pressed before the search has answered
   await B.click(".qm-actors button.add, button.add", "+ Add actor");

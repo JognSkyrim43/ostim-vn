@@ -54,6 +54,14 @@
    The `fids` (local form ids in the plugin, 6 hex digits), the objectives' `index` and the quests' `aliases` are given
    once by assignIds (the plugin export) and kept, so a save keeps pointing at the same records after a re-export.
 
+   A fourth kind is an event start (`on`): no player action; OStimVN.dll fires it when the player arrives somewhere
+   ("arrive": a change of location), wakes up ("wake") or the clock reaches an hour ("hour", `at`: 0-23). Its actor
+   (`npc`, optional: one character) must be near; without one only a story for the player alone can play. Its
+   conditions sit on a hidden magic effect in the plugin (fids.effect), which the DLL evaluates when the event comes.
+   when.where: the place and the situation: { places: ["inn", "home", ..., "<plugin>|<location id>"] (any one),
+     indoors: true|false, sneaking, riding, fighting: true|false (the player), near: units (the actor to the player),
+     weather: "clear"|"cloudy"|"rain"|"snow" }. Plain CTDAs in the plugin (LocationHasKeyword, IsInInterior, ...).
+
    QuestCore.check(model, { scripts, CheckCore }) -> { items: [{ level, where, msg, quest, start }], errors, warnings }
    QuestCore.conditionsOf(model, questKey, start) -> [{ fn, param, op, value, or, run, label }] (js/esp.js writes them)
    QuestCore.initial / available / talk / journal: the simulation (Play mode's quest panel, the MCP's preview_quest). */
@@ -89,6 +97,19 @@
   // the vanilla relationship ranks an affection value can raise the actor to (Actor.SetRelationshipRank)
   const RELATIONSHIP_RANKS = { friend: 1, confidant: 2, ally: 3, lover: 4 };
   const RANK_WORDS = { 0: "an acquaintance", 1: "a friend", 2: "a confidant", 3: "an ally", 4: "a lover" };
+  // ---- event starts and places (when.where) ----
+  const EVENTS = ["arrive", "wake", "hour"];
+  const PLAYER_REF = "Skyrim.esm|000014";
+  // a place kind -> the location keyword the game puts on such places (Skyrim.esm, LocType*), and its words
+  const PLACES = {
+    inn: ["Skyrim.esm|01CB87", "an inn"], home: ["Skyrim.esm|0FC1A3", "the player's home"], house: ["Skyrim.esm|01CB85", "a house"],
+    dwelling: ["Skyrim.esm|0130DC", "someone's home"], city: ["Skyrim.esm|013168", "a city"], town: ["Skyrim.esm|013166", "a town"],
+    settlement: ["Skyrim.esm|013167", "a settlement"], store: ["Skyrim.esm|01CB86", "a shop"], temple: ["Skyrim.esm|01CD56", "a temple"],
+    castle: ["Skyrim.esm|01CD57", "a castle"], guild: ["Skyrim.esm|01CD5A", "a guild hall"], farm: ["Skyrim.esm|018EF0", "a farm"],
+    mine: ["Skyrim.esm|018EF1", "a mine"], jail: ["Skyrim.esm|01CD59", "a jail"], dungeon: ["Skyrim.esm|0130DB", "a dungeon"],
+    camp: ["Skyrim.esm|0130DF", "a bandit camp"] };
+  const WEATHERS = { clear: ["IsPleasant", "in clear weather"], cloudy: ["IsCloudy", "under clouds"], rain: ["IsRaining", "in the rain"], snow: ["IsSnowing", "in the snow"] };
+  const WHERE_KEYS = ["places", "indoors", "sneaking", "riding", "fighting", "near", "weather"];
 
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -122,12 +143,37 @@
   const isInteract = (st) => isObj(st) && st.interact != null;
   /** a Cast a spell start (the player casts a lesser power at the actor) */
   const isSpell = (st) => isObj(st) && st.spell != null && st.interact == null;
-  /** "talk" | "interact" | "spell" */
-  const kindOf = (st) => (isInteract(st) ? "interact" : isSpell(st) ? "spell" : "talk");
+  /** "talk" | "interact" | "spell" | "event" */
+  const kindOf = (st) => (isInteract(st) ? "interact" : isSpell(st) ? "spell" : isEvent(st) ? "event" : "talk");
+  /** an event start: no player action, the DLL fires it (`on`: "arrive" | "wake" | "hour") */
+  const isEvent = (st) => isObj(st) && st.on != null && st.interact == null && st.spell == null;
   /** a start with no dialogue line: a prompt (Interact) or a spell */
   const isPrompt = (st) => isInteract(st) || isSpell(st);
   /** the word the player sees: the line, the prompt's word or the spell's name */
-  const wordOf = (st) => (isInteract(st) ? st.interact : isSpell(st) ? st.spell : st.say);
+  const wordOf = (st) => (isInteract(st) ? st.interact : isSpell(st) ? st.spell : isEvent(st) ? eventWords(st) : st.say);
+  /** an event in words: "the player arrives at an inn", "the player wakes up", "it is 20:00" */
+  function eventWords(st) {
+    const w = isObj(st.when) && isObj(st.when.where) ? st.when.where : {};
+    const at = list(w.places).length ? " at " + list(w.places).map(placeWords).join(" or ") : " somewhere";
+    if (st.on === "arrive") return "the player arrives" + at;
+    if (st.on === "wake") return "the player wakes up";
+    if (st.on === "hour") return `it is ${hourWords(+st.at || 0)}`;
+    return `event '${st.on}'`;
+  }
+  /** a place in words: "an inn", or the location's id */
+  const placeWords = (p) => (PLACES[p] ? PLACES[p][1] : String(p));
+  /** when.where in words, a list: ["at an inn", "indoors", "not sneaking", "Lydia is within 500 units", "in the rain"] */
+  function whereWords(m, st) {
+    const w = isObj(st.when) && isObj(st.when.where) ? st.when.where : null, out = [];
+    if (!w) return out;
+    if (list(w.places).length && st.on !== "arrive") out.push("at " + list(w.places).map(placeWords).join(" or "));
+    if (w.indoors === true) out.push("indoors"); else if (w.indoors === false) out.push("outdoors");
+    for (const [k, yes, no] of [["sneaking", "sneaking", "not sneaking"], ["riding", "on a horse", "not on a horse"], ["fighting", "in a fight", "not in a fight"]])
+      if (w[k] === true) out.push(yes); else if (w[k] === false) out.push(no);
+    if (typeof w.near === "number") out.push(`${st.npc ? npcName(m, st.npc) : "the actor"} is within ${w.near} units`);
+    if (WEATHERS[w.weather]) out.push(WEATHERS[w.weather][1]);
+    return out;
+  }
   /** the stories a start can play, in order */
   const storiesOf = (st) => (!isObj(st) ? [] : Array.isArray(st.stories) ? st.stories.filter((x) => typeof x === "string" && x) : typeof st.story === "string" && st.story ? [st.story] : []);
   const pickOf = (st) => (isObj(st) && st.pick === "menu" ? "menu" : "first");
@@ -221,7 +267,8 @@
     const out = [], w = (st && st.when) || {};
     const add = (c) => out.push(Object.assign({ op: "==", value: 1, or: false, run: "subject" }, c));
     const npc = m.npcs[st.npc];
-    const interact = isPrompt(st);
+    // event starts are like prompts: no dialogue, so the quest must run, and their actor must be alive and calm
+    const interact = isPrompt(st) || isEvent(st);
     // a perk entry or a spell works whatever its quest does; a dialogue line only while its quest runs
     if (interact) add({ fn: "GetQuestRunning", param: { quest: qk }, label: "the quest is running" });
     if (npc && npc.id) add({ fn: "GetIsID", param: npc.id, label: `${interact ? "the actor" : "the speaker"} is ${npcName(m, st.npc)}` });
@@ -233,7 +280,7 @@
       for (const k of list(npc.match.except)) if (m.npcs[k] && m.npcs[k].id) add({ fn: "GetIsID", param: m.npcs[k].id, value: 0, label: `not ${npcName(m, k)}` });
       if (npc.match.followers !== true) add({ fn: "GetPlayerTeammate", value: 0, label: "not the player's follower" });
     }
-    if (interact) {
+    if (interact && (st.npc || !isEvent(st))) {
       add({ fn: "GetDead", value: 0, label: `${npcName(m, st.npc)} is alive` });
       add({ fn: "IsInCombat", value: 0, label: `${npcName(m, st.npc)} is not fighting` });
     }
@@ -278,6 +325,7 @@
       for (const c of cmpList(v)) { const x = parseCmp(c); add({ fn: "GetGlobalValue", param: g, op: x.op, value: x.value, label: `global ${g} is ${stageWords(c)}` }); }
     for (const [f, v] of Object.entries(isObj(w.factions) ? w.factions : {}))
       for (const c of cmpList(v)) { const x = parseCmp(c); add({ fn: "GetFactionRank", param: f, op: x.op, value: x.value, label: factionWords(m, st, f, c) }); }
+    whereConditions(m, st, add);
     if (isObj(w.flags) && Object.keys(w.flags).length)
       add({ fn: "GetGlobalValue", param: { gate: true }, label: "the flags pass: " + Object.entries(w.flags).map(([k, v]) => `${k} ${String(v).match(/^[<>=!]/) ? v : "== " + v}`).join(", ") });
     affectionConditions(m, st, add);
@@ -319,6 +367,22 @@
     if (/^[+-]/.test(s)) return `global ${g} ${s[0] === "+" ? "+" : "-"}${s.slice(1)}`;
     return `global ${g} = ${s}`;
   }
+  /** when.where as conditions: the place and the player's situation run on the player (run "player": PlayerRef), the
+      distance on the actor */
+  function whereConditions(m, st, add) {
+    const w = isObj(st.when) && isObj(st.when.where) ? st.when.where : null;
+    if (!w) return;
+    const places = list(w.places).filter((p) => PLACES[p] || CHAR.test(String(p)));
+    places.forEach((p, i) => add(PLACES[p]
+      ? { fn: "LocationHasKeyword", param: PLACES[p][0], run: "player", or: i < places.length - 1, label: (i ? "or " : "the player is at ") + placeWords(p) }
+      : { fn: "GetInCurrentLoc", param: p, run: "player", or: i < places.length - 1, label: (i ? "or " : "the player is at ") + p }));
+    if (typeof w.indoors === "boolean") add({ fn: "IsInInterior", run: "player", value: w.indoors ? 1 : 0, label: w.indoors ? "the player is indoors" : "the player is outdoors" });
+    for (const [k, fn, word] of [["sneaking", "IsSneaking", "sneaking"], ["riding", "IsRidingMount", "on a horse"], ["fighting", "IsInCombat", "in a fight"]])
+      if (typeof w[k] === "boolean") add({ fn, run: "player", value: w[k] ? 1 : 0, label: `the player is ${w[k] ? "" : "not "}${word}` });
+    if (typeof w.near === "number" && w.near > 0 && npc0(m, st)) add({ fn: "GetDistance", param: PLAYER_REF, op: "<", value: w.near, label: `${npcName(m, st.npc)} is within ${w.near} units of the player` });
+    if (WEATHERS[w.weather]) add({ fn: WEATHERS[w.weather][0], label: `the weather: ${WEATHERS[w.weather][1]}` });
+  }
+  const npc0 = (m, st) => !!(st.npc && m.npcs[st.npc]);
   /** Skyrim's order of evaluation: OR-ed neighbours form a group, the groups are ANDed. -> { ok, failed: [labels] } */
   function evalConditions(conds, value, rhs) {
     let ok = true, group = [], groupOk = false;
@@ -379,6 +443,7 @@
       const x = parseCmp(c);
       if (!compare(+flags[k] || 0, x.op, x.value)) return { id: "", why: "flags" };
     }
+    if (isObj(e.requires) && isObj(e.requires.where) && !ctx.anyWhere && !whereFits(e.requires.where, ctx.where)) return { id: "", why: "where" };
     const cast = isObj(e.cast) ? e.cast : {};
     const ids = Object.values(cast).filter((r) => isObj(r) && typeof r.id === "string" && r.id !== "player" && !r.optional).map((r) => r.id.toLowerCase());
     const sl = cc.pairingSlots(e.pairing);
@@ -389,6 +454,15 @@
     }
     if (ids.length && !(ctx.npcId && ids.includes(String(ctx.npcId).toLowerCase()))) return { id: "", why: "cast" };
     return versionFor(scripts, storyId, ctx.playerSex, ctx.npcSex, ctx.npcType);
+  }
+  /** a story's requires.where against where the player is (the simulation's state.where; unset: somewhere else,
+      outdoors, clear, not sneaking, riding or fighting) */
+  function whereFits(rw, w) {
+    w = isObj(w) ? w : {};
+    if (Array.isArray(rw.places) && rw.places.length && !rw.places.some((p) => String(p).toLowerCase() === String(w.place || "").toLowerCase())) return false;
+    for (const k of ["indoors", "sneaking", "riding", "fighting"]) if (typeof rw[k] === "boolean" && rw[k] !== !!w[k]) return false;
+    if (rw.weather && rw.weather !== (w.weather || "clear")) return false;
+    return true;
   }
   /** the version of a story for the player alone */
   function versionFor1(scripts, storyId, playerSex) {
@@ -508,14 +582,14 @@
       for (const [i, st] of q.starts.entries()) {
         const wst = `${wq} start '${isObj(st) && st.id ? st.id : "#" + i}'`;
         if (!isObj(st)) { add("error", wst, "is not an object", qk); continue; }
-        formCount += (isPrompt(st) ? 2 : 3) + (isObj(st.when) && isObj(st.when.flags) && Object.keys(st.when.flags).length ? 1 : 0) + (cooldownOf(st) ? 1 : 0);
+        formCount += (isEvent(st) ? 1 : isPrompt(st) ? 2 : 3) + (isObj(st.when) && isObj(st.when.flags) && Object.keys(st.when.flags).length ? 1 : 0) + (cooldownOf(st) ? 1 : 0);
         if (typeof st.id !== "string" || !KEY.test(st.id)) add("error", wst, "has no id (a short key: lower-case letters, digits, - and _)", qk, st.id);
         else if (sids.has(st.id)) add("error", wst, "the id is used twice in this quest", qk, st.id);
         sids.add(st.id);
         const interact = isPrompt(st), actor = isObj(m.npcs[st.npc]) ? m.npcs[st.npc] : null;
         const type = startType(actor, st), creature = type !== "npc";
         if (isInteract(st) && st.spell != null) add("warn", wst, "has both a prompt (interact) and a spell: the prompt is used", qk, st.id);
-        if (!st.npc) add("error", wst, interact ? "has no actor to interact with" : "has no actor to talk to", qk, st.id);
+        if (!st.npc) { if (!isEvent(st)) add("error", wst, interact ? "has no actor to interact with" : "has no actor to talk to", qk, st.id); }
         else if (!m.npcs[st.npc]) add("error", wst, `actor '${st.npc}' is not one of the actors (${Object.keys(m.npcs).join(", ") || "none yet"})`, qk, st.id);
         else usedNpcs.add(st.npc);
         if (isInteract(st)) {
@@ -526,6 +600,8 @@
           if (!(typeof st.spell === "string" && st.spell.trim())) add("error", wst, 'has no name for the spell (what the player casts, e.g. "Pet")', qk, st.id);
           else if (st.spell.length > 40) add("warn", wst, "the spell's name is long: the magic menu shows a few words", qk, st.id);
           if (st.say != null || st.reply != null) add("warn", wst, "a spell start has no dialogue: its line and reply are not used", qk, st.id);
+        } else if (isEvent(st)) {
+          checkEvent(m, st, actor, scripts, cc, (level, msg) => add(level, wst, msg, qk, st.id));
         } else {
           if (actor && isCreature(actor)) add("error", wst, `${actorLabel(m, st.npc)} is a creature: creatures have no dialogue menu in Skyrim, so the line never shows. Make it a spell or an Interact start`, qk, st.id);
           else if (actor && creature) add("error", wst, `${npcName(m, st.npc)} as a ${formWords(st.when.form).toLowerCase()} has no dialogue menu, so the line never shows. Make it a spell or an Interact start`, qk, st.id);
@@ -556,7 +632,8 @@
           }
           if (isGroup(actor)) add("warn", wst, "when.factions on anyone of a kind: only those in the faction count", qk, st.id);
         }
-        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals", "affection", "factions"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
+        if (w.where != null) checkWhere(m, st, (level, msg) => add(level, wst, msg, qk, st.id));
+        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals", "affection", "factions", "where"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
         for (const c of list(w.stage)) {
           if (!CMP.test(String(c))) add("error", wst, `when.stage '${c}' is not a comparison like ">=20", "<40" or 10`, qk, st.id);
           else { const x = parseCmp(c); if (x.op === "==" && !seen.has(x.value)) add("warn", wst, `when.stage ${x.value}: the quest has no stage ${x.value}, so the line never shows`, qk, st.id); }
@@ -617,7 +694,7 @@
           // each player the start shows for should find a story with a version for them and this actor (its form here)
           const npcSex = actor.female === true ? "F" : actor.female === false ? "M" : "";
           const sexWord = (x) => (x === "M" ? "male" : "female");
-          const fits = (ps, ns) => plays.some((sid) => storyFits(scripts, sid, { playerSex: ps, npcSex: ns || "*", npcType: type, npcId: actor.id, anyFlags: true }).id);
+          const fits = (ps, ns) => plays.some((sid) => storyFits(scripts, sid, { playerSex: ps, npcSex: ns || "*", npcType: type, npcId: actor.id, anyFlags: true, anyWhere: true }).id);
           const one = plays.length === 1 ? `story '${plays[0]}' has no` : "none of the stories has a";
           if (creature) {
             const tw = typeWords(type).toLowerCase(), label = isCreature(actor) ? actorLabel(m, st.npc) : `${npcName(m, st.npc)} as a ${tw}`;
@@ -694,9 +771,9 @@
           if (!isObj(e.flags)) add("error", wst, 'onEnd.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, st.id);
           else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `onEnd.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, st.id);
         }
-        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection && !e.globals) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
+        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection && !e.globals) add("warn", wst, isEvent(st) ? "has no story and changes nothing: the event does nothing" : interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "story", "stories", "pick", "refuse", "when", "onEnd", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "story", "stories", "pick", "refuse", "when", "onEnd", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null) setBy.add(st.onEnd.quests[qk]);
@@ -754,6 +831,44 @@
       }
     }
   }
+  /** an event start's own checks (the kind, the hour, its actor, the stories it can play, that it doesn't repeat) */
+  function checkEvent(m, st, actor, scripts, cc, add) {
+    if (!EVENTS.includes(st.on)) { add("error", `on '${st.on}' is not an event: "arrive" (the player arrives somewhere), "wake" (wakes up) or "hour" (the clock reaches \`at\`)`); return; }
+    if (st.on === "hour" && !(Number.isInteger(st.at) && st.at >= 0 && st.at <= 23)) add("error", "at is not an hour from 0 to 23 (when the clock reaches it)");
+    if (st.on !== "hour" && st.at != null) add("warn", "at is only for an \"hour\" event: it is not used");
+    if (st.say != null || st.reply != null) add("warn", "an event start has no dialogue: its line and reply are not used");
+    if (actor && isGroup(actor)) add("error", `${npcName(m, st.npc)} is anyone of a kind: an event start needs one character (or none)`);
+    const plays = storiesOf(st);
+    if (!st.npc && cc) for (const sid of plays) {
+      const s = scripts[sid];
+      if (!isObj(s)) continue;
+      const sl = cc.pairingSlots(cc.effective(scripts, s).pairing);
+      if (!(sl && sl.length === 1)) add("error", `story '${sid}' needs a partner, and the start has no actor: pick the actor (they must be near when it happens), or play a story for the player alone`);
+    }
+    if (plays.length && st.npc && !(isObj(st.when.where) && typeof st.when.where.near === "number"))
+      add("warn", `the story plays only when ${npcName(m, st.npc)} is near the player: say how near (Where: "${npcName(m, st.npc)} is within ... units")`);
+    const e = st.onEnd || {}, w = st.when || {};
+    if (e.stage == null && !e.complete && !isObj(e.quests) && w.cooldown == null && e.cooldown == null && st.cooldown == null)
+      add("warn", `nothing changes the quest after it, so it happens again every time ${eventWords(st).replace(/^it is/, "the clock reaches")}: move the quest to another stage after the story`);
+    if (st.on === "hour" && Array.isArray(w.hour)) add("warn", "an hour event with \"only at certain hours\" too: the event's own hour is enough");
+  }
+  /** when.where's checks */
+  function checkWhere(m, st, add) {
+    const w = st.when.where;
+    if (!isObj(w)) { add("error", 'when.where is not { places, indoors, sneaking, riding, fighting, near, weather }'); return; }
+    for (const k of Object.keys(w)) if (!WHERE_KEYS.includes(k)) add("error", `when.where: unknown field '${k}' (${WHERE_KEYS.join(", ")})`);
+    if (w.places != null) {
+      if (!Array.isArray(w.places)) add("error", 'when.where.places is not a list (["inn", "home"])');
+      else for (const p of w.places) if (!PLACES[p] && !CHAR.test(String(p))) add("error", `when.where.places: '${p}' is not a kind of place (${Object.keys(PLACES).join(", ")}) or a location's id "<plugin>|<6 hex>"`);
+    }
+    for (const k of ["indoors", "sneaking", "riding", "fighting"]) if (w[k] != null && typeof w[k] !== "boolean") add("error", `when.where.${k} is not true or false`);
+    if (w.near != null) {
+      if (typeof w.near !== "number" || !(w.near > 0)) add("error", "when.where.near is not a distance in units (a number above 0; 500 is a room, 2000 a street)");
+      else if (!st.npc) add("warn", "when.where.near: the start has no actor, so the distance is not checked");
+    }
+    if (w.weather != null && !WEATHERS[w.weather]) add("error", `when.where.weather '${w.weather}' is not one of ${Object.keys(WEATHERS).join(", ")}`);
+    if (w.indoors === true && WEATHERS[w.weather] && w.weather !== "clear") add("warn", "indoors and a weather: the game keeps the weather outside, so it can be true indoors too");
+  }
   function done(items) {
     const errors = items.filter((i) => i.level === "error").length;
     return { items, errors, warnings: items.length - errors };
@@ -791,7 +906,7 @@
         if (!isObj(st)) continue;
         st.fids = isObj(st.fids) ? st.fids : {};
         // a start that changed kind keeps the ids it had (unused), so a save never sees them on other records
-        for (const k of isPrompt(st) ? ["effect", "spell"] : ["topic", "info", "branch"]) if (!(typeof st.fids[k] === "string" && FID.test(st.fids[k]))) st.fids[k] = alloc();
+        for (const k of isEvent(st) ? ["effect"] : isPrompt(st) ? ["effect", "spell"] : ["topic", "info", "branch"]) if (!(typeof st.fids[k] === "string" && FID.test(st.fids[k]))) st.fids[k] = alloc();
         const gated = isObj(st.when.flags) && Object.keys(st.when.flags).length;
         if (gated && !(typeof st.fids.gate === "string" && FID.test(st.fids.gate))) st.fids.gate = alloc();
         if (cooldownOf(st) && !(typeof st.fids.cooldown === "string" && FID.test(st.fids.cooldown))) st.fids.cooldown = alloc();
@@ -883,6 +998,9 @@
     }
     return failed;
   }
+  /** where the player is in the simulation: { place: "inn" | "<location id>" | "", indoors, sneaking, riding, fighting,
+      distance (the actor to the player; 300 when unset), weather: "clear" | "cloudy" | "rain" | "snow" } */
+  const whereState = (state) => (state && isObj(state.where) ? state.where : {});
   /** the value a condition reads in the simulation */
   function condValue(m, state, qk, st, c) {
     const npc = m.npcs[st.npc] || {};
@@ -897,7 +1015,15 @@
       }
       case "HasKeyword": return isGroup(npc) && list(npc.match.keywords).includes(c.param) ? 1 : 0;
       case "GetQuestRunning": { const k = isObj(c.param) ? c.param.quest : c.param; return state.quests[k] && state.quests[k].running ? 1 : 0; }
-      case "GetDead": case "IsInCombat": return 0;
+      case "GetDead": return 0;
+      case "IsInCombat": return c.run === "player" ? (whereState(state).fighting ? 1 : 0) : 0;
+      case "LocationHasKeyword": { const p = whereState(state).place; return p && PLACES[p] && PLACES[p][0].toLowerCase() === String(c.param).toLowerCase() ? 1 : 0; }
+      case "GetInCurrentLoc": return String(whereState(state).place || "").toLowerCase() === String(c.param).toLowerCase() ? 1 : 0;
+      case "IsInInterior": return whereState(state).indoors ? 1 : 0;
+      case "IsSneaking": return whereState(state).sneaking ? 1 : 0;
+      case "IsRidingMount": return whereState(state).riding ? 1 : 0;
+      case "GetDistance": { const d = whereState(state).distance; return d == null ? 300 : +d; }
+      case "IsPleasant": case "IsCloudy": case "IsRaining": case "IsSnowing": { const k = Object.keys(WEATHERS).find((x) => WEATHERS[x][0] === c.fn); return (whereState(state).weather || "clear") === k ? 1 : 0; }
       case "GetPCIsSex": return (state.playerSex === "F" ? 1 : 0) === c.param ? 1 : 0;
       case "GetIsSex": return (npcSex === "F" ? 1 : 0) === c.param ? 1 : 0;
       case "GetStage": { const k = isObj(c.param) ? c.param.quest : c.param; const qs = state.quests[k]; return qs ? qs.stage : isObj(state.external) && state.external[k] != null ? +state.external[k] : 0; }
@@ -940,7 +1066,7 @@
         const stories = storiesOf(st);
         let version = null, choices = [];
         if (stories.length && ctx.scripts) {
-          const now = storiesNow(ctx.scripts, st, { playerSex: state.playerSex, npcSex, npcType: type, npcId: npc.id, flags: state.flags });
+          const now = storiesNow(ctx.scripts, st, { playerSex: state.playerSex, npcSex, npcType: type, npcId: npc.id, flags: state.flags, where: state.where });
           choices = now.list;
           version = now.list.length ? { id: now.list[0].id, story: now.list[0].story, solo: now.list[0].solo } : { id: "", why: now.why };
         }
@@ -964,7 +1090,9 @@
     if (!st) throw new Error(`no start '${startId}' in quest '${qk}'`);
     if (isInteract(st)) state.log.push(`player: ${st.interact} (${npcName(m, st.npc)})`);
     else if (isSpell(st)) state.log.push(`player casts ${st.spell} at ${npcName(m, st.npc)}`);
+    else if (isEvent(st)) state.log.push(eventWords(st).replace(/^./, (c) => c.toUpperCase()) + (st.npc ? ` (${npcName(m, st.npc)} is near)` : ""));
     else state.log.push(`player: "${st.say}"`, `${npcName(m, st.npc)}: "${st.reply}"`);
+    if (isEvent(st) && result === "refused") { state.log.push("no story can play now: nothing happens (an event says nothing)"); return state; }
     const stories = storiesOf(st);
     if (stories.length) {
       const sid = story && stories.includes(story) ? story : stories[0];
@@ -1096,13 +1224,14 @@
     if (isObj(e.transform)) then.push(transformWords(m, e.transform));
     for (const k of list(e.turnBack)) then.push(`${npcName(m, k)} turns back`);
     if (w.form) bits.push(formType(w.form) === "npc" ? "in human form" : `as a ${formWords(w.form).toLowerCase()}`);
+    bits.push(...whereWords(m, st));
     if (isObj(w.globals) && Object.keys(w.globals).length) bits.push("globals " + Object.entries(w.globals).map(([k, v]) => `${k} ${v}`).join(", "));
     if (w.affection != null) bits.push("affection " + cmpList(w.affection).map(affectionWords).join(" and "));
     if (cooldownOf(st)) bits.push(cooldownWords(st));
     if (isObj(e.affection)) for (const [k, v] of Object.entries(e.affection)) then.push(`${npcName(m, k)}'s affection ${/^[+-]/.test(String(v)) ? String(v) : "= " + v}`);
     if (isObj(w.factions) && Object.keys(w.factions).length) bits.push("factions " + Object.entries(w.factions).map(([k, v]) => `${k} ${v}`).join(", "));
     if (isObj(e.globals)) for (const [g, v] of Object.entries(e.globals)) then.push(globalSetWords(g, v));
-    const head = isInteract(st) ? `Interact with ${actorLabel(m, st.npc)}: ${st.interact || "(no word yet)"}` : isSpell(st) ? `Cast ${st.spell || "(no name yet)"} at ${actorLabel(m, st.npc)}` : `Talk to ${npcName(m, st.npc)}`;
+    const head = isEvent(st) ? "When " + eventWords(st) + (st.npc ? `, with ${npcName(m, st.npc)} near` : "") : isInteract(st) ? `Interact with ${actorLabel(m, st.npc)}: ${st.interact || "(no word yet)"}` : isSpell(st) ? `Cast ${st.spell || "(no name yet)"} at ${actorLabel(m, st.npc)}` : `Talk to ${npcName(m, st.npc)}`;
     const ss = storiesOf(st);
     const story = !ss.length ? "" : ss.length === 1 ? `: story ${ss[0]}` : pickOf(st) === "menu" ? `: the player picks ${ss.join(", ")}` : `: the first that can play of ${ss.join(", ")}`;
     return head + (bits.length ? ` (${bits.join(", ")})` : "") + story + (then.length ? `, then ${then.join(", ")}` : "");
@@ -1118,7 +1247,7 @@
   }
   const camel = (k) => String(k).split(/[-_]+/).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("");
 
-  return { PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, FORM_RACES, actorType, isCreature, isInteract, isSpell, isPrompt, kindOf, wordOf, storiesOf, pickOf, isGroup,
+  return { EVENTS, PLACES, WEATHERS, WHERE_KEYS, PLAYER_REF, isEvent, eventWords, placeWords, whereWords, whereFits, PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, FORM_RACES, actorType, isCreature, isInteract, isSpell, isPrompt, kindOf, wordOf, storiesOf, pickOf, isGroup,
     formRace, formType, formWords, formOf, transformWords, cooldownOf, cooldownWords, affectionActors, rankFor, affectionNotice, gameDays, wait,
     GAME_DAYS, NEVER, AFFECTION_MAX, RELATIONSHIP_RANKS, RANK_WORDS, requiresFailed, propertyKey, storyFits, storiesNow, pairingsFor, actorLabel, guessType,
  KEY, CHAR, CMP, FID, PLUGIN, FOLLOWER_FACTION, FIRST_ID, LAST_ID,

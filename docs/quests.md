@@ -9,7 +9,8 @@ Papyrus, nothing to compile.
 
 What you need: an OStim VN with API 2 (the release after 0.9.0; `GetApiVersion()` returns 2), the Studio, and a pack with at least one story
 (`writing-stories.md`). Finished examples, all made this way: `examples/lydia-chapters/` (three chapters),
-`examples/meeko-a-good-dog/` (spells, a menu, any dog) and `examples/farkas-blood-of-the-wolf/` (a transform). The
+`examples/meeko-a-good-dog/` (spells, a menu, any dog), `examples/farkas-blood-of-the-wolf/` (a transform) and
+`examples/lydia-inn-night/` (stories that start on their own, places). The
 last two **require OCreatures** for their creature stories; OStim VN itself doesn't.
 
 ## The idea in one picture
@@ -28,8 +29,10 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 - A **start** is how the player begins a story with one actor. **Talk to**: a line in the actor's dialogue menu;
   picking it, the actor replies, then the story plays. **Cast a spell**: the player has a power with your name
   ("Pet", "Call the wolf") while the quest runs and casts it at the actor. **Interact**: a prompt on the actor with
-  your word in place of Talk. Each works only when its conditions pass (the stage, the time of day, the actor follows
-  you, the actor's form, flags, who the player and the actor are, the base game's quests and globals).
+  your word in place of Talk. **On its own**: no click; the game starts it when the player arrives at a place, wakes
+  up, or the clock reaches an hour. Each works only when its conditions pass (the stage, the time of day, the place,
+  the actor follows you, the actor's form, flags, who the player and the actor are, the base game's quests and
+  globals).
 - **Then the story**: one story, or several: the first that can play now, or **Let the player choose**: a menu, "Which
   story do you want to play?", lists those that can play now, by title.
 - **After the story** (only when it reaches its end): the quest moves to another stage, completes, flags change,
@@ -58,13 +61,17 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
    creature's start is Cast a spell (or Interact). Prefer Cast a spell: other mods that put prompts on the same actors
    (petting mods) can clash with Interact. Pick the story that plays (**Then the story**); **+ Another story** makes a
    list: **The first that can play** (the last one is the fallback) or **Let the player choose** (a menu).
+   **On its own**: pick **When** (the player arrives at a place, wakes up, or the clock reaches an hour). The actor
+   is optional (**Nobody** plays a story for the player alone); when there is one, they must be near.
 6. **The line (or prompt) shows when.** Pick the stage ("Stage is 10"). Optional: only at certain hours (18:00 to
    04:00 wraps past midnight), only while the actor follows the player, who it is for, flags ("mymod.trust at least
    2"). **Who** with a human: Anyone, A man and a woman, Two women, Two men. With a creature: Anyone, A man, A woman
    (the player; the creature is itself). **<Actor>'s form**: In any form, Only in human form, Only as a werewolf.
    **Only if Lydia's affection is** at least (or below) a number.
    **The base game or another mod**: a quest's stage or a global by form id ("Skyrim.esm|06E803" at 200 or more:
-   Proving Honor is done).
+   Proving Honor is done). **Where**: the kind of place (an inn, the player's home, a city, a dungeon...; any one
+   of them), indoors or outdoors, the weather, the player not sneaking, not on a horse, not in a fight, and how near
+   the actor is.
 7. **When the story reaches its end.** Pick the next stage ("Moves to stage 20"), or tick Complete the quest. Flags can
    be set too ("lydia.talks add 1"): a later start can check them. **Affection**: "Lydia's affection goes up by 1"
    (or down, or is set). **Again**: Any time, Only once, Once a day, After some hours, After some days. **Transform**: "Then Farkas turns into a
@@ -84,6 +91,14 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 
 ## Good to know
 
+- **On its own** (event starts). "Arrives at a place" fires each time the player's location changes (a town, an
+  inn, a house: the place the game names, not the hold around it); "wakes up" after sleeping; "the clock reaches
+  20:00" once a game day (waiting and sleeping count). It starts about 3 seconds later, and only when the game is
+  free: no menu, no dialogue, no fight, no scene. The first event start of that kind whose conditions pass plays.
+  Move the quest to another stage after it, or it happens again every time.
+- **Where** checks the place the game names: inside the Bannered Mare the place is the inn (it has the inn
+  keyword); in Whiterun's streets it is the city. "At an inn" is the game's `LocTypeInn` keyword, so mod-added inns
+  count when their location has it.
 - **One language.** Quest texts (the journal, objectives, the lines to pick, the replies) are in the mod's main
   language only: the plugin holds one language. The stories they start can be translated (Mod menu > Translate…).
 - **Keep the plugin name** once people play your mod. Saves remember the quest by plugin and form id. The Studio
@@ -150,7 +165,7 @@ node tools/osv-studio.js preview_quest pack=my-stories player_sex=M hour=20
 node tools/osv-studio.js export_esp pack=my-stories
 ```
 
-The quest examples (`lydia-chapters`, `meeko-a-good-dog`, `farkas-blood-of-the-wolf`, `lydia-aela-campfire`) were
+The quest examples (`lydia-chapters`, `meeko-a-good-dog`, `farkas-blood-of-the-wolf`, `lydia-aela-campfire`, `lydia-inn-night`) were
 made exactly this way: the same tool calls, then `export_esp`.
 
 ## If something doesn't work in game
@@ -220,6 +235,16 @@ A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
 }
 ```
 
+An event start with a place, from `examples/lydia-inn-night`:
+
+```json
+{
+  "id": "arrive", "on": "arrive", "npc": "lydia", "story": "osvex-inn-arrive",
+  "when": { "stage": 10, "pairing": "MF", "where": { "places": ["inn"], "near": 1500, "sneaking": false } },
+  "onEnd": { "stage": 20 }, "fids": { "effect": "000802" }
+}
+```
+
 The key `npcs` holds the quests' actors. `id` is the base NPC (`resources.md`, "Finding a character id"); `ref` is
 the placed reference (the DLL's `/api/characters` gives it for unique NPCs with one placed reference, and
 `"creature": true` for a creature race). `type` makes the actor a creature: OStim's actor type in lower case, as in a
@@ -234,7 +259,11 @@ id and a comparison; `when.factions` a faction's form id and the actor's rank (`
 `startsAfter` (on a quest) starts it when another quest reaches a stage (`{ "Their.esp|0376E9": ">=50" }`); such a
 quest doesn't start with the game. `extends` (top level) names the mod a pack extends (`{ plugin, name, url }`): its
 plugin is always a master (`extend-a-mod.md`). `onEnd.transform` is `{ npc, into, back, requires: { quests, globals, property } }`,
-`onEnd.turnBack` an actor key. `cooldown` is `"once"` or game hours. `when.affection` compares the start's actor's
+`onEnd.turnBack` an actor key. A start with `on` is an event start: `"arrive"`, `"wake"` or `"hour"` (with `at`, 0-23);
+its `npc` is optional. `when.where` is the place and the situation: `places` (kinds: inn, home, house, dwelling,
+city, town, settlement, store, temple, castle, guild, farm, mine, jail, dungeon, camp; or a location's form id),
+`indoors`, `sneaking`, `riding`, `fighting` (true or false), `near` (units from the actor to the player) and
+`weather` (clear, cloudy, rain, snow). `cooldown` is `"once"` or game hours. `when.affection` compares the start's actor's
 affection (`">=3"`); `onEnd.affection` is `{ "<actor key>": "+1" | "-1" | 3 }`; an actor's `affection` is `{ "ranks":
 { "friend": 1, "confidant": 2, "lover": 4 }, "lower": false, "quiet": false }` (`examples/lydia-aela-campfire`).
 `fids`, `index`, `aliases` and an actor's `fids.affection` are written by the export and kept.
@@ -251,6 +280,7 @@ id points into. Per quest:
 | `PERK` | per quest with Interact starts: a hidden perk, one Activate entry per start ("Add Activate Choice", the prompt's word, Run Immediately + Replace Default, `PerkConditionTabCount` 2: the conditions below on tab 1, the target), casting the start's spell. `OStimVN.dll` gives it to the player |
 | `SPEL` + `MGEF` | per Interact start: the spell the entry casts (no cost, fire and forget, target actor) and its effect (script archetype with no script, hidden), the layout of the hand-made `tests/fixtures/OSVEx_DogPetting.esp` without its script. Per Cast a spell start: a lesser power named by the start (`SPIT` type 3, no cost, fire and forget, target actor) and its effect (shown in the UI, named the same), with the start's conditions on the spell's effect item |
 | `GLOB` | per start with flag conditions: a gate the INFO (or the perk entry) checks (`GetGlobalValue == 1`); per start with a cooldown: the day it is ready again (a float) |
+| `MGEF` | per event start: a hidden effect that nothing casts; it holds the start's conditions, which `OStimVN.dll` evaluates when the event comes |
 | `FACT` | per actor with affection: a hidden faction; the affection is the actor's rank in it |
 | `DLVW` | a dialogue view per quest (only for the Creation Kit) |
 
@@ -266,7 +296,10 @@ of the gate, `GetIsRace WerewolfBeastRace == 0` for "Only in human form" (`== 1`
 `OR GetFactionRank < 0`: an actor not yet in it has affection 0), `GetGlobalValue(<cooldown>) <= GameDaysPassed` (the
 comparison value is the global `Skyrim.esm|000039`, the CTDA's "use global" flag). A perk entry or a spell has the same list on the target, after
 `GetQuestRunning` on the quest (a dialogue line needs its quest running; a perk doesn't), `GetDead == 0` and
-`IsInCombat == 0`. Anyone of a kind: `GetIsRace` / `HasKeyword` OR'd together, `GetIsID == 0` for each it leaves
+`IsInCombat == 0`. `when.where`: `LocationHasKeyword` (the place kind's `LocType*` keyword; several are OR'd) or `GetInCurrentLoc`,
+`IsInInterior`, `IsSneaking`, `IsRidingMount`, `IsInCombat`, all run on the reference `PlayerRef` (the way Inigo's lines
+do), `GetDistance PlayerRef < near` on the actor, and `IsPleasant` / `IsCloudy` / `IsRaining` / `IsSnowing`. An event
+start has the prompt's list (the quest running, the actor alive and not fighting) plus its own. Anyone of a kind: `GetIsRace` / `HasKeyword` OR'd together, `GetIsID == 0` for each it leaves
 out, `GetPlayerTeammate == 0` unless followers count. Transforms need no record: the DLL does them.
 
 The writer is tested by `node tools/test-quests.js`: the hand-made plugins in `examples/` parse, pass an xEdit-like
@@ -302,3 +335,7 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   `affection` adds the actor to the faction (`AddToFaction`) or sets the rank (`Actor.SetFactionRank`), shows the
   notice, and with ranks compares `Actor.GetRelationshipRank(player)` and raises it with `SetRelationshipRank` (lowers
   it only with `lower`).
+- An event comes (`TESActorLocationChangeEvent` for the player, `TESSleepStopEvent`, or the clock passing an event's
+  hour, checked every 5 seconds): 3 seconds later, if the game is free (no OStim scene, story menu, menu, dialogue or
+  fight), the first event start of that kind whose effect's conditions pass (`TESCondition::IsTrue` with the actor
+  near the player, or the player, as the subject) starts as a talk would; nothing is said when no story can play.

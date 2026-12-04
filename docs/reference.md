@@ -233,6 +233,7 @@ All listed requirements must pass. The first one that fails is the reason key `C
 | `flags` | flag → comparison | `{ "lydia.ch1": 1 }` | the flag compares true (a missing flag is 0) | `flags` |
 | `condition` | form of a perk | `"MyStory.esp|000D80"` | the perk's conditions pass (subject: the first non-player cast actor by role name; target: the player) | `condition` |
 | `nearby` | role → radius | `{ "aela": 2000 }` | the role's actor is within that many units of the player | `nearby` |
+| `where` | object | `{ "places": ["inn", "home"], "indoors": true, "sneaking": false }` | the player is at one of the places (a kind: inn, home, house, dwelling, city, town, settlement, store, temple, castle, guild, farm, mine, jail, dungeon, camp: the location's `LocType*` keyword; or a location id, its children count), indoors or not, sneaking / riding / fighting or not, the weather (clear, cloudy, rain, snow) | `where` |
 | `furniture` | furniture type | `"bed"` | that furniture is near. Checked only by Papyrus `CheckScript`. Also set `setup.furniture` | `no-<type>` |
 
 - A form is `"<plugin>|<local form id>"`. Write 6 hex digits (`MyStory.esp|000D62`): the checker requires 6.

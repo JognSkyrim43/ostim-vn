@@ -27,7 +27,8 @@
            it to the player. The layout is tests/fixtures/OSVEx_DogPetting.esp's (the old dog-petting example, houseCARL-made, tested in game)
      SPEL  per Interact start: the spell its entry casts on the actor (fire and forget, target actor, no cost)
      MGEF  per Interact start: that spell's effect (script archetype with no script, hidden): OStimVN.dll sees it
-           applied (TESMagicEffectApplyEvent) and starts the story with the actor */
+           applied (TESMagicEffectApplyEvent) and starts the story with the actor. Per event start: a hidden effect
+           that only carries the start's conditions (never cast): OStimVN.dll evaluates them when the event comes */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./quest-core.js"));
   else root.Esp = factory(root.QuestCore);
@@ -40,11 +41,14 @@
   // condition functions (CommonLibSSE-NG RE::FUNCTION_DATA::FunctionID) and what their first parameter is
   const FN = { GetCurrentTime: [18, null], GetDead: [46, null], GetQuestRunning: [56, "form"], GetStage: [58, "form"], GetIsRace: [69, "form"], GetIsSex: [70, "int"],
     GetIsID: [72, "form"], GetFactionRank: [73, "form"], GetGlobalValue: [74, "form"], GetPCIsSex: [131, "int"], IsInCombat: [289, null], GetPlayerTeammate: [453, null],
-    HasKeyword: [560, "form"] };
+    HasKeyword: [560, "form"],
+    // when.where (the place and the situation): CommonLibSSE-NG FunctionID, layouts as in Inigo.esp's lines
+    GetDistance: [1, "form"], IsRaining: [62, null], IsSnowing: [75, null], IsPleasant: [266, null], IsCloudy: [267, null], IsSneaking: [286, null],
+    IsInInterior: [300, null], IsRidingMount: [327, null], GetInCurrentLoc: [359, "form"], LocationHasKeyword: [562, "form"] };
   const FN_NAME = Object.fromEntries(Object.entries(FN).map(([k, v]) => [v[0], k]));
   const OPS = { "==": 0x00, "!=": 0x20, ">": 0x40, ">=": 0x60, "<": 0x80, "<=": 0xa0 };
   const OP_NAME = Object.fromEntries(Object.entries(OPS).map(([k, v]) => [v, k]));
-  const RUN_ON = { subject: 0, target: 1, reference: 2 };
+  const RUN_ON = { subject: 0, target: 1, reference: 2, player: 2 };
   // CTDA flag: the comparison value is a global's form id
   const CTDA_USE_GLOBAL = 0x04;
   // FACT DATA flag: hidden from the player (an affection faction)
@@ -135,6 +139,7 @@
     // the mod this pack extends (docs/extend-a-mod.md): its plugin is a master even when no record points into it yet,
     // so the game won't load the extension without it
     if (isObj(m.extends) && typeof m.extends.plugin === "string" && m.extends.plugin) want(m.extends.plugin);
+    const playerRef = () => formOf(QC.PLAYER_REF);
     for (const q of Object.values(m.quests)) for (const st of q.starts) for (const [k] of Object.entries((st.when && st.when.quests) || {})) if (!m.quests[k]) want(k);
     // forms the conditions name (races, keywords, globals of the game or other mods)
     for (const [qk, q] of Object.entries(m.quests)) for (const st of q.starts) for (const c of QC.conditionsOf(m, qk, st)) if (typeof c.param === "string" && QC.CHAR.test(c.param)) want(c.param);
@@ -189,10 +194,19 @@
             else if (isObj(c.param) && c.param.affection) p1 = mine(m.npcs[c.param.affection].fids.affection);
             else p1 = formOf(c.param);
           }
+          // run "player": on the reference PlayerRef (the player's place and situation)
+          const ref = c.run === "player" ? playerRef() : 0;
           // "use global": the comparison value is a global's form id (a cooldown against GameDaysPassed)
           const value = c.valueGlobal ? u32(formOf(c.valueGlobal)) : f32(c.value);
-          return sub("CTDA", concat([u8(OPS[c.op] | (c.or ? 1 : 0) | (c.valueGlobal ? CTDA_USE_GLOBAL : 0)), new Uint8Array(3), value, u16(fn), u16(0), u32(p1), u32(0), u32(RUN_ON[c.run] || 0), u32(0), i32(-1)]));
+          return sub("CTDA", concat([u8(OPS[c.op] | (c.or ? 1 : 0) | (c.valueGlobal ? CTDA_USE_GLOBAL : 0)), new Uint8Array(3), value, u16(fn), u16(0), u32(p1), u32(0), u32(RUN_ON[c.run] || 0), u32(ref), i32(-1)]));
         });
+        if (QC.isEvent(st)) {
+          // an event start: a hidden effect that holds the conditions; nothing casts it
+          const effEd = edid(base + "When");
+          effects.push(record("MGEF", mine(st.fids.effect), [sub("EDID", zstring(effEd)), sub("FULL", zstring(String(q.title || qk).slice(0, 60))), sub("DATA", MGEF_DATA), ...ctda]));
+          note("MGEF", st.fids.effect, effEd, `the conditions of '${st.id}' (OStimVN.dll checks them when ${QC.eventWords(st)})`);
+          continue;
+        }
         if (QC.isSpell(st)) {
           // Cast a spell: a lesser power the player casts at the actor; its effect carries the conditions
           const word = String(st.spell || "");
@@ -556,7 +570,7 @@
       }
       if (r.type === "FACT") { const dt = get("DATA"); if (!dt || dt.data.length !== 4) bad(where, "DATA is not 4 bytes"); const cr = get("CRVA"); if (cr && ![12, 16, 20].includes(cr.data.length)) bad(where, "CRVA is not 12, 16 or 20 bytes"); }
       if (r.type === "MGEF") { const dt = get("DATA"); if (!dt || dt.data.length !== 152) bad(where, "DATA is not 152 bytes"); }
-      if (r.type === "INFO" || r.type === "PERK" || r.type === "SPEL") {
+      if (r.type === "INFO" || r.type === "PERK" || r.type === "MGEF" || r.type === "SPEL") {
         for (const s of r.subs.filter((x) => x.type === "CTDA")) {
           if (s.data.length !== 32) { bad(where, `a CTDA is ${s.data.length} bytes, not 32`); continue; }
           const c = ctda(s.data);
@@ -566,6 +580,8 @@
           if (def && def[1] === "form") formRef(r, `${c.fn}'s parameter`, c.p1, c.fn === "GetStage" || c.fn === "GetQuestRunning" ? ["QUST"] : c.fn === "GetGlobalValue" ? ["GLOB"] : null);
           if (c.p3 !== -1) warn(where, `a CTDA's third parameter is ${c.p3}, not -1`);
           if (c.useGlobal) formRef(r, `${c.fn}'s comparison value (a global)`, c.value, ["GLOB"]);
+          if (c.run === 2) formRef(r, `${c.fn}'s reference`, c.ref, null);
+          else if (c.ref) warn(where, `${c.fn} names a reference but doesn't run on it`);
         }
       }
       if (r.type === "DLBR") {

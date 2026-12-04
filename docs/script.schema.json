@@ -146,7 +146,16 @@
             "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/compare" } },
             "condition": { "$ref": "#/$defs/formRef" },
             "nearby": { "type": "object", "additionalProperties": { "type": "number", "exclusiveMinimum": 0 } },
-            "furniture": { "type": "string" }
+            "furniture": { "type": "string" },
+            "where": {
+              "type": "object", "additionalProperties": false,
+              "description": "the place and the player's situation (OStimVN.dll checks it; reason key where)",
+              "properties": {
+                "places": { "type": "array", "items": { "anyOf": [{ "enum": ["inn", "home", "house", "dwelling", "city", "town", "settlement", "store", "temple", "castle", "guild", "farm", "mine", "jail", "dungeon", "camp"] }, { "$ref": "#/$defs/formRef" }] } },
+                "indoors": { "type": "boolean" }, "sneaking": { "type": "boolean" }, "riding": { "type": "boolean" }, "fighting": { "type": "boolean" },
+                "weather": { "enum": ["clear", "cloudy", "rain", "snow"] }
+              }
+            }
           },
           "additionalProperties": false
         },

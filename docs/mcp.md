@@ -468,6 +468,17 @@ prompts. With a creature, `pairing` is the player's sex: `any`, `M`, `F`. A Talk
 that can (the overlay's story menu).
 
 ```json
+{"pack": "my-stories", "quest": "inn", "id": "arrive", "how": "event", "on": "arrive", "npc": "Lydia",
+ "story": "mystories-inn", "when": {"stage": 10, "where": {"places": ["inn"], "near": 1500, "sneaking": false}},
+ "on_end": {"stage": 20}}
+```
+An event start (`"how": "event"`) needs no click: `on` is `"arrive"` (the player comes to a new place), `"wake"`
+(wakes up) or `"hour"` (with `at`, 0-23). `npc` is optional; without one only a story for the player alone plays.
+`when.where` works on every start: `places` (inn, home, city, dungeon, ... or a location id), `indoors`, `sneaking`,
+`riding`, `fighting`, `near` (units), `weather`. `preview_quest` takes `"where": {"place": "inn", "indoors": true}`
+for where the player is.
+
+```json
 {"pack": "my-stories", "quest": "blood", "id": "show", "npc": "Farkas", "say": "You said you'd show me something.",
  "reply": "Not here.", "story": "mystories-show",
  "when": {"stage": 20, "form": "human", "quests": {"Skyrim.esm|06E803": ">=200"}},

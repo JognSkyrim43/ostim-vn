@@ -26,7 +26,11 @@
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
   const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "sets", "test", "hold"];
-  const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture"];
+  const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture", "where"];
+  // requires.where: the kinds of place (each a Skyrim.esm location keyword, LocType*; js/quest-core.js PLACES and
+  // dll/src/Scripts.cpp have the same list), the weathers, and the player's situation
+  const WHERE_PLACES = ["inn", "home", "house", "dwelling", "city", "town", "settlement", "store", "temple", "castle", "guild", "farm", "mine", "jail", "dungeon", "camp"];
+  const WHERE_WEATHERS = ["clear", "cloudy", "rain", "snow"];
   const CMP = /^(>=|<=|==|!=|>|<)?\s*-?\d+$/;
   const KNOWN = /^(player|partners|partner\d*)$/;
   const TRIGGER_KINDS = ["start", "node", "faster", "slower", "auto", "climax", "end"];
@@ -458,6 +462,16 @@
       for (const [k, c] of Object.entries(rq.flags || {})) if (!CMP.test(String(c))) err(W + " requires.flags", `'${k}': '${c}' is not a comparison`);
       if (rq.condition != null && !FORM.test(rq.condition)) err(W + " requires.condition", "use \"<plugin>|<6 hex>\" of a perk with conditions");
       if (rq.furniture != null && !(st.furniture && st.furniture.type === rq.furniture)) warn(W + " requires.furniture", "also set setup.furniture to that type");
+      if (rq.where != null) {
+        const w = rq.where;
+        if (w === null || typeof w !== "object" || Array.isArray(w)) err(W + " requires.where", 'use { "places": ["inn"], "indoors": true, "sneaking": false, "weather": "rain" }');
+        else {
+          for (const k of Object.keys(w)) if (!["places", "indoors", "sneaking", "riding", "fighting", "weather"].includes(k)) err(W + " requires.where", `unknown field '${k}' (places, indoors, sneaking, riding, fighting, weather; for a distance use requires.nearby)`);
+          if (w.places != null && !(Array.isArray(w.places) && w.places.every((p) => WHERE_PLACES.includes(p) || FORM.test(p)))) err(W + " requires.where", `places is a list of kinds of place (${WHERE_PLACES.join(", ")}) or location ids "<plugin>|<6 hex>"`);
+          for (const k of ["indoors", "sneaking", "riding", "fighting"]) if (w[k] != null && typeof w[k] !== "boolean") err(W + " requires.where", `${k} is not true or false`);
+          if (w.weather != null && !WHERE_WEATHERS.includes(w.weather)) err(W + " requires.where", `weather '${w.weather}' is not one of ${WHERE_WEATHERS.join(", ")}`);
+        }
+      }
       const tr = [].concat(s.trigger == null ? ["manual"] : s.trigger);
       tr.forEach((t) => { if (!TRIGGERS.includes(t)) err(W + " trigger", `'${t}' is not ${TRIGGERS.join(", ")}`); });
       if (s.priority != null && typeof s.priority !== "number") err(W, "priority must be a number");
@@ -693,7 +707,7 @@
     if (!df) return `has no furniture, but the story uses a ${want}` + (storyF.required ? "" : " when one is near");
     return `is on a ${df}, but the story uses a ${want}`;
   }
-  return { furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
+  return { WHERE_PLACES, WHERE_WEATHERS, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
     findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
     typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
 });
