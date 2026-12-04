@@ -45,8 +45,8 @@ A **pack** is a folder of stories that ships as one mod. Its folder name is the 
 
 1. Run `powershell -ExecutionPolicy Bypass -File tools\ui-serve.ps1`.
 2. Open http://127.0.0.1:8777/dev/studio/.
-3. Click **Pack menu**, then **New pack…**. Name it `My first pack` with the folder `my-first-pack`. The Studio
-   makes `out/studio/my-first-pack/`.
+3. On the home page, click **Create a mod**, name it `My first pack` and pick **A story**. The Studio makes
+   `out/studio/my-first-pack/` (the Studio calls a pack a mod) and opens **2 Stories** to make the first story.
 
 **Check it:**
 
@@ -625,7 +625,7 @@ Without the Studio: `index.html?script=my-first-walk` plays the story in the ove
 
 ## Step 11. Play it in game
 
-1. **Make the mod.** In the Studio, **Pack menu** → **Export as mod…**. It writes
+1. **Make the mod.** In the Studio, **Mod menu** → **Export as mod…**. It writes
    `out/studio-mods/<name>/OStimVN/scripts/my-first-pack/` with a `README.txt` and `meta.ini`. By hand, make the
    same folder layout: `<Mod name>/OStimVN/scripts/my-first-pack/pack.json` and `walk.json`.
 2. **Install it.** Close MO2's game first. Copy the folder into MO2's mods folder (in MO2: Open → Open Mods folder),

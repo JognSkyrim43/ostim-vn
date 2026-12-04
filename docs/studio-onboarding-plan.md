@@ -1,29 +1,46 @@
 # Studio onboarding: plan
 
-The design record for the Studio's start page, its first-launch choice, the guided tutorial, and AI (MCP) actions
-that show up live in the Studio. Status: agreed, not built yet. It is built after the no-code quest editor is merged,
-because the tutorial teaches the quest editor too.
+The design record for the Studio's home page, its first-launch choice, the guided tutorial, and AI (MCP) actions
+that show up live in the Studio. Status: **built** (sections 1 to 5). Section 6, **Next**, is not built yet.
 
-## Where the UX goes wrong today
+## Where the UX went wrong
 
-When the Studio opens, you land in the Build view with a pack dropdown. Nothing says what a "pack" is, how a mod is
-made up, or where to start. The terms are developer words: pack, script, beat, version, trigger.
+When the Studio opened, you landed in the Build view with a pack dropdown that opened the built-in pack. Nothing said
+what a "pack" is, how a mod is made up, or where to start. The terms were developer words: pack, script, beat,
+version, trigger.
 
 The fix is one simple picture used everywhere:
 
 **Mod** → holds **Quests** and **Stories** → a story is made of **Scenes** (an animation, the lines spoken in it, and
 any choices)
 
-"Pack" becomes "mod" in the interface. "Beat" stays as an advanced term but appears as "scene step". The files keep
-their current names.
+"Pack" is "mod" in the interface, and "beat" is "scene step". The files and the JSON keys keep their names.
 
-## 1. Home page (every launch)
+## 1. The top bar: a mod and three steps
+
+```
+ ⌂ Home   Mod  Lydia's Evening ▾   ( 1 Quests › 2 Stories › 3 Play )   Language   status   Undo Redo   AI  Guide  Save
+```
+
+- **⌂ Home** goes back to the home page. **Mod ▾** shows the open mod's name; its menu holds the mod's actions: Mod
+  settings, Import text, Export text, Export as mod, Copy to my mods (for a read-only mod), New mod, Open another mod.
+  There is no pack dropdown.
+- **1 Quests › 2 Stories › 3 Play** is the order a mod is made in: a quest gives the player a line to pick when
+  talking to someone, that line plays a story, and Play tries it as in game. The tutorial follows the same order.
+  "Write" is called **Stories**.
+- With no mod open (the home page), the steps, the Mod menu and Save are hidden.
+- The built-in "OStim VN" pack, the dev tests and the examples are never opened by default. A launch opens the home
+  page; the last mod you worked on is reopened only when it is one of your own mods. A developer sees the other packs
+  on the home page with `?dev=1`.
+
+## 2. Home page (every launch)
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  OStim VN Studio                                 ⚙  ?  Guide │
+│  ⌂ Home                                           AI   Guide │
 │                                                              │
-│   [ + Create a mod ]      Start from an example ▾            │
+│   Make a mod                                                 │
+│   [ + Create a mod ]   [ Start from an example… ]            │
 │                                                              │
 │   Your mods                                                  │
 │   ▸ Lydia's Evening      2 stories · 1 quest   edited 2h ago │
@@ -31,89 +48,153 @@ their current names.
 │                                                              │
 │   How a mod works:  Mod → Quests → Stories → Scenes          │
 │                                                              │
-│   ✓ 1,204 scenes found · 3D previews ready    Rescan         │
-│   ● AI assistant connected (OpenCode)                        │
+│   ● 1,204 scenes found · 3D previews ready    Rescan         │
+│   ● AI assistant connected (OpenCode)         AI panel       │
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- **Create a mod** asks for a name only. The author and the ID prefix are filled in automatically and can be changed
-  later. Then it asks what to start with: *a story*, *a quest with a story*, or *empty*.
-- **Start from an example** copies one of the example mods (Jenassa, the tutorial story and others) into your own
-  mods. You change the copy, never the original (in the app, the bundled packs are read-only: `editable: false`).
+- **Create a mod** asks for a name only. The folder, the author (the last one used) and the ID prefix are filled in
+  and can be changed later in Mod settings. Then it asks what to start with: *a story*, *a quest with a story* (a
+  quest whose start plays a new story), or *empty* (opens at step 1, Quests).
+- **Start from an example** opens a window with the examples grouped by their `pack.json` `category` (Showcase,
+  Tutorials, Recipes, Examples), each with its one-line `summary`, sorted by `order`. **Copy to my mods** makes an
+  editable copy (`POST /api/studio/copy`); the example stays as it is. The built-in pack and the dev tests are not
+  offered.
+- Opening a mod goes to Quests when it has quests or nothing yet, and to Stories when it has only stories.
 - The scene-scan status and the AI connection status are always visible.
 
-## 2. First launch: choose how you'll work
+## 3. First launch: choose how you'll work
 
-This appears once, after the scene scan (the app's setup page, `studio-app/ui/setup.html`):
+Asked once: on the app's setup page after the scan (`studio-app/ui/setup.html`), or on the home page when the
+Studio has no choice stored yet:
 
 > **How do you want to make your mod?**
-> **🤖 With an AI assistant**: your AI writes the stories and quests, you watch them appear here, play-test and fix
+> **With an AI assistant**: your AI app writes the stories and quests, you watch them appear here, play-test and fix
 > by hand.
-> **✍ By hand**: you build everything in the editor, step by step.
+> **By hand**: you build everything in the editor, step by step.
 > *Skip, just open the Studio*
 
-You can change the choice later in Settings, and **Guide** in the top bar restarts the tutorial at any time.
+The choice is kept in the app's settings (`/api/app/prefs`, "How you work" in Settings), with the browser's
+`localStorage` as the fallback (`js/prefs.js`). **Guide** in the top bar starts either tutorial again.
 
-## 3. The tutorial
+## 4. The tutorial
 
-Both paths share the same mechanics:
+`view/dev/studio/js/guide/tour.js` is the engine; the steps are data: `guide/steps-hand.js` and `guide/steps-ai.js`.
 
-- Highlighted coach marks over the real interface, with a "Step 3 of 9" counter.
-- **Skip step**, **Exit tutorial** and **Resume later**.
-- Each step finishes when you actually do the thing, not by clicking Next.
-- The tutorial builds a real mod with you, so nothing is thrown away at the end.
-- The steps are data (one file per path), so they can change without touching the tutorial engine.
+- A coach mark rings the real control, with a card: "Step 3 of 9", the title, what to do, and **Skip step**,
+  **Resume later**, **Exit tutorial**. "Show me" appears only when the control is not on screen (it opens the step).
+- Each step finishes when the thing is really there (a quest start with a person and a line, a story with two lines,
+  a choice that branches, a quest preview and a played story, an export), however it was made: by hand, by the AI,
+  or by an import.
+- The tutorial builds a real mod with you, so nothing is thrown away at the end. Progress is kept; **Resume later**
+  picks it up on the next launch.
 
-**By-hand path, about 9 steps:**
+**By hand, 9 steps:**
 
 1. Create your mod.
-2. Add a story: pick who is in it (you and an NPC) and the pairing (Any, MF, FF, MM).
-3. First scene: choose an animation from your scanned list and see it in the 3D preview.
-4. Write two lines.
-5. Add a choice that branches into two scenes.
-6. ▶ Play it in the Studio.
-7. Add a quest: a dialogue line on the NPC that starts this story.
-8. Choose what happens when the story ends, then preview the whole quest.
-9. Export, install into MO2, and where to find it in game.
+2. Quests: make the first quest, then a start: the person and what the player says.
+3. Stories: add a story and say who is in it (or keep Any pair).
+4. Pick the first scene (the 3D preview shows it).
+5. Write two lines.
+6. Add a choice that branches into two scene steps.
+7. Back to Quests: the start plays the story; say what happens when it reaches its end.
+8. Play: Try it in Play, then Talk; the journal shows where the quest went.
+9. Export as mod, and Install into MO2.
 
-**AI path, about 6 steps:**
+**With an AI assistant, 7 steps:**
 
-0. **Content note** (before connecting): adult stories are outside what Claude and some other assistants will write,
-   so they may refuse or water them down. For this kind of mod we recommend **OpenCode with DeepSeek** (OpenCode Go
-   subscription). Claude still works for the tool side: checking and fixing mods.
-1. **Connect your AI.** Pick OpenCode, Claude Desktop, Claude Code, Cursor or Other. Copy the ready-made config:
-   for OpenCode an `mcp` entry in `opencode.json` (the Studio's local MCP URL, or the command
-   `OStimVNStudio.exe --mcp`); for Other, the plain MCP URL or command for any client. The status dot turns green when
-   the AI makes its first call. Nothing is Claude-specific: the bridge is standard MCP, and it is tested with OpenCode.
-2. **Your first request.** A suggested prompt you can copy, for example "Make a short story for my mod
-   *Lydia's Evening*: …".
-3. **Watch it work.** An activity feed shows entries like "AI added scene *campfire talk*". Each change is
-   highlighted, and **Follow AI** moves the view to whatever it's editing.
-4. **Review.** The checker panel, ▶ Play, and editing anything by hand. Every AI action is one undo step
-   ("Undo: AI added 3 scenes").
-5. **Ask for a quest.** Then preview it.
-6. Export and install.
+1. **Content note**: adult stories are outside what Claude and some other assistants will write, so they may refuse
+   or water them down. For this kind of mod we recommend **OpenCode with DeepSeek** (an OpenCode Go subscription).
+   Claude still works for the tool side: checking and fixing mods.
+2. Create your mod.
+3. **Connect your AI**: OpenCode, Claude Desktop, Claude Code, Cursor or Other, each with a ready-made config to
+   copy (`guide/connect.js`; docs/mcp.md has them too). The AI button's dot turns green on the first call.
+4. **Your first request**: a prompt to copy that asks for a quest with a story, in the steps' order.
+5. **Watch it work**: the activity list names each change, the change flashes, and **Follow AI** moves the view to
+   what the AI is editing (Quests, then Stories).
+6. **Review it and play it**: every AI change is one undo step ("Undo: AI: added the start 'talk'"); then Try it in
+   Play and Talk.
+7. Export as mod.
 
-## 4. Making AI actions show up live
+## 5. AI actions show up live
 
-The Studio UI itself carries out the AI's MCP tool calls. The app hosts an MCP endpoint on localhost, which passes
-each tool call to the open Studio. The Studio runs it against what's loaded in memory, using the same code that
-already powers the checker and Play. The result goes back to the AI.
+The Studio page itself carries out the AI's MCP tool calls:
 
-- **Every AI action appears immediately**, with no reloading or polling.
-- **No conflicts with your unsaved edits**, because the AI and you edit the same live copy.
-- **AI actions land in undo history**, so you can step back through them.
-- **Node isn't needed.** The packaged app has no Node.js. For AI apps that only speak stdio,
-  `OStimVNStudio.exe --mcp` passes their calls on to the running Studio.
-- **The Node MCP server stays** (`tools/studio-mcp`) for headless and CLI use. In addition, the Studio watches the mod
-  folders and reloads any file changed outside the app, whether by the Node server or a text editor.
-- **The Studio must be open in AI mode.** If it isn't, the MCP replies "open the Studio first". That fits the AI
-  path, since you're meant to review there anyway.
+- The app (and `tools/ui-serve.py`) serves **`/mcp`**, MCP over streamable HTTP. A tool call is passed to the open
+  Studio page (`/api/mcp/poll`, `/api/mcp/reply`), which runs it against what is loaded, with the same tool code as
+  `tools/studio-mcp` (`view/dev/studio/js/mcp/`). The reply goes back to the AI.
+- Each call that changes the mod is **one undo step** named "AI: …", lands as an unsaved change (nothing is written
+  until you press Save), flashes where it landed, and is listed in the AI panel's activity list.
+- Each page polls with its own id and a heartbeat; a call taken by a page that closed or reloaded goes to the next
+  page instead of timing out.
+- With no Studio page open, a tool call replies "open the Studio first".
+- **`OStimVNStudio.exe --mcp`** is a stdio MCP server that passes everything to the running Studio, for AI apps that
+  only start a command. The packaged app needs no Node.js.
+- **The Node MCP server stays** (`tools/studio-mcp`) for headless and command-line use. The Studio watches the open
+  mod's files and reloads any file changed outside it (by that server or a text editor); a file with unsaved changes
+  here is named instead, with a way to take the disk's version.
 
-## Order of work
+**Testing on a Mac** (no game, no Windows): `node tools/studio-mock.js` makes a fake Data folder and MO2 instance in
+`out/mock-game/` (synthetic OStim scenes, furniture and creature types, a disabled mod) and starts the browser version
+on port 8781; `--app` starts the desktop app's server instead, `--previews` makes 3D previews from fixtures.
+`node tools/studio-e2e.js` drives both tutorials, the home page and the MCP link in headless Chrome and saves
+screenshots in `out/studio-e2e/`; `--app` runs it against the app's server, `--opencode` adds a real OpenCode session.
 
-1. Done: the Studio desktop app (portable exe run from MO2). Pending: the no-code quest editor. If the MO2 test of
-   the app goes badly, swap Tauri for Electron (the web UI and the HTTP API stay the same).
-2. One agent then builds the home page, the first-launch choice, the create-a-mod flow, the "pack → mod" wording,
-   the tutorial (both paths, steps as data), and the live MCP connection.
-3. Docs: the README Studio section and `docs/modding.md` both point to "open the Studio and follow the guide".
+## 6. Next: every example can be made in the Studio
+
+Not built yet. Goal: each example mod can be recreated in the Studio, with no hand-written JSON, no Creation Kit and
+no Papyrus. That makes the examples teaching material for the Studio, and shows what the Studio still lacks.
+
+What the Studio can express today, per feature:
+
+| Feature | In the Studio today |
+|---|---|
+| Papyrus or a Creation Kit topic starts the story | No. The Quests screen covers the common case (a line on a person starts a story, a quest stage after it) with a generated plugin; custom Papyrus does not exist in the Studio |
+| Perk with an Activate entry (e.g. "Pet" on a dog) | No |
+| Translations | Yes: the Language selector, Export / Import text |
+| Three people | Stories: yes (Who with three rows, Actor order in Scene setup). Quest starts: no (their Who is anyone, MF, FF or MM) |
+| Creature | Yes: Who takes a creature type |
+| Pairing versions | Yes: "Who is in this story", + Add a version |
+| Flags | Yes: a story's flags, a choice's flags, Only if, a quest start's flags and what it sets |
+| Portraits | Partly: a line's emotion, yes; the portrait images are files you add by hand |
+| Furniture | Yes: Scene setup > Furniture nearby |
+
+Per example (from the example's files; each row still needs a try in the Studio to confirm):
+
+| Example | Papyrus / CK start | Perk entry | Translations | Three | Creature | Versions | Flags | Portraits | Furniture | Made in the Studio today |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Jenassa: a showcase | yes | | | | | yes | yes | yes | yes | Stories yes; the plugin's start and the images no |
+| Quest editor demo | (Quests screen) | | | | | yes | yes | | | Yes (it was made there) |
+| My first pack (tutorial) | | | | | | yes | | | | Yes |
+| Recipe: two-person story | | | | | | | | | | Yes |
+| Recipe: versions | | | | | | yes | | | | Yes |
+| Recipe: branching choice | | | | | | | | | | Yes |
+| Recipe: flags across stories | | | | | | | yes | | | Yes |
+| Recipe: translation | | | yes | | | | | | | Yes |
+| Recipe: three-person story | | | | yes | | | | | | Yes |
+| Recipe: creature story | | | | | yes | | | | | Yes |
+| Recipe: story started from Papyrus | yes | | | | | | | | | No (Quests can stand in, but it is not the recipe) |
+| Recipe: portrait pack | | | | | | | | yes | | No (images) |
+| Dog petting | yes | yes | | | yes | yes | yes | | | Stories yes; the perk and its quest no |
+| Lydia: more to say | | | yes | | | | | | | Yes |
+| Lydia: not on the floor | yes | | yes | | | | | | yes | Stories yes; the CK topic no |
+| Lydia: courtship | yes | | | | | | | | | Stories yes; the Papyrus quest no |
+| Lydia and Aela by the campfire | yes | | | yes | | | | | | Stories yes; the CK topic no |
+| Open Animations walk | | | yes | | | yes | | | | Yes |
+| Custom follower | | | | | | | yes | yes | | Stories yes; the images no |
+
+To close the gaps, in order of how many examples they unblock:
+
+1. **Plugin-made starts beyond a dialogue line**: a quest start on a topic with conditions, and a story started
+   from a quest stage (covers the Papyrus recipe, courtship, not on the floor, the campfire).
+2. **Portrait images**: add, crop and name the images per emotion in Mod settings.
+3. **Activate entries** ("Pet", "Sit with") on a person or creature type, written into the generated plugin.
+4. **Three people in quest starts**: Who with three rows, as in stories.
+
+Redundant examples (kept; candidates to fold together):
+
+- *Lydia: more to say*, *Lydia: not on the floor* and *Lydia: courtship* each start Lydia dialogue in a different
+  way; *Lydia: more to say* (no plugin) is the one the Studio can make whole.
+- *Recipe: story started from Papyrus* and *Lydia: courtship* both drive stories from a Papyrus quest.
+- *Recipe: three-person story* and *Lydia and Aela by the campfire* are both three-person scenes with Lydia and Aela.
+- *Recipe: creature story* and *Dog petting* are both creature stories (Dog petting adds the perk and versions).

@@ -86,7 +86,7 @@
         .map(([id, s]) => ({ id, s, r: BuildUtil.reach(prev && prev.scene, id) }))
         .sort((a, b) => rank[a.r.kind] - rank[b.r.kind] || (ds[a.id] || 99) - (ds[b.id] || 99) || (a.s.name || a.id).localeCompare(b.s.name || b.id));
       if (!q) list.append(h("button", { class: "sp-row" + (!beat.scene ? " on" : ""), onclick: () => pick("") },
-        h("span", { class: "nm", text: "Keep the current scene" }), h("span", { class: "dim", text: "only dialogue in this beat" })));
+        h("span", { class: "nm", text: "Keep the current scene" }), h("span", { class: "dim", text: "only dialogue in this scene step" })));
       rows.slice(0, 120).forEach(({ id, s, r }) => list.append(h("button", { class: "sp-row" + (id === beat.scene ? " on" : ""), title: id, onclick: () => pick(id) },
         h("span", { class: "nm", text: s.name || id }),
         BuildUtil.slotTag(id) ? h("span", { class: "tag slots" + (BuildUtil.sceneFits(id, script, beatId) === false ? " bad" : ""), title: "Who the scene is for, slot by slot", text: BuildUtil.slotTag(id) }) : null,
@@ -112,11 +112,11 @@
       if (e.key === "ArrowUp") { e.preventDefault(); if (i > 0) rows[i - 1].focus(); else search.focus(); }
     };
     fill();
-    const speed = h("input", { type: "number", class: "num", min: 0, step: 1, placeholder: "as is", value: beat.speed == null ? "" : beat.speed, "aria-label": "OStim speed at the start of the beat",
+    const speed = h("input", { type: "number", class: "num", min: 0, step: 1, placeholder: "as is", value: beat.speed == null ? "" : beat.speed, "aria-label": "OStim speed at the start of the scene step",
       oninput: () => { if (speed.value === "") delete beat.speed; else beat.speed = Number(speed.value); opts.changed(); mark(); } });
     const fbOpen = beat.fallback != null || (beat.scene && !BuildUtil.isBase(beat.scene));
-    const el = st.el = h("div", { class: "sp", role: "dialog", "aria-label": "Scene for beat " + beatId },
-      prev ? h("div", { class: "sp-prev dim", text: "Coming from " + BuildUtil.sceneName(prev.scene) + " (beat " + prev.beat + ")" }) : null,
+    const el = st.el = h("div", { class: "sp", role: "dialog", "aria-label": "Scene for scene step " + beatId },
+      prev ? h("div", { class: "sp-prev dim", text: "Coming from " + BuildUtil.sceneName(prev.scene) + " (scene step " + prev.beat + ")" }) : null,
       search, filters, list,
       h("details", { class: "sp-more", open: fbOpen },
         h("summary", { text: "Stand-in scenes" + (beat.fallback != null ? " (" + [].concat(beat.fallback).length + ")" : "") }),

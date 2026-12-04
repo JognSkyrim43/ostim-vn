@@ -53,7 +53,7 @@
       seg.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.v === scope); b.setAttribute("aria-checked", String(b.dataset.v === scope)); });
     }
     const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": "What to export" },
-      [["script", "This story"], ["pack", "Whole pack"]].map(([v, t]) => h("button", { "data-v": v, role: "radio", text: t, disabled: v === "script" && !Store.script(), onclick: () => { scope = v; fill(); } })));
+      [["script", "This story"], ["pack", "Whole mod"]].map(([v, t]) => h("button", { "data-v": v, role: "radio", text: t, disabled: v === "script" && !Store.script(), onclick: () => { scope = v; fill(); } })));
     const prompt = L === "en" ? PROMPT_REWRITE : PROMPT_TRANSLATE(L);
     const pBtn = h("button", { text: "Copy prompt" }); pBtn.onclick = () => copy(prompt, pBtn);
     const cBtn = h("button", { class: "primary", text: "Copy text" }); cBtn.onclick = () => copy(ta.value, cBtn);
@@ -101,7 +101,7 @@
       errs.concat(warns, infos.filter((i) => !(i.msg === "new beat" && newIn(i)))).forEach((i) => {
         const at = /^line \d+$/.test(i.where) ? Number(i.where.slice(5)) : 0;
         ul.append(h("li", { class: (i.level === "error" ? "bad" : i.level === "warn" ? "wn" : "dim") + (at ? " go" : ""), title: at ? "Show the line" : null, onclick: at ? () => showLine(at) : null },
-          h("span", { class: "lv", text: i.level === "error" ? "Error" : i.level === "warn" ? "Warning" : "Info" }), `${i.where}: ${i.msg}`));
+          h("span", { class: "lv", text: i.level === "error" ? "Error" : i.level === "warn" ? "Warning" : "Info" }), BuildUtil.words(`${i.where}: ${i.msg}`)));
       });
       if (ul.children.length) rep.append(ul);
       if (!errs.length) rep.append(diffView(diff(r.scripts)));
@@ -176,8 +176,8 @@
     const list = (label, ids, cls) => ids.length ? h("span", { class: cls }, `${label} ${ids.join(", ")}`) : null;
     d.changed.forEach((c) => ul.append(h("li", {}, h("span", { class: "lv", text: "Changed" }),
       h("span", {}, h("code", { text: c.id }), ": ",
-        [list("+ beat" + (c.added.length > 1 ? "s" : ""), c.added, "add"), list("− beat" + (c.removed.length > 1 ? "s" : ""), c.removed, "del"),
-          c.changed.length ? h("span", {}, `${n(c.changed.length, "beat")} edited`) : null,
+        [list("+ scene step" + (c.added.length > 1 ? "s" : ""), c.added, "add"), list("− scene step" + (c.removed.length > 1 ? "s" : ""), c.removed, "del"),
+          c.changed.length ? h("span", {}, `${n(c.changed.length, "scene step")} edited`) : null,
           c.fields.length ? h("span", {}, "@" + c.fields.join(", @")) : null,
           h("span", { class: "dim" }, n(c.texts, "text") + " changed")].filter(Boolean).reduce((a, x, i) => (i ? a.concat("; ", x) : [x]), [])))));
     d.added.forEach((a) => ul.append(h("li", {}, h("span", { class: "lv", text: "New" }), h("span", {}, h("code", { text: a.id }), `: ${n(a.beats, "beat")}, ${n(a.texts, "text")}`))));
@@ -204,11 +204,11 @@
     const hasQuests = !!(qm && Object.keys(qm.quests).length);
     const qchk = hasQuests ? QuestCore.check(qm, { scripts: Store.scripts() }) : null;
     const body = h("div", { class: "md-col" },
-      h("p", { text: "Writes the saved pack as a mod folder for Mod Organizer 2: the scripts where OStim VN reads them, a README.txt and a meta.ini. Nothing is written into the game or MO2" + (Store.app && Store.app.mo2Mods ? " until you press Install into MO2." : ".") }),
+      h("p", { text: "Writes the saved mod as a folder for Mod Organizer 2: the scripts where OStim VN reads them, a README.txt and a meta.ini. Nothing is written into the game or MO2" + (Store.app && Store.app.mo2Mods ? " until you press Install into MO2." : ".") }),
       h("label", { class: "md-row" }, h("span", { text: "Mod folder name" }), name),
       h("p", { class: "dim" }, "Goes to ", where),
-      broken.length ? h("p", { class: "bad", text: `${broken.join(", ")} ${broken.length > 1 ? "don't" : "doesn't"} load. Fix ${broken.length > 1 ? "them" : "it"} in a text editor, reload the pack, then export.` }) : null,
-      Store.state.dirty ? h("p", { class: "wn unsaved", text: "This pack has unsaved changes: Export saves them first." }) : null,
+      broken.length ? h("p", { class: "bad", text: `${broken.join(", ")} ${broken.length > 1 ? "don't" : "doesn't"} load. Fix ${broken.length > 1 ? "them" : "it"} in a text editor, reload the mod, then export.` }) : null,
+      Store.state.dirty ? h("p", { class: "wn unsaved", text: "This mod has unsaved changes: Export saves them first." }) : null,
       chk.errors ? h("p", { class: "wn", text: `The checks find ${chk.errors} error${chk.errors > 1 ? "s" : ""}: in game the scripts with errors may not play. The export still works.` }) : null,
       hasQuests ? (qchk.errors ? h("p", { class: "wn", text: `The quests have ${qchk.errors} error${qchk.errors > 1 ? "s" : ""} (Quest mode lists them): the stories export, the quest plugin doesn't.` })
         : h("p", { text: `With the quests: ${qm.plugin} (a light plugin) and SEQ/${qm.plugin.replace(/\.[^.]+$/, ".seq")}. Enable the plugin in MO2's right pane.` })) : null,
@@ -225,13 +225,13 @@
           built = Esp.build(Store.quests(false), Esp.packOptions(p.meta));
           if (JSON.stringify(built.model) !== JSON.stringify(Store.quests(false))) {
             // the exported quests.json must carry the plugin's ids (OStimVN.dll finds the lines by them), so they are saved first
-            if (p.editable === false) { out.append(h("p", { class: "bad", text: "The quests need new plugin ids, and this pack is read-only. Pack menu > Copy to my packs, then export the copy." })); return; }
+            if (p.editable === false) { out.append(h("p", { class: "bad", text: "The quests need new plugin ids, and this mod is read-only. Mod menu > Copy to my mods, then export the copy." })); return; }
             p.quests = built.model; Store.questsChanged({});
           }
         }
         if (Store.state.dirty) {
           const r = await Store.save();
-          if (r.some((x) => x.skipped)) { out.append(h("p", { class: "bad", text: "Not exported: a file changed on disk and was not saved. Reload the pack, then export." })); return; }
+          if (r.some((x) => x.skipped)) { out.append(h("p", { class: "bad", text: "Not exported: a file changed on disk and was not saved. Reload the mod, then export." })); return; }
           go.textContent = "Export";
           const u = body.querySelector(".unsaved"); if (u) u.remove();
         }
@@ -264,6 +264,7 @@
               : `Press F5 in MO2, then tick "${nm}" in the left pane. It has no plugin, so its place in the order doesn't matter. OStim VN must be installed and enabled too.` }),
             h("li", { text: "Start the game: OStimVN.log (Documents/My Games/Skyrim Special Edition/SKSE) lists the scripts it loaded." })));
         const st = document.getElementById("status"); if (st) st.textContent = "Exported to " + r.rel + ".";
+        Store.emit("exported", { name: nm, path: r.path, plugin: built ? built.plugin : "" });
       } catch (e) {
         out.append(h("p", { class: "bad", text: "Export failed: " + e.message }));
       } finally { go.disabled = !!broken.length; }
@@ -283,6 +284,7 @@
         const r = await Store.api("/api/app/install-mod", body);
         msg.className = "okc";
         msg.textContent = `${r.updated ? "Updated" : "Installed"} "${r.name}" in MO2's mods folder. In MO2, press F5 (Refresh), then tick "${r.name}" in the left pane.`;
+        Store.emit("installed", r);
       } catch (e) {
         go.disabled = false; msg.className = "bad"; msg.textContent = e.message;
         const d = e.data || {};

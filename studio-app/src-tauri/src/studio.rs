@@ -71,12 +71,19 @@ pub fn packs(l: &Layout) -> Value {
                 continue;
             }
             let meta = read_json(&pd.join("pack.json"));
-            out.push(json!({
+            let mut e = json!({
                 "dir": format!("{rel}/{pack}"),
                 "id": meta.get("id").cloned().unwrap_or(json!(pack)),
                 "name": meta.get("name").cloned().unwrap_or(json!(pack)),
                 "editable": editable,
-            }));
+            });
+            // the home page groups and orders the examples by these (docs/reference.md section 2)
+            for k in ["category", "summary", "order", "description"] {
+                if let Some(v) = meta.get(k).filter(|v| v.is_string() || v.is_number()) {
+                    e[k] = v.clone();
+                }
+            }
+            out.push(e);
         }
     }
     Value::Array(out)

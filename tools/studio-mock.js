@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+/* The Studio on a machine without Skyrim (a Mac): builds a fake game under out/mock-game/ and starts the Studio on it.
+     out/mock-game/MO2/            an MO2 instance: ModOrganizer.ini, profiles/Default/modlist.txt, and mods with
+                                   synthetic OStim scenes, actor types and furniture types
+     out/mock-game/Data/           the same files laid out like the game's Data folder (the app's "Data folder" setup)
+     out/mock-game/local.config.json   the paths, so the user's own local.config.json is not read
+   Everything is made up here (names, ids, numbers); no game file is copied or read.
+   usage: node tools/studio-mock.js [--app] [--previews] [--port N] [--no-launch] [--clean]
+     (default)   the dev server (python3 tools/ui-serve.py) on http://127.0.0.1:8781/dev/studio/
+     --app       the desktop app built from studio-app (its release or debug build; CARGO_TARGET_DIR is honoured),
+                 dev mode on this checkout, its own state in out/mock-game/app-state
+     --serve     with --app: the app's server only, no window (for a browser or the tests)
+     --previews  also the 3D preview fixture (tools/anim-fixture.py -> out/anim-fixture), so scenes fx_* animate
+     --no-launch build the folders and print the environment, start nothing (tools/studio-e2e.js uses this)
+     --clean     delete out/mock-game first
+   The Studio's new mods still go to out/studio/ (dev mode). Stop with Ctrl+C. */
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const cp = require("child_process");
+
+const ROOT = path.join(__dirname, "..");
+const OUT = path.join(ROOT, "out", "mock-game");
+const MO2 = path.join(OUT, "MO2");
+const MODS = path.join(MO2, "mods");
+const DATA = path.join(OUT, "Data");
+
+const argv = process.argv.slice(2);
+const flag = (f) => argv.includes(f);
+const opt = (f, d) => { const i = argv.indexOf(f); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
+
+// ---------------------------------------------------------------- the synthetic scenes
+// [id, name, sexes, tags, actions, navigations, furniture, length]; the fx_* ids match tools/anim-fixture.py, so with
+// --previews those have a 3D preview
+const M = "male", F = "female";
+const SCENES = [
+  ["fx_stand", "Standing Pair", [M, F], ["standing", "romantic"], [["kissing", 0, 1]], ["fx_to_sit", "fx_stand_b", "mk_embrace"], null, 4],
+  ["fx_to_sit", "Standing to Sitting", [M, F], ["transition"], [], [], null, 1.5, "fx_sit"],
+  ["fx_sit", "Seated Pair", [M, F], ["sitting", "romantic"], [["holdinghands", 0, 1]], ["fx_stand", "fx_lie"], "bench", 3],
+  ["fx_lie", "Reclining Pair", [M, F], ["lying", "romantic"], [["cuddling", 0, 1]], ["fx_stand", "mk_bed_close"], "bed", 3],
+  ["fx_stand_b", "Standing Pair, wave", [M, F], ["standing"], [], ["fx_stand"], null, 2],
+  ["mk_embrace", "Close Embrace", [M, F], ["standing", "hugging"], [["hugging", 0, 1]], ["fx_stand", "mk_kiss_deep"], null, 3],
+  ["mk_kiss_deep", "Long Kiss", [M, F], ["standing", "kissing"], [["kissing", 0, 1]], ["mk_embrace"], null, 3],
+  ["mk_bed_close", "Bed, close together", [M, F], ["lying", "intimate"], [["cuddling", 1, 0]], ["fx_lie"], "bed", 4],
+  ["mk_ff_sit", "Two on a bench", [F, F], ["sitting", "romantic"], [["holdinghands", 0, 1]], ["mk_ff_kiss"], "bench", 3],
+  ["mk_ff_kiss", "Bench kiss", [F, F], ["sitting", "kissing"], [["kissing", 0, 1]], ["mk_ff_sit"], "bench", 3],
+  ["mk_mm_stand", "Shoulder to shoulder", [M, M], ["standing"], [["hugging", 0, 1]], [], null, 3],
+  ["mk_solo_rest", "Resting alone", [F], ["sitting", "solo"], [], [], "chair", 2],
+  ["mk_wolf_greet", "A wolf's greeting", [F, M], ["standing", "creature"], [], [], null, 2, null, [null, "MockWolf"]],
+];
+
+function sceneJson([, name, sexes, tags, actions, navs, furniture, length, destination, types]) {
+  const j = {
+    name, length,
+    actors: sexes.map((s, i) => Object.assign({ intendedSex: s, tags: i === 0 && sexes.length > 1 ? ["dominant"] : [] }, types && types[i] ? { type: types[i] } : {})),
+    speeds: [{ animation: name.toLowerCase().replace(/[^a-z0-9]+/g, "_"), playbackSpeed: 1, displaySpeed: 1 }],
+    navigations: navs.map((d) => ({ destination: d, description: "" })),
+    actions: actions.map(([type, actor, target]) => ({ type, actor, target })),
+    tags,
+  };
+  if (furniture) j.furniture = furniture;
+  if (destination) j.destination = destination;
+  return j;
+}
+
+const write = (f, data) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof data === "string" ? data : JSON.stringify(data, null, 2) + "\n"); };
+
+/** one mod's game files, written under `root` (an MO2 mod folder, or the Data folder) */
+function writeGameFiles(root, what) {
+  const ostim = path.join(root, "SKSE", "Plugins", "OStim");
+  if (what.scenes) for (const s of SCENES) write(path.join(ostim, "scenes", "OStim Standalone", s[0] + ".json"), sceneJson(s));
+  if (what.types) write(path.join(ostim, "actor properties", "mockwolf.json"), { type: "MockWolf", requirements: [] });
+  if (what.furniture) {
+    for (const [id, supertype] of [["bed", null], ["bench", "chair"], ["chair", null], ["table", null]])
+      write(path.join(ostim, "furniture types", id + ".json"), Object.assign({ id }, supertype ? { supertype } : {}));
+  }
+}
+
+function build() {
+  if (flag("--clean")) fs.rmSync(OUT, { recursive: true, force: true });
+  write(path.join(MO2, "ModOrganizer.ini"), "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Default)\n\n[Settings]\n");
+  write(path.join(MO2, "profiles", "Default", "modlist.txt"), "# made by tools/studio-mock.js\n+Mock Creatures\n+OStim Standalone\n-Disabled Mock Mod\n");
+  writeGameFiles(path.join(MODS, "OStim Standalone"), { scenes: true, furniture: true });
+  writeGameFiles(path.join(MODS, "Mock Creatures"), { types: true });
+  fs.mkdirSync(path.join(MODS, "Disabled Mock Mod"), { recursive: true });
+  writeGameFiles(DATA, { scenes: true, types: true, furniture: true });
+  write(path.join(OUT, "README.txt"), "Made by tools/studio-mock.js: a fake Skyrim Data folder and MO2 instance with synthetic OStim data.\nSafe to delete.\n");
+  const cfg = { mo2: MO2, profile: "Default", mods: MODS, modlist: path.join(MO2, "profiles", "Default", "modlist.txt"),
+    ostimScenes: path.join(MODS, "OStim Standalone", "SKSE", "Plugins", "OStim", "scenes") };
+  write(path.join(OUT, "local.config.json"), cfg);
+  if (flag("--previews")) {
+    const r = cp.spawnSync(process.platform === "win32" ? "python" : "python3", [path.join(ROOT, "tools", "anim-fixture.py")], { stdio: "inherit" });
+    if (r.status) console.warn("anim-fixture.py failed: no 3D previews");
+  }
+  return cfg;
+}
+
+/** the environment both servers read their game paths from (tools/lib/config.js, settings.rs DevConfig) */
+function env(cfg) {
+  const e = { OSV_CONFIG: path.join(OUT, "local.config.json"), OSV_MO2: cfg.mo2, OSV_PROFILE: cfg.profile, MO2_MODS: cfg.mods, MO2_MODLIST: cfg.modlist, OSTIM_SCENES: cfg.ostimScenes };
+  if (flag("--previews") || fs.existsSync(path.join(ROOT, "out", "anim-fixture", "index.json"))) e.OSV_ANIM = path.join(ROOT, "out", "anim-fixture");
+  return e;
+}
+
+function appBinary() {
+  const targets = [process.env.CARGO_TARGET_DIR, path.join(ROOT, "studio-app", "src-tauri", "target")].filter(Boolean);
+  const names = process.platform === "win32" ? ["OStimVNStudio.exe", "osv-studio.exe"] : ["OStimVNStudio", "osv-studio"];
+  // the newest build: a release build left from an older checkout must not shadow the debug build just made
+  let best = null, at = 0;
+  for (const t of targets) for (const kind of ["release", "debug"]) for (const n of names) {
+    const f = path.join(t, kind, n);
+    const m = fs.existsSync(f) ? fs.statSync(f).mtimeMs : 0;
+    if (m > at) { best = f; at = m; }
+  }
+  return best;
+}
+
+function main() {
+  const cfg = build();
+  const e = env(cfg);
+  const port = String(opt("--port", "8781"));
+  console.log(`Fake game data in ${path.relative(ROOT, OUT)}/ (${SCENES.length} scenes, 1 actor type, 4 furniture types).`);
+  if (flag("--no-launch")) { console.log(JSON.stringify(e, null, 2)); return; }
+  let child;
+  if (flag("--app")) {
+    const bin = appBinary();
+    if (!bin) { console.error("No app build found. Build it: cd studio-app/src-tauri && cargo build --release"); process.exit(1); }
+    const args = ["--repo", ROOT, "--state", path.join(OUT, "app-state"), "--port", port].concat(flag("--serve") ? ["--serve"] : []);
+    console.log(`Starting ${path.relative(ROOT, bin)} ${args.join(" ")}`);
+    child = cp.spawn(bin, args, { env: Object.assign({}, process.env, e), stdio: "inherit" });
+  } else {
+    child = cp.spawn(process.platform === "win32" ? "python" : "python3", [path.join(ROOT, "tools", "ui-serve.py"), port], { env: Object.assign({}, process.env, e), stdio: "inherit" });
+  }
+  if (!flag("--app") || flag("--serve")) console.log(`Open http://127.0.0.1:${port}/dev/studio/   MCP endpoint: http://127.0.0.1:${port}/mcp`);
+  const stop = () => { try { child.kill(); } catch (err) { /* gone already */ } };
+  process.on("SIGINT", stop); process.on("SIGTERM", stop);
+  child.on("exit", (c) => process.exit(c || 0));
+}
+
+if (require.main === module) main();
+module.exports = { build, env, appBinary, OUT, SCENES };

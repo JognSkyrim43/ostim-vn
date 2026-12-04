@@ -1,4 +1,9 @@
-// The short writing guide the `guide` tool and the osv://guide resource return.
+// The short writing guide the `guide` tool and the osv://guide resource return. Shared by the Node MCP server and the
+// Studio's live MCP (window.OsvMcpGuide).
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.OsvMcpGuide = factory();
+})(typeof self !== "undefined" ? self : this, function () {
 "use strict";
 
 const RULES = `# Writing an OStim VN story (short guide)
@@ -80,4 +85,5 @@ function guideText(topic) {
   return [RULES, SESSION, ex].join("\n\n");
 }
 
-module.exports = { guideText, EXAMPLE };
+return { guideText, EXAMPLE };
+});

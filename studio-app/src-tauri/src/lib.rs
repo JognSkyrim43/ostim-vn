@@ -5,6 +5,7 @@
 pub mod assets;
 pub mod gamedata;
 pub mod layout;
+pub mod mcp;
 pub mod mo2;
 pub mod mock;
 pub mod platform;

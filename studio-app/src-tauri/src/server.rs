@@ -54,6 +54,8 @@ pub struct App {
     pub port: AtomicU16,
     pub check_origin: bool,
     hooks: Box<dyn Hooks>,
+    /// The live MCP endpoint's link to the open Studio page (mcp.rs).
+    pub mcp: crate::mcp::Bridge,
 }
 
 pub struct Req {
@@ -151,6 +153,7 @@ impl App {
             port: AtomicU16::new(0),
             check_origin: true,
             hooks,
+            mcp: crate::mcp::Bridge::default(),
         })
     }
 
@@ -232,6 +235,10 @@ impl App {
             "previews": s.previews,
             "lastScan": s.last_scan,
             "anim": l.anim_dir().join("index.json").is_file(),
+            "prefs": s.prefs,
+            "port": self.port.load(Ordering::Relaxed),
+            // for the AI apps' settings: OStimVNStudio.exe --mcp (js/guide/connect.js)
+            "exe": std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned()),
         })
     }
 
@@ -314,6 +321,31 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
         ("/api/studio/export", "POST") => return reply(studio::export(l, &body!())),
         ("/api/studio/mod-file", "POST") => return reply(studio::mod_file(l, &body!())),
         ("/api/scripts", _) => return json_resp(200, &studio::all_scripts(l)),
+        ("/mcp", "POST") => {
+            return match crate::mcp::handle_post(&app.mcp, &l.view, &req.body) {
+                Ok(Some(v)) => json_resp(200, &v),
+                Ok(None) => Resp { status: 202, content_type: "application/json".into(), body: Vec::new(), location: None },
+                Err(e) => json_resp(400, &e),
+            }
+        }
+        // no server-to-client stream and no sessions: the answer to each POST is its response
+        ("/mcp", _) => return json_resp(405, &json!({ "error": "POST only" })),
+        ("/api/mcp/poll", "GET") => {
+            let calls = app.mcp.poll(&page_of(&q), crate::mcp::POLL_WAIT);
+            return json_resp(200, &json!({ "calls": calls, "status": app.mcp.status() }));
+        }
+        ("/api/mcp/reply", "POST") => {
+            let j = body!();
+            let ok = j.get("id").and_then(Value::as_u64).is_some_and(|id| app.mcp.reply(id, j.get("response").cloned().unwrap_or(Value::Null)));
+            return json_resp(if ok { 200 } else { 404 }, &json!({ "ok": ok }));
+        }
+        ("/api/mcp/status", "GET") => {
+            // the page's heartbeat, also while it works on a call (a page that stops sending it is gone)
+            if let Some(page) = q.iter().find(|(k, _)| k == "page") {
+                app.mcp.seen(&page.1);
+            }
+            return json_resp(200, &app.mcp.status());
+        }
         _ => {}
     }
     if let Some(r) = app_route(app, &p, m, &req.body) {
@@ -438,6 +470,27 @@ fn app_route(app: &Arc<App>, p: &str, m: &str, body: &[u8]) -> Option<Resp> {
             }
             let _ = app.update_settings(|s| s.mo2_mods = d.clone());
             json_resp(200, &json!({ "ok": true, "mo2Mods": d.map(|d| d.to_string_lossy().into_owned()) }))
+        }
+        ("/api/app/prefs", "POST") => {
+            // the Studio's own choices (how you work: AI or by hand, the tutorial's place): merged key by key
+            let j = match body() {
+                Ok(Value::Object(j)) => j,
+                Ok(_) => return Some(json_resp(400, &json!({ "error": "an object" }))),
+                Err(r) => return Some(r),
+            };
+            let res = app.update_settings(|s| {
+                for (k, v) in j {
+                    if v.is_null() {
+                        s.prefs.remove(&k);
+                    } else {
+                        s.prefs.insert(k, v);
+                    }
+                }
+            });
+            match res {
+                Ok(()) => json_resp(200, &json!({ "ok": true, "prefs": app.settings().prefs })),
+                Err(e) => json_resp(500, &json!({ "error": "could not save the settings", "detail": e.to_string() })),
+            }
         }
         ("/api/app/setup-done", "POST") => {
             let _ = app.update_settings(|s| s.setup_done = true);
@@ -650,4 +703,9 @@ pub fn bind(port: u16) -> std::io::Result<std::net::TcpListener> {
     let l = std::net::TcpListener::bind(("127.0.0.1", port)).or_else(|_| std::net::TcpListener::bind(("127.0.0.1", 0)))?;
     l.set_nonblocking(true)?;
     Ok(l)
+}
+
+/// The id a Studio page sends with its MCP poll (a tab, the app's window); "" from an older page.
+fn page_of(q: &[(String, String)]) -> String {
+    q.iter().find(|(k, _)| k == "page").map(|(_, v)| v.chars().take(64).collect()).unwrap_or_default()
 }

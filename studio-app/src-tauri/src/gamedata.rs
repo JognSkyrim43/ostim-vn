@@ -73,6 +73,23 @@ fn slots(j: &Map<String, Value>) -> Vec<Value> {
     j.get("actors").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).map(slot_of).collect()
 }
 
+fn lower_strings(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_lowercase).collect()
+}
+
+/// The scene's actions as `{ type, actor, target }` (the type in lower case), as tools/studio-mcp reads them.
+fn actions(j: &Map<String, Value>) -> Vec<Value> {
+    j.get("actions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|a| {
+            let t = a.get("type")?.as_str()?;
+            Some(json!({ "type": t.to_lowercase(), "actor": a.get("actor").cloned().unwrap_or(Value::Null), "target": a.get("target").cloned().unwrap_or(Value::Null) }))
+        })
+        .collect()
+}
+
 fn speeds(j: &Map<String, Value>) -> usize {
     j.get("speeds").and_then(Value::as_array).map_or(0, Vec::len)
 }
@@ -139,6 +156,10 @@ impl GameData {
                         "furniture": j.get("furniture").cloned().unwrap_or(Value::Null),
                         "length": length(&j),
                         "speeds": speeds(&j),
+                        // not in the DLL's list: the Studio's live MCP searches scenes by them (find_scenes)
+                        "actions": actions(&j),
+                        "tags": lower_strings(j.get("tags")),
+                        "actorTags": j.get("actors").and_then(Value::as_array).into_iter().flatten().filter(|a| a.is_object()).map(|a| lower_strings(a.get("tags"))).collect::<Vec<_>>(),
                     })
                 })
                 .collect();

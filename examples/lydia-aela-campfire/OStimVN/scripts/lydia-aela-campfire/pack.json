@@ -2,5 +2,8 @@
   "name": "Lydia and Aela: campfire",
   "author": "OStim VN examples",
   "version": "1.0.0",
-  "description": "Example 3: a three-character scene; the modder sets the positions, and Aela must be near."
+  "description": "Example 3: a three-character scene; the modder sets the positions, and Aela must be near.",
+  "category": "Examples",
+  "summary": "A three-character scene; Aela must be near.",
+  "order": 5
 }

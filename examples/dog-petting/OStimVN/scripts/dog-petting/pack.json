@@ -2,5 +2,8 @@
   "name": "Dog petting",
   "author": "OStim VN examples",
   "version": "1.0.0",
-  "description": "docs/recipes.md, recipe 10: meet a dog and pet it. A version for each player sex (needs OCreatures Reforged), Meeko's own story, a second meeting gated on a flag, and a solo story for when no creature scene fits."
+  "description": "docs/recipes.md, recipe 10: meet a dog and pet it. A version for each player sex (needs OCreatures Reforged), Meeko's own story, a second meeting gated on a flag, and a solo story for when no creature scene fits.",
+  "category": "Examples",
+  "summary": "Meet a dog and pet it: a version per player sex, a flag-gated second meeting.",
+  "order": 1
 }

@@ -46,6 +46,9 @@
     document.querySelectorAll("[data-open]").forEach((b) => {
       b.onclick = () => api("/api/app/open", { what: b.dataset.open }).catch((e) => alertIn(b, e.message));
     });
+    const g = $("ovGuide");
+    g.value = (info.prefs && info.prefs.guide) || "skip";
+    g.onchange = () => api("/api/app/prefs", { guide: g.value, tour: null }).catch(() => null);
     $("toSource").onclick = sourceStep;
     $("toScan").onclick = scanStep;
     $("pickMo2").onclick = async () => {
@@ -158,6 +161,16 @@
     show("done");
     $("summary").textContent = "Found " + describeScan(r);
     $("warning").hidden = !r.warning; $("warning").textContent = r.warning || "";
+    // the first-launch choice, asked once (the Studio asks it too when this page was skipped): it starts the guide
+    const asked = info.prefs && info.prefs.guide;
+    $("guideAsk").hidden = !!asked; $("openRow").hidden = !asked;
+    document.querySelectorAll("#guideAsk [data-guide]").forEach((b) => {
+      b.onclick = async () => {
+        const g = b.dataset.guide;
+        await api("/api/app/prefs", { guide: g }).catch(() => null);
+        location.href = "/dev/studio/" + (g === "skip" ? "" : "?guide=" + g);
+      };
+    });
   }
 
   async function start() {

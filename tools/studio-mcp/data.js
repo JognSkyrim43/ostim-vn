@@ -1,11 +1,13 @@
-// Data for the OStim VN Studio MCP server: the shared modules (check-core, script-text, wouldplay), the installed
-// scenes, actor types and characters (read like tools/ui-serve.py's mock does), and script packs (read, write).
+// The Node host of the OStim VN Studio MCP tools (view/dev/studio/js/mcp/tools.js): the shared modules (check-core,
+// script-text, wouldplay), the installed scenes, actor types and characters (read like tools/ui-serve.py's mock does),
+// and script packs and quests (read, write). The Studio page has its own host for the same tools (js/mcp/host.js).
 // Read-only outside the repo: the MO2 instance is only read (scene files, actor-properties files, modlist.txt).
 "use strict";
 const fs = require("fs"), path = require("path"), vm = require("vm"), http = require("http");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const STUDIO_JS = path.join(ROOT, "view", "dev", "studio", "js");
+const SC = require(path.join(STUDIO_JS, "mcp", "scenes.js"));
 // machine-local paths: env vars, then local.config.json (tools/lib/config.js); "" when not set (those parts are skipped)
 const CONFIG = require(path.join(ROOT, "tools", "lib", "config.js")).load();
 const MO2_MODS = CONFIG.mods || "";
@@ -72,29 +74,7 @@ function modSub(m, parts) { let d = path.join(MO2_MODS, m); for (const p of part
 // ---------------------------------------------------------------- scenes
 
 let SCENES = null;   // { list, byLower: Map, base: Set(ids), source }
-function slotOf(a) {
-  const o = { intendedSex: a.intendedSex };
-  if (typeof a.type === "string" && a.type) o.type = a.type.toLowerCase();
-  if ((a.tags || []).some((t) => typeof t === "string" && t.toLowerCase() === "dominant")) o.dominant = true;
-  // OStim's actor requirements of the slot (check-core's sceneSlots: req)
-  if (Array.isArray(a.requirements) && a.requirements.length) o.requirements = a.requirements.filter((r) => typeof r === "string").map((r) => r.toLowerCase());
-  return o;
-}
-function sceneRecord(id, j, pack, mod) {
-  const acts = (j.actors || []).filter((a) => a && typeof a === "object");
-  return {
-    id, pack, mod,
-    actors: acts.map(slotOf),
-    navigations: (j.navigations || []).filter((n) => n && typeof n.destination === "string" && n.destination).map((n) => n.destination),
-    destination: typeof j.destination === "string" && j.destination ? j.destination : null,
-    furniture: typeof j.furniture === "string" && j.furniture ? j.furniture : null,
-    length: j.length || 0, speeds: (j.speeds || []).length,
-    actions: (j.actions || []).filter((a) => a && typeof a.type === "string").map((a) => ({ type: a.type.toLowerCase(), actor: a.actor, target: a.target })),
-    tags: (j.tags || []).filter((t) => typeof t === "string").map((t) => t.toLowerCase()),
-    actorTags: acts.map((a) => (a.tags || []).filter((t) => typeof t === "string").map((t) => t.toLowerCase())),
-    preview: false,
-  };
-}
+const sceneRecord = SC.record;
 function walkJson(d, cb) {
   let ents; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
   for (const e of ents) {
@@ -150,44 +130,13 @@ async function scenes(opt) {
       source = SERVE_URL + "/api/scenes (no actions or tags)";
     } catch (e) { source = "none"; }
   }
-  const list = [...byLower.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const incoming = new Map();
-  for (const s of list) for (const n of s.navigations) { const k = n.toLowerCase(); if (!incoming.has(k)) incoming.set(k, []); incoming.get(k).push(s.id); }
-  // the map check-core takes: { id: { actors, destination, furniture } }
-  const checkMap = {};
-  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture };
-  SCENES = { list, byLower, base, incoming, checkMap, source, ids: list.map((s) => s.id) };
+  SCENES = SC.index([...byLower.values()], base, source);
   return SCENES;
 }
-const sceneOf = (S, id) => (typeof id === "string" ? S.byLower.get(id.toLowerCase()) || null : null);
-/** check-core's scene options for these scenes, shared by the MCP's check and tools/check-scripts.js (the same answers):
-    isBase (base OStim's ids in any letter case, as OStim looks them up; no base folder: the prefix "OStim"), typo (an
-    "OStim..." id that no installed scene has: the closest base ids) and the scene data */
-function checkOptions(S) {
-  const baseLower = new Set([...S.base].map((x) => x.toLowerCase()));
-  const isBase = (id) => (S.base.size ? baseLower.has(String(id).toLowerCase()) : /^OStim/i.test(id));
-  return {
-    isBase,
-    typo: (id) => (S.base.size && /^OStim/i.test(id) && !isBase(id) && !sceneOf(S, id) ? CheckCore().nearest(id, S.base, 3) : null),
-    scenes: S.checkMap,
-  };
-}
-/** warnings only a load order can give: a beat whose scene and fallbacks are none of them installed here. [] when no
-    scenes were found (nothing to compare with) */
-function notInstalled(S, scripts) {
-  const items = [], isObj = (x) => x && typeof x === "object" && !Array.isArray(x);
-  if (!S.list.length) return items;
-  for (const [id, s] of Object.entries(scripts || {})) {
-    if (!isObj(s) || !isObj(s.beats)) continue;
-    for (const [bid, b] of Object.entries(s.beats)) {
-      if (!isObj(b)) continue;
-      const ids = [b.scene].concat(b.fallback == null ? [] : [].concat(b.fallback)).filter((x) => typeof x === "string" && x);
-      if (ids.length && !ids.some((x) => sceneOf(S, x)))
-        items.push({ level: "warn", where: `script '${id}' beat '${bid}'`, msg: `scene '${b.scene}' is not installed in this load order` + (b.fallback ? " (nor its fallback)" : "") + `: in this game the story is off ("scenes")`, scriptId: id, beatId: bid, source: "mcp" });
-    }
-  }
-  return items;
-}
+const sceneOf = SC.sceneOf;
+/** check-core's scene options for these scenes (js/mcp/scenes.js), shared by the MCP's check and tools/check-scripts.js */
+const checkOptions = (S) => SC.checkOptions(S, CheckCore());
+const notInstalled = SC.notInstalled;
 
 // ---------------------------------------------------------------- actor types
 
@@ -433,5 +382,44 @@ function savePack(pack, changed, newFile) {
   return written;
 }
 
+// ---------------------------------------------------------------- the rest of the tools' host (js/mcp/tools.js, quest-tools.js)
+
+/** the folder a new pack goes to: a plain name -> out/studio/<name>, a path -> that folder in the repo */
+const newPackDir = (p) => path.resolve(ROOT, p.includes("/") ? p : "out/studio/" + p);
+const questFile = (dir) => path.join(dir, "quests.json");
+const hasQuests = (dir) => fs.existsSync(questFile(dir));
+const packMeta = (dir) => readJson(path.join(dir, "pack.json"));
+/** a pack's quests.json as a model, or null when the pack has none. A file that doesn't load is refused */
+function loadQuests(dir) {
+  const f = questFile(dir);
+  if (!fs.existsSync(f)) return null;
+  try { return parseJson(readText(f)); }
+  catch (e) { throw new UserError(`${relOf(f)} does not load: ${e.message}`, "fix it in a text editor (the tools never overwrite a file that doesn't load)"); }
+}
+/** writes quests.json and makes sure pack.json says "api": 2 (older OStim VN versions don't know quests) */
+function saveQuests(dir, model) {
+  writeAtomic(questFile(dir), pretty(model) + "\n");
+  const pf = path.join(dir, "pack.json");
+  const meta = readJson(pf) || { id: path.basename(dir), name: path.basename(dir) };
+  if (!(Number.isInteger(meta.api) && meta.api >= 2)) { meta.api = 2; writeAtomic(pf, JSON.stringify(meta, null, 2) + "\n"); }
+}
+/** the mod folder a pack's plugin goes to: <mod>/OStimVN/scripts/<pack> -> <mod>, else out/studio-mods/<pack id> */
+function modRootAbs(dir, pack) {
+  if (path.basename(path.dirname(dir)).toLowerCase() === "scripts" && path.basename(path.resolve(dir, "..", "..")).toLowerCase() === "ostimvn") return path.resolve(dir, "..", "..", "..");
+  return path.join(ROOT, "out", "studio-mods", pack.id);
+}
+const modRoot = (dir, pack) => relOf(modRootAbs(dir, pack));
+/** files the page made (the quest plugin, its SEQ file) into the pack's mod folder: [{ path, bytes }] */
+function writeModFiles(dir, pack, files, example) {
+  const root = modRootAbs(dir, pack), rel = relOf(root);
+  if (!/^(out|examples)\//.test(rel)) throw new UserError(`the mod folder '${rel}' is outside out/ and examples/`, "export from the Studio, or copy the pack under out/studio/", example);
+  for (const f of files) {
+    const abs = path.join(root, ...f.path.split("/"));
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, f.bytes);
+  }
+}
+
 module.exports = { ROOT, SCENES_DIR, UserError, CheckCore, ScriptText, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters,
-  listPacks, findPack, loadPack, createPack, savePack, writable, relOf, isPackDir, readJson, pretty, fileText, topEntries, writeAtomic };
+  listPacks, findPack, loadPack, createPack, savePack, writable, relOf, isPackDir, readJson, pretty, fileText, topEntries, writeAtomic,
+  newPackDir, hasQuests, packMeta, loadQuests, saveQuests, modRoot, writeModFiles };

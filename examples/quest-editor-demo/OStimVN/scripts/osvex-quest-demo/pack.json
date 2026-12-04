@@ -4,5 +4,8 @@
   "author": "OStim VN examples",
   "version": "1.0.0",
   "description": "A small quest made with the Studio's Quest editor (docs/quests.md): two talks with Lydia, a journal and objectives, no Papyrus.",
+  "category": "Showcase",
+  "summary": "A quest made in the Quests screen: two talks with Lydia, a journal and objectives.",
+  "order": 2,
   "api": 2
 }

@@ -265,7 +265,7 @@
       const box = h("section", { class: "vpanel", "aria-label": editing ? "Who this is for" : "New version" },
         h("h3", { text: editing ? (isMain ? "Who the main story is for" : "Who this version is for") : "New version: who is it for?" }),
         h("p", { class: "dim", text: "One row per actor, in any order: OStim VN puts each actor in the scene slot that fits them, and Dom actors in the scene's dominant slot." +
-          (editing ? "" : " The new version starts as a copy of the main story's beats and lines.") }),
+          (editing ? "" : " The new version starts as a copy of the main story's scene steps and lines.") }),
         list, addRow,
         mainAny ? mainRow : null,
         h("div", { class: "vp-foot" }, h("span", { class: "dim", text: editing ? "Name: " : "This version: " }), nameEl, note, h("span", { class: "grow" }), anyBtn, go,

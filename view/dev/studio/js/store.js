@@ -4,11 +4,14 @@
   const handlers = {};
   const changedFiles = new Set();
   let savedJson = {};   // file -> its JSON as loaded or last saved: what undo compares against to know what is dirty
-  // the pack's quests (quests.json, docs/quests.md) are edited in Quest mode, outside undo: their own dirty flag
-  let questDirty = false;
+  // the pack's quests (quests.json, docs/quests.md), edited in Quest mode: their own dirty flag, and their JSON as
+  // loaded or last saved (undo snapshots hold the quests too)
+  let questDirty = false, savedQuests = "null";
+  // the pack's files as the server last gave them ({ file: hash }), so the disk watcher (watch) sees outside changes
+  let saving = 0;
   const normalized = new WeakSet();
   const S = window.Store = {
-    state: { packs: [], pack: null, scriptId: "", beatId: "", lang: "en", mode: "build", dirty: false, scenes: {}, actorTypes: [], typeSpelling: {} },
+    state: { packs: [], pack: null, scriptId: "", beatId: "", lang: "en", mode: "home", dirty: false, scenes: {}, actorTypes: [], typeSpelling: {} },
     on(ev, fn) { (handlers[ev] = handlers[ev] || []).push(fn); },
     emit(ev, data) { (handlers[ev] || []).forEach((fn) => { try { fn(data); } catch (e) { console.error(ev, e); } }); },
 
@@ -48,18 +51,25 @@
       S.state.dirty = changedFiles.size > 0 || questDirty;
       S.emit("change", { scriptId: id });
     },
-    /** the pack's files as JSON text (an undo snapshot) */
-    snapshot() { return S.state.pack ? JSON.stringify(S.state.pack.files) : "{}"; },
-    /** puts a snapshot back (undo / redo): the files that differ from the saved ones are dirty again */
+    /** the pack's files and quests as JSON text (an undo snapshot) */
+    snapshot() { const p = S.state.pack; return p ? JSON.stringify({ files: p.files, quests: p.quests || null }) : "{}"; },
+    /** puts a snapshot back (undo / redo): the files (and quests) that differ from the saved ones are dirty again */
     restoreFiles(json) {
       const p = S.state.pack; if (!p) return;
-      p.files = JSON.parse(json);
+      const snap = JSON.parse(json);
+      p.files = snap.files || {};
+      const q = JSON.stringify(snap.quests || null);
+      if (q !== JSON.stringify(p.quests || null)) p.quests = snap.quests || null;
+      questDirty = JSON.stringify(p.quests || null) !== savedQuests;
       changedFiles.clear();
       for (const f of Object.keys(p.files)) if (savedJson[f] !== JSON.stringify(p.files[f])) changedFiles.add(f);
       S.state.dirty = changedFiles.size > 0 || questDirty;
       S.emit("change", { restore: true });
     },
-    changedFile(f) { if (f) changedFiles.add(f); S.state.dirty = changedFiles.size > 0 || questDirty; S.emit("change", { file: f }); },
+    /** label: what the change was, for the undo history ("AI: added the beat 'talk'") */
+    changedFile(f, label) { if (f) changedFiles.add(f); S.state.dirty = changedFiles.size > 0 || questDirty; S.emit("change", { file: f, label }); },
+    /** the open pack's files with unsaved changes */
+    unsavedFiles() { return [...changedFiles].concat(questDirty ? ["quests.json"] : []); },
     removeScript(id) {
       const f = S.fileOf(id); if (!f) return false;
       delete S.state.pack.files[f][id]; S.changedFile(f);
@@ -91,6 +101,7 @@
     /** quests.json doesn't load: Quest mode shows it read-only and never writes it */
     questsBroken() { return S.broken()["quests.json"] || ""; },
     questsChanged(what) { questDirty = true; S.state.dirty = true; S.emit("quests", what || {}); },
+    questsDirty: () => questDirty,
     setMode(m) { if (m === S.state.mode) return; S.state.mode = m; S.emit("mode", m); },
     setLang(l) { if (l === S.state.lang) return; S.state.lang = l; S.emit("lang", l); },
     play(scriptId, beatId) { S.select(scriptId || S.state.scriptId, beatId); S.setMode("play"); S.emit("play", { scriptId: S.state.scriptId, beatId: beatId || "" }); },
@@ -126,6 +137,8 @@
       S.state.pack = await S.api("/api/studio/pack?dir=" + encodeURIComponent(dir));
       changedFiles.clear(); questDirty = false; S.state.dirty = false;
       savedJson = {}; for (const f of Object.keys(S.state.pack.files)) savedJson[f] = JSON.stringify(S.state.pack.files[f]);
+      if (S.state.pack.quests && window.QuestCore) S.quests(false);
+      savedQuests = JSON.stringify(S.state.pack.quests || null);
       const first = Object.keys(S.scripts())[0] || "";
       S.state.scriptId = ""; S.state.beatId = "";
       S.emit("pack", S.state.pack);
@@ -133,6 +146,50 @@
       return S.state.pack;
     },
     async save() {
+      saving++;
+      try { return await saveAll(); } finally { saving--; }
+    },
+    /** the pack's files on disk changed by something else (a text editor, tools/studio-mcp): files nobody edited here
+        are taken over (one undo step), and files with unsaved changes here are named in "disk" { conflicts } */
+    async watch() {
+      const p = S.state.pack;
+      if (!p || saving || S.watching === false) return;
+      let now;
+      try { now = await S.api("/api/studio/pack?dir=" + encodeURIComponent(p.dir)); } catch (e) { return; }
+      if (S.state.pack !== p || saving) return;
+      const stamps = p.stamps || (p.stamps = {}), names = new Set(Object.keys(now.stamps || {}).concat(Object.keys(stamps)));
+      const taken = [], conflicts = [];
+      for (const f of names) {
+        const a = stamps[f] && stamps[f].hash, b = now.stamps && now.stamps[f] && now.stamps[f].hash;
+        if (a === b) continue;
+        const mine = f === "quests.json" ? questDirty : f === "pack.json" ? false : changedFiles.has(f);
+        if (mine) { conflicts.push(f); continue; }
+        if (f === "pack.json") p.meta = now.meta;
+        else if (f === "quests.json") { p.quests = now.quests || null; if (p.quests) S.quests(false); savedQuests = JSON.stringify(p.quests || null); }
+        else {
+          if (now.files[f]) { p.files[f] = now.files[f]; savedJson[f] = JSON.stringify(now.files[f]); }
+          else { delete p.files[f]; delete savedJson[f]; }
+          p.errors = p.errors || {};
+          if (now.errors && now.errors[f]) p.errors[f] = now.errors[f]; else delete p.errors[f];
+        }
+        if (now.stamps && now.stamps[f]) stamps[f] = now.stamps[f]; else delete stamps[f];
+        taken.push(f);
+      }
+      if (taken.length) {
+        S.state.dirty = changedFiles.size > 0 || questDirty;
+        S.emit("change", { disk: taken, label: "Changed on disk: " + taken.join(", ") });
+      }
+      S.emit("disk", { taken, conflicts });
+    },
+    /** takes the disk's version of a file that has unsaved changes here (the changes in it are dropped) */
+    async takeDisk(f) {
+      const p = S.state.pack; if (!p) return;
+      if (f === "quests.json") questDirty = false; else changedFiles.delete(f);
+      if (p.stamps) p.stamps[f] = { hash: "\u0000" };
+      await S.watch();
+    },
+  };
+  async function saveAll() {
       const p = S.state.pack; if (!p) return [];
       const results = [];
       p.stamps = p.stamps || {};
@@ -154,7 +211,7 @@
         const r = await S.saveJson("quests.json", p.quests);
         results.push(r);
         if (!r.skipped) {
-          questDirty = false;
+          questDirty = false; savedQuests = JSON.stringify(p.quests || null);
           const meta = p.meta || {};
           if (!(Number.isInteger(meta.api) && meta.api >= 2) && !S.broken()["pack.json"]) {
             const m2 = Object.assign({}, meta, { api: 2 });
@@ -167,7 +224,8 @@
       S.state.dirty = changedFiles.size > 0 || questDirty;
       S.emit("saved", results);
       return results;
-    },
+  }
+  Object.assign(S, {
     /** one pack file written whole (quests.json, pack.json), with the changed-on-disk question. -> the save reply, or { file, skipped } */
     async saveJson(f, content) {
       const p = S.state.pack;
@@ -200,10 +258,11 @@
           // the export has no slot types: take them (and the sexes) from the scene list (creature slots)
           if (Array.isArray(s.actors) && s.actors.length === have.actors.length)
             have.actors = have.actors.map((a, i) => Object.assign({}, a, s.actors[i]));
+          for (const k of ["actions", "tags", "actorTags"]) if (Array.isArray(s[k])) have[k] = s[k];
         }
       } catch (e) { console.warn("no scene list:", e.message); }
       S.state.scenes = scenes; S.emit("scenes", scenes);
       return scenes;
     },
-  };
+  });
 })();

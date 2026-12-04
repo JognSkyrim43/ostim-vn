@@ -57,13 +57,22 @@ studio-app/
 
 ```
 view/dev/studio/
-  index.html        shell: top bar (Pack picker, "Pack menu": new pack / import / export text / export as mod, the mode
-                    tabs "Write | Play" (build / play), language, status, undo / redo, Save: "Save" in the accent
-                    colour with unsaved changes, "✓ Saved" without), #build and #play panes. No window.prompt / confirm / alert anywhere:
+  index.html        shell: top bar (Home, the open mod's name and its "Mod menu": mod settings / import / export text /
+                    export as mod / copy to my mods / new mod / open another mod, the steps "1 Quests › 2 Stories ›
+                    3 Play" (quest / build / play), language, status, undo / redo, AI, Guide, Save: "Save" in the accent
+                    colour with unsaved changes, "✓ Saved" without), #home, #quest, #build and #play panes. No window.prompt / confirm / alert anywhere:
                     js/build/util.js has in-page dialogs (dialog, confirmBox, ask popover, fieldError)
   css/studio.css    shell styles (dark theme, tokens shared with view/dev/anim.html)
   js/store.js       shared state + events + server calls (contract below)
-  js/main.js        loads packs/scenes, switches modes, calls BuildMode.init / PlayMode.init
+  js/main.js        loads packs/scenes, switches modes, calls Home / BuildMode / PlayMode / QuestMode .init; opens the
+                    home page on launch (never the built-in pack)
+  js/home.js        the home page: create a mod, start from an example, your mods, the first-launch choice
+  js/prefs.js       settings kept by the app (/api/app/prefs), localStorage as the fallback
+  js/guide/         the tutorial: tour.js (engine), steps-hand.js and steps-ai.js (the steps, as data), connect.js
+                    ("Connect your AI": the configs per AI app); docs/studio-onboarding-plan.md
+  js/mcp/           the MCP tools shared with tools/studio-mcp (tools.js, quest-tools.js, guide.js, scenes.js,
+                    protocol.js), host.js (runs them on the open mod, one undo step each), bridge.js (the /mcp link,
+                    the AI panel, Follow AI)
   js/build/*.js     build mode: the script as a document (doc.js), who the story is for and its versions
                     (versions.js: the "Who is in this story" strip and the inline panel), scene picker, settings, text import/export and
                     export as an MO2 mod (textio.js), undo / redo (history.js)

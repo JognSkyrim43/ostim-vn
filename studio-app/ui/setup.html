@@ -19,7 +19,8 @@
     <dl class="facts">
       <dt>Game data</dt><dd id="ovSource">…</dd>
       <dt>Last scan</dt><dd id="ovScan">…</dd>
-      <dt>Your packs</dt><dd><code id="ovPacks"></code> <button data-open="packs">Open folder</button></dd>
+      <dt>How you work</dt><dd><select id="ovGuide" aria-label="How you work"><option value="ai">With an AI assistant</option><option value="hand">By hand</option><option value="skip">No guide</option></select> <span class="dim">Guide in the Studio's top bar starts the tutorial again.</span></dd>
+      <dt>Your mods</dt><dd><code id="ovPacks"></code> <button data-open="packs">Open folder</button></dd>
       <dt>Exported mods</dt><dd><code id="ovMods"></code> <button data-open="mods">Open folder</button></dd>
       <dt>MO2 mods folder</dt><dd><span id="ovMo2"></span> <button id="pickMo2">Pick MO2 instance…</button></dd>
     </dl>
@@ -81,7 +82,13 @@
     <h2><span class="n">3</span> Ready</h2>
     <p id="summary"></p>
     <p class="wn" id="warning" hidden></p>
-    <div class="row">
+    <div id="guideAsk" hidden>
+      <h3>How do you want to make your mod?</h3>
+      <button class="choice guide" data-guide="ai"><span class="what"><strong>With an AI assistant</strong><br><span class="dim">Your AI app writes the stories and quests; you watch them appear in the Studio, play-test and fix by hand.</span></span></button>
+      <button class="choice guide" data-guide="hand"><span class="what"><strong>By hand</strong><br><span class="dim">You build everything in the editor, step by step.</span></span></button>
+      <button class="quiet" data-guide="skip">Skip, just open the Studio</button>
+    </div>
+    <div class="row" id="openRow">
       <span class="grow"></span>
       <a class="button primary" id="open" href="/dev/studio/">Open the Studio</a>
     </div>
