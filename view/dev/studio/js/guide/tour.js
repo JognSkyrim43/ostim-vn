@@ -394,7 +394,8 @@
         if (ev === "installed") { cur.ctx.data.did.installed = true; save(); }
         setTimeout(check, 0);
       });
-      addEventListener("resize", place);
+      // a new window size can push the target off screen: bring it into view again, like a new target
+      addEventListener("resize", () => { if (cur) cur.shown = null; place(); });
       // a click or a menu opening can change what the step points at: look again right away, not on the next tick
       const soon = () => { if (cur && !cur.hidden) setTimeout(check, 40); };
       document.addEventListener("click", soon, true);
