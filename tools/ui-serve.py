@@ -105,6 +105,8 @@ FIXTURE = [
     {"id": "Skyrim.esm|0B9982", "name": "Jenassa", "plugin": "Skyrim.esm", "formId": "0B9982", "race": "Dark Elf", "female": True, "unique": True, "ref": "Skyrim.esm|0E1BA9"},
     {"id": "MockFollower.esp|000D62", "name": "Janessa", "plugin": "MockFollower.esp", "formId": "000D62", "race": "Breton", "female": True, "unique": True},
     {"id": "Skyrim.esm|03DF08", "name": "Bandit", "plugin": "Skyrim.esm", "formId": "03DF08", "race": "Nord", "female": False, "unique": False},
+    {"id": "Skyrim.esm|01A692", "name": "Farkas", "plugin": "Skyrim.esm", "formId": "01A692", "race": "Nord", "female": False, "unique": True},
+    {"id": "Skyrim.esm|0D95E9", "name": "Meeko", "plugin": "Skyrim.esm", "formId": "0D95E9", "race": "Dog", "female": False, "unique": True, "creature": True},
 ]
 NEARBY = ["Skyrim.esm|0A2C8E", "Skyrim.esm|013480", "Skyrim.esm|035533"]
 PLAYER = {"id": "player", "name": "Prisoner", "plugin": "Skyrim.esm", "formId": "000007", "race": "Nord", "female": False, "unique": True}

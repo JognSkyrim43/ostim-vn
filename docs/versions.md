@@ -72,7 +72,7 @@ nothing about pairings goes inside a beat. Authors write the versions they want;
   a version), count/sex of each beat's scene against `pairing` when scene data is known, and that a group has no two
   versions with the same pairing; in a solo story (one actor) a `partner` line is an error and `{partner}` a warning.
   Pairings read in words: "Man + Woman", and for one actor "Man alone", "Woman alone", "Alone (any sex)". The Studio shows a story's versions in a "Who is in this story" strip over the
-  document ("Man + Woman", "Woman + Woman", "+ Add a version for other people or creatures"; a new version starts as a
+  document ("Man + Woman", "Woman + Woman", "+ Add a version for other actors"; a new version starts as a
   copy of the main script; see section 3), the scene picker shows each scene's slots (e.g. "M F", "F F", "3") and can
   filter to scenes that fit the version's pairing, and Play mode has a pairing switch that picks the version like the
   DLL does and draws the actors with those sexes.
@@ -109,7 +109,7 @@ highest `level` wins) and, where the slot says so, the **sex** (`intendedSex`). 
   then at choice time). `Jump` also refuses a scene whose slot types differ from the running actors' types (once the
   scene files are read). OStim's per-actor `sex` overrides in the same files are still not mirrored.
 - **Studio:** versions are named in words from their slots ("Man + Woman", "Woman + Woman", "Woman + Troll",
-  "Any pair"), never as letter codes, and are made in a small panel (one row per actor: a Person | Creature switch, the creature type
+  "Any pair"), never as letter codes, and are made in a small panel (one row per actor: a Human | Creature switch, the creature type
   from a dropdown when Creature; sex: Man / Woman / Any), not a browser prompt.
 - **Creature types in the Studio:** the "Who" list comes from `GET /api/actor-types`: the `type` of every JSON file in
   the enabled mods' `SKSE/Plugins/OStim/actor properties/` (folder names in any case), plus `"npc"`, as a list of names

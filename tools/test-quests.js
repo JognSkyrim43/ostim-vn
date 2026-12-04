@@ -7,6 +7,9 @@
 //   - its records have the layout of the known-good ones (DIAL, INFO, DLBR, DLVW, QUST subrecords in the same order);
 //   - its conditions, texts, stages and aliases read back as written; form ids stay the same on a second export;
 //   - the checks catch broken models; the simulation (start -> story -> stage -> journal) does what the plugin does;
+//   - creature actors and Interact starts: the pairings that fit a creature, the version the DLL would pick (type and
+//     sex per slot), the prompt's conditions, and the perk / spell / effect records, compared with
+//     examples/dog-petting's hand-made "Pet" perk (layout and bytes);
 //   - every examples/*/OStimVN/scripts/*/quests.json checks clean and its committed plugin matches a fresh build.
 //   node tools/test-quests.js        exit 0 when every step passes
 "use strict";
@@ -164,11 +167,11 @@ console.log("the checks");
   m2.quests.evening.stages[0].objectives[0].target = "bob";
   const c = QC.check(m2, { scripts });
   const has = (re) => c.items.some((i) => i.level === "error" && re.test(i.msg));
-  ok(has(/another plugin/) && has(/onEnd.stage 99/) && has(/story 'nope'/) && has(/person 'bob'/) && has(/target 'bob'/), "a bad plugin name, stage, story and person", show(c.items));
+  ok(has(/another plugin/) && has(/onEnd.stage 99/) && has(/story 'nope'/) && has(/actor 'bob'/) && has(/target 'bob'/), "a bad plugin name, stage, story and actor", show(c.items));
   const m3 = JSON.parse(JSON.stringify(model));
   m3.quests.evening.starts[1].when.pairing = "MM";
   const c3 = QC.check(m3, { scripts });
-  ok(c3.items.some((i) => /is a woman, so "Two men" never happens/.test(i.msg)), "a pairing that can't happen with this person", show(c3.items));
+  ok(c3.items.some((i) => /is a woman, so "Two men" never happens/.test(i.msg)), "a pairing that can't happen with this actor", show(c3.items));
   const m4 = JSON.parse(JSON.stringify(model));
   m4.npcs.aela = { id: "Skyrim.esm|01A696", name: "Aela", female: true };
   m4.quests.evening.starts[1].npc = "aela";
@@ -215,7 +218,130 @@ console.log("the simulation");
   ok(QC.conditionsOf(QC.normalize(model), "evening", model.quests.evening.starts[1]).length === 12, "one list of conditions for the plugin and the simulation");
 }
 
+console.log("creature actors and Interact starts");
+const cScripts = {
+  "meeko-pet": { title: "A good dog", pairing: [{ sex: "F" }, { type: "canine", sex: "M" }], cast: { meeko: { id: "Skyrim.esm|0D95E9" } }, start: "a", beats: { a: { say: [{ who: "meeko", text: "Woof." }], end: true } } },
+  "farkas-beast": { title: "The beast", pairing: [{ sex: "F" }, { type: "werewolf", sex: "M" }], cast: { farkas: { id: "Skyrim.esm|01A692" } }, start: "a", beats: { a: { say: [{ who: "farkas", text: "..." }], end: true } } },
+  "farkas-beast-m": { versionOf: "farkas-beast", pairing: [{ type: "werewolf" }, { sex: "M" }], start: "a", beats: { a: { say: [{ who: "farkas", text: "..." }], end: true } } },
+  "lydia-walk": { title: "A walk", pairing: "MF", cast: { lydia: { id: "Skyrim.esm|0A2C8E" } }, start: "a", beats: { a: { say: [{ who: "lydia", text: "Hi." }], end: true } } },
+};
+const cModel = {
+  plugin: "OSVQ_Creatures.esp",
+  npcs: { meeko: { id: "Skyrim.esm|0D95E9", name: "Meeko", female: false, unique: true, type: "canine" },
+    farkas: { id: "Skyrim.esm|01A692", name: "Farkas", female: false, unique: true, type: "werewolf" },
+    lydia: { id: "Skyrim.esm|0A2C8E", ref: "Skyrim.esm|0A2C94", name: "Lydia", female: true, unique: true } },
+  quests: {
+    friends: {
+      title: "Old Friends",
+      stages: [
+        { stage: 10, journal: "A dog waits by the shack.", objectives: [{ text: "Pet Meeko", target: "meeko" }] },
+        { stage: 20, journal: "Farkas has a secret.", objectives: [{ text: "Find Farkas after dark", target: "farkas" }] },
+        { stage: 30, journal: "I know his secret now.", complete: true },
+      ],
+      starts: [
+        { id: "pet", npc: "meeko", interact: "Pet", story: "meeko-pet", refuse: "Meeko backs away.", when: { stage: 10, pairing: "F" }, onEnd: { stage: 20, flags: { "cr.pets": "+1" } } },
+        { id: "beast", npc: "farkas", interact: "Approach", story: "farkas-beast", when: { stage: 20, hour: [20, 4], flags: { "cr.pets": ">=1" } }, onEnd: { stage: 30 } },
+        { id: "walk", npc: "lydia", say: "Walk with me?", reply: "Lead on.", story: "lydia-walk", when: { stage: 30, pairing: "MF" } },
+      ],
+    },
+  },
+};
+{
+  const c = QC.check(cModel, { scripts: cScripts });
+  ok(c.errors === 0 && !c.items.some((i) => /friends start '(pet|beast)'/.test(i.where)), "a dog and a werewolf with Interact starts check clean", show(c.items));
+  const bad = (f) => { const m = JSON.parse(JSON.stringify(cModel)); f(m); return QC.check(m, { scripts: cScripts }).items; };
+  const talkDog = bad((m) => { const st = m.quests.friends.starts[0]; delete st.interact; st.say = "Good boy?"; st.reply = "Woof."; });
+  ok(talkDog.some((i) => i.level === "error" && /Meeko \(canine\) is a creature: creatures have no dialogue menu/.test(i.msg)), "Talk to a creature is an error", show(talkDog));
+  ok(bad((m) => { m.quests.friends.starts[0].when.pairing = "MF"; }).some((i) => i.level === "error" && /is a creature, so Who is the player's sex/.test(i.msg)), "a human pairing with a creature is an error");
+  ok(bad((m) => { m.quests.friends.starts[2].when.pairing = "F"; }).some((i) => i.level === "error" && /is a human, so Who is one of/.test(i.msg)), "a creature pairing with a human is an error");
+  ok(bad((m) => { m.quests.friends.starts[0].when.pairing = "M"; }).some((i) => i.level === "warn" && /no version for a male player with Meeko/.test(i.msg)), "a dog story with no version for a male player: a warning");
+  ok(bad((m) => { m.quests.friends.starts[0].when.pairing = "M"; }).every((i) => i.level !== "error"), "and no error: it is the story's versions, not the start");
+  ok(bad((m) => { delete m.npcs.farkas.type; }).some((i) => i.level === "warn" && /as a human: it would not play/.test(i.msg)), "Farkas as a human with a werewolf story: a warning to set his kind");
+  ok(bad((m) => { m.quests.friends.starts[0].interact = ""; }).some((i) => i.level === "error" && /no word for the prompt/.test(i.msg)), "an Interact start needs its word");
+  ok(bad((m) => { m.npcs.meeko.type = 3; }).some((i) => i.level === "error" && /not an OStim actor type name/.test(i.msg)), "a bad actor type");
+  ok(bad((m) => { m.quests.friends.starts[0].say = "x"; }).some((i) => i.level === "warn" && /line and reply are not used/.test(i.msg)), "an Interact start with a line: a note");
+
+  // the versions the DLL would pick (docs/versions.md: type and sex per slot, any order)
+  ok(QC.versionFor(cScripts, "meeko-pet", "F", "M", "canine").id === "meeko-pet", "versionFor: a woman with a male dog plays meeko-pet");
+  ok(QC.versionFor(cScripts, "meeko-pet", "M", "M", "canine").id === "", "versionFor: a man with a male dog: none");
+  ok(QC.versionFor(cScripts, "meeko-pet", "F", "M", "npc").id === "", "versionFor: a dog story with a human: none (the slot is canine)");
+  ok(QC.versionFor(cScripts, "farkas-beast", "M", "M", "werewolf").id === "farkas-beast-m", "versionFor: a man with the werewolf plays the version (slots in any order)");
+  ok(QC.versionFor(cScripts, "farkas-beast", "F", "M", "werewolf").id === "farkas-beast", "versionFor: a woman with the werewolf plays the main story");
+  ok(QC.versionFor(cScripts, "lydia-walk", "M", "F", "canine").id === "", "versionFor: a human story with a creature: none");
+
+  const n = QC.normalize(cModel);
+  const conds = (id) => QC.conditionsOf(n, "friends", n.quests.friends.starts.find((s) => s.id === id)).map((c) => `${c.fn}${c.or ? " OR" : ""} ${c.op} ${c.value}`);
+  ok(JSON.stringify(conds("pet")) === JSON.stringify(["GetQuestRunning == 1", "GetIsID == 1", "GetDead == 0", "IsInCombat == 0", "GetPCIsSex == 1", "GetStage == 10"]), "the dog's prompt: quest running, Meeko, alive, not fighting, a female player, stage 10", conds("pet").join("\n"));
+  ok(!QC.conditionsOf(n, "friends", n.quests.friends.starts[1]).some((c) => c.fn === "GetIsSex" || c.fn === "GetPCIsSex"), "Who anyone with a creature: no sex condition");
+  ok(/^Interact with Meeko \(canine\): Pet \(stage 10, a female player\): story meeko-pet, then stage 20/.test(QC.describe(cModel, "friends", cModel.quests.friends.starts[0])), "describe an Interact start", QC.describe(cModel, "friends", cModel.quests.friends.starts[0]));
+
+  // the simulation: the prompt, the version, the end
+  let s = QC.initial(cModel, { playerSex: "F", hour: 22 });
+  let a = QC.available(cModel, s, { scripts: cScripts });
+  const pet = a.find((x) => x.start === "pet");
+  ok(pet.shown && pet.how === "interact" && pet.say === "Pet" && pet.npcType === "canine" && pet.version.id === "meeko-pet", "a woman sees the Pet prompt on Meeko; it plays meeko-pet", JSON.stringify(pet));
+  ok(!QC.available(cModel, Object.assign({}, s, { playerSex: "M" }), { scripts: cScripts }).find((x) => x.start === "pet").shown, "a man doesn't (Who: a woman)");
+  s = QC.talk(cModel, s, "friends", "pet", "end");
+  ok(s.quests.friends.stage === 20 && s.flags["cr.pets"] === 1 && s.log.includes("player: Pet (Meeko)"), "pressing it: the story ends, stage 20, the flag", JSON.stringify(s.log));
+  a = QC.available(cModel, s, { scripts: cScripts });
+  ok(a.find((x) => x.start === "beast").shown && a.find((x) => x.start === "beast").version.id === "farkas-beast", "at 22:00 the Approach prompt shows on Farkas (werewolf) and plays farkas-beast");
+  s.playerSex = "M";
+  ok(QC.available(cModel, s, { scripts: cScripts }).find((x) => x.start === "beast").version.id === "farkas-beast-m", "for a male player it plays farkas-beast-m");
+  const refused = QC.talk(cModel, s, "friends", "pet", "refused");
+  ok(refused.log.some((l) => /Meeko backs away/.test(l)), "a refusal says the start's line");
+
+  // the plugin: a perk with an Activate entry per prompt, a spell and an effect each (examples/dog-petting's layout)
+  const cb = Esp.build(cModel, { description: "creatures" });
+  const cp = Esp.parse(cb.bytes);
+  const cl = Esp.lint(cp, { light: true });
+  ok(!cp.errors.length && !cl.length, "the creature plugin parses and lints clean, no warnings", show(cl));
+  ok(same(Esp.serialize(cp), cb.bytes), "and serializes back to the same bytes");
+  ok(JSON.stringify(cp.top.map((g) => g.label)) === JSON.stringify(["GLOB", "MGEF", "SPEL", "DIAL", "QUST", "PERK", "DLBR", "DLVW"]), "top groups in the game's order", cp.top.map((g) => g.label).join(" "));
+  const dog = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/dog-petting/OSVEx_DogPetting.esp"))));
+  const dogOf = (t) => dog.records.find((x) => x.type === t), mineOf = (t) => cp.records.find((x) => x.type === t);
+  for (const t of ["PERK", "SPEL", "MGEF"]) {
+    const want = Esp.layout(dogOf(t)).filter((x) => x !== "VMAD").join(" "), have = Esp.layout(mineOf(t)).join(" ");
+    // the creature plugin's perk has two entries: its layout is the dog's entry twice
+    const want2 = t === "PERK" ? want.replace(/(PRKE.*PRKF)/, "$1 $1") : want;
+    ok(have === want2, `${t} has the layout of examples/dog-petting's (without its script)`, `${have}\nvs ${want2}`);
+  }
+  const subOf = (r, t) => r.subs.find((x) => x.type === t).data;
+  ok(same(subOf(mineOf("MGEF"), "DATA"), subOf(dogOf("MGEF"), "DATA")), "the effect's DATA is the dog's byte for byte (script archetype, fire and forget, target actor, hidden)");
+  ok(same(subOf(mineOf("SPEL"), "SPIT"), subOf(dogOf("SPEL"), "SPIT")) && same(subOf(mineOf("SPEL"), "EFIT"), subOf(dogOf("SPEL"), "EFIT")), "the spell's SPIT and EFIT are the dog's");
+  ok(same(subOf(mineOf("PERK"), "DATA"), subOf(dogOf("PERK"), "DATA")), "the perk's header DATA is the dog's (hidden, one rank)");
+  const entry = (r) => { const i = r.subs.findIndex((x) => x.type === "PRKE"); return r.subs.slice(i, i + 3).map((x) => [...x.data]); };
+  ok(JSON.stringify(entry(mineOf("PERK"))) === JSON.stringify(entry(dogOf("PERK"))), "the entry: PRKE, DATA (Activate, Add Activate Choice, 2 condition tabs), PRKC 1 as the dog's", JSON.stringify(entry(mineOf("PERK"))));
+  for (const t of ["EPFT", "EPF3"]) ok(same(subOf(mineOf("PERK"), t), subOf(dogOf("PERK"), t)), `the entry's ${t} is the dog's (a spell; Run Immediately + Replace Default)`);
+  const pw = Esp.describe(cp).find((x) => x.type === "PERK");
+  const spells = cp.records.filter((x) => x.type === "SPEL"), effects = cp.records.filter((x) => x.type === "MGEF");
+  ok(pw.entries.length === 2 && pw.entries[0].word === "Pet" && pw.entries[1].word === "Approach", "one entry per prompt, with its word", JSON.stringify(pw));
+  ok(pw.entries.every((e, i) => parseInt(e.spell, 16) === spells[i].fid && Esp.describe(cp).find((x) => x.formId === e.spell).effects[0] === effects[i].fid.toString(16).toUpperCase().padStart(8, "0")), "each entry casts its own spell, each spell carries its own effect");
+  ok(pw.entries[0].conditions.every((c) => /^tab 1: /.test(c)) && pw.entries[0].conditions.length === 6, "the conditions are on the target (tab 1)", pw.entries[0].conditions.join("\n"));
+  const ctdas = mineOf("PERK").subs.filter((x) => x.type === "CTDA").map((x) => Esp.ctda(x.data));
+  const own2 = cp.tes4.header.masters.length, questFid = ((own2 << 24) | parseInt(cb.model.quests.friends.fids.quest, 16)) >>> 0;
+  ok(ctdas[0].fn === "GetQuestRunning" && ctdas[0].p1 === questFid && ctdas[1].fn === "GetIsID" && ctdas[1].p1 === 0x0d95e9 && ctdas[2].fn === "GetDead" && ctdas[2].value === 0 && ctdas[3].fn === "IsInCombat", "GetQuestRunning names the quest, GetIsID Meeko (Skyrim.esm 0D95E9)");
+  ok(ctdas.some((c) => c.fn === "GetGlobalValue" && cp.records.find((x) => x.fid === c.p1).type === "GLOB"), "the werewolf's flag gate is a global");
+  ok(cb.model.quests.friends.fids.perk && cb.model.quests.friends.starts[0].fids.effect && cb.model.quests.friends.starts[0].fids.spell && !cb.model.quests.friends.starts[0].fids.info, "an Interact start gets effect and spell ids (no dialogue ids), the quest a perk id");
+  ok(Esp.describe(cp).filter((x) => x.type === "DIAL").length === 1, "only the Talk to start has a dialogue topic");
+  ok(same(Esp.build(cb.model, { description: "creatures" }).bytes, cb.bytes), "a second export gives the same bytes");
+  // a start that changes kind keeps its old ids (unused) and gets the new ones
+  const flip = JSON.parse(JSON.stringify(cb.model));
+  const w = flip.quests.friends.starts[2];
+  delete w.say; delete w.reply; w.interact = "Wave";
+  const fb = Esp.build(flip);
+  ok(fb.model.quests.friends.starts[2].fids.info === cb.model.quests.friends.starts[2].fids.info && fb.model.quests.friends.starts[2].fids.effect, "a Talk to start made Interact keeps its dialogue ids and gets an effect and spell");
+  ok(!errs(Esp.lint(Esp.parse(fb.bytes))).length && Esp.describe(Esp.parse(fb.bytes)).find((x) => x.type === "PERK").entries.length === 3, "and the plugin has three entries, linted clean");
+  // the lint knows the rule of AGENTS.md: an Activate entry takes 2 condition tabs
+  const three = Esp.parse(cb.bytes);
+  three.records.find((x) => x.type === "PERK").subs.filter((x) => x.type === "DATA")[1].data[2] = 3;
+  ok(Esp.lint(three).some((x) => /Activate entry has 3 condition tabs/.test(x.msg)), "the lint catches an Activate entry with 3 condition tabs");
+  const noSpell = Esp.parse(cb.bytes);
+  new DataView(noSpell.records.find((x) => x.type === "PERK").subs.find((x) => x.type === "EPFD").data.buffer).setUint32(noSpell.records.find((x) => x.type === "PERK").subs.find((x) => x.type === "EPFD").data.byteOffset, questFid, true);
+  ok(Esp.lint(noSpell).some((x) => /EPFD .* is a QUST, not a SPEL/.test(x.msg)), "and an entry whose spell is not a spell");
+}
+
 console.log("example packs");
+
 for (const m of fs.readdirSync(path.join(ROOT, "examples")).sort()) {
   const sd = path.join(ROOT, "examples", m, "OStimVN", "scripts");
   if (!fs.existsSync(sd)) continue;

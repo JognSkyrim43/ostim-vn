@@ -14,12 +14,18 @@
 
    Records (what the game reads; docs/quests.md lists them per quest):
      QUST  the quest: title, start-game-enabled, stages with journal entries (the first one runs on start, a
-           "complete" stage completes it), objectives with targets, one optional reference alias per person an
+           "complete" stage completes it), objectives with targets, one optional reference alias per actor an
            objective points at (forced to the placed reference when known, else the unique actor)
-     DIAL  one top-level player topic per start (the line the player picks), in its own branch (DLBR)
+     DIAL  one top-level player topic per Talk to start (the line the player picks), in its own branch (DLBR)
      INFO  the reply, Goodbye when a story follows, with the conditions of QuestCore.conditionsOf
      GLOB  a gate per start with flag conditions: OStimVN.dll sets it to 1 while the flags pass
-     DLVW  a dialogue view per quest (for the Creation Kit only) */
+     DLVW  a dialogue view per quest (for the Creation Kit only)
+     PERK  per quest with Interact starts: a hidden perk with one Activate entry per start (the prompt's word, Run
+           Immediately + Replace Default, condition tab 1 = the actor with QuestCore.conditionsOf); OStimVN.dll gives
+           it to the player. The layout is examples/dog-petting's (houseCARL-made, tested in game)
+     SPEL  per Interact start: the spell its entry casts on the actor (fire and forget, target actor, no cost)
+     MGEF  per Interact start: that spell's effect (script archetype with no script, hidden): OStimVN.dll sees it
+           applied (TESMagicEffectApplyEvent) and starts the story with the actor */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./quest-core.js"));
   else root.Esp = factory(root.QuestCore);
@@ -30,14 +36,33 @@
   const FLAG_ESL = 0x200;
   const OFFICIAL = ["Skyrim.esm", "Update.esm", "Dawnguard.esm", "HearthFires.esm", "Dragonborn.esm"];
   // condition functions (CommonLibSSE-NG RE::FUNCTION_DATA::FunctionID) and what their first parameter is
-  const FN = { GetCurrentTime: [18, null], GetStage: [58, "form"], GetIsSex: [70, "int"], GetIsID: [72, "form"], GetFactionRank: [73, "form"],
-    GetGlobalValue: [74, "form"], GetPCIsSex: [131, "int"], GetPlayerTeammate: [453, null] };
+  const FN = { GetCurrentTime: [18, null], GetDead: [46, null], GetQuestRunning: [56, "form"], GetStage: [58, "form"], GetIsRace: [69, "form"], GetIsSex: [70, "int"],
+    GetIsID: [72, "form"], GetFactionRank: [73, "form"], GetGlobalValue: [74, "form"], GetPCIsSex: [131, "int"], IsInCombat: [289, null], GetPlayerTeammate: [453, null],
+    HasKeyword: [560, "form"] };
   const FN_NAME = Object.fromEntries(Object.entries(FN).map(([k, v]) => [v[0], k]));
   const OPS = { "==": 0x00, "!=": 0x20, ">": 0x40, ">=": 0x60, "<": 0x80, "<=": 0xa0 };
   const OP_NAME = Object.fromEntries(Object.entries(OPS).map(([k, v]) => [v, k]));
   const RUN_ON = { subject: 0, target: 1, reference: 2 };
   // alias flags: Optional (the quest starts even when it can't fill) and Allow Reserved (another quest may hold the person)
   const ALIAS_FLAGS = 0x2 | 0x200;
+  // perk entries (xEdit's PRKE / DATA): an entry point entry, the Activate entry point, "Add Activate Choice", and the
+  // two condition tabs Activate takes (perk owner, target; with 3 the choice never shows)
+  const PERK_ENTRY_POINT = 2, EP_ACTIVATE = 0x0e, EPF_ADD_ACTIVATE_CHOICE = 9, ACTIVATE_TABS = 2;
+  const EPFT_SPELL = 4;
+  // EPF3: Run Immediately (the spell runs on the press, no menu) + Replace Default (the prompt takes the place of Talk)
+  const EPF3_FLAGS = 0x1 | 0x2;
+  // the magic effect of examples/dog-petting's OSVEx_DogPetEffect (DATA, 152 bytes): script archetype, fire and
+  // forget, target actor, hidden in the UI, no magnitude, area or duration; it names no other form
+  const MGEF_DATA = (() => {
+    const d = new Uint8Array(152), v = new DataView(d.buffer);
+    v.setUint32(0, 0x04008e10, true);
+    v.setInt32(12, -1, true); v.setInt32(16, -1, true);
+    v.setUint32(64, 1, true); v.setInt32(68, -1, true);
+    v.setUint32(80, 1, true); v.setUint32(84, 3, true); v.setInt32(88, -1, true);
+    return d;
+  })();
+  // SPIT of examples/dog-petting's spell: no cost (manual cost), a spell, fire and forget, target actor
+  const SPIT = Uint8Array.from([0, 0, 0, 0, 0x01, 0x00, 0x20, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0, 0, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 
   // ---------------------------------------------------------------- bytes
@@ -114,14 +139,14 @@
     const edids = new Set();
     const edid = (s) => { let e = s.slice(0, 200), n = 2; while (edids.has(e.toLowerCase())) e = s.slice(0, 196) + n++; edids.add(e.toLowerCase()); return e; };
 
-    const globs = [], dials = [], qusts = [], branches = [], views = [], summary = [];
+    const globs = [], dials = [], qusts = [], branches = [], views = [], effects = [], spells = [], perks = [], summary = [];
     let maxId = 0;
     const note = (type, hex, ed, what) => { maxId = Math.max(maxId, parseInt(hex, 16)); summary.push({ type, formId: hex, edid: ed, what }); };
 
     for (const [qk, q] of Object.entries(m.quests)) {
       const qid = mine(q.fids.quest), qed = edid(`${prefix}_${QC.camel(qk)}`);
       note("QUST", q.fids.quest, qed, `quest "${q.title}"`);
-      const branchIds = [];
+      const branchIds = [], entries = [];
       for (const st of q.starts) {
         const base = `${prefix}_${QC.camel(qk)}_${QC.camel(st.id)}`;
         const gated = isObj(st.when.flags) && Object.keys(st.when.flags).length > 0 && st.fids.gate;
@@ -130,7 +155,7 @@
           globs.push(record("GLOB", mine(st.fids.gate), [sub("EDID", zstring(gateEd)), sub("FNAM", u8(0x73)), sub("FLTV", f32(0))]));
           note("GLOB", st.fids.gate, gateEd, `gate of start '${st.id}' (OStimVN.dll sets it from the flags)`);
         }
-        // the reply and its conditions
+        // the conditions of the reply (Talk to) or of the perk entry's actor tab (Interact)
         const ctda = QC.conditionsOf(m, qk, st).map((c) => {
           const [fn, ptype] = FN[c.fn];
           let p1 = 0;
@@ -142,6 +167,19 @@
           }
           return sub("CTDA", concat([u8(OPS[c.op] | (c.or ? 1 : 0)), new Uint8Array(3), f32(c.value), u16(fn), u16(0), u32(p1), u32(0), u32(RUN_ON[c.run] || 0), u32(0), i32(-1)]));
         });
+        if (QC.isInteract(st)) {
+          // Interact: an effect and the spell that carries it; the quest's perk gets an Activate entry casting it
+          const word = String(st.interact || "");
+          const effEd = edid(base + "Effect"), spellEd = edid(base + "Spell");
+          effects.push(record("MGEF", mine(st.fids.effect), [sub("EDID", zstring(effEd)), sub("FULL", zstring(word)), sub("DATA", MGEF_DATA)]));
+          note("MGEF", st.fids.effect, effEd, `effect of '${st.id}' (OStimVN.dll starts the story when it lands on the actor)`);
+          spells.push(record("SPEL", mine(st.fids.spell), [sub("EDID", zstring(spellEd)), sub("OBND", new Uint8Array(12)), sub("FULL", zstring(word)), sub("DESC", zstring("")),
+            sub("SPIT", SPIT), sub("EFID", u32(mine(st.fids.effect))), sub("EFIT", new Uint8Array(12))]));
+          note("SPEL", st.fids.spell, spellEd, `spell of '${st.id}' (its perk entry casts it on the actor)`);
+          entries.push(sub("PRKE", Uint8Array.of(PERK_ENTRY_POINT, 0, 0)), sub("DATA", Uint8Array.of(EP_ACTIVATE, EPF_ADD_ACTIVATE_CHOICE, ACTIVATE_TABS)),
+            sub("PRKC", u8(1)), ...ctda, sub("EPFT", u8(EPFT_SPELL)), sub("EPF2", zstring(word)), sub("EPF3", u32(EPF3_FLAGS)), sub("EPFD", u32(mine(st.fids.spell))), sub("PRKF", new Uint8Array(0)));
+          continue;
+        }
         const infoEd = edid(base + "Topic_L1"), topicEd = edid(base + "Topic"), branchEd = edid(base + "Branch");
         const goodbye = st.story ? 1 : 0;
         const trdt = concat([u32(0), u32(50), u32(0), u8(1), new Uint8Array(3), u32(0), u8(0), new Uint8Array(3)]);
@@ -184,6 +222,13 @@
         subs.push(sub("ALED", new Uint8Array(0)));
       }
       qusts.push(record("QUST", qid, subs));
+      if (entries.length && q.fids.perk) {
+        const perkEd = edid(`${prefix}_${QC.camel(qk)}Perk`);
+        // hidden, one rank, not playable (it never shows in the skill trees)
+        perks.push(record("PERK", mine(q.fids.perk), [sub("EDID", zstring(perkEd)), sub("FULL", zstring(q.title)), sub("DESC", zstring("")),
+          sub("DATA", Uint8Array.of(0, 0, 1, 0, 1)), ...entries]));
+        note("PERK", q.fids.perk, perkEd, `the prompts of quest "${q.title}" (OStimVN.dll gives it to the player)`);
+      }
       const viewEd = edid(`${prefix}_${QC.camel(qk)}View`);
       views.push(record("DLVW", mine(q.fids.view), [sub("EDID", zstring(viewEd)), sub("QNAM", u32(qid)), ...branchIds.map((b) => sub("BNAM", u32(b))), sub("ENAM", u32(0)), sub("DNAM", u8(0))]));
       note("DLVW", q.fids.view, viewEd, "dialogue view (Creation Kit)");
@@ -192,7 +237,8 @@
     const groups = [];
     let count = 0;
     const top = (label, recs) => { if (!recs.length) return; groups.push(group(label, 0, recs)); };
-    top("GLOB", globs); top("DIAL", dials); top("QUST", qusts); top("DLBR", branches); top("DLVW", views);
+    // the game's order of top groups (GLOB, MGEF, SPEL, DIAL, QUST, PERK, DLBR, DLVW)
+    top("GLOB", globs); top("MGEF", effects); top("SPEL", spells); top("DIAL", dials); top("QUST", qusts); top("PERK", perks); top("DLBR", branches); top("DLVW", views);
     // HEDR's count: every record and group after the header
     count = summary.length + groups.length + dials.length / 2;
     const next = Math.max(parseInt(m.nextFormId, 16), maxId + 1);
@@ -292,7 +338,33 @@
     INFO: ["EDID", "VMAD", "DATA", "ENAM", "TPIC", "PNAM", "CNAM", "TCLT", "DNAM", "(", "TRDT", "NAM1", "NAM2", "NAM3", "SNAM", "LNAM", ")", "CTDA", "CIS1", "CIS2", "RNAM", "ANAM", "TWAT", "ONAM"],
     DLBR: ["EDID", "QNAM", "TNAM", "DNAM", "SNAM"],
     DLVW: ["EDID", "QNAM", "BNAM", "TNAM", "ENAM", "DNAM"],
+    MGEF: ["EDID", "VMAD", "OBND", "FULL", "MDOB", "KSIZ", "KWDA", "DATA", "SNDD", "DNAM", "CTDA"],
+    SPEL: ["EDID", "OBND", "FULL", "MDOB", "ETYP", "DESC", "SPIT", "(", "EFID", "EFIT", "CTDA", ")"],
   };
+  // a perk: its header, then entries PRKE DATA (PRKC CTDA*)* EPFT EPF2 EPF3 EPFD PRKF
+  function perkProblem(subs) {
+    const HEAD = ["EDID", "VMAD", "FULL", "DESC", "ICON", "MICO", "CTDA", "DATA", "NNAM"];
+    const ENTRY = ["PRKE", "DATA", "PRKC", "CTDA", "EPFT", "EPF2", "EPF3", "EPFD", "PRKF"];
+    let i = 0, last = -1;
+    for (; i < subs.length && subs[i].type !== "PRKE"; i++) {
+      const p = HEAD.indexOf(subs[i].type);
+      if (p < 0) return `${subs[i].type} is not a PERK header subrecord`;
+      if (p < last) return `${subs[i].type} comes after ${HEAD[last]}`;
+      last = p;
+    }
+    let inEntry = false;
+    for (; i < subs.length; i++) {
+      const t = subs[i].type;
+      if (!inEntry) { if (t !== "PRKE") return `${t} outside an entry (PRKE ... PRKF)`; inEntry = true; last = 0; continue; }
+      if (t === "PRKF") { inEntry = false; continue; }
+      const p = ENTRY.indexOf(t);
+      if (p < 1) return `${t} is not a perk entry subrecord`;
+      // a new condition tab (PRKC) may follow the CTDAs of the one before
+      if (p < last && !(t === "PRKC" && last === 3)) return `${t} comes after ${ENTRY[last]} in an entry`;
+      last = p;
+    }
+    return inEntry ? "the last entry has no PRKF" : "";
+  }
   function orderProblem(type, subs) {
     const ord = ORDER[type];
     if (!ord) return "";
@@ -394,7 +466,7 @@
       const ed = r.subs.find((s) => s.type === "EDID");
       if (!ed && r.type !== "INFO") bad(where, "no editor id");
       if (ed) { const e = zstr(ed.data).toLowerCase(); if (edids.has(e)) bad(where, `editor id ${zstr(ed.data)} is also on ${edids.get(e)}`); edids.set(e, where); }
-      const op = r.type === "QUST" ? questProblem(r.subs) : orderProblem(r.type, r.subs);
+      const op = r.type === "QUST" ? questProblem(r.subs) : r.type === "PERK" ? perkProblem(r.subs) : orderProblem(r.type, r.subs);
       if (op) bad(where, "subrecord order: " + op);
       const get = (t) => r.subs.find((s) => s.type === t);
       if (r.type === "DIAL") {
@@ -406,13 +478,40 @@
         const t = get("TRDT"); if (!t || t.data.length !== 24) bad(where, "TRDT is not 24 bytes");
         const en = get("ENAM"); if (!en || en.data.length !== 4) bad(where, "ENAM is not 4 bytes");
         if (!get("NAM1")) bad(where, "no response text (NAM1)");
+      }
+      if (r.type === "PERK") {
+        const dt = get("DATA"); if (!dt || dt.data.length !== 5) bad(where, "the header DATA is not 5 bytes");
+        let ep = null;
+        for (const s of r.subs) {
+          if (s.type === "PRKE") { ep = { prke: s.data, data: null, tabs: [] }; if (s.data.length !== 3) bad(where, "a PRKE is not 3 bytes"); }
+          else if (ep && s.type === "DATA" && !ep.data) {
+            ep.data = s.data;
+            if (ep.prke[0] === PERK_ENTRY_POINT) {
+              if (s.data.length !== 3) bad(where, "an entry point's DATA is not 3 bytes");
+              else if (s.data[0] === EP_ACTIVATE && s.data[2] !== ACTIVATE_TABS) bad(where, `an Activate entry has ${s.data[2]} condition tabs: it takes ${ACTIVATE_TABS} (perk owner, target); with 3 the choice never shows`);
+            }
+          } else if (ep && s.type === "PRKC") { if (s.data.length !== 1 || (ep.data && s.data[0] >= ep.data[2])) bad(where, "a PRKC names a condition tab the entry doesn't have"); }
+          else if (ep && s.type === "EPFT") ep.epft = s.data[0];
+          else if (ep && s.type === "EPFD" && ep.epft === EPFT_SPELL) { if (s.data.length !== 4) bad(where, "an EPFD (spell) is not 4 bytes"); else formRef(r, "EPFD", rdU32(s.data), ["SPEL"]); }
+          else if (s.type === "PRKF") ep = null;
+        }
+      }
+      if (r.type === "SPEL") {
+        const sp = get("SPIT"); if (!sp || sp.data.length !== 36) bad(where, "SPIT is not 36 bytes");
+        const efs = r.subs.filter((x) => x.type === "EFID");
+        if (!efs.length) bad(where, "no effect (EFID)");
+        for (const s of efs) formRef(r, "EFID", rdU32(s.data), ["MGEF"]);
+        if (r.subs.filter((x) => x.type === "EFIT").length !== efs.length) bad(where, "each EFID needs its EFIT");
+      }
+      if (r.type === "MGEF") { const dt = get("DATA"); if (!dt || dt.data.length !== 152) bad(where, "DATA is not 152 bytes"); }
+      if (r.type === "INFO" || r.type === "PERK") {
         for (const s of r.subs.filter((x) => x.type === "CTDA")) {
           if (s.data.length !== 32) { bad(where, `a CTDA is ${s.data.length} bytes, not 32`); continue; }
           const c = ctda(s.data);
           if (!(c.fnIndex in FN_NAME)) warn(where, `condition function ${c.fnIndex} (not one the Studio writes)`);
           if (OP_NAME[s.data[0] & 0xe0] == null) bad(where, "a CTDA has an unknown comparison");
           const def = FN[c.fn];
-          if (def && def[1] === "form") formRef(r, `${c.fn}'s parameter`, c.p1, c.fn === "GetStage" ? ["QUST"] : c.fn === "GetGlobalValue" ? ["GLOB"] : null);
+          if (def && def[1] === "form") formRef(r, `${c.fn}'s parameter`, c.p1, c.fn === "GetStage" || c.fn === "GetQuestRunning" ? ["QUST"] : c.fn === "GetGlobalValue" ? ["GLOB"] : null);
           if (c.p3 !== -1) warn(where, `a CTDA's third parameter is ${c.p3}, not -1`);
         }
       }
@@ -479,7 +578,27 @@
       const line = { type: r.type, formId: hex8(r.fid), edid: ed(r) };
       const get = (t) => r.subs.find((s) => s.type === t);
       if (r.type === "DIAL") line.text = zstr(get("FULL").data);
-      if (r.type === "INFO") { line.reply = zstr(get("NAM1").data); line.goodbye = !!(rdU16(get("ENAM").data) & 1); line.conditions = r.subs.filter((s) => s.type === "CTDA").map((s) => { const c = ctda(s.data); return `${c.fn}(${c.p1 ? hex8(c.p1) : ""}) ${c.op} ${c.value}${c.or ? " OR" : ""}`; }); }
+      const cond = (s) => { const c = ctda(s.data); return `${c.fn}(${c.p1 ? hex8(c.p1) : ""}) ${c.op} ${c.value}${c.or ? " OR" : ""}`; };
+      if (r.type === "INFO") { line.reply = zstr(get("NAM1").data); line.goodbye = !!(rdU16(get("ENAM").data) & 1); line.conditions = r.subs.filter((s) => s.type === "CTDA").map(cond); }
+      if (r.type === "PERK") {
+        // each entry: its prompt word, its spell and its conditions per tab
+        line.entries = [];
+        let e = null, tab = 0;
+        for (const s of r.subs) {
+          if (s.type === "PRKE") { e = { conditions: [] }; tab = 0; line.entries.push(e); }
+          else if (!e) continue;
+          else if (s.type === "DATA" && e.entryPoint == null) { e.entryPoint = s.data[0]; e.function = s.data[1]; e.tabs = s.data[2]; }
+          else if (s.type === "PRKC") tab = s.data[0];
+          else if (s.type === "CTDA") e.conditions.push(`tab ${tab}: ${cond(s)}`);
+          else if (s.type === "EPF2") e.word = zstr(s.data);
+          else if (s.type === "EPF3") e.flags = rdU32(s.data);
+          else if (s.type === "EPFD") e.spell = hex8(rdU32(s.data));
+          else if (s.type === "PRKF") e = null;
+        }
+      }
+      if (r.type === "SPEL") line.effects = r.subs.filter((s) => s.type === "EFID").map((s) => hex8(rdU32(s.data)));
+      if (r.type === "MGEF" || r.type === "SPEL") line.name = get("FULL") ? zstr(get("FULL").data) : "";
+
       if (r.type === "QUST") {
         line.title = get("FULL") ? zstr(get("FULL").data) : "";
         line.stages = r.subs.filter((s) => s.type === "INDX").map((s) => rdU16(s.data));

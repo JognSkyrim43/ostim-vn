@@ -349,8 +349,8 @@ OStim plays on the way). A story can also jump to any scene with the same actors
 ```
 
 ### list_actor_types
-`{}` → `[{ "type": "npc", "words": "Person" }, { "type": "troll", "words": "Troll" }, ...]`: slot types for
-creature pairings (`[{"sex": "F"}, {"type": "troll"}]`).
+`{}` → `[{ "type": "npc", "words": "Human" }, { "type": "troll", "words": "Troll" }, ...]`: slot types for
+creature pairings (`[{"sex": "F"}, {"type": "troll"}]`) and the `actor_type` of a quest's creature actor.
 
 ### would_play
 ```json
@@ -396,9 +396,11 @@ merges it back, refused with the importer's report when the text is broken or th
 
 A pack's quests (`quests.json`, `docs/quests.md`): the same model, checks and words as the Studio's Quest mode. Every
 quest tool writes `quests.json` whole and sets `"api": 2` in `pack.json`; a change that adds a check error is refused
-(`"allow_errors": true` keeps it). `check` on a whole pack includes the quest items. People are given by name, by a
+(`"allow_errors": true` keeps it). `check` on a whole pack includes the quest items. Actors are given by name, by a
 key from `list_quests`, or by character id; a new name is looked up like `list_characters` (its `ref` is kept for the
-map marker).
+map marker). An actor is a human, or a creature with an OStim actor type (`actor_type` in `add_start`; a character the
+game lists with `"creature": true` gets its type from its race when an installed type matches). `list_quests` gives
+each actor's `kind`: `"human"` or the type.
 
 ```json
 {"pack": "my-stories", "quest": "trust", "title": "Lydia's Trust", "plugin": "MyStories_Quests.esp",
@@ -420,12 +422,24 @@ numbers when their text stays), `add_stage`, `remove_stage`, `remove_start`, `pl
 case); `hour` also as `"18-4"`.
 
 ```json
+{"pack": "my-stories", "quest": "friends", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "interact",
+ "prompt": "Pet", "story": "mystories-meeko", "refuse": "Meeko backs away.", "when": {"stage": 10, "pairing": "F"},
+ "on_end": {"stage": 20}}
+```
+An Interact start (`"how": "interact"`, the default and the only kind with a creature: creatures have no dialogue
+menu): a prompt with the word `prompt` on the actor in place of Talk. With a creature, `pairing` is the player's sex:
+`any`, `M`, `F`. `"actor_type": "werewolf"` with `"npc": "Farkas"` is Farkas in his beast form; `"human"` sets an
+actor back. A Talk to start with a creature is refused.
+
+```json
 {"pack": "my-stories", "player_sex": "M", "hour": 20, "followers": ["Lydia"], "flags": {},
  "talk": [{"quest": "trust", "start": "word"}, {"quest": "trust", "start": "evening", "result": "end"}]}
 ```
-`preview_quest` plays the quests as a new game: after each talk, every line with `shown` or `why_not`, the version
-its story would play, the log and the journal (entries, objectives `shown` / `done`). `result`: `end` (default),
-`stopped` (the scene ended first: nothing changes), `refused`.
+`preview_quest` plays the quests as a new game: after each talk, every line (`say`) and prompt (`prompt`, `"how":
+"interact"`) with `shown` or `why_not`, the version its story would play (for a creature, the version with its type),
+the log and the journal (entries, objectives `shown` / `done`). `result`: `end` (default), `stopped` (the scene ended
+first: nothing changes), `refused`.
+
 
 `export_esp {"pack": "my-stories"}` writes the plugin and `SEQ/<plugin>.seq` to the pack's mod folder (the folder
 above `OStimVN/scripts/<pack>` for `examples/`, else `out/studio-mods/<pack id>/`), saves the form ids to

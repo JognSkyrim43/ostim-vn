@@ -211,6 +211,18 @@ async function handPath(B, stamp) {
   ok(await B.eval("!Store.state.dirty"), "export saved the mod");
   await B.click(".tour-foot .primary", "Finish");
   ok(!(await B.step()), "Finish closes the guide");
+
+  // a creature actor: its starts are Interact (a prompt on the actor), Talk to is off with the reason shown
+  await B.click(".md .md-foot button", "Close");
+  await B.click('#steps [data-mode="quest"]');
+  await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0];
+    m.npcs.farkas = { id: "Skyrim.esm|01A692", name: "Farkas", female: false, type: "mockwolf" };
+    q.starts.push({ id: "beast", npc: "farkas", interact: "Approach", refuse: "Farkas growls.", when: { stage: 10, pairing: "F" }, onEnd: {} });
+    Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
+  await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(); c.scrollIntoView({ block: "center" }); return true; })()`);
+  console.log("  shot " + path.relative(ROOT, await B.shot("11b-quest-creature")));
+  ok(await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(), t = [...c.querySelectorAll(".qm-how button")].find((b) => b.textContent === "Talk to");
+    return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest svg").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
   return dir;
 }
 

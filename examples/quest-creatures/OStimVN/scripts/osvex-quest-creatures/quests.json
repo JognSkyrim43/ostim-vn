@@ -1,0 +1,57 @@
+{
+  "plugin": "OSVEx_QuestCreatures.esp",
+  "npcs": {
+    "meeko": { "id": "Skyrim.esm|0D95E9", "name": "Meeko", "female": false, "unique": true, "type": "canine" },
+    "farkas": { "id": "Skyrim.esm|01A692", "name": "Farkas", "female": false, "unique": true, "type": "werewolf" }
+  },
+  "quests": {
+    "friends": {
+      "title": "Four Legs and Two",
+      "type": "side",
+      "startsWithGame": true,
+      "stages": [
+        {
+          "stage": 10,
+          "journal": "A dog called Meeko has been following me. He seems to want attention.",
+          "objectives": [{ "text": "Pet Meeko", "target": "meeko", "index": 10 }]
+        },
+        {
+          "stage": 20,
+          "journal": "Farkas asked me to find him under the moon, in his other form, and not to be afraid.",
+          "objectives": [{ "text": "Approach Farkas in his beast form", "target": "farkas", "index": 20 }]
+        },
+        {
+          "stage": 30,
+          "journal": "Meeko and Farkas both trust me now, each in their own way.",
+          "complete": true,
+          "objectives": []
+        }
+      ],
+      "starts": [
+        {
+          "id": "pet",
+          "npc": "meeko",
+          "interact": "Pet",
+          "story": "qcr-meeko",
+          "refuse": "Meeko wags his tail, but he wants to run around first.",
+          "when": { "stage": 10, "pairing": "F" },
+          "onEnd": { "stage": 20 },
+          "fids": { "effect": "000803", "spell": "000804" }
+        },
+        {
+          "id": "beast",
+          "npc": "farkas",
+          "interact": "Approach",
+          "story": "qcr-farkas",
+          "refuse": "Farkas shakes his head. Not like this: find him when he has turned.",
+          "when": { "stage": 20, "hour": [20, 4], "pairing": "F" },
+          "onEnd": { "stage": 30 },
+          "fids": { "effect": "000805", "spell": "000806" }
+        }
+      ],
+      "fids": { "quest": "000800", "view": "000801", "perk": "000802" },
+      "aliases": { "meeko": 0, "farkas": 1 }
+    }
+  },
+  "nextFormId": "000807"
+}

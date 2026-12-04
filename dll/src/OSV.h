@@ -166,8 +166,8 @@ namespace OSV
 	namespace Quests
 	{
 		void Load();                                                        // at the end of Scripts::Load: every pack's quests.json
-		void Register();                                                    // kDataLoaded: the dialogue, quest stage and quest start events
-		void OnGameLoaded();                                                // kPostLoadGame / kNewGame: gates and objectives in step
+		void Register();                                                    // kDataLoaded: the dialogue, magic effect (prompts), quest stage and quest start events
+		void OnGameLoaded();                                                // kPostLoadGame / kNewGame: the quests' perks, gates and objectives in step
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
 		void OnScriptEnd(const std::string& a_script, float a_finished);   // OSV_ScriptEnd: the playing start's end effects. Game thread
 	}

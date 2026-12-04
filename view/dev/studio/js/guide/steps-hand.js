@@ -27,8 +27,8 @@
     quests() { const m = S().quests(false); return m ? Object.entries(m.quests || {}) : []; },
     /** the first start of the first quest (or {}) */
     anyStart() { for (const [, q] of lib.quests()) for (const st of q.starts || []) return st; return {}; },
-    /** starts with a person and the words the player picks */
-    lineStarts() { const out = []; for (const [k, q] of lib.quests()) for (const st of q.starts || []) if (st.npc && String(st.say || "").trim()) out.push([k, st]); return out; },
+    /** starts with an actor and the words the player picks (a line to say, or the prompt of an Interact start) */
+    lineStarts() { const out = []; for (const [k, q] of lib.quests()) for (const st of q.starts || []) if (st.npc && String(st.say || st.interact || "").trim()) out.push([k, st]); return out; },
     /** quest starts that play one of the mod's stories: [[questKey, start]] */
     storyStarts() { const out = [], all = S().scripts(); for (const [k, q] of lib.quests()) for (const st of q.starts || []) if (st.story && all[st.story]) out.push([k, st]); return out; },
     endChanges(st) { const e = st.onEnd || {}; return e.stage != null || !!e.complete || (e.flags && Object.keys(e.flags).length > 0) || (e.quests && Object.keys(e.quests).length > 0); },
@@ -55,7 +55,7 @@
       return {
         id: "export", title: "Export it as a mod",
         text: "Save, then open Mod menu > Export as mod…. In the window, Install into MO2 puts it straight into Mod Organizer 2" +
-          " (or copy the folder in by hand). In game, wait for the OStim scene the story's trigger names, or talk to the quest's person: the line you wrote shows in the dialogue.",
+          " (or copy the folder in by hand). In game, wait for the OStim scene the story's trigger names, or go to the quest's actor: the line you wrote shows in the dialogue (or the prompt, for an Interact start).",
         go: () => { const m = document.getElementById("packMenu"); if (m) m.open = true; },
         goLabel: "Open the Mod menu",
         // a closed <details> still gives its items client rects in Chrome, so the menu's state decides
@@ -65,27 +65,27 @@
     },
   });
 
-  // the order of the top bar's steps: 1 Quests (who to talk to, and the line), 2 Stories (what plays), 3 Play
+  // the order of the top bar's steps: 1 Quests (which actor, and the line), 2 Stories (what plays), 3 Play
   T.hand = [
     lib.modStep(false),
     {
       id: "quest", title: "Quests: a line that starts it",
       text: () => !lib.quests().length
-        ? "A quest gives the player a line to pick when talking to someone, and that line starts your story. In Quests, make the first quest and give it a title."
-        : "Click + Start, pick the person (e.g. Lydia), and write what the player says and what they reply.",
+        ? "A quest gives the player a line to pick when talking to an actor (or a prompt on them, like Pet), and that starts your story. In Quests, make the first quest and give it a title."
+        : "Click + Start, pick the actor (e.g. Lydia), and write what the player says and what they reply.",
       go: () => lib.toQuest(),
       goLabel: "Open Quests",
       target: () => S().state.mode !== "quest" ? lib.pick('#steps [data-mode="quest"]')
         : !lib.quests().length ? lib.pick(".qm-empty .primary", ".qm-sidehead .add")
         : lib.lineStarts().length ? null
-        : lib.pick(() => { const c = document.querySelector(".qm-start"); return c && (c.querySelector('select[aria-label="Person"]') && !lib.anyStart().npc ? c.querySelector('select[aria-label="Person"]') : c.querySelector(".qm-grid")); }, () => lib.byText(".qm-starts > .add", "+ Start")),
+        : lib.pick(() => { const c = document.querySelector(".qm-start"); return c && (c.querySelector('select[aria-label="Actor"]') && !lib.anyStart().npc ? c.querySelector('select[aria-label="Actor"]') : c.querySelector(".qm-grid")); }, () => lib.byText(".qm-starts > .add", "+ Start")),
       done: (ctx) => lib.onMod(ctx) && lib.lineStarts().length > 0,
     },
     {
       id: "story", title: "Stories: who is in it",
       text: () => !Object.keys(lib.stories()).length
         ? "Open Stories and click + New story. A story is what plays during an OStim scene: the lines, the choices and the scenes they move to."
-        : "Say who the story is for: click the pairing under the title (it says Any pair) and pick the people, e.g. Man + Woman. Any pair is fine too.",
+        : "Say who the story is for: click the pairing under the title (it says Any pair) and pick the actors, e.g. Man + Woman. Any pair is fine too.",
       go: () => lib.toBuild(),
       goLabel: "Open Stories",
       target: () => S().state.mode !== "build" ? lib.pick('#steps [data-mode="build"]')

@@ -1,0 +1,11 @@
+{
+  "id": "osvex-quest-creatures",
+  "name": "Quest example: Meeko and Farkas",
+  "author": "OStim VN examples",
+  "version": "1.0.0",
+  "description": "A quest with creature actors, made with the quest tools (docs/quests.md): pet Meeko, then approach Farkas in his werewolf form. Both starts are prompts on the actor (Interact), no Papyrus.",
+  "category": "Showcase",
+  "summary": "A quest with creature actors: pet Meeko, then approach Farkas in his werewolf form.",
+  "order": 3,
+  "api": 2
+}

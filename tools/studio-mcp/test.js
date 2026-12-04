@@ -204,11 +204,13 @@ async function quests() {
   fs.mkdirSync(QPACK_ABS, { recursive: true });
   fs.writeFileSync(path.join(QPACK_ABS, "pack.json"), JSON.stringify({ id: QPACK_ID, name: "MCP quest test", author: "test" }, null, 2) + "\n");
   fs.writeFileSync(path.join(QPACK_ABS, "talks.json"), JSON.stringify({ "osvtest-talk": { title: "A talk", trigger: ["manual", "quest"], pairing: "MF", start: "a",
-    beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } } }, null, 2) + "\n");
+    beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } },
+    "osvtest-pet": { title: "A good dog", trigger: ["manual", "quest"], pairing: [{ sex: "F" }, { type: "canine", sex: "M" }], cast: { dog: {} }, start: "a",
+      beats: { a: { scene: "OCrCanineIdleFM", say: [{ who: "narrator", text: "{dog} wags his tail." }], end: true } } } }, null, 2) + "\n");
   let r = await call("new_quest", { pack: QPACK, quest: "favor", title: "A Favor", stages: [
     { stage: 10, journal: "Lydia wants a word.", objectives: [{ text: "Talk to Lydia", target: "Lydia" }] },
     { stage: 20, journal: "We talked.", complete: true }] });
-  ok(good(r) && r.json.ok && r.json.people[0].key === "lydia" && r.json.people[0].ref === "Skyrim.esm|0A2C94", "new_quest: quests.json with Lydia (id and placed ref)", r.text);
+  ok(good(r) && r.json.ok && r.json.actors[0].key === "lydia" && r.json.actors[0].ref === "Skyrim.esm|0A2C94" && r.json.actors[0].kind === "human", "new_quest: quests.json with Lydia (id and placed ref)", r.text);
   ok(JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "pack.json"), "utf8")).api === 2, "new_quest sets pack.json \"api\": 2");
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
     when: { stage: 10, hour: "18-4", pairing: "mf", flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20, flags: { "osvtest.done": 1 } } });
@@ -226,6 +228,19 @@ async function quests() {
   ok(good(r) && r.json.steps[1].shown === false && r.json.steps[1].why_not.length >= 2, "preview_quest: a woman at noon without the flag gets no line", r.text);
   r = await call("edit_quest", { pack: QPACK, quest: "favor", set: { title: "A Small Favor" }, add_stage: { stage: 15, journal: "Lydia will think about it." } });
   ok(good(r) && r.json.quests[0].title === "A Small Favor" && r.json.quests[0].stages.length === 3, "edit_quest: title and a stage", r.text);
+  // a creature actor: Meeko is a dog (OStim type "canine"); a creature can't be talked to, its start is a prompt
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "pet", npc: "Meeko", actor_type: "canine", how: "talk", say: "Good boy?", reply: "Woof." });
+  ok(r.isError && /creature/.test(r.text) && /interact/.test(r.text), "add_start refuses Talk to with a creature", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "pet", npc: "Meeko", actor_type: "canine", prompt: "Pet", story: "osvtest-pet", when: { stage: 10, pairing: "MF" } });
+  ok(r.isError && /player's sex/.test(r.text), "add_start refuses a human pairing with a creature", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "pet", npc: "Meeko", actor_type: "canine", prompt: "Pet", story: "osvtest-pet", when: { stage: 10, pairing: "woman" }, on_end: { flags: { "osvtest.pets": "+1" } } });
+  ok(good(r) && r.json.how === "interact" && r.json.actor.type === "canine" && r.json.check.errors === 0 && r.json.conditions.includes("the player is female")
+    && r.json.conditions.includes("the quest is running") && /Interact with Meeko \(canine\): Pet/.test(r.json.in_words), "add_start: an Interact start on a dog, for a female player", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "F", talk: [{ quest: "favor", start: "pet" }] });
+  const pet = good(r) && r.json.steps[0].lines.find((x) => x.start === "pet");
+  ok(pet && pet.shown && pet.how === "interact" && pet.prompt === "Pet" && pet.plays === "osvtest-pet" && r.json.flags["osvtest.pets"] === 1, "preview_quest: the prompt shows for a woman and plays the creature version", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M" });
+  ok(good(r) && r.json.steps[0].lines.find((x) => x.start === "pet").shown === false, "preview_quest: not for a man", r.text);
   r = await call("list_quests", { pack: QPACK });
   ok(good(r) && r.json[0].quests[0].starts[0].id === "evening" && r.json[0].check.errors === 0, "list_quests", r.text);
   r = await call("check", { pack: QPACK });
@@ -239,6 +254,9 @@ async function quests() {
   const first = fs.existsSync(espFile) ? fs.readFileSync(espFile) : Buffer.alloc(0);
   const parsed = Esp.parse(new Uint8Array(first));
   ok(!parsed.errors.length && parsed.tes4.header.light && Esp.lint(parsed, { light: true }).length === 0, "the plugin parses, is light and lints clean");
+  const perk = Esp.describe(parsed).find((x) => x.type === "PERK");
+  ok(perk && perk.entries.length === 1 && perk.entries[0].word === "Pet" && perk.entries[0].tabs === 2 && saved.quests.favor.fids.perk && saved.quests.favor.starts.find((s) => s.id === "pet").fids.effect,
+    "export_esp: the Interact start is a perk entry (Activate, 2 condition tabs) with its spell and effect", JSON.stringify(perk));
   r = await call("export_esp", { pack: QPACK });
   ok(good(r) && fs.existsSync(espFile) && Buffer.compare(first, fs.readFileSync(espFile)) === 0, "a second export gives the same bytes (stable ids)");
   const cs = spawnSync(process.execPath, [path.join(ROOT, "tools", "check-scripts.js"), QPACK_ABS], { encoding: "utf8" });

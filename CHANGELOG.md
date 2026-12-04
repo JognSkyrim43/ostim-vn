@@ -22,6 +22,12 @@ Added
   `export_esp`; `check` includes the quests.
 - `tools/test-quests.js`: the plugin writer's tests (round trip, layout against the hand-made plugins, lint).
 - Example `examples/quest-editor-demo/`: a quest made with the quest tools.
+- Quests: the people of a quest are now **actors**, and an actor is a human or a creature (an OStim actor type:
+  a dog, or Farkas in his werewolf form). A start is **Talk to** (a dialogue line) or **Interact** (a prompt such as
+  "Pet" on the actor, an Activate entry of the quest's perk); creatures can't talk, so their starts are Interact. With
+  a creature, Who is the player's sex. The DLL gives each quest's perk to the player and starts the story when the
+  prompt's effect lands (not built or tested in game yet). Example `examples/quest-creatures/`.
+- Studio: the versions panel's switch reads **Human / Creature**.
 - Studio: a home page on every launch (Create a mod with a name only, then a story, a quest with a story or nothing;
   Start from an example, grouped with a line each; your mods; the scene scan and the AI link). The built-in pack
   and the dev tests are no longer opened or offered (`?dev=1` shows them).

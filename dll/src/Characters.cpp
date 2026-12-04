@@ -80,6 +80,10 @@ namespace OSV::Characters
 				{ "plugin", file ? std::string(file->GetFilename()) : std::string() },
 				{ "formId", Hex6(a_npc->GetLocalFormID()) }, { "race", race ? std::string(race->GetName()) : std::string() },
 				{ "female", a_npc->IsFemale() }, { "unique", a_npc->IsUnique() } };
+			// a creature: its race lacks Skyrim.esm's ActorTypeNPC keyword (the Studio's quests then default to a prompt,
+			// not dialogue). A person who changes form (a werewolf) is not one here: the author sets that form's type
+			const auto npcKw = RE::TESForm::LookupByID<RE::BGSKeyword>(0x00013794);
+			if (race && npcKw && !race->HasKeyword(npcKw)) out["creature"] = true;
 			if (a_npc->IsUnique()) {
 				const auto& refs = UniqueRefs();
 				if (const auto it = refs.find(a_npc->GetFormID()); it != refs.end())

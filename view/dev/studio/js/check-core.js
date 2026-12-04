@@ -57,11 +57,11 @@
       if (!x || typeof x !== "object" || Array.isArray(x)) return `slot ${i} must be { type, sex }`;
       if (x.type != null && !(typeof x.type === "string" && TYPE_RE.test(x.type.toLowerCase()))) return `slot ${i}: type ${JSON.stringify(x.type)} is not an OStim actor type name`;
       if (x.sex != null && !SEXES.includes(x.sex)) return `slot ${i}: sex ${JSON.stringify(x.sex)} is not "M", "F" or "*"`;
-      if (x.sex == null && (x.type == null || String(x.type).toLowerCase() === "npc")) return `slot ${i}: a person slot needs "sex" ("M", "F" or "*")`;
+      if (x.sex == null && (x.type == null || String(x.type).toLowerCase() === "npc")) return `slot ${i}: a human slot needs "sex" ("M", "F" or "*")`;
     }
     return "not a pairing";
   }
-  /** the pairing to store for these slots: letters when every slot is a person, else the list form */
+  /** the pairing to store for these slots: letters when every slot is a human, else the list form */
   function pairingValue(slots) {
     if (!slots || !slots.length) return undefined;
     if (slots.every((x) => (x.type || "npc") === "npc")) return slots.map((x) => x.sex || "*").join("");
@@ -247,7 +247,7 @@
     }
     return best;
   }
-  /** does a pairing fit a scene's slots in some order (the same people) */
+  /** does a pairing fit a scene's slots in some order (the same actors) */
   const fitsAnyOrder = (p, have) => !!seatSlots(p, have);
   /** a beat's scenes, as the DLL's beatScenes: the one it misses (`sceneMissing`, set where a stand-in plays) or its
       scene, then its fallbacks */
@@ -301,12 +301,12 @@
   // ---- pairings in words ("Man + Woman", "Woman + Troll", "Any pair"), for the Studio
   const TYPE_WORDS = { atronachflame: "Flame atronach", atronachfrost: "Frost atronach", atronachstorm: "Storm atronach", dragonpriest: "Dragon priest",
     icewraith: "Ice wraith", wispmother: "Wispmother", sabrecat: "Sabre cat", slaughterfish: "Slaughterfish" };
-  /** a readable name for an OStim actor type: "npc" -> "Person"; "SpiderGiant" -> "Spider (giant)" (the first word is
+  /** a readable name for an OStim actor type: "npc" -> "Human"; "SpiderGiant" -> "Spider (giant)" (the first word is
       a type of its own), "VampireLord" -> "Vampire lord". `spelled` (optional): { lower: "FileSpelling" } from
       /api/actor-types, so a lower-case type gets its words back */
   function typeName(t, spelled) {
     const low = String(t || "npc").toLowerCase();
-    if (low === "npc") return "Person";
+    if (low === "npc") return "Human";
     if (TYPE_WORDS[low]) return TYPE_WORDS[low];
     const raw = (spelled && spelled[low]) || String(t);
     const words = raw.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim().split(/\s+/);
@@ -326,7 +326,7 @@
     if (p == null) return "Any pair";
     const sl = pairingSlots(p);
     if (!sl) return "Broken pairing";
-    if (sl.every((x) => x.type === "npc" && x.sex === "*")) return COUNT_WORDS[sl.length] || `Any ${sl.length} people`;
+    if (sl.every((x) => x.type === "npc" && x.sex === "*")) return COUNT_WORDS[sl.length] || `Any ${sl.length} actors`;
     // "Man" alone reads like one slot of a pair; "alone" says the story has one actor
     if (sl.length === 1) return slotName(sl[0], spelled) + " alone";
     return sl.map((x) => slotName(x, spelled)).join(" + ");
@@ -515,7 +515,7 @@
       }
       // (a manual story with no character in the cast is offered with any partner: that is a story for any partner, not
       // a fault, so the checker says nothing about it)
-      // can a base OStim scene take exactly the people of this version (its pairing, or its start scene's slots), in any
+      // can a base OStim scene take exactly the actors of this version (its pairing, or its start scene's slots), in any
       // order? When none can (a dog, "a woman and anyone"), "add a base OStim fallback" can't be followed: not said
       const want = pslots || (startData ? sceneSlots(startData) : null);
       const baseCanFit = !want || !sceneData || baseSlots().some((sl) => strictFitAnyOrder(want, sl));
@@ -561,7 +561,7 @@
         domDrift(B, sid, sl);
         if (!pslots) return;
         const bad = sl.map((x, i) => (slotFits(pslots[i], x) ? -1 : i)).filter((i) => i >= 0);
-        if (bad.length && seatSlots(pslots, sl) && first) err(B, `${what} '${sid}' puts the people in other slots than the story's first scene '${first[0]}' (this one has ${sl.map((x) => slotName(x)).join(" + ")} in its slots, that one ${pslots.map((x) => slotName(x)).join(" + ")}). OStim keeps each actor in their slot for the whole scene: pick a scene with the same slot order`);
+        if (bad.length && seatSlots(pslots, sl) && first) err(B, `${what} '${sid}' puts the actors in other slots than the story's first scene '${first[0]}' (this one has ${sl.map((x) => slotName(x)).join(" + ")} in its slots, that one ${pslots.map((x) => slotName(x)).join(" + ")}). OStim keeps each actor in their slot for the whole scene: pick a scene with the same slot order`);
         else if (bad.length) err(B, `${what} '${sid}' is for ${sl.map((x) => slotName(x)).join(" + ")}; the pairing '${pairing}' is for ${pslots.map((x) => slotName(x)).join(" + ")}`);
         const loose = sl.map((x, i) => (x.sex !== "*" && pslots[i].sex === "*" && slotFits(pslots[i], x) ? i : -1)).filter((i) => i >= 0);
         if (loose.length) warn(B, `${what} '${sid}' wants ${loose.map((i) => (sl[i].sex === "M" ? "a male" : "a female") + " actor in slot " + (i + 1)).join(", ")}; the pairing allows any sex there`);

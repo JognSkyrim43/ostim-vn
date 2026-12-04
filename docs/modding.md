@@ -96,7 +96,7 @@ starts it again). In the Studio a pack is called a **mod** and a beat a **scene 
   its scene, its lines and how it ends (continues, choices, ends). The scene picker shows each scene's actor slots
   ("M F", "F F", "any") and by default only the scenes that fit the story's pairing; transition scenes are not offered.
   A story's versions are in the "Who is in this story" strip over the document, named in words ("Man + Woman",
-  "Woman + Woman"); "+ Add a version for other people or creatures" copies the main script for another pairing. Problems show inline and as counts. **Save** (Ctrl+S) writes the changed files; when a file changed
+  "Woman + Woman"); "+ Add a version for other actors" copies the main script for another pairing. Problems show inline and as counts. **Save** (Ctrl+S) writes the changed files; when a file changed
   on disk since it was loaded, the Studio asks before it overwrites it. A file that doesn't load (bad JSON) is shown as
   broken and is never written: fix it in a text editor and reload the pack. **Undo / Redo** (↶ ↷, Ctrl+Z and
   Ctrl+Shift+Z) take back any edit, including deleted beats, renames and an Import, and select where it happened.

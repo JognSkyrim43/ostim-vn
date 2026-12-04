@@ -1,5 +1,6 @@
 // The Studio MCP's quest tools (docs/quests.md): list, make and change a pack's quests.json, add starts (a line to
-// pick when talking to a person, the story it plays, what changes after), preview a quest as the game would run it,
+// pick when talking to an actor, or a prompt on the actor; the story it plays; what changes after), preview a quest
+// as the game would run it,
 // and export the quest plugin. The model, its checks and the simulation are the Studio's (js/quest-core.js); the
 // plugin writer is js/esp.js. Installed by tools.js (installQuestTools(tool, helpers, D)), so the CLI
 // (tools/osv-studio.js) and the Studio's live MCP have them too. Files go through the host D: loadQuests, saveQuests,
@@ -11,6 +12,8 @@
 "use strict";
 // the host's error class (set by installQuestTools): what is wrong, how to fix it, a corrected call
 let UserError = Error;
+// the installed OStim actor types in lower case (set by installQuestTools), to guess a found creature's type
+let typesOf = async () => [];
 
 const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 const j = (v) => JSON.stringify(v, null, 1);
@@ -32,10 +35,14 @@ function guard(before, after, allow, example) {
 }
 
 const PAIR = { any: "any", anyone: "any", mf: "MF", fm: "MF", ff: "FF", mm: "MM" };
-function pairing(v, example) {
+// with a creature actor, Who is the player's sex
+const PAIR_CREATURE = { any: "any", anyone: "any", m: "M", man: "M", male: "M", f: "F", woman: "F", female: "F" };
+function pairing(v, creature, example) {
   if (v == null || v === "") return undefined;
-  const p = PAIR[String(v).toLowerCase().replace(/[^a-z]/g, "")];
-  if (!p) throw new UserError(`pairing '${v}' is not one of any, MF, FF, MM`, '"any" (anyone), "MF" (a man and a woman), "FF" (two women), "MM" (two men)', example);
+  const k = String(v).toLowerCase().replace(/[^a-z]/g, "");
+  const p = (creature ? PAIR_CREATURE : PAIR)[k];
+  if (!p && creature) throw new UserError(`pairing '${v}': the actor is a creature, so the pairing is the player's sex`, '"any", "M" (a male player) or "F" (a female player)', example);
+  if (!p) throw new UserError(`pairing '${v}' is not one of any, MF, FF, MM`, '"any" (anyone), "MF" (a man and a woman), "FF" (two women), "MM" (two men); with a creature actor: "M" or "F" (the player)', example);
   return p;
 }
 function hours(v, example) {
@@ -45,9 +52,9 @@ function hours(v, example) {
   return v;
 }
 
-/** the person a name, key or id means: one of the model's people, else a character from the game's list (added) */
-async function person(model, q, character, example) {
-  if (typeof q !== "string" || !q.trim()) throw new UserError("a person is missing", 'give a name ("Jenassa") or a character id ("Skyrim.esm|0B9982")', example);
+/** the actor a name, key or id means: one of the model's actors, else a character from the game's list (added) */
+async function actor(model, q, character, example) {
+  if (typeof q !== "string" || !q.trim()) throw new UserError("an actor is missing", 'give a name ("Jenassa", "Meeko") or a character id ("Skyrim.esm|0B9982")', example);
   const s = q.trim(), low = s.toLowerCase();
   for (const [k, n] of Object.entries(model.npcs)) if (k === low || (n && ((n.name || "").toLowerCase() === low || (n.id || "").toLowerCase() === low))) return k;
   const c = await character(s, example);
@@ -61,6 +68,7 @@ async function person(model, q, character, example) {
   if (c.ref) npc.ref = c.ref;
   if (typeof c.female === "boolean") npc.female = c.female;
   if (typeof c.unique === "boolean") npc.unique = c.unique;
+  if (c.creature) { const t = QC.guessType(c.race, await typesOf()); if (t) npc.type = t; }
   model.npcs[k] = npc;
   return k;
 }
@@ -75,7 +83,7 @@ async function stagesArg(model, list, character, example) {
     for (const o of s.objectives || []) {
       const ob = typeof o === "string" ? { text: o } : isObj(o) ? { text: o.text } : null;
       if (!ob) throw new UserError(`stage ${s.stage}: an objective is not text or { text, target }`, '{"text": "Talk to Jenassa", "target": "Jenassa"}', example);
-      if (isObj(o) && o.target) ob.target = await person(model, String(o.target), character, example);
+      if (isObj(o) && o.target) ob.target = await actor(model, String(o.target), character, example);
       if (isObj(o) && Number.isInteger(o.index)) ob.index = o.index;
       st.objectives.push(ob);
     }
@@ -102,11 +110,12 @@ function summary(pack, model) {
   const m = QC.normalize(model);
   return {
     pack: pack.rel, plugin: m.plugin,
-    people: Object.entries(m.npcs).map(([k, n]) => ({ key: k, name: n.name, id: n.id, ref: n.ref, female: n.female })),
+    actors: Object.entries(m.npcs).map(([k, n]) => ({ key: k, name: n.name, id: n.id, ref: n.ref, female: n.female, kind: QC.isCreature(n) ? QC.actorType(n) : "human" })),
     quests: Object.entries(m.quests).map(([qk, q]) => ({
       quest: qk, title: q.title, type: q.type || "side", starts_with_game: q.startsWithGame !== false,
       stages: QC.stagesOf(q).map((s) => ({ stage: s.stage, journal: s.journal, complete: s.complete || undefined, objectives: s.objectives.length ? s.objectives.map((o) => o.text + (o.target ? ` (${QC.npcName(m, o.target)})` : "")) : undefined })),
-      starts: q.starts.map((st) => ({ id: st.id, in_words: QC.describe(m, qk, st), say: st.say, reply: st.reply, story: st.story || undefined })),
+      starts: q.starts.map((st) => (QC.isInteract(st) ? { id: st.id, in_words: QC.describe(m, qk, st), how: "interact", prompt: st.interact, story: st.story || undefined }
+        : { id: st.id, in_words: QC.describe(m, qk, st), how: "talk", say: st.say, reply: st.reply, story: st.story || undefined })),
     })),
     check: fmt(checkOf(pack, model)),
   };
@@ -114,6 +123,7 @@ function summary(pack, model) {
 
 return function installQuestTools(tool, h, D) {
   UserError = D.UserError;
+  typesOf = async () => { try { if (D.scenes) await D.scenes(); return Object.keys((D.actorTypes && D.actorTypes()) || {}); } catch (e) { return []; } };
   const { P, packDir, character } = h;
   const mustWrite = async (dir) => {
     if (!(await D.writable(dir))) throw new UserError(`the pack '${D.relOf(dir)}' is not writable by the tools`, "copy it to out/studio/<name> first, or work in a pack under scripts/, out/ or examples/");
@@ -135,7 +145,7 @@ return function installQuestTools(tool, h, D) {
   const QUEST = { type: "string", description: 'the quest key: short, lower-case, e.g. "coin"' };
   const ALLOW = { type: "boolean", description: "keep a change that adds check errors (a later call fixes them). Default false: such changes are refused" };
 
-  tool("list_quests", "List a pack's quests (its quests.json, docs/quests.md): the people, each quest's stages with journal text and objectives, its starts in plain words, and the check result.\n" +
+  tool("list_quests", "List a pack's quests (its quests.json, docs/quests.md): the actors (human, or a creature type), each quest's stages with journal text and objectives, its starts in plain words, and the check result.\n" +
     'Example: {"pack": "my-stories"}. Leave out "pack" to list every pack that has quests.',
     { pack: P }, [],
     async (a) => {
@@ -147,11 +157,11 @@ return function installQuestTools(tool, h, D) {
       return { text: j(out) };
     });
 
-  tool("new_quest", "Make a quest in a pack: a title for the journal and its stages (each with journal text and objectives that point at a person). quests.json is made when the pack has none, and pack.json gets \"api\": 2.\n" +
+  tool("new_quest", "Make a quest in a pack: a title for the journal and its stages (each with journal text and objectives that point at an actor). quests.json is made when the pack has none, and pack.json gets \"api\": 2.\n" +
     'Example: {"pack": "my-stories", "quest": "coin", "title": "A Coin for Jenassa", "stages": [{"stage": 10, "journal": "Jenassa wants to talk.", "objectives": [{"text": "Talk to Jenassa", "target": "Jenassa"}]}, {"stage": 20, "journal": "We talked.", "complete": true}]}\n' +
     'Optional: "type" "side" (default) or "misc", "starts_with_game" (default true: the quest runs from a new game or the next load, at its first stage), "plugin" (the .esp name, for the first quest of a pack). Then add starts with add_start.',
     { pack: P, quest: QUEST, title: { type: "string" }, type: { type: "string", enum: ["side", "misc"] }, starts_with_game: { type: "boolean" },
-      stages: { type: "array", items: { type: "object" }, description: '[{"stage": 10, "journal": "...", "objectives": [{"text": "...", "target": "<person>"}], "complete": false}]' },
+      stages: { type: "array", items: { type: "object" }, description: '[{"stage": 10, "journal": "...", "objectives": [{"text": "...", "target": "<actor>"}], "complete": false}]' },
       plugin: { type: "string", description: 'the plugin file, e.g. "MyStories_Quests.esp"' }, allow_errors: ALLOW },
     ["pack", "quest", "title"],
     async (a) => {
@@ -170,7 +180,7 @@ return function installQuestTools(tool, h, D) {
       const after = checkOf(pack, model);
       guard(before, after, a.allow_errors, ex);
       await saveQuests(dir, model);
-      return { text: j(Object.assign({ ok: true, made: qk, file: questFile(dir), next: `add_start {"pack": "${pack.rel}", "quest": "${qk}", "id": "...", "npc": "<person>", "say": "...", "reply": "...", "story": "<story id>"}` }, summary(pack, model))) };
+      return { text: j(Object.assign({ ok: true, made: qk, file: questFile(dir), next: `add_start {"pack": "${pack.rel}", "quest": "${qk}", "id": "...", "npc": "<actor>", "say": "...", "reply": "...", "story": "<story id>"}` }, summary(pack, model))) };
     });
 
   tool("edit_quest", "Change a quest: its title, type, whether it starts with the game, its stages (the whole list, or add / remove one), remove a start; or delete the quest. Also renames the plugin.\n" +
@@ -226,16 +236,21 @@ return function installQuestTools(tool, h, D) {
       return { text: j(Object.assign({ ok: true, did }, summary(pack, model))) };
     });
 
-  tool("add_start", "Add (or replace) a start: when the player talks to a person, a line to pick shows; the person replies, then the story plays. The line shows only when its conditions pass (quest stage, time of day, the person is a follower, flags, who the player and person are). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, or set flags.\n" +
+  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor. \"how\": \"talk\" (default for a human): when the player talks to the actor, a line to pick shows; the actor replies, then the story plays. \"interact\" (the only kind for a creature, which has no dialogue menu): the player looks at the actor and the activate prompt shows \"prompt\" (e.g. \"Pet\") instead of Talk; pressing it plays the story. Either shows only when its conditions pass (quest stage, time of day, the actor is a follower, flags, who the player and the actor are). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, or set flags.\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
-      'when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>": ">=10"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags" {"mymod.trust": ">=2"}, "pairing" any|MF|FF|MM.\n' +
-      'on_end: "stage" (a stage of this quest), "complete" true, "quests" {"<other quest>": 10}, "flags" {"mymod.trust": "+1"}. "refuse": what the person says when the story can\'t play now. Without a story the end applies right after the reply.',
-    { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the person: a name, a key from list_quests, or a character id" },
-      say: { type: "string", description: "the player's line in the dialogue menu (short)" }, reply: { type: "string" }, story: { type: "string", description: "a story id of this pack (optional)" },
+      'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "interact", "prompt": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}. "actor_type" (OStim\'s actor type, list_actor_types) makes the actor a creature, or someone in a creature form ("Farkas" with "werewolf"); "human" makes it a human again.\n' +
+      'when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>": ">=10"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags" {"mymod.trust": ">=2"}, "pairing": with a human actor any|MF|FF|MM, with a creature any|M|F (the player\'s sex).\n' +
+      'on_end: "stage" (a stage of this quest), "complete" true, "quests" {"<other quest>": 10}, "flags" {"mymod.trust": "+1"}. "refuse": what the actor says (a notice for an Interact start) when the story can\'t play now. Without a story the end applies right away.',
+    { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
+      actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
+      how: { type: "string", enum: ["talk", "interact"], description: '"talk" (a dialogue line; default for a human) or "interact" (a prompt on the actor; default and the only kind for a creature)' },
+      say: { type: "string", description: "talk: the player's line in the dialogue menu (short)" }, reply: { type: "string", description: "talk: what the actor answers" },
+      prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, story: { type: "string", description: "a story id of this pack (optional)" },
       refuse: { type: "string" }, when: { type: "object" }, on_end: { type: "object" }, replace: { type: "boolean", description: "replace a start with the same id" }, allow_errors: ALLOW },
-    ["pack", "quest", "id", "npc", "say", "reply"],
+    ["pack", "quest", "id", "npc"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", id: "evening", npc: "Jenassa", say: "Got a moment?", reply: "For you, always.", story: "osvex-coin-evening", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } };
+      const exI = { pack: "my-stories", quest: "dog", id: "pet", npc: "Meeko", actor_type: "canine", how: "interact", prompt: "Pet", story: "osvex-meeko", when: { stage: 10, pairing: "F" }, on_end: { stage: 20 } };
       const dir = await packDir(a, ex), pack = await D.loadPack(dir);
       await mustWrite(dir);
       const raw = await loadQuests(dir);
@@ -248,13 +263,25 @@ return function installQuestTools(tool, h, D) {
       const at = q.starts.findIndex((s) => s.id === id);
       if (at >= 0 && !a.replace) throw new UserError(`the quest has a start '${id}' already`, 'pass "replace": true to replace it, or pick another id', ex);
       if (a.story && !pack.scripts[a.story]) throw new UserError(`the pack has no story '${a.story}'`, `use one of: ${Object.keys(pack.scripts).join(", ") || "none (new_story makes one)"}`, ex);
-      const npc = await person(model, String(a.npc), character, ex);
+      const npc = await actor(model, String(a.npc), character, ex);
+      if (a.actor_type != null && a.actor_type !== "") {
+        const t = String(a.actor_type).trim().toLowerCase();
+        if (t === "human" || t === "npc" || t === "person") delete model.npcs[npc].type;
+        else if (!/^[a-z0-9_ -]{1,64}$/.test(t)) throw new UserError(`actor_type '${a.actor_type}' is not an OStim actor type name`, 'one of list_actor_types, e.g. "canine" or "werewolf", or "human"', exI);
+        else model.npcs[npc].type = t;
+      }
+      const creature = QC.isCreature(model.npcs[npc]);
+      const how = a.how == null || a.how === "" ? (creature || (a.prompt && !a.say) ? "interact" : "talk") : String(a.how).toLowerCase();
+      if (how !== "talk" && how !== "interact") throw new UserError(`how '${a.how}' is not talk or interact`, '"talk" (a dialogue line) or "interact" (a prompt on the actor)', ex);
+      if (how === "talk" && creature) throw new UserError(`${QC.actorLabel(model, npc)} is a creature: creatures have no dialogue menu in Skyrim, so a creature can't be talked to`, 'use "how": "interact" with a "prompt" such as "Pet"', exI);
+      if (how === "talk" && !(a.say && a.reply)) throw new UserError('a talk start needs "say" (the player\'s line) and "reply" (the actor\'s answer)', 'give both, or use "how": "interact" with a "prompt"', ex);
+      if (how === "interact" && !a.prompt) throw new UserError('an interact start needs "prompt": the word the activate prompt shows', '"prompt": "Pet"', exI);
       const w = isObj(a.when) ? clone(a.when) : {}, e = isObj(a.on_end) ? clone(a.on_end) : {};
       if (a.when != null && !isObj(a.when)) throw new UserError("when must be an object", '{"stage": 10, "pairing": "MF"}', ex);
       if (a.on_end != null && !isObj(a.on_end)) throw new UserError("on_end must be an object", '{"stage": 20}', ex);
       const when = {};
       for (const [k, v] of Object.entries(w)) {
-        if (k === "pairing") { const p = pairing(v, ex); if (p && p !== "any") when.pairing = p; }
+        if (k === "pairing") { const p = pairing(v, creature, creature ? exI : ex); if (p && p !== "any") when.pairing = p; }
         else if (k === "hour") when.hour = hours(v, ex);
         else if (k === "follower") { if (v) when.follower = true; }
         else if (k === "stage" || k === "quests" || k === "flags") when[k] = v;
@@ -266,7 +293,7 @@ return function installQuestTools(tool, h, D) {
         else if (["stage", "quests", "flags"].includes(k)) onEnd[k] = v;
         else throw new UserError(`on_end: unknown field '${k}'`, "stage, complete, quests, flags", ex);
       }
-      const st = { id, npc, say: String(a.say).trim(), reply: String(a.reply).trim() };
+      const st = how === "interact" ? { id, npc, interact: String(a.prompt).trim() } : { id, npc, say: String(a.say).trim(), reply: String(a.reply).trim() };
       if (a.story) st.story = a.story;
       if (a.refuse) st.refuse = String(a.refuse);
       st.when = when; st.onEnd = onEnd;
@@ -276,12 +303,12 @@ return function installQuestTools(tool, h, D) {
       guard(before, after, a.allow_errors, ex);
       await saveQuests(dir, model);
       const mine = after.items.filter((i) => i.quest === qk && i.start === id);
-      return { text: j({ ok: true, start: id, in_words: QC.describe(model, qk, st), person: Object.assign({ key: npc }, model.npcs[npc]),
+      return { text: j({ ok: true, start: id, how, in_words: QC.describe(model, qk, st), actor: Object.assign({ key: npc }, model.npcs[npc]),
         conditions: QC.conditionsOf(model, qk, st).map((c) => c.label), check: { errors: mine.filter((i) => i.level === "error").length, items: mine.map((i) => `${i.level}: ${i.msg}`) },
         next: `preview_quest {"pack": "${pack.rel}", "talk": [{"quest": "${qk}", "start": "${id}"}]}` }) };
     });
 
-  tool("preview_quest", "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line; the story ends, stops early or can't play). After each: the lines that show and why the others don't, what changed, and the journal.\n" +
+  tool("preview_quest", "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\n" +
     'Example: {"pack": "my-stories", "player_sex": "M", "hour": 20, "talk": [{"quest": "coin", "start": "evening"}]}\n' +
     'talk items: {"quest", "start", "result": "end" (default) | "stopped" | "refused"}. Optional: "flags" {"mymod.trust": 2}, "followers" ["Jenassa"], "hour" 0-23, "player_sex" M/F.',
     { pack: P, player_sex: { type: "string", enum: ["M", "F"] }, hour: { type: "number" }, flags: { type: "object" }, followers: { type: "array", items: { type: "string" } },
@@ -297,11 +324,11 @@ return function installQuestTools(tool, h, D) {
       for (const f of a.followers || []) {
         const low = String(f).toLowerCase();
         const k = Object.keys(model.npcs).find((x) => x === low || (model.npcs[x].name || "").toLowerCase() === low);
-        if (!k) throw new UserError(`'${f}' is not one of the quest people`, `people: ${Object.keys(model.npcs).join(", ")}`, ex);
+        if (!k) throw new UserError(`'${f}' is not one of the quest actors`, `actors: ${Object.keys(model.npcs).join(", ")}`, ex);
         followers[k] = true;
       }
       let state = QC.initial(model, { playerSex: a.player_sex || "M", hour: a.hour == null ? 12 : a.hour, flags: a.flags || {}, followers });
-      const lines = (s) => QC.available(model, s, { scripts: pack.scripts }).map((x) => ({ quest: x.quest, start: x.start, person: x.npcName, say: x.say, shown: x.shown,
+      const lines = (s) => QC.available(model, s, { scripts: pack.scripts }).map((x) => ({ quest: x.quest, start: x.start, how: x.how, actor: x.npcName, [x.how === "interact" ? "prompt" : "say"]: x.say, shown: x.shown,
         why_not: x.shown ? undefined : x.why, plays: x.story ? (x.version && x.version.id ? x.version.id : `no version fits (${(x.version && x.version.why) || "unknown story"})`) : undefined }));
       const steps = [{ step: "new game", log: state.log.slice(), lines: lines(state), journal: QC.journal(model, state) }];
       for (const [i, t] of (a.talk || []).entries()) {
@@ -314,12 +341,12 @@ return function installQuestTools(tool, h, D) {
         if (!av.shown) { steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}`, shown: false, why_not: av.why, note: "the line doesn't show now, so the player can't pick it; nothing changes" }); continue; }
         const r = av.story && !(av.version && av.version.id) && result === "end" ? "refused" : result;
         state = QC.talk(model, state, t.quest, t.start, r);
-        steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}` + (r !== result ? " (the story has no version for these people, so it can't play)" : ""), log: state.log.slice(n), lines: lines(state), journal: QC.journal(model, state) });
+        steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}` + (r !== result ? " (the story has no version for these actors, so it can't play)" : ""), log: state.log.slice(n), lines: lines(state), journal: QC.journal(model, state) });
       }
       return { text: j({ pack: pack.rel, player_sex: state.playerSex, hour: state.hour, steps, flags: state.flags, note: "a simulation of the plugin's conditions and OStimVN.dll's quest rules; the game itself is not involved" }) };
     });
 
-  tool("export_esp", "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, and the dialogue lines with their conditions, plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\n" +
+  tool("export_esp", "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, the dialogue lines with their conditions, the prompts of Interact starts (a perk OStimVN.dll gives the player, with a spell and effect per prompt), plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\n" +
     'Example: {"pack": "my-stories"}. The files go to the pack\'s mod folder (<mod>/<plugin>.esp and <mod>/SEQ/<plugin>.seq, when the pack is <mod>/OStimVN/scripts/<pack>), else to out/studio-mods/<pack id>/. "dry_run": true only builds and checks.',
     { pack: P, dry_run: { type: "boolean" } }, ["pack"],
     async (a) => {

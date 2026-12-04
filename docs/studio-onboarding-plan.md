@@ -142,18 +142,18 @@ screenshots in `out/studio-e2e/`; `--app` runs it against the app's server, `--o
 
 ## 6. Next: every example can be made in the Studio
 
-Not built yet. Goal: each example mod can be recreated in the Studio, with no hand-written JSON, no Creation Kit and
+Partly built. Goal: each example mod can be recreated in the Studio, with no hand-written JSON, no Creation Kit and
 no Papyrus. That makes the examples teaching material for the Studio, and shows what the Studio still lacks.
 
 What the Studio can express today, per feature:
 
 | Feature | In the Studio today |
 |---|---|
-| Papyrus or a Creation Kit topic starts the story | No. The Quests screen covers the common case (a line on a person starts a story, a quest stage after it) with a generated plugin; custom Papyrus does not exist in the Studio |
-| Perk with an Activate entry (e.g. "Pet" on a dog) | No |
+| Papyrus or a Creation Kit topic starts the story | No. The Quests screen covers the common case (a line or a prompt on an actor starts a story, a quest stage after it) with a generated plugin; custom Papyrus does not exist in the Studio |
+| Perk with an Activate entry (e.g. "Pet" on a dog) | Yes, on one actor: a quest start set to Interact ("Pet" on Meeko) is an Activate entry of the quest's perk (dog-petting's layout); the DLL gives the perk and starts the story (not built or tested in game yet). Not on every actor of a race or keyword ("Pet" on any dog) |
 | Translations | Yes: the Language selector, Export / Import text |
-| Three people | Stories: yes (Who with three rows, Actor order in Scene setup). Quest starts: no (their Who is anyone, MF, FF or MM) |
-| Creature | Yes: Who takes a creature type |
+| Three actors | Stories: yes (Who with three rows, Actor order in Scene setup). Quest starts: no (their Who is anyone, MF, FF or MM) |
+| Creature | Yes: Who takes a creature type; a quest's actor is a human or a creature type (Meeko, Farkas in werewolf form), and its starts are Interact |
 | Pairing versions | Yes: "Who is in this story", + Add a version |
 | Flags | Yes: a story's flags, a choice's flags, Only if, a quest start's flags and what it sets |
 | Portraits | Partly: a line's emotion, yes; the portrait images are files you add by hand |
@@ -165,6 +165,7 @@ Per example (from the example's files; each row still needs a try in the Studio 
 |---|---|---|---|---|---|---|---|---|---|---|
 | Jenassa: a showcase | yes | | | | | yes | yes | yes | yes | Stories yes; the plugin's start and the images no |
 | Quest editor demo | (Quests screen) | | | | | yes | yes | | | Yes (it was made there) |
+| Quest with creatures (Meeko and Farkas) | (Quests screen) | yes | | | yes | | | | | Yes (it was made with the quest tools) |
 | My first pack (tutorial) | | | | | | yes | | | | Yes |
 | Recipe: two-person story | | | | | | | | | | Yes |
 | Recipe: versions | | | | | | yes | | | | Yes |
@@ -175,7 +176,7 @@ Per example (from the example's files; each row still needs a try in the Studio 
 | Recipe: creature story | | | | | yes | | | | | Yes |
 | Recipe: story started from Papyrus | yes | | | | | | | | | No (Quests can stand in, but it is not the recipe) |
 | Recipe: portrait pack | | | | | | | | yes | | No (images) |
-| Dog petting | yes | yes | | | yes | yes | yes | | | Stories yes; the perk and its quest no |
+| Dog petting | yes | yes | | | yes | yes | yes | | | Mostly: the stories, and "Pet" on Meeko with a quest (Interact start). Missing: "Pet" on any dog (race or keyword conditions, and not on a teammate), trying several stories in order and the solo stand-in when none fits (its effect script), a perk given without a quest |
 | Lydia: more to say | | | yes | | | | | | | Yes |
 | Lydia: not on the floor | yes | | yes | | | | | | yes | Stories yes; the CK topic no |
 | Lydia: courtship | yes | | | | | | | | | Stories yes; the Papyrus quest no |
@@ -188,8 +189,10 @@ To close the gaps, in order of how many examples they unblock:
 1. **Plugin-made starts beyond a dialogue line**: a quest start on a topic with conditions, and a story started
    from a quest stage (covers the Papyrus recipe, courtship, not on the floor, the campfire).
 2. **Portrait images**: add, crop and name the images per emotion in Mod settings.
-3. **Activate entries** ("Pet", "Sit with") on a person or creature type, written into the generated plugin.
-4. **Three people in quest starts**: Who with three rows, as in stories.
+3. **Activate entries on a whole kind** ("Pet" on any dog): an Interact start that targets a race, a keyword or an
+   actor type instead of one actor, and a list of stories tried in order with a fallback (dog petting's effect
+   script). Interact starts on one actor are done.
+4. **Three actors in quest starts**: Who with three rows, as in stories.
 
 Redundant examples (kept; candidates to fold together):
 

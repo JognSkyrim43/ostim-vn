@@ -120,8 +120,8 @@ Store.restoreFiles(json) // puts a snapshot back; files that differ from the sav
 - Left: the stories of the pack, then the beats of the open story in story order.
 - Toolbar over the document: Story | Map, the translation progress and a "Translating to <language>" note (not in
   English), the problems button, "Play from the start".
-- "Who is in this story": the versions strip; "+ Add a version for other people or creatures" opens a panel with one
-  row per actor: a "Person | Creature" switch, the creature dropdown when Creature (installed types, "Other type…"),
+- "Who is in this story": the versions strip; "+ Add a version for other actors" opens a panel with one
+  row per actor: a "Human | Creature" switch, the creature dropdown when Creature (installed types, "Other type…"),
   and the sex switch. Remove leaves at least one row; the last row is always the player (a solo version: "Man alone",
   no Dom / Sub). A version made without some cast roles gets its own `cast` without them, and its own `setup` and
   `requires` without their names; editing the main story that way first gives its versions copies of the old ones.

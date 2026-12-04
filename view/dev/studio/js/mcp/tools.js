@@ -132,7 +132,7 @@ function fixFor(it) {
     [/no path reaches an end/, (x) => `end it: edit_beat {${ref}, "beat": "${(/beat '(.*)'/.exec(m) || [])[1] || b}", "set": {"end": true}}, or point its next at a beat that ends`],
     [/never reached from the start/, (x) => `link it: set_choice {"beat": "<earlier beat>", "next": "${(/beat '(.*)'/.exec(m) || [])[1]}"} or edit_beat {"set": {"next": ...}}; or delete it: edit_beat {"delete": true}`],
     [/is a transition/, () => `use the scene it leads to (scene_info shows "transition_to")`],
-    [/puts the people in other slots|is for .*; the pairing|has \d+ actors?; /, () => `pick a scene that fits: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then edit_beat {${ref}, "beat": "${b}", "set": {"scene": "<id>"}}`],
+    [/puts the actors in other slots|is for .*; the pairing|has \d+ actors?; /, () => `pick a scene that fits: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then edit_beat {${ref}, "beat": "${b}", "set": {"scene": "<id>"}}`],
     [/from an animation pack|no fallback is a base OStim scene/, () => `add a base OStim stand-in: find_scenes {"pack": "base", "fits_story": {...}}, then edit_beat {"beat": "${b}", "set": {"fallback": "<base scene id>"}}`],
     [/looks like a base OStim id/, () => `use one of the closest ids it names: edit_beat {"beat": "${b}", "set": {"scene": "<id>"}}`],
     [/^no lines$/, () => `add_line {${ref}, "beat": "${b}", "who": "player", "text": "..."}`],
@@ -745,7 +745,7 @@ tool("list_characters", "Find characters and their ids for a story's cast (\"<pl
     return { text: j({ source: r.source, characters: r.list.map((c) => ({ id: c.id, name: c.name, female: c.female, race: c.race })), note: "an id names the base NPC record; the player is \"player\"" }, null, 1) };
   });
 
-tool("list_actor_types", "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is people.\nExample: {}",
+tool("list_actor_types", "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is a human.\nExample: {}",
   {}, [],
   async () => { await D.scenes(); const t = D.actorTypes(); return { text: j(Object.keys(t).sort().map((k) => ({ type: k, words: D.CheckCore().typeName(k, t) }))) }; });
 
