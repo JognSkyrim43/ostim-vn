@@ -8,7 +8,7 @@
   // loaded or last saved (undo snapshots hold the quests too)
   let questDirty = false, savedQuests = "null";
   // the pack's files as the server last gave them ({ file: hash }), so the disk watcher (watch) sees outside changes
-  let saving = 0;
+  let saving = 0, queue = Promise.resolve(), lastConflicts = [];
   const normalized = new WeakSet();
   const S = window.Store = {
     state: { packs: [], pack: null, scriptId: "", beatId: "", lang: "en", mode: "home", dirty: false, scenes: {}, actorTypes: [], typeSpelling: {} },
@@ -107,7 +107,10 @@
     play(scriptId, beatId) { S.select(scriptId || S.state.scriptId, beatId); S.setMode("play"); S.emit("play", { scriptId: S.state.scriptId, beatId: beatId || "" }); },
 
     async api(path, body) {
-      const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const init = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+      // while the page closes (js/autosave.js): a small save may outlive the page
+      if (S.leaving && init.body && init.body.length < 60000) init.keepalive = true;
+      const r = await fetch(path, init);
       const text = await r.text();
       let data; try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
       if (!r.ok) { const e = new Error((data && (data.detail || data.error)) || r.status + " " + r.statusText); e.status = r.status; e.data = data; throw e; }
@@ -145,10 +148,15 @@
       if (first) S.select(first);
       return S.state.pack;
     },
-    async save() {
-      saving++;
-      try { return await saveAll(); } finally { saving--; }
+    /** writes every file with unsaved changes. opts.auto (js/autosave.js): a file changed on disk that doesn't merge
+        is not overwritten and nobody is asked; it is reported in "disk" { conflicts } instead. Saves run one at a time. */
+    save(opts) {
+      const run = async () => { saving++; try { return await saveAll(opts || {}); } finally { saving--; } };
+      const next = queue.then(run, run);
+      queue = next.catch(() => {});
+      return next;
     },
+    isSaving: () => saving > 0,
     /** the pack's files on disk changed by something else (a text editor, tools/studio-mcp): files nobody edited here
         are taken over (one undo step), and files with unsaved changes here are named in "disk" { conflicts } */
     async watch() {
@@ -163,7 +171,10 @@
         const a = stamps[f] && stamps[f].hash, b = now.stamps && now.stamps[f] && now.stamps[f].hash;
         if (a === b) continue;
         const mine = f === "quests.json" ? questDirty : f === "pack.json" ? false : changedFiles.has(f);
-        if (mine) { conflicts.push(f); continue; }
+        if (mine) {
+          if (mergeDisk(p, f, now)) taken.push(f); else conflicts.push(f);
+          continue;
+        }
         if (f === "pack.json") p.meta = now.meta;
         else if (f === "quests.json") { p.quests = now.quests || null; if (p.quests) S.quests(false); savedQuests = JSON.stringify(p.quests || null); }
         else {
@@ -177,8 +188,9 @@
       }
       if (taken.length) {
         S.state.dirty = changedFiles.size > 0 || questDirty;
-        S.emit("change", { disk: taken, label: "Changed on disk: " + taken.join(", ") });
+        loaded(taken);
       }
+      lastConflicts = conflicts;
       S.emit("disk", { taken, conflicts });
     },
     /** takes the disk's version of a file that has unsaved changes here (the changes in it are dropped) */
@@ -188,30 +200,76 @@
       if (p.stamps) p.stamps[f] = { hash: "\u0000" };
       await S.watch();
     },
+    /** the files with changes both here and on disk that don't merge (from the last watch or save) */
+    conflicts: () => lastConflicts.slice(),
   };
-  async function saveAll() {
+  /** files taken or merged from disk. The views hold the objects they draw: "reload" (js/autosave.js) draws them again
+      from the new ones, or typing would go into objects that are no longer in the pack. */
+  function loaded(files) {
+    S.emit("reload", { files });
+    S.emit("change", { disk: files, label: "Changed on disk: " + files.join(", ") });
+  }
+  /** f changed on disk (now: the pack as the server has it) while it has unsaved changes here: both sides go into one
+      (js/merge.js). -> true when merged (the file's base is now the disk's version), false when they conflict */
+  function mergeDisk(p, f, now) {
+    if (!window.StudioMerge || f === "pack.json") return false;
+    const q = f === "quests.json";
+    let theirs = q ? now.quests : now.files && now.files[f];
+    if (!theirs || (now.errors && now.errors[f])) return false;
+    if (q && window.QuestCore) theirs = QuestCore.normalize(JSON.parse(JSON.stringify(theirs)));
+    const base = JSON.parse(q ? savedQuests : savedJson[f] || "{}") || {};
+    const r = StudioMerge.merge(base, q ? p.quests : p.files[f], theirs);
+    if (r.conflicts.length) return false;
+    const disk = JSON.stringify(theirs);
+    if (q) { p.quests = r.value; S.quests(false); savedQuests = disk; questDirty = JSON.stringify(p.quests) !== disk; }
+    else { p.files[f] = r.value; savedJson[f] = disk; if (JSON.stringify(r.value) === disk) changedFiles.delete(f); }
+    p.stamps = p.stamps || {};
+    if (now.stamps && now.stamps[f]) p.stamps[f] = now.stamps[f]; else delete p.stamps[f];
+    return true;
+  }
+  /** one file to the server with the hash it was based on. On "changed on disk": merge with the disk's version and
+      try again; when they conflict, ask (a save by hand) or leave it (autosave). -> { r: the reply or { file,
+      skipped }, sent: the JSON written } */
+  async function put(p, f, content, auto) {
+    p.stamps = p.stamps || {};
+    for (let round = 0; ; round++) {
+      const body = { dir: p.dir, file: f, content: JSON.parse(JSON.stringify(content())), base: p.stamps[f] ? p.stamps[f].hash : null };
+      try { return { r: await S.api("/api/studio/save", body), sent: JSON.stringify(body.content) }; }
+      catch (e) {
+        if (!(e.status === 409 && e.data && e.data.error === "changed")) throw e;
+        if (round === 0) {
+          let now = null;
+          try { now = await S.api("/api/studio/pack?dir=" + encodeURIComponent(p.dir)); } catch (e2) { /* asked below */ }
+          if (now && S.state.pack === p && mergeDisk(p, f, now)) { S.state.dirty = changedFiles.size > 0 || questDirty; loaded([f]); continue; }
+        }
+        if (auto) return { r: { file: f, skipped: true, conflict: true } };
+        if (!(await S.confirmOverwrite(f, e.message))) return { r: { file: f, skipped: true } };
+        body.force = true;
+        return { r: await S.api("/api/studio/save", body), sent: JSON.stringify(body.content) };
+      }
+    }
+  }
+  async function saveAll(opts) {
       const p = S.state.pack; if (!p) return [];
-      const results = [];
+      const results = [], conflicts = [];
       p.stamps = p.stamps || {};
       for (const f of [...changedFiles]) {
         if (S.broken()[f] || !p.files[f]) { changedFiles.delete(f); continue; }
-        const sent = JSON.stringify(p.files[f]);
-        const body = { dir: p.dir, file: f, content: JSON.parse(sent), base: p.stamps[f] ? p.stamps[f].hash : null };
-        let r;
-        try { r = await S.api("/api/studio/save", body); }
-        catch (e) {
-          if (!(e.status === 409 && e.data && e.data.error === "changed")) throw e;
-          if (!(await S.confirmOverwrite(f, e.message))) { results.push({ file: f, skipped: true }); continue; }
-          r = await S.api("/api/studio/save", Object.assign(body, { force: true }));
-        }
-        p.stamps[f] = r.stamp; changedFiles.delete(f); savedJson[f] = sent; results.push(r);
+        const { r, sent } = await put(p, f, () => p.files[f], opts.auto);
+        results.push(r);
+        if (r.skipped) { if (r.conflict) conflicts.push(f); continue; }
+        p.stamps[f] = r.stamp; savedJson[f] = sent;
+        // typing that came in while the file was on its way stays unsaved
+        if (p.files[f] && JSON.stringify(p.files[f]) === sent) changedFiles.delete(f);
       }
       // quests.json, and pack.json's "api": 2 (OStim VN versions without quests leave such a pack out)
       if (questDirty && p.quests && !S.questsBroken()) {
-        const r = await S.saveJson("quests.json", p.quests);
+        const { r, sent } = await put(p, "quests.json", () => p.quests, opts.auto);
         results.push(r);
+        if (r.conflict) conflicts.push("quests.json");
         if (!r.skipped) {
-          questDirty = false; savedQuests = JSON.stringify(p.quests || null);
+          p.stamps["quests.json"] = r.stamp;
+          savedQuests = sent; questDirty = JSON.stringify(p.quests || null) !== sent;
           const meta = p.meta || {};
           if (!(Number.isInteger(meta.api) && meta.api >= 2) && !S.broken()["pack.json"]) {
             const m2 = Object.assign({}, meta, { api: 2 });
@@ -222,6 +280,10 @@
         }
       }
       S.state.dirty = changedFiles.size > 0 || questDirty;
+      if (conflicts.length || lastConflicts.length) {
+        lastConflicts = conflicts;
+        S.emit("disk", { taken: [], conflicts });
+      }
       S.emit("saved", results);
       return results;
   }

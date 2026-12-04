@@ -121,6 +121,15 @@ fn packs_save_new_copy() {
     let (s, v) = call(&f.app, "POST", "/api/studio/copy", Some(json!({"dir": "examples/demo/OStimVN/scripts/demo", "to": "demo-copy"})));
     assert_eq!((s, v["dir"].as_str()), (200, Some("my-packs/demo-copy")));
     assert!(f.root.join("state/packs/demo-copy/scripts.json").is_file());
+    // with a name: the copy's pack.json says it is a copy, the original keeps its name
+    let (s, _) = call(&f.app, "POST", "/api/studio/copy", Some(json!({"dir": "examples/demo/OStimVN/scripts/demo", "to": "demo-copy-2", "name": "Demo <b>&</b> Björn (copy)"})));
+    assert_eq!(s, 200);
+    let meta: Value = serde_json::from_str(&std::fs::read_to_string(f.root.join("state/packs/demo-copy-2/pack.json")).unwrap()).unwrap();
+    assert_eq!(meta["name"], "Demo <b>&</b> Björn (copy)");
+    assert!(meta["id"].is_string());
+    let (_, list) = call(&f.app, "GET", "/api/studio/packs", None);
+    let names: Vec<&str> = list.as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    assert!(names.contains(&"Demo <b>&</b> Björn (copy)"), "{names:?}");
 }
 
 #[test]

@@ -30,8 +30,9 @@
   async function copyPack() {
     const p = Store.state.pack; if (!p) return;
     const { h } = BuildUtil;
-    const base = String((p.meta && p.meta.id) || p.dir.split("/").pop()).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 56) || "my-mod";
+    const base = StudioNames.slug((p.meta && p.meta.id) || p.dir.split("/").pop(), 56) || "my-mod";
     const id = h("input", { value: base + "-copy", "aria-label": "Folder name" });
+    const copyName = StudioNames.copyName((p.meta && p.meta.name) || base, (Store.state.packs || []).map((x) => x.name || x.id || ""));
     const err = h("p", { class: "bad", role: "alert" });
     const go = h("button", { class: "primary", text: "Copy" });
     const d = BuildUtil.dialog("Copy to my mods", h("div", { class: "md-col" },
@@ -41,19 +42,19 @@
     go.onclick = async () => {
       err.textContent = ""; go.disabled = true;
       try {
-        const r = await Store.api("/api/studio/copy", { dir: p.dir, to: id.value.trim() });
+        const r = await Store.api("/api/studio/copy", { dir: p.dir, to: id.value.trim(), name: copyName });
         d.close();
         await Store.loadPacks();
         await Store.loadPack(r.dir);
         Store.emit("mod-created", { dir: r.dir, example: p.dir });
-        $("status").textContent = `Copied to ${r.dir}.`;
+        $("status").textContent = `Made "${copyName}".`;
       } catch (e) { go.disabled = false; err.textContent = e.status === 409 ? "That folder exists. Pick another name." : e.message; }
     };
     id.focus(); id.select();
   }
 
   // the Save button: "Save" (accent) with unsaved changes, "Saved" with a tick when there are none
-  function saveState(clean) { $("save").disabled = clean; $("save").textContent = clean ? "Saved" : "Save"; $("save").title = clean ? "Everything is saved" : "Save the mod (Ctrl+S)"; }
+  function saveState(clean) { if (window.Autosave) return Autosave.paint(); $("save").disabled = clean; $("save").textContent = clean ? "Saved" : "Save"; $("save").title = clean ? "Everything is saved" : "Save the mod (Ctrl+S)"; }
 
   async function start() {
     Object.entries(LANGS).forEach(([l, name]) => $("lang").add(new Option(`${name} (${l})`, l)));
@@ -62,7 +63,7 @@
     $("save").onclick = async () => {
       try {
         const r = await Store.save(), done = r.filter((x) => !x.skipped), kept = r.filter((x) => x.skipped);
-        $("status").textContent = !r.length ? "Nothing to save." : (done.length ? `Saved ${done.map((x) => x.file).join(", ")}.` : "") +
+        $("status").textContent = !r.length ? "Nothing to save." : (done.length ? "Saved." : "") +
           (kept.length ? ` Not saved (changed on disk): ${kept.map((x) => x.file).join(", ")}.` : "");
         if (kept.length) saveState(false);
       }
@@ -90,33 +91,21 @@
     }
     $("exportMod").onclick = () => window.BuildText && BuildText.openExportMod();
     // undo / redo (js/build/history.js)
-    const say = (t) => { $("status").textContent = t + (Store.state.dirty ? " Unsaved changes." : ""); };
+    const say = (t) => { $("status").textContent = t; };
     $("undo").onclick = () => { const r = BuildHistory.undo(); if (r) say(r.label ? `Undone: ${r.label}.` : "Undone."); };
     $("redo").onclick = () => { const r = BuildHistory.redo(); if (r) say(r.label ? `Redone: ${r.label}.` : "Redone."); };
     $("undo").disabled = $("redo").disabled = true;
     Store.on("mode", showMode);
-    Store.on("change", () => { saveState(!Store.state.dirty); $("status").textContent = Store.state.dirty ? "Unsaved changes." : ""; });
-    Store.on("quests", () => { saveState(!Store.state.dirty); $("status").textContent = Store.state.dirty ? "Unsaved changes." : ""; });
+    // the Save button tells whether the disk has it (js/autosave.js); the status line is for what just happened
+    Store.on("change", () => saveState(!Store.state.dirty));
+    Store.on("quests", () => saveState(!Store.state.dirty));
     Store.on("saved", () => { saveState(!Store.state.dirty); showMod(Store.state.pack); });
     Store.on("pack", (p) => { saveState(!Store.state.dirty); showMod(p); });
     Store.on("packs", () => showMod(Store.state.pack));
-    // files of the open mod changed on disk (a text editor, tools/studio-mcp): the ones without unsaved changes here
-    // are taken over (Store.watch); the others are named, with a way to take the disk's version
-    let shownConflicts = "";
-    Store.on("disk", (d) => {
-      if (d.taken.length) $("status").textContent = `Reloaded from disk: ${d.taken.join(", ")}.` + (Store.state.dirty ? " Unsaved changes." : "");
-      const key = d.conflicts.join("|");
-      if (key === shownConflicts) return;
-      shownConflicts = key;
-      const note = $("diskNote");
-      if (note) note.remove();
-      if (!d.conflicts.length) return;
-      const take = BuildUtil.h("button", { text: "Use the disk version", onclick: async () => {
-        if (!(await BuildUtil.confirmBox("Changed on disk", `${d.conflicts.join(", ")} changed on disk, and you have unsaved changes in it here. Take the disk's version and drop your changes in it?`, "Take the disk version", "Keep mine"))) return;
-        for (const f of d.conflicts) await Store.takeDisk(f);
-      } });
-      $("status").after(BuildUtil.h("span", { id: "diskNote", class: "disk-note", title: "Saving overwrites the disk's version (it asks first)" }, `Changed on disk too: ${d.conflicts.join(", ")} `, take));
-    });
+    // files of the open mod changed on disk (another window, a text editor, tools/studio-mcp): js/autosave.js loads
+    // them, merges them with unsaved changes here, or asks
+    Autosave.init(Store);
+    HistoryNav.init(Store);
     setInterval(() => { if (!document.hidden) Store.watch(); }, 2500);
     Store.on("lang", (l) => { $("lang").value = l; });
     addEventListener("beforeunload", (e) => { if (Store.state.dirty) { e.preventDefault(); e.returnValue = ""; } });
@@ -146,7 +135,8 @@
     // a link may open any pack (?pack=); otherwise only one of your own mods (the last one open) is opened. The
     // built-in pack, the dev tests and the examples are never opened for editing by default: Home offers the rest
     const known = (d) => (d && packs.some((p) => p.dir === d) ? d : "");
-    const mine = (d) => (d && packs.some((p) => p.dir === d && p.editable !== false && p.dir.startsWith(packsRoot() + "/")) ? d : "");
+    // the list as it is now: a mod made or copied in this session is remembered too
+    const mine = (d) => (d && (Store.state.packs || packs).some((p) => p.dir === d && p.editable !== false && p.dir.startsWith(packsRoot() + "/")) ? d : "");
     const dir = known(q.get("pack")) || mine(Prefs.get("lastMod"));
     if (dir) await Store.loadPack(dir);
     Store.on("pack", (p) => { if (p && mine(p.dir) && p.dir !== Prefs.get("lastMod")) Prefs.set({ lastMod: p.dir }); });

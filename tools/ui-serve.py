@@ -834,7 +834,8 @@ MCP = McpBridge()
 
 
 def copy_pack(j):
-    """POST /api/studio/copy { dir, to }: an editable copy of a pack (an example) as out/studio/<to>"""
+    """POST /api/studio/copy { dir, to, name }: an editable copy of a pack (an example) as out/studio/<to>. name
+    (optional) is the copy's display name in its pack.json, so it can't be mistaken for the original."""
     src = studio_dir(j.get("dir"))
     to = j.get("to") or ""
     if not src or not os.path.isdir(src):
@@ -848,6 +849,16 @@ def copy_pack(j):
     for f in sorted(os.listdir(src)):
         if f.lower().endswith(".json") and os.path.isfile(os.path.join(src, f)):
             shutil.copyfile(os.path.join(src, f), os.path.join(d, f))
+    name = j.get("name")
+    if isinstance(name, str) and name.strip():
+        meta = {}
+        if os.path.exists(os.path.join(d, "pack.json")):
+            meta, _ = load_pack_file(os.path.join(d, "pack.json"))
+            meta = meta or {}
+        meta.setdefault("id", to)
+        meta["name"] = name.strip()[:120]
+        with open(os.path.join(d, "pack.json"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
     return {"ok": True, "dir": "out/studio/" + to}, 200
 
 
