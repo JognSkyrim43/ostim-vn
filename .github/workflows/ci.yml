@@ -1,6 +1,6 @@
 # The checks, the secret scan and (optionally) the DLL build. They run only inside the release workflow, or by hand
 # (Actions, ci, Run workflow): pushes and pull requests get no CI, so nothing waits on it.
-# CommonLibSSE-NG comes from the pinned submodule extern/commonlibsse-ng; the other C++ libraries from vcpkg in manifest
+# CommonLibSSE-NG comes from the pinned submodule extern/commonlibsse-ng (tools/get-commonlib.ps1); the other C++ libraries from vcpkg in manifest
 # mode (dll/vcpkg.json, builtin-baseline pinned), with vcpkg itself checked out at that baseline commit.
 name: ci
 on:
@@ -23,8 +23,9 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+      - name: CommonLibSSE-NG (pinned commit; OpenVR headers and lib only)
+        shell: pwsh
+        run: ./tools/get-commonlib.ps1
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64

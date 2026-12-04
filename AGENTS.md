@@ -127,7 +127,8 @@ name. `"offline": true` builds only from what is installed. No machine path goes
 | `dll\build.cmd` | the build itself (MSVC + Ninja, RelWithDebInfo), output to the console; `build.cmd clean` wipes first |
 
 The DLL lands in the configured build folder (`buildOut`, default `out\build`). Third-party code is
-`extern/commonlibsse-ng` (pinned submodule), `extern/magelight` (vendored header) and vcpkg (`dll/vcpkg.json`), unless
+`extern/commonlibsse-ng` (pinned submodule, fetched only by `tools\get-commonlib.ps1`: it is `update = none`, so clones
+and worktrees skip it; never `git submodule update --recursive`, which pulls all of OpenVR), `extern/magelight` (vendored header) and vcpkg (`dll/vcpkg.json`), unless
 `local.config.json` points elsewhere.
 
 ## Layout

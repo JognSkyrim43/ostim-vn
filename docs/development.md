@@ -87,7 +87,7 @@ environment variable that wins over the file (listed in the example). `powershel
 what the tools will use.
 
 ```
-git submodule update --init --recursive   # extern/commonlibsse-ng (or set "commonlib" in local.config.json)
+powershell -File tools\get-commonlib.ps1   # extern/commonlibsse-ng, ~30 MB (or set "commonlib" in local.config.json)
 dll\build.cmd                       # -> <buildOut>\OStimVN.dll (default out\build)
 powershell -File tools\build.ps1    # the same; output in out\build.log, ends with BUILD OK / BUILD FAILED (exit 0 / 1)
 powershell -File tools\stage.ps1    # -> stage\ (mod folder layout)
