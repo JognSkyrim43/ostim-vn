@@ -475,4 +475,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
-module.exports = { score, readPack, walkQuests };
+module.exports = { score, readPack, walkQuests, codexAdapter, claudeAdapter, openrouterAdapter };
