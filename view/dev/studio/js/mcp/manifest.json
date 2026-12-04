@@ -739,7 +739,7 @@
   },
   {
    "name": "list_actor_types",
-   "description": "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is people.\nExample: {}",
+   "description": "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is a human.\nExample: {}",
    "inputSchema": {
     "type": "object",
     "properties": {},
@@ -866,7 +866,7 @@
   },
   {
    "name": "list_quests",
-   "description": "List a pack's quests (its quests.json, docs/quests.md): the people, each quest's stages with journal text and objectives, its starts in plain words, and the check result.\nExample: {\"pack\": \"my-stories\"}. Leave out \"pack\" to list every pack that has quests.",
+   "description": "List a pack's quests (its quests.json, docs/quests.md): the actors (human, or a creature type), each quest's stages with journal text and objectives, its starts in plain words, and the check result.\nExample: {\"pack\": \"my-stories\"}. Leave out \"pack\" to list every pack that has quests.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -881,7 +881,7 @@
   },
   {
    "name": "new_quest",
-   "description": "Make a quest in a pack: a title for the journal and its stages (each with journal text and objectives that point at a person). quests.json is made when the pack has none, and pack.json gets \"api\": 2.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"title\": \"A Coin for Jenassa\", \"stages\": [{\"stage\": 10, \"journal\": \"Jenassa wants to talk.\", \"objectives\": [{\"text\": \"Talk to Jenassa\", \"target\": \"Jenassa\"}]}, {\"stage\": 20, \"journal\": \"We talked.\", \"complete\": true}]}\nOptional: \"type\" \"side\" (default) or \"misc\", \"starts_with_game\" (default true: the quest runs from a new game or the next load, at its first stage), \"plugin\" (the .esp name, for the first quest of a pack). Then add starts with add_start.",
+   "description": "Make a quest in a pack: a title for the journal and its stages (each with journal text and objectives that point at an actor). quests.json is made when the pack has none, and pack.json gets \"api\": 2.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"title\": \"A Coin for Jenassa\", \"stages\": [{\"stage\": 10, \"journal\": \"Jenassa wants to talk.\", \"objectives\": [{\"text\": \"Talk to Jenassa\", \"target\": \"Jenassa\"}]}, {\"stage\": 20, \"journal\": \"We talked.\", \"complete\": true}]}\nOptional: \"type\" \"side\" (default) or \"misc\", \"starts_with_game\" (default true: the quest runs from a new game or the next load, at its first stage), \"plugin\" (the .esp name, for the first quest of a pack). Then add starts with add_start.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -911,7 +911,7 @@
       "items": {
        "type": "object"
       },
-      "description": "[{\"stage\": 10, \"journal\": \"...\", \"objectives\": [{\"text\": \"...\", \"target\": \"<person>\"}], \"complete\": false}]"
+      "description": "[{\"stage\": 10, \"journal\": \"...\", \"objectives\": [{\"text\": \"...\", \"target\": \"<actor>\"}], \"complete\": false}]"
      },
      "plugin": {
       "type": "string",
@@ -983,7 +983,7 @@
   },
   {
    "name": "add_start",
-   "description": "Add (or replace) a start: when the player talks to a person, a line to pick shows; the person replies, then the story plays. The line shows only when its conditions pass (quest stage, time of day, the person is a follower, flags, who the player and person are). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, or set flags.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\nwhen (all optional): \"stage\" (10, \">=10\" or [\">=10\", \"<30\"]), \"quests\" {\"<other quest>\": \">=10\"}, \"hour\" [from, to] (wraps past midnight), \"follower\" true, \"flags\" {\"mymod.trust\": \">=2\"}, \"pairing\" any|MF|FF|MM.\non_end: \"stage\" (a stage of this quest), \"complete\" true, \"quests\" {\"<other quest>\": 10}, \"flags\" {\"mymod.trust\": \"+1\"}. \"refuse\": what the person says when the story can't play now. Without a story the end applies right after the reply.",
+   "description": "Add (or replace) a start: how the player begins a story with an actor. \"how\": \"talk\" (default for a human): when the player talks to the actor, a line to pick shows; the actor replies, then the story plays. \"interact\" (the only kind for a creature, which has no dialogue menu): the player looks at the actor and the activate prompt shows \"prompt\" (e.g. \"Pet\") instead of Talk; pressing it plays the story. Either shows only when its conditions pass (quest stage, time of day, the actor is a follower, flags, who the player and the actor are). When the story reaches its end, the start can set a stage, complete the quest, move another quest on, or set flags.\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\nA creature: {\"pack\": \"my-stories\", \"quest\": \"dog\", \"id\": \"pet\", \"npc\": \"Meeko\", \"actor_type\": \"canine\", \"how\": \"interact\", \"prompt\": \"Pet\", \"story\": \"osvex-meeko\", \"when\": {\"stage\": 10, \"pairing\": \"F\"}, \"on_end\": {\"stage\": 20}}. \"actor_type\" (OStim's actor type, list_actor_types) makes the actor a creature, or someone in a creature form (\"Farkas\" with \"werewolf\"); \"human\" makes it a human again.\nwhen (all optional): \"stage\" (10, \">=10\" or [\">=10\", \"<30\"]), \"quests\" {\"<other quest>\": \">=10\"}, \"hour\" [from, to] (wraps past midnight), \"follower\" true, \"flags\" {\"mymod.trust\": \">=2\"}, \"pairing\": with a human actor any|MF|FF|MM, with a creature any|M|F (the player's sex).\non_end: \"stage\" (a stage of this quest), \"complete\" true, \"quests\" {\"<other quest>\": 10}, \"flags\" {\"mymod.trust\": \"+1\"}. \"refuse\": what the actor says (a notice for an Interact start) when the story can't play now. Without a story the end applies right away.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1001,14 +1001,31 @@
      },
      "npc": {
       "type": "string",
-      "description": "the person: a name, a key from list_quests, or a character id"
+      "description": "the actor: a name, a key from list_quests, or a character id"
+     },
+     "actor_type": {
+      "type": "string",
+      "description": "the actor's OStim actor type when it is a creature or in a creature form (e.g. \"canine\", \"werewolf\"; list_actor_types), or \"human\". Leave it out to keep the actor as it is"
+     },
+     "how": {
+      "type": "string",
+      "enum": [
+       "talk",
+       "interact"
+      ],
+      "description": "\"talk\" (a dialogue line; default for a human) or \"interact\" (a prompt on the actor; default and the only kind for a creature)"
      },
      "say": {
       "type": "string",
-      "description": "the player's line in the dialogue menu (short)"
+      "description": "talk: the player's line in the dialogue menu (short)"
      },
      "reply": {
-      "type": "string"
+      "type": "string",
+      "description": "talk: what the actor answers"
+     },
+     "prompt": {
+      "type": "string",
+      "description": "interact: the word the activate prompt shows, e.g. \"Pet\""
      },
      "story": {
       "type": "string",
@@ -1036,16 +1053,14 @@
      "pack",
      "quest",
      "id",
-     "npc",
-     "say",
-     "reply"
+     "npc"
     ],
     "additionalProperties": false
    }
   },
   {
    "name": "preview_quest",
-   "description": "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line; the story ends, stops early or can't play). After each: the lines that show and why the others don't, what changed, and the journal.\nExample: {\"pack\": \"my-stories\", \"player_sex\": \"M\", \"hour\": 20, \"talk\": [{\"quest\": \"coin\", \"start\": \"evening\"}]}\ntalk items: {\"quest\", \"start\", \"result\": \"end\" (default) | \"stopped\" | \"refused\"}. Optional: \"flags\" {\"mymod.trust\": 2}, \"followers\" [\"Jenassa\"], \"hour\" 0-23, \"player_sex\" M/F.",
+   "description": "Play a pack's quests through without the game: the state of a new game (quests that start with the game at their first stage), then each talk in turn (the player picks a start's line, or presses an Interact start's prompt; the story ends, stops early or can't play). After each: the lines and prompts that show and why the others don't, what changed, and the journal.\nExample: {\"pack\": \"my-stories\", \"player_sex\": \"M\", \"hour\": 20, \"talk\": [{\"quest\": \"coin\", \"start\": \"evening\"}]}\ntalk items: {\"quest\", \"start\", \"result\": \"end\" (default) | \"stopped\" | \"refused\"}. Optional: \"flags\" {\"mymod.trust\": 2}, \"followers\" [\"Jenassa\"], \"hour\" 0-23, \"player_sex\" M/F.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1087,7 +1102,7 @@
   },
   {
    "name": "export_esp",
-   "description": "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, and the dialogue lines with their conditions, plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\nExample: {\"pack\": \"my-stories\"}. The files go to the pack's mod folder (<mod>/<plugin>.esp and <mod>/SEQ/<plugin>.seq, when the pack is <mod>/OStimVN/scripts/<pack>), else to out/studio-mods/<pack id>/. \"dry_run\": true only builds and checks.",
+   "description": "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, the dialogue lines with their conditions, the prompts of Interact starts (a perk OStimVN.dll gives the player, with a spell and effect per prompt), plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\nExample: {\"pack\": \"my-stories\"}. The files go to the pack's mod folder (<mod>/<plugin>.esp and <mod>/SEQ/<plugin>.seq, when the pack is <mod>/OStimVN/scripts/<pack>), else to out/studio-mods/<pack id>/. \"dry_run\": true only builds and checks.",
    "inputSchema": {
     "type": "object",
     "properties": {

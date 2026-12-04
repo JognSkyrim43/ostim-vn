@@ -36,7 +36,7 @@
     const j = rep.j || {};
     if (Array.isArray(j.did) && j.did.length) return words(j.did.slice(0, 2).join("; ") + (j.did.length > 2 ? ` (+${j.did.length - 2} more)` : ""));
     if (name === "new_quest") return `made the quest '${j.made || args.quest}'`;
-    if (name === "add_start") return `added the start '${j.start || args.id}' (talk to ${(j.person && j.person.name) || args.npc})`;
+    if (name === "add_start") return `added the start '${j.start || args.id}' (${j.how === "interact" ? "interact with" : "talk to"} ${(j.actor && j.actor.name) || args.npc})`;
     if (name === "export_esp") return args.dry_run ? "built the quest plugin (a test)" : `exported the quest plugin ${j.plugin || ""}`;
     return READ_WORDS[name] || "called " + name;
   }

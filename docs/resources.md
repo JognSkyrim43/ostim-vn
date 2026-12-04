@@ -256,7 +256,7 @@ The story terms (story, version, beat, cast, pairing, slot, seat, ...) are in th
 |---|---|
 | `GET /api/info` | the server is up: `{ version, api, port }` |
 | `GET/POST /api/settings` | the overlay's own settings (as the op `settings`); a POST is a partial object |
-| `GET /api/characters?q=&limit=` | NPCs from every plugin (no query: unique named ones) |
+| `GET /api/characters?q=&limit=` | NPCs from every plugin (no query: unique named ones); a creature has `"creature": true` |
 | `GET /api/nearby?radius=` | the player and actors nearby |
 | `GET /api/packs`, `POST /api/packs` | installed packs; create a pack of the player's own |
 | `POST /api/pack-settings` | pack order, packs turned off |

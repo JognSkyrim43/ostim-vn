@@ -1,7 +1,8 @@
 /* Play mode's quest preview (docs/quests.md, "Try it"): the pack's quests as a new game would have them. The panel
-   lists the lines the player could pick now (and why the others don't show), plays a start's story in the play host
-   when its line is picked, and when the story reaches its end applies the start's "after the story" (stage,
-   completion, flags) and shows the journal. The rules are js/quest-core.js's, which the plugin's conditions and
+   lists the lines the player could pick now and the prompts on actors (Interact starts), and why the others don't
+   show; plays a start's story in the play host when its line or prompt is picked, with the version that fits the
+   player and the actor (a creature in its type's slot), and when the story reaches its end applies the start's
+   "after the story" (stage, completion, flags) and shows the journal. The rules are js/quest-core.js's, which the plugin's conditions and
    OStimVN.dll follow. Flags are the play session's (the Flags panel), so a story's `sets` count too. */
 (function () {
   "use strict";
@@ -26,13 +27,24 @@
     syncIn();
     if (!st.story) { state = QC.talk(m, state, a.quest, a.start, "end"); syncOut(); render(); return; }
     if (!a.version || !a.version.id) { state = QC.talk(m, state, a.quest, a.start, "refused"); render(); return; }
-    // the story plays for the player and this person, the version that fits them
+    // the story plays for the player and this actor, the version that fits them
     const npc = m.npcs[st.npc] || {};
     pending = { quest: a.quest, start: a.start, story: a.version.id };
-    H.sexes = [{ type: "npc", sex: opts.playerSex }, { type: "npc", sex: npc.female === false ? "M" : "F" }];
+    H.sexes = slotsFor(a, npc);
     if (H.names) { const s = Store.scripts()[a.version.id] || {}, cast = isObj(s.cast) ? Object.keys(s.cast) : []; for (const r of cast) if (r !== "player") H.names[r] = npc.name || H.names[r]; }
     render();
     Store.play(a.version.id, "");
+  }
+  /** the play host's pairing switch for the player and the actor: a human pair is [player, actor]; with a creature,
+      the slots of the version that plays, the creature in its type's slot (the DLL seats it there) */
+  function slotsFor(a, npc) {
+    const type = QC.actorType(npc), sex = npc.female === false ? "M" : npc.female === true ? "F" : type === "npc" ? "F" : "*";
+    const player = { type: "npc", sex: opts.playerSex }, actor = { type, sex };
+    if (type === "npc") return [player, actor];
+    const s = Store.scripts()[a.version.id];
+    const sl = s && window.CheckCore ? CheckCore.pairingSlots(CheckCore.effective(Store.scripts(), s).pairing) : null;
+    if (!sl || sl.length !== 2) return [player, actor];
+    return sl[0].type === type && sl[1].type !== type ? [actor, player] : [player, actor];
   }
   /** the story on screen ended: completed (its end beat) or not (the scene ended first) */
   function ended(completed) {
@@ -74,14 +86,16 @@
       done.onclick = () => ended(true); stop.onclick = () => ended(false);
       body.append(h("div", { class: "pl-qwait" }, h("p", { text: `Playing '${pending.story}'. When it reaches its end the start's "after the story" applies. If the page can't get there, say what happened:` }), h("div", { class: "row" }, done, stop)));
     }
-    body.append(h("h4", { text: "Lines to pick when talking" }));
+    body.append(h("h4", { text: "Lines to pick, and prompts on actors" }));
     const av = QC.available(m, state, { scripts: Store.scripts() });
     for (const a of av) {
+      const interact = a.how === "interact";
       const box = h("div", { class: "pl-qline " + (a.shown ? "on" : "off") + (ui.focus && ui.focus.quest === a.quest && ui.focus.start === a.start ? " sel" : "") },
-        h("div", {}, h("b", { text: a.npcName + ": " }), h("span", { class: "say", text: `"${a.say || "…"}"` })),
-        h("div", { class: "why", text: a.shown ? (a.story ? (a.version && a.version.id ? `plays ${a.version.id}` : "the story has no version for them: they refuse") : "no story: the reply is all") : "doesn't show: " + a.why.join("; ") }));
+        h("div", {}, h("b", { text: a.npcName + ": " }), h("span", { class: "say", text: interact ? `[${a.say || "…"}] (a prompt on ${a.npcName})` : `"${a.say || "…"}"` })),
+        h("div", { class: "why", text: a.shown ? (a.story ? (a.version && a.version.id ? `plays ${a.version.id}` : `the story has no version for them: ${interact ? "a notice says no" : "they refuse"}`) : interact ? "no story: only the end applies" : "no story: the reply is all") : "doesn't show: " + a.why.join("; ") }));
       if (a.shown) {
-        const b = h("button", { class: "primary", text: "Talk", disabled: !!pending });
+        const b = h("button", { class: "primary", text: interact ? a.say || "Interact" : "Talk", disabled: !!pending, title: interact ? `Look at ${a.npcName} and press the prompt` : `Talk to ${a.npcName} and pick the line` });
+
         b.onclick = () => talk(a);
         box.append(b);
       }

@@ -36,7 +36,7 @@ is below; the full list (also `/api/info`, `/api/settings`, `/api/scripts`, `/ap
 
 | | |
 |---|---|
-| `GET /api/characters?q=&limit=` | NPCs from every loaded plugin (no query: the unique, named ones) |
+| `GET /api/characters?q=&limit=` | NPCs from every loaded plugin (no query: the unique, named ones); a creature (a race without `ActorTypeNPC`) has `"creature": true` |
 | `GET /api/nearby?radius=` | the main character and the actors near them |
 | `GET /api/packs` / `POST /api/packs` | the installed packs / a new pack of the player's own |
 | `GET /api/portraits?id=` | the character's images in every pack |

@@ -1,7 +1,9 @@
 /* Quest mode (docs/quests.md): the pack's quests without code. A quest has stages (journal text, objectives that
-   point at a person) and starts: talking to a person shows a line to pick, the person replies, a story of the pack
-   plays, and when it ends the quest moves on. The model is quests.json (js/quest-core.js: checks, plain words, the
-   simulation); Export as mod writes the plugin (js/esp.js). Plain script; registers window.QuestMode for main.js. */
+   point at an actor) and starts: talking to an actor shows a line to pick and the actor replies, or an Interact start
+   puts a prompt on the actor ("Pet"); then a story of the pack plays, and when it ends the quest moves on. Actors are
+   humans or creatures (an OStim actor type: a dog, a werewolf, or a person in a creature form). The model is
+   quests.json (js/quest-core.js: checks, plain words, the simulation); Export as mod writes the plugin (js/esp.js).
+   Plain script; registers window.QuestMode for main.js. */
 (function () {
   "use strict";
   const QC = window.QuestCore;
@@ -40,15 +42,19 @@
     return i;
   }
 
-  // ---------------------------------------------------------------- people (the game's characters)
+  // ---------------------------------------------------------------- actors (the game's characters and creatures)
+  const typeLabel = (t) => U().typeName((Store.state.typeSpelling || {})[t] || t);
+  /** the creature type a found character likely has (QuestCore.guessType); "" when it looks human or nothing matches
+      (the author picks the kind in Actors) */
+  const guessType = (c) => QC.guessType(c && c.race, Store.state.actorTypes || []);
   /** a window to find a character by name (the game's list when it runs, else the preview server's mock) -> key or "" */
-  function pickPerson() {
+  function pickActor() {
     return new Promise((resolve) => {
       const m = Store.quests(true);
-      const q = h("input", { placeholder: "Type a name, e.g. Lydia", "aria-label": "Character name" });
+      const q = h("input", { placeholder: "Type a name, e.g. Lydia or Meeko", "aria-label": "Character name" });
       const list = h("div", { class: "qm-found", role: "list" }), note = h("p", { class: "dim" });
       let result = "", timer = 0;
-      const d = U().dialog("Add a person", h("div", { class: "md-col" }, q, note, list), [h("span", { class: "grow" }), h("button", { text: "Cancel", onclick: () => d.close() })], () => resolve(result));
+      const d = U().dialog("Add an actor", h("div", { class: "md-col" }, q, note, list), [h("span", { class: "grow" }), h("button", { text: "Cancel", onclick: () => d.close() })], () => resolve(result));
       const search = async () => {
         U().clear(list); note.textContent = "Searching…";
         let found = [];
@@ -56,7 +62,8 @@
         found = (Array.isArray(found) ? found : []).filter((c) => c && typeof c.id === "string" && QC.CHAR.test(c.id));
         note.textContent = found.length ? "Pick one. Named characters (unique) work best: the map marker finds them." : "Nobody with that name. Start the game for every character, or try another spelling.";
         for (const c of found) {
-          const b = h("button", { class: "qm-pick", role: "listitem" }, h("b", { text: c.name || c.id }), h("span", { class: "dim", text: ` ${c.female ? "woman" : "man"}${c.race ? ", " + c.race : ""}${c.unique === false ? ", not unique" : ""}` }));
+          const kind = c.creature ? (c.female ? "female" : "male") : c.female ? "woman" : "man";
+          const b = h("button", { class: "qm-pick", role: "listitem" }, h("b", { text: c.name || c.id }), h("span", { class: "dim", text: ` ${kind}${c.race ? ", " + c.race : ""}${c.unique === false ? ", not unique" : ""}` }));
           b.onclick = () => {
             const same = Object.keys(m.npcs).find((k) => (m.npcs[k].id || "").toLowerCase() === c.id.toLowerCase());
             if (same) result = same;
@@ -66,6 +73,8 @@
               if (typeof c.ref === "string" && QC.CHAR.test(c.ref)) n.ref = c.ref;
               if (typeof c.female === "boolean") n.female = c.female;
               if (typeof c.unique === "boolean") n.unique = c.unique;
+              const t = c.creature ? guessType(c) : "";
+              if (t) n.type = t;
               m.npcs[result] = n;
               Store.questsChanged({ structural: true });
             }
@@ -78,16 +87,39 @@
       q.focus(); search();
     });
   }
-  function personSelect(value, onchange) {
+  function actorSelect(value, onchange) {
     const m = model();
-    const opts = [["", "Pick a person…"]].concat(Object.entries(m.npcs).map(([k, n]) => [k, n.name || k]), [["+add", "Add a person…"]]);
+    const opts = [["", "Pick an actor…"]].concat(Object.entries(m.npcs).map(([k, n]) => [k, QC.actorLabel(m, k)]), [["+add", "Add an actor…"]]);
     return select(opts, value, async (v) => {
-      if (v === "+add") { const k = await pickPerson(); onchange(k || value || ""); }
+      if (v === "+add") { const k = await pickActor(); onchange(k || value || ""); }
       else onchange(v);
-    }, "Person");
+    }, "Actor");
+  }
+  /** a start follows its actor: a creature's start is Interact (no dialogue menu), and Who fits the actor's kind */
+  function fitStart(m, st) {
+    const n = m.npcs[st.npc];
+    if (QC.isCreature(n) && !QC.isInteract(st)) toInteract(st);
+    if (st.when.pairing && !QC.pairingsFor(n).includes(st.when.pairing)) delete st.when.pairing;
+  }
+  function toInteract(st) { delete st.say; delete st.reply; st.interact = st.interact || "Approach"; }
+  function toTalk(st) { delete st.interact; st.say = st.say || ""; st.reply = st.reply || ""; }
+  /** an actor's kind: Human, or one of the installed creature types (a type the pack has that isn't installed shows
+      as typed) */
+  function kindSelect(m, k, n) {
+    const cur = QC.actorType(n), types = (Store.state.actorTypes || []).slice();
+    if (cur !== "npc" && !types.includes(cur)) types.push(cur);
+    const opts = [["npc", "Human"]].concat(types.map((t) => [t, typeLabel(t) + ((Store.state.actorTypes || []).includes(t) ? "" : " (not installed)")]).sort((a, b) => a[1].localeCompare(b[1])));
+    const s = select(opts, cur, (v) => {
+      if (v === "npc") delete n.type; else n.type = v;
+      for (const q of Object.values(m.quests)) for (const st of q.starts) if (st.npc === k) fitStart(m, st);
+      changed(true);
+    }, "Kind of " + (n.name || k));
+    s.classList.add("qm-kind");
+    s.title = "Human, or a creature type from OStim's actor types (e.g. a dog, or Farkas in his werewolf form)";
+    return s;
   }
 
-  // ---------------------------------------------------------------- left column: quests, people, checks
+  // ---------------------------------------------------------------- left column: quests, actors, checks
   function side(m, check) {
     const box = h("div", { class: "qm-side" });
     const quests = h("div", { class: "qm-list" });
@@ -98,34 +130,39 @@
         h("span", { class: "id", text: `${q.stages.length} stage${q.stages.length === 1 ? "" : "s"}, ${q.starts.length} start${q.starts.length === 1 ? "" : "s"}` })));
     }
     if (!Object.keys(m.quests).length) quests.append(h("p", { class: "dim pad", text: "No quests yet." }));
-    const people = h("div", { class: "qm-list" });
+    const actors = h("div", { class: "qm-list" });
     for (const [k, n] of Object.entries(m.npcs)) {
       const used = Object.values(m.quests).some((q) => q.starts.some((s) => s.npc === k) || q.stages.some((s) => s.objectives.some((o) => o.target === k)));
       const rm = h("button", { class: "x", text: "×", title: used ? "Used by a start or an objective" : "Remove", disabled: used, "aria-label": "Remove " + (n.name || k) });
       rm.onclick = () => { delete m.npcs[k]; changed(true); };
-      people.append(h("div", { class: "qm-person" }, h("span", { class: "ti", text: n.name || k, title: `${n.id}${n.ref ? "\nplaced: " + n.ref : ""}` }),
-        h("span", { class: "dim", text: n.female === true ? "woman" : n.female === false ? "man" : "" }), rm));
+      const sex = QC.isCreature(n) ? (n.female === true ? "female" : n.female === false ? "male" : "") : n.female === true ? "woman" : n.female === false ? "man" : "";
+      actors.append(h("div", { class: "qm-person" }, h("span", { class: "ti", text: n.name || k, title: `${n.id}${n.ref ? "\nplaced: " + n.ref : ""}${sex ? "\n" + sex : ""}` }),
+        kindSelect(m, k, n), rm));
     }
-    if (!Object.keys(m.npcs).length) people.append(h("p", { class: "dim pad", text: "Add the people your quests talk to." }));
+    if (!Object.keys(m.npcs).length) actors.append(h("p", { class: "dim pad", text: "Add the actors your quests use: humans, creatures, or someone in a creature form." }));
     const addQ = h("button", { class: "add", text: "+ New quest", onclick: newQuest });
-    const addP = h("button", { class: "add", text: "+ Add person", onclick: async () => { await pickPerson(); render(); } });
+    const addP = h("button", { class: "add", text: "+ Add actor", onclick: async () => { await pickActor(); render(); } });
     const checks = h("div", { class: "qm-checks", "aria-live": "polite" });
     fillChecks(checks, check);
     box.append(h("div", { class: "qm-sidehead" }, h("h2", { text: "Quests" }), addQ), quests,
-      h("div", { class: "qm-sidehead" }, h("h2", { text: "People" }), addP), people,
+      h("div", { class: "qm-sidehead" }, h("h2", { text: "Actors" }), addP), actors,
       h("div", { class: "qm-sidehead" }, h("h2", { text: "Checks" })), checks);
     return box;
   }
-  /** a check's place in the names you see (the quest's title, the start's line, the person's name), not its keys */
+  /** a check's place in the names you see (the quest's title, the start's line, the actor's name), not its keys */
   function niceWhere(where) {
     const m = model() || { quests: {}, npcs: {} };
     return String(where)
       .replace(/quest '([^']*)'/g, (x, k) => (m.quests[k] && U().textIn(m.quests[k].title, "en") ? `"${U().textIn(m.quests[k].title, "en")}"` : x))
       .replace(/start '([^']*)'/g, (x, id) => {
-        for (const q of Object.values(m.quests)) { const st = (q.starts || []).find((t) => t.id === id); if (st) return st.say ? `the line "${st.say.length > 40 ? st.say.slice(0, 39) + "…" : st.say}"` : `the line to ${QC.npcName(m, st.npc) || "someone"} (no words yet)`; }
+        for (const q of Object.values(m.quests)) {
+          const st = (q.starts || []).find((t) => t.id === id);
+          if (st && QC.isInteract(st)) return `the prompt "${st.interact || "…"}" on ${QC.npcName(m, st.npc) || "an actor"}`;
+          if (st) return st.say ? `the line "${st.say.length > 40 ? st.say.slice(0, 39) + "…" : st.say}"` : `the line to ${QC.npcName(m, st.npc) || "someone"} (no words yet)`;
+        }
         return x;
       })
-      .replace(/person '([^']*)'/g, (x, k) => (m.npcs[k] && m.npcs[k].name ? m.npcs[k].name : x));
+      .replace(/actor '([^']*)'/g, (x, k) => (m.npcs[k] && m.npcs[k].name ? m.npcs[k].name : x));
   }
   function fillChecks(box, check) {
     U().clear(box);
@@ -213,7 +250,7 @@
         rm.onclick = () => { s.objectives.splice(i, 1); changed(true); };
         objs.append(h("div", { class: "qm-obj" },
           text(o.text, (v) => { o.text = v; changed(false); }, { placeholder: "What the player should do, e.g. Talk to Lydia", aria: "Objective" }),
-          h("span", { class: "dim", text: "marker on" }), personSelect(o.target || "", (v) => { if (v) o.target = v; else delete o.target; changed(true); }), rm));
+          h("span", { class: "dim", text: "marker on" }), actorSelect(o.target || "", (v) => { if (v) o.target = v; else delete o.target; changed(true); }), rm));
       });
       const addO = h("button", { class: "add", text: "+ Objective", onclick: () => { s.objectives.push({ text: "" }); changed(true); } });
       const rm = h("button", { class: "x", text: "Remove stage", title: "Remove this stage" });
@@ -255,15 +292,18 @@
     cb.onchange = () => { if (cb.checked) w.hour = [+from.value, +to.value]; else delete w.hour; changed(true); };
     return h("div", { class: "qm-field" }, h("label", { class: "qm-check" }, cb, " Only at certain hours"), h("div", { class: "qm-row" }, from, h("span", { class: "dim", text: "to" }), to));
   }
-  function pairingCond(st) {
-    const w = st.when, cur = w.pairing || "any";
+  /** who the start is for: with a human actor the pair (Anyone, a man and a woman, two women, two men); with a
+      creature the player's sex, the creature being itself (docs/versions.md: the story's version must fit both) */
+  function pairingCond(m, st) {
+    const w = st.when, cur = w.pairing || "any", n = m.npcs[st.npc], creature = QC.isCreature(n);
     const seg = h("div", { class: "qm-seg", role: "radiogroup", "aria-label": "Who" });
-    for (const p of QC.PAIRINGS) {
+    for (const p of QC.pairingsFor(n)) {
       const b = h("button", { class: p === cur ? "on" : "", role: "radio", "aria-checked": String(p === cur), text: QC.PAIRING_WORDS[p] });
       b.onclick = () => { if (p === "any") delete w.pairing; else w.pairing = p; changed(true); };
       seg.append(b);
     }
-    return h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Who (the player and the person)" }), seg);
+    const label = creature ? `Who (the player, with ${QC.actorLabel(m, st.npc)})` : "Who (the player and the actor)";
+    return h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: label }), seg);
   }
   /** rows of { name: value } for flags: conditions (op + number) or changes (set / add / subtract) */
   function flagRows(obj, kind, onSet) {
@@ -324,7 +364,7 @@
 
   function startCard(m, qk, q, st) {
     const card = h("section", { class: "qm-card qm-start" + (st.id === sel.start ? " sel" : ""), id: "qm-start-" + st.id });
-    const story = select([["", "No story (the reply is all)"]].concat(mainStories().map((s) => [s.id, `${s.title} (${s.id})`])), st.story || "", (v) => { if (v) st.story = v; else delete st.story; changed(true); }, "Story");
+    const story = select([["", QC.isInteract(st) ? "No story (only the end applies)" : "No story (the reply is all)"]].concat(mainStories().map((s) => [s.id, `${s.title} (${s.id})`])), st.story || "", (v) => { if (v) st.story = v; else delete st.story; changed(true); }, "Story");
     const idIn = h("input", { value: st.id, class: "qm-id", "aria-label": "Start key", title: "The start's key (it names the dialogue records; the plugin keeps their form ids when it changes)" });
     idIn.onchange = () => {
       const v = idIn.value.trim();
@@ -333,7 +373,8 @@
     };
     const rm = h("button", { class: "x", text: "Remove start" });
     rm.onclick = async () => { if (await U().ask(rm, { text: "Remove this start?", yes: "Remove", danger: true })) { q.starts.splice(q.starts.indexOf(st), 1); changed(true); } };
-    const preview = h("button", { text: "Try it in Play", title: "Play mode's quest preview: talk to the person and play the story" });
+    const interact = QC.isInteract(st), creature = QC.isCreature(m.npcs[st.npc]);
+    const preview = h("button", { text: "Try it in Play", title: interact ? "Play mode's quest preview: use the prompt on the actor and play the story" : "Play mode's quest preview: talk to the actor and play the story" });
     preview.onclick = () => { Store.setMode("play"); if (window.PlayQuest) PlayQuest.open(qk, st.id); };
     const follower = h("input", { type: "checkbox", checked: !!st.when.follower });
     follower.onchange = () => { if (follower.checked) st.when.follower = true; else delete st.when.follower; changed(true); };
@@ -344,42 +385,62 @@
     complete.onchange = () => { if (complete.checked) e.complete = true; else delete e.complete; changed(true); };
     const setObj = (owner, key) => (v) => { if (v) owner[key] = v; else delete owner[key]; changed(true); };
 
+    // Talk to (a dialogue line) or Interact (a prompt on the actor); a creature has no dialogue menu
+    const how = h("div", { class: "qm-seg qm-how", role: "radiogroup", "aria-label": "How the player starts it" });
+    for (const [v, t] of [["talk", "Talk to"], ["interact", "Interact"]]) {
+      const on = (v === "interact") === interact;
+      const b = h("button", { class: on ? "on" : "", role: "radio", "aria-checked": String(on), text: t });
+      if (v === "talk" && creature) { b.disabled = true; b.title = "Creatures have no dialogue menu in Skyrim, so a creature can't be talked to: use Interact"; }
+      b.onclick = () => { if (on) return; if (v === "interact") toInteract(st); else toTalk(st); changed(true); };
+      how.append(b);
+    }
+    const who = QC.npcName(m, st.npc) || "the actor";
+    const words = interact
+      ? [field("The prompt says", text(st.interact, (v) => { st.interact = v; changed(false); }, { placeholder: "Pet", aria: "The prompt's word", max: 40 }),
+        `The player looks at ${who} and the activate prompt shows this word instead of Talk. Pressing it plays the story.`)]
+      : [field("The player says", text(st.say, (v) => { st.say = v; changed(false); }, { placeholder: "A short line for the dialogue menu", max: 200 })),
+        field("They reply", text(st.reply, (v) => { st.reply = v; changed(false); }, { area: true, placeholder: "What the actor answers", max: 1000 }))];
     card.append(
-      h("div", { class: "qm-cardhead" }, h("h3", {}, "Talk to ", personSelect(st.npc || "", (v) => { st.npc = v; changed(true); })), h("span", { class: "grow" }), showKeys ? idIn : null, preview, rm),
+      h("div", { class: "qm-cardhead" }, h("h3", {}, how, " ", actorSelect(st.npc || "", (v) => { st.npc = v; fitStart(m, st); changed(true); })), h("span", { class: "grow" }), showKeys ? idIn : null, preview, rm),
+      creature ? h("p", { class: "qm-help qm-why", text: `${QC.actorLabel(m, st.npc)} is a creature. Creatures can't talk in Skyrim (and someone in beast form can't either), so this start is a prompt on them: look at ${who} and press it.` }) : null,
       h("div", { class: "qm-grid" },
-        field("The player says", text(st.say, (v) => { st.say = v; changed(false); }, { placeholder: "A short line for the dialogue menu", max: 200 })),
-        field("They reply", text(st.reply, (v) => { st.reply = v; changed(false); }, { area: true, placeholder: "What the person answers", max: 1000 })),
-        field("Then the story", story, st.story ? "The version for the player and the person plays (Stories, Who under the title)." : null),
-        st.story ? field("If the story can't play now, they say", text(st.refuse, (v) => { if (v) st.refuse = v; else delete st.refuse; changed(false); }, { placeholder: "Not now." })) : null),
+        ...words,
+        field("Then the story", story, st.story ? "The version for the player and the actor plays (Stories, Who under the title)." : null),
+        st.story ? field(interact ? "If the story can't play now, a notice says" : "If the story can't play now, they say", text(st.refuse, (v) => { if (v) st.refuse = v; else delete st.refuse; changed(false); }, { placeholder: "Not now." })) : null),
       h("div", { class: "qm-cols" },
-        h("div", { class: "qm-col" }, h("h4", { text: "The line shows when" }),
+        h("div", { class: "qm-col" }, h("h4", { text: interact ? "The prompt shows when" : "The line shows when" }),
           stageCond(m, qk, q, st), hourCond(st),
-          h("label", { class: "qm-check" }, follower, " The person follows the player"),
-          pairingCond(st),
+          h("label", { class: "qm-check" }, follower, " The actor follows the player"),
+          pairingCond(m, st),
           h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Flags" }), flagRows(st.when.flags, "when", setObj(st.when, "flags"))),
           otherQuestsCond(m, qk, st.when.quests, "when", setObj(st.when, "quests"))),
-        h("div", { class: "qm-col" }, h("h4", { text: st.story ? "When the story reaches its end" : "After the reply" }),
+        h("div", { class: "qm-col" }, h("h4", { text: st.story ? "When the story reaches its end" : QC.isInteract(st) ? "After the prompt" : "After the reply" }),
           field("This quest", thenStage),
           h("label", { class: "qm-check" }, complete, " Complete the quest"),
           h("div", { class: "qm-field" }, h("span", { class: "qm-lbl", text: "Flags" }), flagRows(e.flags, "end", setObj(e, "flags"))),
           otherQuestsCond(m, qk, e.quests, "end", setObj(e, "quests")),
-          st.story ? h("p", { class: "qm-help", text: "A story that stops early (the scene ends first) changes nothing: the line shows again." }) : null)));
+          st.story ? h("p", { class: "qm-help", text: `A story that stops early (the scene ends first) changes nothing: the ${interact ? "prompt" : "line"} shows again.` }) : null)));
     card.addEventListener("focusin", () => { sel.start = st.id; });
     return card;
   }
   function starts(m, qk, q) {
     const box = h("section", { class: "qm-starts" }, h("div", { class: "qm-cardhead" }, h("h3", { text: "Starts" }),
-      h("span", { class: "qm-help", text: "A start is a line the player can pick when talking to someone. The person replies, a story plays, and the quest moves on." })));
+      h("span", { class: "qm-help", text: "A start is how the player begins a story: a line to pick when talking to an actor, or a prompt on the actor (Interact, like Pet on a dog). A story plays, and the quest moves on." })));
     for (const st of q.starts) box.append(startCard(m, qk, q, st));
     const keys = h("input", { type: "checkbox", checked: showKeys });
     keys.onchange = () => { showKeys = keys.checked; render(); };
     box.querySelector(".qm-cardhead").append(h("label", { class: "qm-check qm-keys", title: "The keys name the quest's records in the plugin; the Studio makes them for you" }, keys, " Show keys (advanced)"));
     const add = h("button", { class: "add", text: "+ Start" });
     add.onclick = async () => {
-      const npc = Object.keys(m.npcs)[0] || (await pickPerson());
-      const id = slug("talk", (x) => q.starts.some((s) => s.id === x), "talk");
+      const npc = Object.keys(m.npcs)[0] || (await pickActor());
+      // a creature can't be talked to: its start is a prompt
+      const creature = npc && QC.isCreature(m.npcs[npc]);
+      const id = slug(creature ? "interact" : "talk", (x) => q.starts.some((s) => s.id === x), creature ? "interact" : "talk");
       const first = QC.firstStage(q);
-      q.starts.push({ id, npc: npc || "", say: "", reply: "", when: first != null ? { stage: first } : {}, onEnd: {} });
+      const st = { id, npc: npc || "" };
+      if (creature) st.interact = "Approach"; else { st.say = ""; st.reply = ""; }
+      st.when = first != null ? { stage: first } : {}; st.onEnd = {};
+      q.starts.push(st);
       sel.start = id; changed(true);
       const c = document.getElementById("qm-start-" + id); if (c) toCard(c);
     };
@@ -399,7 +460,7 @@
     const defs = sv("defs"), marker = sv("marker", { id: "qm-arr", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
     marker.append(sv("path", { d: "M0,0 L10,5 L0,10 z", class: "arrow" }));
     defs.append(marker); svg.append(defs);
-    ["Stage", "Start (talk to…)", "Story", "Then"].forEach((t, i) => svg.append(sv("text", { x: COLX[i], y: 14, class: "qm-fhead" }, t)));
+    ["Stage", "Start (talk or interact)", "Story", "Then"].forEach((t, i) => svg.append(sv("text", { x: COLX[i], y: 14, class: "qm-fhead" }, t)));
     const node = (x, yy, cls, a, b, title, onclick) => {
       const g = sv("g", { class: "qm-node " + cls, transform: `translate(${x},${yy})` });
       g.append(sv("rect", { width: W, height: NH, rx: 6 }), sv("text", { x: 8, y: 16, class: "a" }, cut(a, 27)), sv("text", { x: 8, y: 32, class: "b" }, cut(b || "", 30)));
@@ -415,7 +476,9 @@
       const cmps = s.when.stage == null ? [] : (Array.isArray(s.when.stage) ? s.when.stage : [s.when.stage]).map(QC.parseCmp);
       for (const x of st) if (cmps.every((c) => QC.compare(x.stage, c.op, c.value))) edge(COLX[0] + W, stY[x.stage] + NH / 2, COLX[1], yy + NH / 2, cmps.length ? "" : "any");
       const open = () => { sel.start = s.id; const c = document.getElementById("qm-start-" + s.id); if (c) { toCard(c); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 900); } };
-      svg.append(node(COLX[1], yy, "start", `${s.npc ? QC.npcName(m, s.npc) : "(nobody yet)"}: ${s.say ? `"${s.say}"` : "(no line yet)"}`, s.reply ? `"${s.reply}"` : "", QC.describe(m, qk, s), open));
+      const who = s.npc ? QC.npcName(m, s.npc) : "(nobody yet)";
+      if (QC.isInteract(s)) svg.append(node(COLX[1], yy, "start", `${who}: [${s.interact || "no word yet"}]`, "a prompt on the actor", QC.describe(m, qk, s), open));
+      else svg.append(node(COLX[1], yy, "start", `${who}: ${s.say ? `"${s.say}"` : "(no line yet)"}`, s.reply ? `"${s.reply}"` : "", QC.describe(m, qk, s), open));
       const story = s.story ? scripts()[s.story] : null;
       svg.append(node(COLX[2], yy, s.story ? (story ? "story" : "story bad") : "none", s.story ? (story && U().textIn(story.title, "en")) || s.story : "No story", s.story ? s.story : "the reply only", null, null));
       edge(COLX[1] + W, yy + NH / 2, COLX[2], yy + NH / 2);
@@ -468,7 +531,8 @@
       const make = h("button", { class: "primary", text: "Make the first quest", onclick: newQuest });
       root.append(h("div", { class: "qm-empty" },
         h("h2", { text: "Quests" }),
-        h("p", { text: "Give your stories a quest: a journal entry, objectives with map markers, and lines to pick when the player talks to someone. The player picks the line, the person replies, the story plays, and the quest moves on. No Creation Kit and no scripts needed." }),
+        h("p", { text: "Give your stories a quest: a journal entry, objectives with map markers, and a way in: a line to pick when the player talks to an actor, or a prompt on the actor (Pet a dog). The story plays, and the quest moves on. No Creation Kit and no scripts needed." }),
+
         h("p", { class: "dim", text: "Export as mod writes a small plugin (.esp, light: it takes no load order slot) next to the stories." }), make));
       return;
     }

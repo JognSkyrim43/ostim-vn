@@ -180,8 +180,8 @@ function fixtureCharacters() {
   let src = "";
   try { src = readText(path.join(ROOT, "tools", "ui-serve.py")); } catch (e) { return []; }
   const out = [];
-  const re = /\{"id": "([^"]+)", "name": "([^"]+)"[^}]*?"race": "([^"]*)", "female": (True|False), "unique": (True|False)(?:, "ref": "([^"]+)")?\}/g;
-  for (const m of src.matchAll(re)) out.push(Object.assign({ id: m[1], name: m[2], race: m[3], female: m[4] === "True", unique: m[5] === "True" }, m[6] ? { ref: m[6] } : {}));
+  const re = /\{"id": "([^"]+)", "name": "([^"]+)"[^}]*?"race": "([^"]*)", "female": (True|False), "unique": (True|False)(?:, "ref": "([^"]+)")?(?:, "creature": (True|False))?\}/g;
+  for (const m of src.matchAll(re)) out.push(Object.assign({ id: m[1], name: m[2], race: m[3], female: m[4] === "True", unique: m[5] === "True" }, m[6] ? { ref: m[6] } : {}, m[7] === "True" ? { creature: true } : {}));
   return out;
 }
 /** characters: the game's DLL web server when the game runs, else the preview server's mock, else the mock's fixture */

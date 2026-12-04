@@ -379,7 +379,7 @@ Event OnScriptEnd(string eventName, string scriptId, float finished, Form sender
 **Loading an earlier save** rolls everything back (stages, globals, flags). The page drops a playing story without an
 end event. A save made during a scene comes back without its script.
 
-### Quests: the dialogue trigger (API 2)
+### Quests: the dialogue and prompt triggers (API 2)
 
 A pack may have a `quests.json` (made in the Studio's Quest mode or with the MCP; format and plugin layout:
 `docs/quests.md`, schema `docs/quests.schema.json`) and ship the light plugin exported from it. The plugin has no
@@ -388,11 +388,18 @@ Papyrus; `OStimVN.dll` (`dll/src/Quests.cpp`) runs it:
 - **Load.** At `kDataLoaded`, with the script packs, each pack's `quests.json` is read when its plugin is enabled
   (`OStimVN.log`: `quests: pack x: N quests, M starts (plugin X.esp)`). A pack whose `pack.json` needs a newer API is
   left out with its quests. `quests.json` is never read as a script file.
-- **The trigger.** A `TESTopicInfoEvent` at the end of a topic whose INFO is a start's: the DLL calls the Papyrus
-  static functions `OStimVN.CheckScript(story, [speaker])` and, when that returns `""`,
+- **The trigger.** A `TESTopicInfoEvent` at the end of a topic whose INFO is a Talk to start's: the DLL calls the
+  Papyrus static functions `OStimVN.CheckScript(story, [speaker])` and, when that returns `""`,
   `OStimVN.StartScriptWith(story, speaker, None, None, None)`, which is what a dialogue fragment would call (section
   4). The version that fits the player and the speaker plays. When `CheckScript` returns a reason key, the start's
   `refuse` text shows as a notification and nothing changes.
+- **The prompt trigger.** An Interact start (`"interact": "Pet"`) is an Activate entry of its quest's perk (two
+  condition tabs; the start's conditions on the target), which casts the start's spell on the actor. The DLL gives the
+  player each quest's perk on every game load and after a reload of the packs (`Actor::AddPerk`; it stays in the
+  save). A `TESMagicEffectApplyEvent` for the start's effect, cast by the player, starts the story with the actor it
+  landed on, the same way as the dialogue trigger (`CheckScript`, then `StartScriptWith`). A creature works like a
+  person here: the version whose pairing has the creature's type and sex plays (section 3).
+
 - **The end.** `OSV_ScriptEnd` for that story with `numArg` 1 applies the start's `onEnd`: `Quest.SetStage` on the
   quest (and on other quests of the pack), `CompleteQuest`, then the flags (as `sets`, so `OSV_` listeners and
   `GetFlag` see them). An end with 0 or -1 changes nothing. A start without a story applies `onEnd` right after the
@@ -417,6 +424,7 @@ Complete (install and play):
 | `jenassa-showcase` | a quest with journal entries and a marker, Skyrim dialogue that starts the story, choices, flags, emotions, a bench chapter with a standing fallback, a portrait pack (plugin included) |
 | `dog-petting` | "Pet" on dogs (a perk's Activate entry), creature versions per player sex, one named dog, a solo stand-in (plugin included) |
 | `quest-editor-demo` | a quest made in the Studio's Quest mode / with the MCP: journal, objectives with markers, two talk starts (stage, hour, follower, flags), no Papyrus (plugin exported from `quests.json`) |
+| `quest-creatures` | a quest with creature actors made with the MCP: "Pet" on Meeko (canine) and "Approach" on Farkas in his werewolf form, two Interact starts (a perk's Activate entries), no Papyrus (plugin exported from `quests.json`; the DLL side is not built yet) |
 | `lydia-dialogue-expansion` | no plugin: `manual` scripts offered by the Play button whenever a scene with Lydia runs |
 | `open-animations-walk` | beats on another mod's scenes (Open Animations RE) with base OStim `fallback` scenes for players without it; a role with no id, so any partner |
 | `recipe-*`, `tutorial-first-story` | the recipes of `docs/recipes.md` (two people, versions, a creature, three people, choices, flags, a translation, portraits) and the tutorial's finished story |

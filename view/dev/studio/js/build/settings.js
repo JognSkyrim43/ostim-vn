@@ -82,7 +82,7 @@
       render();
       const forBtn = h("button", { type: "button", text: BuildUtil.pairingName(s.pairing) + " ▾", title: "Change who this story is for", onclick: (e) => { e.preventDefault(); if (ctx.editPairing) ctx.editPairing(); } });
       return sec("Who", "Roles speak lines and can be required. A role without a character is played by whoever is in the scene.", wrap,
-        h("div", { class: "set-row" }, h("span", { class: "set-lbl", text: "Story is for" }), forBtn, h("span", { class: "help", text: "Versions for other people or creatures: + Add a version, above the story." })));
+        h("div", { class: "set-row" }, h("span", { class: "set-lbl", text: "Story is for" }), forBtn, h("span", { class: "help", text: "Versions for other actors (humans or creatures): + Add a version, above the story." })));
     }
 
     // when

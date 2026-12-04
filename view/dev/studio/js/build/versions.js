@@ -1,8 +1,8 @@
 /* Build mode: who a story is for, and its versions (docs/versions.md sections 2 and 3).
-   A story can come in versions for different people (a man and a woman, two women, a woman and a troll); in game
+   A story can come in versions for different actors (a man and a woman, two women, a woman and a troll); in game
    OStim VN plays the first one that fits who is in the scene. Versions are named in words from their slots, never as
-   letter codes, and are made or changed in an inline panel: one row per actor (Who: a person or a creature type;
-   Person or Creature, and which creature; Sex: man / woman / any), a live name, Create.
+   letter codes, and are made or changed in an inline panel: one row per actor (Who: a human or a creature type;
+   Human or Creature, and which creature; Sex: man / woman / any), a live name, Create.
    BuildVersions(ctx) -> { strip(), panel(), open(mode), close(), isOpen() }
    ctx: { mainOf(id), members(mainId), freeId(base), renameScript(from, to) -> error, insertAfterMembers(mainId, id, script), changed(id), rerender(),
    probs(scriptId) -> { error, warn, msgs } } */
@@ -103,12 +103,12 @@
           on ? h("span", { class: "tick", "aria-hidden": "true", text: "✓" }) : null, h("span", { text: name(p) }), BuildUtil.probIcon(ctx.probs(id)));
       };
       const add = h("button", { class: "who-add" + (mode === "new" ? " on" : ""), "aria-expanded": String(mode === "new"),
-        text: "+ Add a version for other people or creatures", onclick: () => (mode === "new" ? close() : open("new")) });
+        text: "+ Add a version for other actors", onclick: () => (mode === "new" ? close() : open("new")) });
       const wrap = h("div", { class: "who" },
         h("div", { class: "who-row" }, h("span", { class: "who-lbl", id: "who-lbl", text: "Who is in this story" }),
           h("div", { class: "who-chips", role: "tablist", "aria-labelledby": "who-lbl" }, ids.map(chip)), add));
       if (!helpSeen()) wrap.append(h("p", { class: "who-help" },
-        "A story can have versions for different people: OStim VN plays the one that fits who is in the scene. ",
+        "A story can have versions for different actors: OStim VN plays the one that fits who is in the scene. ",
         h("button", { class: "link", text: "Got it", onclick: () => { setHelpSeen(); ctx.rerender(); } })));
       if (mode) wrap.append(panel());
       return wrap;
@@ -134,10 +134,10 @@
     }
     function close() { if (!mode) return; mode = ""; rows = []; ctx.rerender(); }
 
-    // "Who" names: Person, then the creature types in words; typed text that is no known type is used as typed
+    // "Who" names: Human, then the creature types in words; typed text that is no known type is used as typed
     function typeOptions() {
       const sp = Store.state.typeSpelling || {};
-      return [["npc", "Person"]].concat((Store.state.actorTypes || []).map((t) => [t, BuildUtil.typeName(sp[t] || t)]).sort((a, b) => a[1].localeCompare(b[1])));
+      return [["npc", "Human"]].concat((Store.state.actorTypes || []).map((t) => [t, BuildUtil.typeName(sp[t] || t)]).sort((a, b) => a[1].localeCompare(b[1])));
     }
     function typeFromText(v) {
       const q = v.trim().toLowerCase(); if (!q) return "npc";
@@ -179,19 +179,19 @@
       function drawRows() {
         list.textContent = "";
         rows.forEach((r, i) => {
-          const person = r.type === "npc";
-          // Person or Creature, as a visible switch; Creature shows the creature dropdown (every installed type, and
+          const human = r.type === "npc";
+          // Human or Creature, as a visible switch; Creature shows the creature dropdown (every installed type, and
           // "Other type…" to type one by hand)
           const opts = typeOptions(), creatures = opts.filter(([t]) => t !== "npc");
-          const kind = h("div", { class: "seg vp-kind", role: "radiogroup", "aria-label": r.label + ": person or creature" },
-            [["person", "Person"], ["creature", "Creature"]].map(([v, t]) => h("button", { role: "radio", "aria-checked": String(person === (v === "person")), class: person === (v === "person") ? "on" : "", text: t,
-              onclick: () => { if (v === "person" && !person) setType("npc"); else if (v === "creature" && person) { const prev = r.lastCreature || (creatures[0] && creatures[0][0]); if (prev) { setType(prev); focusWho(i); } else { other.hidden = false; other.focus(); } } } })));
-          const who = h("select", { "aria-label": r.label + ": which creature", class: "vp-whosel", hidden: person });
+          const kind = h("div", { class: "seg vp-kind", role: "radiogroup", "aria-label": r.label + ": human or creature" },
+            [["human", "Human"], ["creature", "Creature"]].map(([v, t]) => h("button", { role: "radio", "aria-checked": String(human === (v === "human")), class: human === (v === "human") ? "on" : "", text: t,
+              onclick: () => { if (v === "human" && !human) setType("npc"); else if (v === "creature" && human) { const prev = r.lastCreature || (creatures[0] && creatures[0][0]); if (prev) { setType(prev); focusWho(i); } else { other.hidden = false; other.focus(); } } } })));
+          const who = h("select", { "aria-label": r.label + ": which creature", class: "vp-whosel", hidden: human });
           creatures.forEach(([t, label]) => who.append(h("option", { value: t, text: label })));
-          if (!person && !known.has(r.type)) who.append(h("option", { value: r.type, text: BuildUtil.typeName(r.type) + " (typed)" }));
+          if (!human && !known.has(r.type)) who.append(h("option", { value: r.type, text: BuildUtil.typeName(r.type) + " (typed)" }));
           who.append(h("option", { value: "__other", text: "Other type…" }));
-          if (!person) who.value = r.type;
-          const count = h("span", { class: "dim vp-count", hidden: person, text: creatures.length ? creatures.length + " installed" : "none found: pick Other type" });
+          if (!human) who.value = r.type;
+          const count = h("span", { class: "dim vp-count", hidden: human, text: creatures.length ? creatures.length + " installed" : "none found: pick Other type" });
           const other = h("input", { placeholder: "OStim actor type, e.g. troll", spellcheck: false, hidden: true, class: "vp-other" });
           const hint = h("span", { class: "vp-hint" });
           const showHint = () => { hint.textContent = known.has(r.type) ? "" : "Not in the installed creature list: used as typed."; };
@@ -202,7 +202,7 @@
           };
           other.onchange = () => { const t = typeFromText(other.value); if (t && t !== "npc") setType(t); };
           showHint();
-          const sexes = person ? [["M", "Man"], ["F", "Woman"], ["*", "Any"]] : [["M", "Male"], ["F", "Female"], ["*", "Any"]];
+          const sexes = human ? [["M", "Man"], ["F", "Woman"], ["*", "Any"]] : [["M", "Male"], ["F", "Female"], ["*", "Any"]];
           const seg = h("div", { class: "seg vp-sex", role: "radiogroup", "aria-label": r.label + ": sex" }, sexes.map(([v, t]) =>
             h("button", { role: "radio", "aria-checked": String(r.sex === v), class: r.sex === v ? "on" : "", text: t, onclick: () => { r.sex = v; drawRows(); refresh(); focusSex(i, v); } })));
           // dom / sub: OStim's dominant actors (setup.dominant); OStim VN seats them in each story's dominant slots

@@ -7,7 +7,8 @@
 //   GET  /api/scenes                   OStim's scenes (the scene files): [{ id, name, pack, actors, navigations, destination,
 //                                      furniture, length, speeds }]; actors: [{ intendedSex, type, dominant }] (Scenes.cpp; docs/studio-plan.md)
 //   GET  /api/actor-types              OStim's actor types from its actor-properties files, plus "npc": ["npc", "troll", ...]
-//   GET  /api/characters?q=&limit=     NPCs from every loaded plugin (no q: the unique, named ones)
+//   GET  /api/characters?q=&limit=     NPCs from every loaded plugin (no q: the unique, named ones; a
+//                                      race without ActorTypeNPC adds "creature": true)
 //   GET  /api/nearby?radius=           the main character and the actors near them
 //   GET  /api/packs                    the portrait packs: [{ id, name, author, version, description, editable, characters }]
 //   POST /api/packs                    body: { name } -> a new editable pack { id }

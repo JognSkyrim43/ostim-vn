@@ -93,7 +93,7 @@
     for (const { order } of Object.values(orders)) { const n = order.length; if (n <= 4) for (let k = 0; k < 1 << n; k++) add(order.map((_, i) => ({ type: "npc", sex: (k >> (n - 1 - i)) & 1 ? "F" : "M" }))); }
     for (const v of versionsOf(id)) {
       const sl = CC.pairingSlots(pairingOf(v));
-      // a person slot with "any" sex is played as a man here; a creature keeps its sex ("*" fits both)
+      // a human slot with "any" sex is played as a man here; a creature keeps its sex ("*" fits both)
       if (sl && sl.some((x) => x.type !== "npc")) add(sl.map((x) => (x.type === "npc" && x.sex === "*" ? { type: "npc", sex: "M" } : x)));
     }
     return out;

@@ -16,7 +16,9 @@ pub fn fixture() -> Value {
         {"id": "Skyrim.esm|035533", "name": "Hilde", "plugin": "Skyrim.esm", "formId": "035533", "race": "Nord", "female": true, "unique": true},
         {"id": "Skyrim.esm|013BAB", "name": "Ysolda", "plugin": "Skyrim.esm", "formId": "013BAB", "race": "Nord", "female": true, "unique": true},
         {"id": "MockFollower.esp|000D62", "name": "Janessa", "plugin": "MockFollower.esp", "formId": "000D62", "race": "Breton", "female": true, "unique": true},
-        {"id": "Skyrim.esm|03DF08", "name": "Bandit", "plugin": "Skyrim.esm", "formId": "03DF08", "race": "Nord", "female": false, "unique": false}
+        {"id": "Skyrim.esm|03DF08", "name": "Bandit", "plugin": "Skyrim.esm", "formId": "03DF08", "race": "Nord", "female": false, "unique": false},
+        {"id": "Skyrim.esm|01A692", "name": "Farkas", "plugin": "Skyrim.esm", "formId": "01A692", "race": "Nord", "female": false, "unique": true},
+        {"id": "Skyrim.esm|0D95E9", "name": "Meeko", "plugin": "Skyrim.esm", "formId": "0D95E9", "race": "Dog", "female": false, "unique": true, "creature": true}
     ])
 }
 const NEARBY: [&str; 3] = ["Skyrim.esm|0A2C8E", "Skyrim.esm|013480", "Skyrim.esm|035533"];

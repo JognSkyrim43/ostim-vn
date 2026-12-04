@@ -73,6 +73,12 @@
 .qm-seg button { border: 0; border-radius: 0; background: transparent; color: var(--dim); }
 .qm-seg button + button { border-left: 1px solid var(--line); }
 .qm-seg button.on { background: var(--panel2); color: var(--text); box-shadow: inset 0 -2px var(--acc); }
+.qm-seg button:disabled { opacity: .45; cursor: not-allowed; }
+/* a start's head: Talk to | Interact, then the actor */
+.qm-how { vertical-align: middle; font-weight: 400; }
+.qm-why { margin: -2px 0 0; }
+/* an actor's kind (Human or a creature type) in the side list */
+.qm-person .qm-kind { max-width: 118px; font-size: 12px; padding: 2px 4px; }
 .qm-empty { grid-column: 1 / -1; max-width: 640px; margin: 48px auto; padding: 0 20px; line-height: 1.5; }
 .qm-empty h2 { font-size: 16px; color: var(--text); }
 .qm .invalid { border-color: var(--bad) !important; }
@@ -95,7 +101,8 @@
 .qm-flow .qm-edge.any { stroke-dasharray: 4 3; opacity: .6; }
 .qm-flow .arrow { fill: var(--dim); }
 
-/* the people search */
+/* the actor search */
+
 .qm-found { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow: auto; }
 .qm-pick { text-align: left; background: transparent; border: 1px solid transparent; }
 .qm-pick:hover, .qm-pick:focus-visible { background: var(--panel2); border-color: var(--line); }

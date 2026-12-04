@@ -145,7 +145,7 @@
   U.pairingOf = (s) => { const p = s && CheckCore.effective(Store.scripts(), s).pairing; return p != null && CheckCore.pairingSlots(p) ? p : null; };
   /** a pairing in words ("Any pair", "Man + Woman", "Woman + Troll") */
   U.pairingName = (p) => CheckCore.pairingName(p, Store.state.typeSpelling);
-  /** a creature or person type in words ("Person", "Troll", "Spider (giant)") */
+  /** a human or creature type in words ("Human", "Troll", "Spider (giant)") */
   U.typeName = (t) => CheckCore.typeName(t, Store.state.typeSpelling);
   // does a scene fit the script: its pairing slot by slot, or (no pairing) the start scene's actor count.
   // true / false, or null when it can't tell (no scene data, no pairing and no start scene)

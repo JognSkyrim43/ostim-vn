@@ -1,9 +1,12 @@
 // Quests made without code (docs/quests.md): a pack's quests.json and the light plugin the Studio exports from it.
-// The plugin holds the quest, its journal and objectives, and one player dialogue line per start with its conditions;
-// it has no scripts. This file is what the scripts would have done:
-//   - the player picks a start's line (TESTopicInfoEvent, topic end, for an INFO quests.json names): the start's story
-//     plays with the speaker (OStimVN.CheckScript, then OStimVN.StartScriptWith, the same Papyrus a dialogue fragment
-//     calls); a start without a story applies its end effects at once;
+// The plugin holds the quest, its journal and objectives, and per start either a player dialogue line (Talk to) or
+// an Activate entry in the quest's perk (Interact: a prompt such as "Pet" on the actor, which casts the start's spell
+// on it), with its conditions; it has no scripts. This file is what the scripts would have done:
+//   - the player picks a start's line (TESTopicInfoEvent, topic end, for an INFO quests.json names), or presses its
+//     prompt (TESMagicEffectApplyEvent: the start's effect lands on the actor, cast by the player): the start's story
+//     plays with that actor (OStimVN.CheckScript, then OStimVN.StartScriptWith, the same Papyrus a dialogue fragment
+//     or an effect script calls); a start without a story applies its end effects at once;
+//   - a game loads (or the quests reload): the player gets each quest's perk, so its prompts can show;
 //   - the story reaches its end (OSV_ScriptEnd with 1, Scripts::SendEvent): the start's onEnd (quest stages through
 //     Papyrus Quest.SetStage / CompleteQuest on the quest, flags through Scripts::ApplySets);
 //   - a quest's stage changes, it starts, or a game loads: its objectives follow the stage (shown from their stage on,
@@ -29,6 +32,7 @@ namespace OSV::Quests
 		{
 			std::string                pack, key, title;
 			RE::FormID                 form = 0;
+			RE::FormID                 perk = 0;   // the prompts of its Interact starts; 0 without any
 			bool                       startsWithGame = true;
 			std::vector<std::uint16_t> stages;   // ascending
 			std::vector<Objective>     objectives;
@@ -36,13 +40,14 @@ namespace OSV::Quests
 		struct StartDef
 		{
 			std::string pack, quest, id, story, refuse, npc;
-			RE::FormID  info = 0, gate = 0;
+			bool        interact = false;   // a prompt on the actor (its effect), not a dialogue line (its INFO)
+			RE::FormID  info = 0, gate = 0;   // info: the INFO of a Talk to start, the MGEF of an Interact start
 			json        flags = json::object();   // when.flags: { key: comparison }
 			json        onEnd = json::object();
 		};
 		struct Data
 		{
-			std::map<RE::FormID, StartDef>  starts;   // by the INFO's runtime form id
+			std::map<RE::FormID, StartDef>  starts;   // by the runtime form id of the INFO (Talk to) or the MGEF (Interact)
 			std::map<RE::FormID, QuestDef>  quests;   // by the quest's runtime form id
 			std::map<std::string, RE::FormID> keys;   // "<pack>|<quest key>" -> quest form id
 		};
@@ -241,8 +246,9 @@ namespace OSV::Quests
 				if (const auto q = quest(a_s.quest); q && !CallQuest(q, "CompleteQuest")) logger::warn("quests: Quest.CompleteQuest could not be called");
 		}
 
-		// the player picked a start's line: play its story with the speaker, or apply its end
-		void OnTopic(const StartDef& a_s, RE::Actor* a_speaker)
+		// the player picked a start's line (the speaker) or pressed its prompt (the actor it was on): play its story with
+		// them, or apply its end
+		void OnStart(const StartDef& a_s, RE::Actor* a_speaker)
 		{
 			if (a_s.story.empty()) {
 				ApplyEnd(a_s);
@@ -275,8 +281,26 @@ namespace OSV::Quests
 			if (!ok) logger::error("quests: OStimVN.CheckScript could not be called (is Scripts/OStimVN.pex installed?)");
 		}
 
+		// each quest with Interact starts has a perk; the player needs it for the prompts to show. AddPerk keeps it in
+		// the save; a quest's perk is given again on every load, so a new game and an old save both get it.
+		void GrantPerks()
+		{
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			if (!pc) return;
+			const auto d = Snapshot();
+			for (const auto& [_, q] : d->quests) {
+				if (!q.perk) continue;
+				const auto perk = RE::TESForm::LookupByID<RE::BGSPerk>(q.perk);
+				if (!perk) continue;
+				if (pc->HasPerk(perk)) continue;
+				pc->AddPerk(perk);
+				logger::info("quests: pack {}: the player gets the perk of quest '{}' (its prompts)", q.pack, q.key);
+			}
+		}
+
 		class Sink :
 			public RE::BSTEventSink<RE::TESTopicInfoEvent>,
+			public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>,
 			public RE::BSTEventSink<RE::TESQuestStageEvent>,
 			public RE::BSTEventSink<RE::TESQuestStartStopEvent>
 		{
@@ -291,12 +315,30 @@ namespace OSV::Quests
 				if (!a_e || a_e->type.get() != RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
 				const auto d = Snapshot();
 				const auto it = d->starts.find(a_e->topicInfoFormID);
-				if (it == d->starts.end()) return RE::BSEventNotifyControl::kContinue;
+				if (it == d->starts.end() || it->second.interact) return RE::BSEventNotifyControl::kContinue;
 				const auto ref = a_e->speakerRef.get();
 				const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
 				const RE::ActorHandle h = actor ? actor->GetHandle() : RE::ActorHandle();
 				const auto start = it->second;
-				SKSE::GetTaskInterface()->AddTask([start, h]() { OnTopic(start, h.get().get()); });
+				SKSE::GetTaskInterface()->AddTask([start, h]() { OnStart(start, h.get().get()); });
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			// an Interact start's prompt: its perk entry casts the start's spell from the player on the actor, and the
+			// spell's one effect lands on them
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicEffectApplyEvent* a_e, RE::BSTEventSource<RE::TESMagicEffectApplyEvent>*) override
+			{
+				if (!a_e || !a_e->magicEffect) return RE::BSEventNotifyControl::kContinue;
+				const auto d = Snapshot();
+				const auto it = d->starts.find(a_e->magicEffect);
+				if (it == d->starts.end() || !it->second.interact) return RE::BSEventNotifyControl::kContinue;
+				const auto caster = a_e->caster.get();
+				if (!caster || !caster->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
+				const auto target = a_e->target.get();
+				const auto actor = target ? target->As<RE::Actor>() : nullptr;
+				if (!actor || actor->IsPlayerRef()) return RE::BSEventNotifyControl::kContinue;
+				const RE::ActorHandle h = actor->GetHandle();
+				const auto start = it->second;
+				SKSE::GetTaskInterface()->AddTask([start, h]() { OnStart(start, h.get().get()); });
 				return RE::BSEventNotifyControl::kContinue;
 			}
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStageEvent* a_e, RE::BSTEventSource<RE::TESQuestStageEvent>*) override
@@ -374,6 +416,7 @@ namespace OSV::Quests
 						if (o.is_object() && o.contains("index") && o["index"].is_number_integer()) qd.objectives.push_back({ static_cast<std::uint16_t>(o["index"].get<int>()), n });
 				}
 				std::ranges::sort(qd.stages);
+				bool prompts = false;
 				for (const auto& st : q.value("starts", json::array())) {
 					if (!st.is_object() || !st.contains("fids")) continue;
 					StartDef sd;
@@ -383,7 +426,9 @@ namespace OSV::Quests
 					sd.story = StrOf(st, "story");
 					sd.refuse = StrOf(st, "refuse");
 					sd.npc = StrOf(st, "npc");
-					sd.info = Resolve(StrOf(st["fids"], "info"), plugin);
+					// an Interact start has "interact" (the prompt's word); its trigger is its effect, not a dialogue INFO
+					sd.interact = st.contains("interact");
+					sd.info = Resolve(StrOf(st["fids"], sd.interact ? "effect" : "info"), plugin);
 					if (!sd.info) {
 						logger::warn("quests: pack {}: start '{}' of quest '{}' is not in {} (export the plugin again)", pack, sd.id, qk, plugin);
 						continue;
@@ -396,8 +441,13 @@ namespace OSV::Quests
 					sd.onEnd = st.value("onEnd", json::object());
 					if (!sd.story.empty() && !Scripts::Get(sd.story).is_object())
 						logger::warn("quests: pack {}: start '{}' plays story '{}', which no pack has", pack, sd.id, sd.story);
+					prompts = prompts || sd.interact;
 					d->starts[sd.info] = std::move(sd);
 					++ns;
+				}
+				if (prompts) {
+					qd.perk = Resolve(q.contains("fids") ? StrOf(q["fids"], "perk") : std::string(), plugin);
+					if (!qd.perk) logger::warn("quests: pack {}: quest '{}' has prompts but its perk is not in {} (export the plugin again)", pack, qk, plugin);
 				}
 				d->keys[pack + "|" + qk] = qd.form;
 				d->quests[qd.form] = std::move(qd);
@@ -405,8 +455,12 @@ namespace OSV::Quests
 			}
 			logger::info("quests: pack {}: {} quests, {} starts (plugin {})", pack, nq, ns, plugin);
 		}
-		std::scoped_lock l(g_lock);
-		g_data = std::move(d);
+		{
+			std::scoped_lock l(g_lock);
+			g_data = std::move(d);
+		}
+		// a reload while a game runs (the MCM's Reload stories) may bring a new quest's perk
+		if (const auto t = SKSE::GetTaskInterface()) t->AddTask([]() { GrantPerks(); });
 	}
 
 	void Register()
@@ -417,6 +471,7 @@ namespace OSV::Quests
 			return;
 		}
 		src->AddEventSink<RE::TESTopicInfoEvent>(Sink::Get());
+		src->AddEventSink<RE::TESMagicEffectApplyEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStageEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStartStopEvent>(Sink::Get());
 	}
@@ -424,7 +479,9 @@ namespace OSV::Quests
 	void OnGameLoaded()
 	{
 		g_pending.reset();
+		GrantPerks();
 		RefreshGates();
+
 		const auto d = Snapshot();
 		for (const auto& [_, q] : d->quests) Sync(q);
 	}

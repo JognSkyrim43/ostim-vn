@@ -451,7 +451,7 @@ Rules for versions:
 - Flags are not per version: `myfirst.hugs` is the same flag in both.
 
 **In the Studio:** the "Who is in this story" strip over the story shows "Man + Woman". Click
-"+ Add a version for other people or creatures", set both rows to Woman. The new version starts as a copy of the
+"+ Add a version for other actors", set both rows to Woman. The new version starts as a copy of the
 main script: change each beat's scene to an FF scene (the scene picker shows only fitting scenes).
 
 **Check it:**
