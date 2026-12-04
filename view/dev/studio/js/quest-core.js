@@ -307,6 +307,8 @@
       if (a < b) {
         add({ fn: "GetCurrentTime", op: ">=", value: a, label: `it is ${hourWords(a)} or later` });
         add({ fn: "GetCurrentTime", op: "<", value: b, label: `it is before ${hourWords(b)}` });
+      } else if (a > b && b === 0) {
+        add({ fn: "GetCurrentTime", op: ">=", value: a, label: `it is between ${hourWords(a)} and midnight` });
       } else if (a > b) {
         add({ fn: "GetCurrentTime", op: ">=", value: a, or: true, label: `it is ${hourWords(a)} or later` });
         add({ fn: "GetCurrentTime", op: "<", value: b, label: `or before ${hourWords(b)}` });
