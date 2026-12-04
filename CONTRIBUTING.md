@@ -13,4 +13,4 @@
 - **Logs** in issues and PRs: attach `OStimVN.log`, not save files.
 - **AI use:** say in the PR whether and how AI tools wrote the change. Most of this project was written by an AI agent
   (`AGENTS.md` has the working notes).
-- Setup and builds: `README.md` ("For developers").
+- Setup and builds: `docs/development.md`.
