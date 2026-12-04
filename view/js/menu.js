@@ -7,12 +7,20 @@
   "use strict";
   let box = null, open = null, sel = 0;
 
-  function close(story) {
-    if (!open) return;
-    const token = open.token;
+  // In game Magelight takes Escape to end UI mode; while the menu is open the page takes it (Esc = Cancel)
+  function escapeCapture(on) {
+    try { if (window.magelight && typeof window.magelight.send === "function") window.magelight.send("__escapecapture", on ? "1" : "0"); } catch (e) { /* older host */ }
+  }
+  function hide() {
     open = null;
     if (box) box.hidden = true;
     document.body.classList.remove("menu-only");
+    escapeCapture(false);
+  }
+  function close(story) {
+    if (!open) return;
+    const token = open.token;
+    hide();
     Bridge.call("menu", { token, story: story || "" }).catch(() => {});
   }
   function mark() {
@@ -56,6 +64,7 @@
     box.setAttribute("aria-label", head.textContent);
     box.hidden = false;
     document.body.classList.toggle("menu-only", d.scene === false);
+    escapeCapture(true);
     mark();
   }
   document.addEventListener("keydown", (e) => {
@@ -67,7 +76,8 @@
     else if (e.key === "Escape") { close(""); e.preventDefault(); }
   });
   Bridge.on("menu", show);
-  // a game load drops a menu that was on screen
-  Bridge.on("reset", () => { if (open) { open = null; if (box) box.hidden = true; document.body.classList.remove("menu-only"); } });
+  // a game load drops a menu that was on screen; the DLL closes it when the cursor goes (UI mode ended)
+  Bridge.on("reset", () => { if (open) hide(); });
+  Bridge.on("menuClose", () => { if (open) hide(); });
   window.StoryMenu = { show, close };
 })();

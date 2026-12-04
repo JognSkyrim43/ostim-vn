@@ -133,6 +133,7 @@ namespace OSV::View
 					logger::info("cursor: UI mode exited ({}); the page stays, the mouse goes back to the camera", detail);
 				}
 				SendCursorState();
+				Quests::CancelMenu("UI mode exited");
 				break;
 			case ML::Event::UIModeRefused:
 				if (g_cursor.exchange(false)) logger::warn("cursor refused ({})", detail);
