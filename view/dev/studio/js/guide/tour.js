@@ -23,7 +23,7 @@
   const U = () => window.BuildUtil;
   const h = (...a) => U().h(...a);
   const EVENTS = ["pack", "change", "quests", "mode", "play", "script", "beat", "saved", "exported", "installed", "ai-call", "quest-preview", "mod-created", "follow-ai", "packs"];
-  let Store, cur = null, ring = null, card = null, pill = null, timer = 0, doneTimer = 0;
+  let Store, cur = null, ring = null, card = null, pill = null, timer = 0, doneTimer = 0, glideTimer = 0, checkQueued = false;
   const listeners = [];
 
   const steps = (path) => (window.OsvTourSteps && OsvTourSteps[path]) || [];
@@ -292,9 +292,16 @@
     }
     if (t) {
       const r = t.getBoundingClientRect(), pad = 6;
+      // glide only from one target to the next; scrolling, typing and resizing follow at once, with no lag
+      if (t !== cur.ringEl && cur.ringEl && !ring.hidden) {
+        ring.classList.add("glide"); clearTimeout(glideTimer);
+        glideTimer = setTimeout(() => ring && ring.classList.remove("glide"), 220);
+      }
+      cur.ringEl = t;
       ring.hidden = false;
       Object.assign(ring.style, { left: r.left - pad + "px", top: r.top - pad + "px", width: r.width + pad * 2 + "px", height: r.height + pad * 2 + "px" });
-    } else ring.hidden = true;
+      cur.ringRect = [r.left, r.top, r.width, r.height].join();
+    } else { ring.hidden = true; cur.ringEl = null; }
 
     // the room: under the top bar, left of the AI panel when it is open
     const topBar = document.getElementById("top"), panel = document.getElementById("aiPanel");
@@ -408,6 +415,24 @@
         collapse();
       }, true);
       timer = setInterval(check, 700);
+      // the ring follows its target every frame (a panel growing as you type, a list opening): only reads, and
+      // places again only when the target moved
+      const follow = () => {
+        if (cur && !cur.hidden && ring && !ring.hidden && cur.ringEl) {
+          if (!cur.ringEl.isConnected) queueCheck();
+          else { const r = cur.ringEl.getBoundingClientRect(); if ([r.left, r.top, r.width, r.height].join() !== cur.ringRect) place(); }
+        }
+        requestAnimationFrame(follow);
+      };
+      requestAnimationFrame(follow);
+      // the page changed (a step's action drew something, a field appeared): look again on the next frame, not
+      // on the next 0.7 s tick, so the ring moves to the new target right away
+      const queueCheck = () => { if (checkQueued) return; checkQueued = true; requestAnimationFrame(() => { checkQueued = false; check(); }); };
+      new MutationObserver((recs) => {
+        if (!cur || cur.hidden) return;
+        if (recs.some((m) => !(card && card.contains(m.target)) && !(pill && pill.contains(m.target)) && m.target !== ring)) queueCheck();
+      }).observe(document.body, { childList: true, subtree: true });
+      document.addEventListener("input", () => { if (cur && !cur.hidden) queueCheck(); }, true);
     },
     start, resume, later, exit, switchTo, recover,
     active: () => cur,
