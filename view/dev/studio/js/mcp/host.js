@@ -102,6 +102,14 @@
         const list = await Store.api(`/api/characters?q=${encodeURIComponent(q || "")}&limit=${limit || 50}`).catch(() => []);
         return { source: "the Studio's character list (the game's when it runs, else a small fixture list)", list: Array.isArray(list) ? list : [] };
       },
+      /** the load order's characters ("npc"), places, quests or dialogue, read offline by the server (its plugins) */
+      async gameIndex(kind, a) {
+        a = a || {};
+        const qs = new URLSearchParams({ kind, q: a.query || "", limit: String(a.limit || 30) });
+        for (const k of ["npc", "quest", "first"]) if (a[k]) qs.set(k, a[k]);
+        try { return await Store.api("/api/studio/gamedata?" + qs); }
+        catch (e) { return { source: "no offline index on this server (" + e.message + ")", list: [], lines: [], total: 0 }; }
+      },
       relOf: (dir) => dir,
       newPackDir: (p) => (p.includes("/") ? p : packsRoot() + "/" + p),
       async listPacks() { return (await packList()).map((p) => p.dir); },

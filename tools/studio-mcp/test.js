@@ -20,7 +20,7 @@ const QPACK_ABS = path.join(ROOT, QPACK), QMOD_ABS = path.join(ROOT, "out", "stu
 const TPACK = `out/mcp-lang-${process.pid}`, TPACK_ABS = path.join(ROOT, TPACK);
 
 // characters always from the mock's fixture list: a running game (or a mod adding a second "Lydia") must not change the result
-const env = Object.assign({}, process.env, { OSV_GAME_URL: "http://127.0.0.1:9", OSV_SERVE_URL: "http://127.0.0.1:9" });
+const env = Object.assign({}, process.env, { OSV_GAME_URL: "http://127.0.0.1:9", OSV_SERVE_URL: "http://127.0.0.1:9", OSV_INDEX: "fixture" });
 const srv = spawn(process.execPath, [path.join(__dirname, "server.js")], { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"] });
 let buf = "", nextId = 1, stderr = "";
 const waiting = new Map();
@@ -69,7 +69,7 @@ async function main() {
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name);
   const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "scene_words", "list_characters", "list_actor_types", "would_play", "export_text", "import_text",
-    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp", "list_translations", "set_translations"];
+    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp", "list_translations", "set_translations", "find_places", "find_quests", "find_dialogue", "add_actor"];
   ok(want.every((n) => names.includes(n)), `tools/list has ${want.length} tools`, names.join(", "));
   ok(list.result.tools.every((t) => /Example:/.test(t.description) && t.inputSchema.type === "object"), "every tool has an example and a schema");
   ok((await rpc("ping", {})).result !== undefined, "ping");
@@ -83,6 +83,8 @@ async function main() {
   await schemas(list.result.tools);
   await inOrder();
   await quests();
+  await gameIndex();
+  await questOrder();
   await translations();
 
   // the story and scene steps need base OStim's scenes (local.config.json "mo2" / "ostimScenes", or OSTIM_SCENES);
@@ -256,6 +258,8 @@ async function main() {
   r = await call("list_packs", { pack: PACK });
   ok(good(r) && r.json[0].stories.some((s) => s.id === STORY && s.for === "Man + Woman"), "list_packs", r.text);
 
+  await furniture();
+
   // ---- resources, prompts
   const res = await rpc("resources/read", { uri: "osv://guide" });
   ok(res.result && /Writing an OStim VN story/.test(res.result.contents[0].text), "resources/read osv://guide");
@@ -394,6 +398,72 @@ async function quests() {
   ok(cs.status === 0, "tools/check-scripts.js passes the quest pack", cs.stdout + cs.stderr);
   r = await call("edit_quest", { pack: QPACK, quest: "favor", delete: true });
   ok(good(r) && !JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")).quests.favor, "edit_quest delete", r.text);
+}
+
+// ---- the offline game index (the fixture: OSV_INDEX=fixture) and the quest-building fixes from the model tests
+async function gameIndex() {
+  let r = await call("list_characters", { query: "camilla" });
+  ok(good(r) && r.json.characters.some((c) => c.id === "Skyrim.esm|01347B" && c.name === "Camilla Valerius"), "list_characters finds Camilla Valerius in the offline index", r.text);
+  r = await call("find_places", { query: "jorrvaskr" });
+  ok(good(r) && r.json.places[0].id === "Skyrim.esm|01F877", "find_places: Jorrvaskr", r.text);
+  r = await call("find_quests", { query: "golden claw" });
+  ok(good(r) && r.json.quests[0].id === "Skyrim.esm|039645" && r.json.quests[0].stages.some((s) => s.stage === 10 && s.journal), "find_quests: The Golden Claw with its stages", r.text);
+  r = await call("find_dialogue", { npc: "Camilla" });
+  ok(good(r) && r.json.total === 2 && /Camilla Valerius/.test(r.json.speaker), "find_dialogue: a character's lines", r.text);
+  r = await call("find_dialogue", {});
+  ok(r.isError && /FIX:/.test(r.text), "find_dialogue needs npc, quest or query", r.text);
+}
+
+async function questOrder() {
+  const QP = `out/mcp-order-${process.pid}`, QA = path.join(ROOT, QP);
+  fs.mkdirSync(QA, { recursive: true });
+  fs.writeFileSync(path.join(QA, "pack.json"), JSON.stringify({ id: path.basename(QP), name: "MCP order test", author: "test" }, null, 2) + "\n");
+  fs.writeFileSync(path.join(QA, "camilla.json"), JSON.stringify({ "osvtest-camilla": { title: "Camilla", pairing: "MF", cast: { camilla: { id: "Skyrim.esm|01347B" } }, start: "a",
+    beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "camilla", text: "Hello, {player}." }], end: true } } } }, null, 2) + "\n");
+  try {
+    // an id no list knows: refused, not "Skyrim.esm|0F1234 liked that" in the journal
+    let r = await call("add_actor", { pack: QP, npc: "Skyrim.esm|0F1234" });
+    ok(r.isError && /name is unknown/.test(r.text) && /"name"/.test(r.text), "add_actor refuses an unknown id without a name", r.text);
+    // before any quest: the actor comes first, then its name works in new_quest
+    r = await call("add_actor", { pack: QP, npc: "Skyrim.esm|01347B", affection: { ranks: { friend: 2 } } });
+    ok(good(r) && r.json.actor.key === "camilla-valerius" && r.json.actor.name === "Camilla Valerius" && fs.existsSync(path.join(QA, "quests.json")), "add_actor before any quest: an id gets its name from the index", r.text);
+    r = await call("new_quest", { pack: QP, quest: "claw", title: "After the Claw", stages: [{ stage: 10, journal: "Camilla wants to talk.", objectives: [{ text: "Talk to Camilla", target: "Camilla Valerius" }] }, { stage: 20, journal: "Done." }, { stage: 30, journal: "Later.", complete: true }] });
+    ok(good(r) && r.json.actors.length === 1 && !r.json.check.items.some((i) => /nothing moves|has no starts/.test(i)) && /normal while building/.test(r.json.check.note || ""), "new_quest: the actor by name; building warnings only counted", r.text);
+    r = await call("new_quest", { pack: QP, quest: "other", title: "Other", stages: [{ stage: 10, journal: "x", objectives: [{ text: "Talk to Nobody", target: "Nobody Atall" }] }] });
+    ok(r.isError && /add_actor/.test(r.text), "new_quest with an unknown target says to add the actor first", r.text);
+    // a story a quest starts gets trigger "quest" (no Play button)
+    r = await call("add_start", { pack: QP, quest: "claw", id: "talk", npc: "Camilla Valerius", say: "A word?", reply: "Yes.", story: "osvtest-camilla", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } });
+    const story = JSON.parse(fs.readFileSync(path.join(QA, "camilla.json"), "utf8"))["osvtest-camilla"];
+    ok(good(r) && story.trigger === "quest" && r.json.did && /trigger "quest"/.test(r.json.did[0]), "add_start sets an unset trigger to \"quest\"", r.text);
+    // replace
+    r = await call("add_start", { pack: QP, quest: "claw", id: "talk2", npc: "Camilla Valerius", say: "x", reply: "y", story: "osvtest-camilla", when: { stage: 10, pairing: "MF" }, replace: true });
+    ok(r.isError && /no start 'talk2' to replace/.test(r.text) && /talk/.test(r.text), "add_start replace with an id that isn't there: says which ids are", r.text);
+    r = await call("add_start", { pack: QP, quest: "claw", id: "talk2", npc: "Camilla Valerius", say: "Again?", reply: "Yes.", story: "osvtest-camilla", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 }, replace: "talk" });
+    let q = JSON.parse(fs.readFileSync(path.join(QA, "quests.json"), "utf8")).quests.claw;
+    ok(good(r) && q.starts.length === 1 && q.starts[0].id === "talk2" && q.starts[0].say === "Again?", "add_start replace: \"<old id>\" replaces that start", r.text);
+    // an event start its own flag condition stops: no "happens again every time"
+    r = await call("add_start", { pack: QP, quest: "claw", id: "visit", how: "event", on: "arrive", npc: "Camilla Valerius", story: "osvtest-camilla",
+      when: { stage: 20, flags: { "osvtest.visits": "<2" }, where: { places: ["Skyrim.esm|013163"], near: 1500 } }, on_end: { flags: { "osvtest.visits": "+1" } } });
+    ok(good(r) && !r.json.check.items.some((i) => /happens again/.test(i)), "an event start its own flag stops: no repeat warning", r.text);
+    r = await call("add_start", { pack: QP, quest: "claw", id: "visit2", how: "event", on: "arrive", npc: "Camilla Valerius", story: "osvtest-camilla",
+      when: { stage: 20, flags: { "osvtest.night": 1 }, where: { near: 1500 } } });
+    ok(good(r) && r.json.check.items.some((i) => /nothing here changes osvtest\.night/.test(i)), "a flag nothing changes: the softer warning names it", r.text);
+  } finally { fs.rmSync(QA, { recursive: true, force: true }); }
+}
+
+// ---- one furniture per story (docs/reference.md section 10): a mixed story is refused, a bed start sets the furniture
+async function furniture() {
+  const bad = { "osvtest-mixed": { title: "Mixed", pairing: "MF", start: "a", beats: {
+    a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Sit with me." }], next: "b" },
+    b: { scene: "OStimBench2PBothSittingMF", say: [{ who: "partner", text: "Now the bed." }], next: "c" },
+    c: { scene: "OStimDoubleBedLeft2PBothSittingMF", say: [{ who: "partner", text: "Here." }], end: true } } } };
+  let r = await call("write_story", { pack: PACK, file: "mixed.json", scripts: bad });
+  ok(r.isError && /mixes furniture/.test(r.text) && /"then"/.test(r.text) && /no furniture/.test(r.text), "write_story refuses standing -> bench -> bed in one story (one furniture per story, then)", r.text);
+  r = await call("new_story", { pack: PACK, id: "osvtest-bed", title: "Bed", pairing: "MF", start_scene: "OStimDoubleBedLeft2PBothSittingMF", lines: [{ who: "partner", text: "Come here." }] });
+  ok(good(r) && r.json.check.errors === 0 && r.json.did.some((d) => /setup\.furniture: doublebed/.test(d)), "new_story on a bed scene sets setup.furniture", r.text);
+  r = await call("add_beat", { pack: PACK, story: "osvtest-bed", id: "bench", after: "start", scene: "OStimBench2PBothSittingMF", lines: [{ who: "partner", text: "x" }] });
+  ok(r.isError && /one story plays on one furniture/.test(r.text), "add_beat refuses a bench scene in a bed story", r.text);
+  await call("edit_story", { pack: PACK, story: "osvtest-bed", delete: true });
 }
 
 // a pack whose main language is German: the texts are plain German strings; English and French are translations

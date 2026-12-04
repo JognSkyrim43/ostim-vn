@@ -23,6 +23,20 @@
   // this page's id on the poll and the status request: the server gives a call that a closed or reloaded page took to
   // the page open now
   const PAGE = Math.random().toString(36).slice(2, 10);
+  // the version of the Studio's code this page runs (the server's /api/mcp/code when the page loaded): a page whose
+  // code is older than the files the server has is told to reload, and gets no calls (old code would answer them)
+  let CODE = "";
+  const q = () => "page=" + PAGE + (CODE ? "&v=" + encodeURIComponent(CODE) : "");
+  async function loadCode() {
+    try { const r = await fetch("/api/mcp/code", { cache: "no-store" }); if (r.ok) CODE = String((await r.json()).code || ""); } catch (e) { /* an older server: no version */ }
+  }
+  /** the server has newer code than this page: reload now, or (unsaved changes) say so */
+  function stale() {
+    if (st.stale) return;
+    st = Object.assign({}, st, { stale: true }); emit();
+    if (!(Store && Store.state && Store.state.dirty)) { location.reload(); return; }
+    const el = document.getElementById("status"); if (el) el.textContent = "The Studio was updated: save, then reload this tab (F5) so the AI can work here.";
+  }
   function emit() { listeners.slice().forEach((fn) => { try { fn(st); } catch (e) { console.error(e); } }); }
 
   /** the text of a tool reply, parsed when it is JSON */
@@ -124,16 +138,18 @@
   // ---------------------------------------------------------------- the poll loop
   async function loop() {
     if (running) return; running = true;
+    await loadCode();
     let wait = 0;
     for (;;) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       let r;
       try {
-        const res = await fetch("/api/mcp/poll?page=" + PAGE, { cache: "no-store" });
+        const res = await fetch("/api/mcp/poll?" + q(), { cache: "no-store" });
         if (res.status === 404) { st = Object.assign({}, st, { none: true }); emit(); return; }   // an older server: no live MCP
         r = await res.json();
       } catch (e) { wait = 3000; continue; }
       wait = 0;
+      if (r.reload) { stale(); wait = 5000; continue; }
       if (r.status) { st = Object.assign({}, st, r.status); emit(); }
       for (const c of r.calls || []) {
         let resp;
@@ -143,7 +159,7 @@
     }
   }
   async function poll() {
-    try { st = Object.assign({}, st, await Store.api("/api/mcp/status?page=" + PAGE)); emit(); } catch (e) { /* the server has no live MCP */ }
+    try { const r = await Store.api("/api/mcp/status?" + q()); if (r && r.reload) return stale(); st = Object.assign({}, st, r); emit(); } catch (e) { /* the server has no live MCP */ }
   }
 
   // ---------------------------------------------------------------- the AI panel (activity, Follow AI)
@@ -170,6 +186,7 @@
   /** the status in words: { cls: "on" | "wait" | "off", text } */
   function words2() {
     if (st.none) return { cls: "off", text: "No live AI link on this server" };
+    if (st.stale) return { cls: "off", text: "The Studio was updated: save, then reload this tab (F5) so the AI can work here" };
     // the server gives the calls to one Studio page only (each has its own copy of the mod in memory)
     if (st.here === false) return { cls: "off", text: "The AI link is in another Studio tab or window (close that one to work here)" };
     if (st.calls > 0) return { cls: "on", text: `AI assistant connected (${clientName() || "MCP"})` };
@@ -218,7 +235,7 @@
       listeners.push(renderStatus);
       loop();
       // also while the window is hidden: it is the heartbeat that says this page is still there
-      poll(); setInterval(poll, 4000);
+      loadCode().then(poll); setInterval(poll, 4000);
       // closing or reloading: another open Studio page takes the calls at once (not after the grace time)
       window.addEventListener("pagehide", () => { try { navigator.sendBeacon("/api/mcp/bye?page=" + PAGE); } catch (e) { /* the server notices later */ } });
       setInterval(renderList, 30000);

@@ -1,6 +1,7 @@
 {
   "dog-meet": {
     "title": "A dog on the road",
+    "trigger": "quest",
     "pairing": [{ "sex": "F" }, { "type": "canine", "sex": "M" }],
     "cast": { "dog": {} },
     "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
@@ -104,6 +105,7 @@
   },
   "dog-alone": {
     "title": "A dog passes by",
+    "trigger": "quest",
     "pairing": "M",
     "setup": { "furniture": false, "undress": false, "auto": false, "postDialogue": false },
     "start": "hello",

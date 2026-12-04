@@ -10,6 +10,12 @@ Changed
   version for the player (add a version).
 
 Fixed
+- Studio MCP: a Studio page left open on older code reloads itself and takes no calls (the AI gets a clear error).
+  A story that mixes furniture (standing, bench, bed) is an error with the `then` fix, and so is a bed or bench scene
+  in a story without `setup.furniture`; a new story on furniture sets it. `add_actor` with only a form id fills the
+  name or refuses, and works before any quest; a story a quest starts gets trigger "quest"; no "happens again every
+  time" warning when the start's own flag stops it; `add_start` `replace` names a missing start (or takes the old
+  id); building warnings are only counted in write replies; a missing base fallback is mentioned when a beat is added.
 - Camera: when a story moves the scene to other furniture (a chain's `then`, or furniture picked in OStim's menu),
   OStim restarts its scene camera and the view dropped to the player's head (black or blurred with Cinematic OStim
   Camera). OStim VN now puts the camera back as it was before the move (third person and its zoom). Nothing changes
@@ -26,6 +32,9 @@ Fixed
   Amorous Adventures extension (each TEST.md says what is left).
 
 Added
+- Studio MCP: an offline index of the load order's plugins (characters, places, quests with their stages and journal
+  text, dialogue), cached. `list_characters` finds any named character without the game; new `find_places`,
+  `find_quests` and `find_dialogue` (a character's or a quest's existing lines, the extended mod's first).
 - **Their scene or yours** (Extend a mod): where the extended mod plays its own sex scene, the player can choose
   "Play the original scene (<mod>)" or "Play the new scene (OStim VN)". A quest start's `endings` add end effects for
   the end beat the story reached, and `onEnd.quests` can set another mod's quest stage (once the scene is over, so the

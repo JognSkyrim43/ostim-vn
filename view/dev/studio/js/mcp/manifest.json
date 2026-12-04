@@ -954,17 +954,92 @@
   },
   {
    "name": "list_characters",
-   "description": "Find characters and their ids for a story's cast (\"<plugin>|<6 hex>\"). Uses the running game when it is up, else the preview server's mock, else the mock's small fixture list.\nExample: {\"query\": \"lydia\"}. The player is \"player\".",
+   "description": "Find characters and their ids for a story's cast or a quest actor (\"<plugin>|<6 hex>\"): the running game's list when it is up (else the preview's mock), and every character of the load order's plugins, read offline (vanilla and mods). Names match loosely (\"camilla\" finds Camilla Valerius).\nExample: {\"query\": \"camilla\"}. The player is \"player\". find_places and find_quests find locations and quests the same way; find_dialogue shows what a character already says.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "query": {
       "type": "string",
-      "description": "part of a name, e.g. \"lydia\""
+      "description": "part of a name or editor id, e.g. \"camilla\""
      },
      "limit": {
       "type": "integer",
       "description": "default 30"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "find_places",
+   "description": "Find locations (LCTN) of the load order by name, read offline from the plugins: their ids for a quest start's when.where.places (\"<plugin>|<6 hex>\"), or to see where a character lives. Names match loosely.\nExample: {\"query\": \"jorrvaskr\"} -> Jorrvaskr, Skyrim.esm|01F877. Kinds of place (\"inn\", \"home\", \"city\"...) need no id: guide {\"topic\": \"quests\"}.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "part of a name or editor id, e.g. \"jorrvaskr\", \"sleeping giant\""
+     },
+     "limit": {
+      "type": "integer",
+      "description": "default 30"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "find_quests",
+   "description": "Find quests (QUST) of the load order by name, read offline from the plugins: the id, the stages with their journal text, and the objectives. Use it to hook a start into a vanilla or mod quest (add_start \"when\": {\"quests\": {\"<id>\": \">=100\"}}) or to see what happened in it.\nExample: {\"query\": \"golden claw\"} -> The Golden Claw, Skyrim.esm|039645. {\"id\": \"Skyrim.esm|039645\"} gives one quest with every stage.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "part of the name or editor id, e.g. \"golden claw\""
+     },
+     "id": {
+      "type": "string",
+      "description": "one quest by id (\"Skyrim.esm|039645\"): every stage in full"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "default 10"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "find_dialogue",
+   "description": "What a character (or a quest) already says in the load order, read offline from the plugins' dialogue: each line, the player's prompt, its quest and stage. Read it before writing lines for an existing character or extending a mod, so the voice, the names and the events match.\nExample: {\"npc\": \"Camilla Valerius\"}; {\"quest\": \"Skyrim.esm|039645\"}; {\"npc\": \"Aela\", \"query\": \"hunt\", \"first\": \"AmorousAdventures.esp\"} (the lines of the mod you extend first).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "npc": {
+      "type": "string",
+      "description": "a character's name or id (who says it)"
+     },
+     "quest": {
+      "type": "string",
+      "description": "a quest id (\"<plugin>|<6 hex>\", from find_quests)"
+     },
+     "query": {
+      "type": "string",
+      "description": "words the lines contain"
+     },
+     "first": {
+      "type": "string",
+      "description": "a plugin whose lines come first: the mod you extend (\"AmorousAdventures.esp\")"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "default 40"
      }
     },
     "required": [],
@@ -1440,8 +1515,15 @@
       "description": "{\"stage\": 20, \"complete\": true, \"quests\": {\"<other quest>\": 10}, \"flags\": {\"mymod.trust\": \"+1\"}, \"affection\": {\"Lydia\": \"+1\"}, \"transform\": {...}, \"turn_back\": \"Farkas\"} (guide {\"topic\": \"quests\"})"
      },
      "replace": {
-      "type": "boolean",
-      "description": "replace a start with the same id"
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "description": "true: replace the start with the same id; \"<old id>\": replace that start (the new one takes its place under \"id\")"
      },
      "allow_errors": {
       "type": "boolean",

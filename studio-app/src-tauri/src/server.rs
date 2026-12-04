@@ -48,6 +48,8 @@ pub struct App {
     pub version: String,
     settings: Mutex<Settings>,
     game: Mutex<Option<GameData>>,
+    /// The offline game index (gameindex.rs): the load order's characters, places, quests and dialogue.
+    game_index: Mutex<crate::gameindex::Cache>,
     scan: Mutex<ScanState>,
     stop: AtomicBool,
     mock_settings: Mutex<Value>,
@@ -149,6 +151,7 @@ impl App {
             version: env!("OSV_VERSION").into(),
             settings: Mutex::new(settings),
             game: Mutex::new(None),
+            game_index: Mutex::new(crate::gameindex::Cache::default()),
             scan: Mutex::new(ScanState::default()),
             stop: AtomicBool::new(false),
             mock_settings: Mutex::new(crate::mock::default_settings()),
@@ -306,6 +309,23 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
         ("/api/scenes", "GET") => return json_resp(200, &app.mock_scenes()),
         ("/api/ostimnet", "GET") => return json_resp(200, &app.with_game(|g| g.ostimnet())),
         ("/api/actor-types", "GET") => return json_resp(200, &json!(app.with_game(|g| g.actor_types().clone()))),
+        ("/api/studio/gamedata", "GET") => {
+            // the Studio MCP's list_characters, find_places, find_quests, find_dialogue (as tools/ui-serve.py game_index)
+            let a = crate::gameindex::Query {
+                kind: qget("kind"),
+                query: qget("q").chars().take(120).collect(),
+                npc: qget("npc"),
+                quest: qget("quest"),
+                first: qget("first"),
+                limit: qget("limit").parse::<usize>().unwrap_or(30).clamp(1, 200),
+            };
+            let src = app.source().map(|s| crate::gameindex::source_of(&s, &l.state));
+            let r = crate::gameindex::query(&mut app.game_index.lock().unwrap(), src.as_ref(), &a);
+            return match r {
+                Ok(v) => json_resp(200, &v),
+                Err(e) => json_resp(400, &json!({ "error": e })),
+            };
+        }
         ("/api/studio/plugins", "GET") => {
             let list: Vec<Value> = app.with_game(|g| g.plugins()).into_iter().map(|(name, layer, size, _)| json!({ "name": name, "mod": layer, "size": size })).collect();
             return json_resp(200, &json!(list));
@@ -360,6 +380,12 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
         }
         // no server-to-client stream and no sessions: the answer to each POST is its response
         ("/mcp", _) => return json_resp(405, &json!({ "error": "POST only" })),
+        ("/api/mcp/code", "GET") => return json_resp(200, &json!({ "code": crate::mcp::code_version(&l.view) })),
+        ("/api/mcp/poll" | "/api/mcp/status", "GET") if q.iter().any(|(k, _)| k == "page") && qget("v") != crate::mcp::code_version(&l.view) => {
+            // a page running older code (or code from before versions): no calls; it reloads
+            app.mcp.stale_seen(&page_of(&q));
+            return json_resp(200, &json!({ "calls": [], "reload": true, "code": crate::mcp::code_version(&l.view) }));
+        }
         ("/api/mcp/poll", "GET") => {
             let calls = app.mcp.poll(&page_of(&q), crate::mcp::POLL_WAIT);
             return json_resp(200, &json!({ "calls": calls, "status": app.mcp.status(Some(&page_of(&q))) }));

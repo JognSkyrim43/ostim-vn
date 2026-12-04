@@ -18,6 +18,39 @@ const PAGE_GRACE: Duration = if cfg!(test) { Duration::from_millis(300) } else {
 const CALL_TIMEOUT: Duration = Duration::from_secs(180);
 pub const POLL_WAIT: Duration = Duration::from_secs(20);
 
+pub const STALE: &str = "ERROR: the only open Studio tab runs older code than the Studio has now, so it can't take the call (it would answer with outdated tools).\nFIX: ask the user to save their work in that Studio tab and reload it (F5), then call the tool again.";
+/// How long a page told to reload (older code) makes a tool call say so, instead of "not open".
+const STALE_GRACE: Duration = Duration::from_secs(60);
+
+/// The version of the Studio code the server serves: a hash of view/dev/studio/js's .js file names, sizes and times
+/// (as tools/ui-serve.py mcp_code_version). A page loaded before the files changed sends an older one and is told to
+/// reload; it takes no calls.
+pub fn code_version(view: &Path) -> String {
+    use sha1::{Digest, Sha1};
+    let root = view.join("dev").join("studio").join("js");
+    let mut files: Vec<(String, u64, u64)> = Vec::new();
+    let mut todo = vec![root.clone()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "js") {
+                let Ok(m) = e.metadata() else { continue };
+                let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|t| t.as_secs()).unwrap_or(0);
+                let rel = p.strip_prefix(&root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+                files.push((rel, m.len(), t));
+            }
+        }
+    }
+    files.sort();
+    let mut h = Sha1::new();
+    for (rel, len, t) in files {
+        h.update(format!("{rel}|{len}|{t}\n").as_bytes());
+    }
+    h.finalize().iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+
 pub const NOT_OPEN: &str = "ERROR: the OStim VN Studio is not open, so nothing was done.\nFIX: ask the user to open the OStim VN Studio and keep it open while you work (every change shows up there live), then call the tool again.";
 
 #[derive(Default)]
@@ -35,6 +68,8 @@ struct State {
     owner: Option<String>,
     /// each page (a tab, the app's window) by the id it sends: when it was last heard from
     pages: HashMap<String, Instant>,
+    /// pages running older code (told to reload): when last heard from
+    stale: HashMap<String, Instant>,
     client: Option<Value>,
     first_call: Option<Instant>,
     last_call: Option<Instant>,
@@ -50,6 +85,8 @@ pub struct Bridge {
 pub enum Forward {
     Reply(Value),
     NoPage,
+    /// only a page with older code is open (it was told to reload)
+    Stale,
     Timeout,
 }
 
@@ -86,7 +123,24 @@ impl Bridge {
     }
 
     pub fn page_connected(&self) -> bool {
-        Self::page_open(&self.s.lock().unwrap())
+        let s = self.s.lock().unwrap();
+        Self::page_open(&s) || Self::stale_open(&s)
+    }
+
+    fn stale_open(s: &State) -> bool {
+        s.stale.values().any(|t| t.elapsed() < STALE_GRACE)
+    }
+
+    /// A page with older code polled: it takes no calls and is no longer an open page (it reloads).
+    pub fn stale_seen(&self, page: &str) {
+        let mut s = self.s.lock().unwrap();
+        s.stale.insert(page.to_owned(), Instant::now());
+        s.stale.retain(|_, t| t.elapsed() < Duration::from_secs(600));
+        s.pages.remove(page);
+        if s.owner.as_deref() == Some(page) {
+            s.owner = None;
+        }
+        self.cv.notify_all();
     }
 
     /// A page was heard from (its poll, its status request).
@@ -100,7 +154,7 @@ impl Bridge {
     pub fn forward(&self, msg: Value) -> Forward {
         let mut s = self.s.lock().unwrap();
         if !Self::page_open(&s) {
-            return Forward::NoPage;
+            return if Self::stale_open(&s) { Forward::Stale } else { Forward::NoPage };
         }
         s.next += 1;
         let id = s.next;
@@ -251,7 +305,8 @@ pub fn answer(m: &Value, msg: &Value, forward: Option<&dyn Fn(Value) -> Forward>
                 }
                 return Some(rpc_error(&id, -32603, "the Studio did not answer in time"));
             }
-            Forward::NoPage => {}
+            Forward::Stale if method == "tools/call" => return Some(rpc_result(&id, json!({ "content": [{ "type": "text", "text": STALE }], "isError": true }))),
+            Forward::NoPage | Forward::Stale => {}
         }
     }
     Some(match method {
@@ -397,6 +452,31 @@ mod tests {
         assert_eq!(call["result"]["isError"], true);
         assert!(call["result"]["content"][0]["text"].as_str().unwrap().contains("not open"));
         assert!(answer(&m(), &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), None).is_none());
+    }
+
+    #[test]
+    fn a_page_with_older_code_takes_no_calls() {
+        let b = Bridge::default();
+        b.seen("old");
+        b.stale_seen("old");
+        assert!(b.page_connected());
+        let fwd = |x: Value| b.forward(x);
+        let call = answer(&m(), &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "guide" } }), Some(&fwd as &dyn Fn(Value) -> Forward)).unwrap();
+        assert!(call["result"]["content"][0]["text"].as_str().unwrap().contains("older code"));
+        let list = answer(&m(), &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/list" }), Some(&fwd as &dyn Fn(Value) -> Forward)).unwrap();
+        assert_eq!(list["result"]["tools"][0]["name"], "guide");
+    }
+
+    #[test]
+    fn the_code_version_follows_the_files() {
+        let d = tempfile::tempdir().unwrap();
+        let js = d.path().join("dev").join("studio").join("js").join("mcp");
+        std::fs::create_dir_all(&js).unwrap();
+        std::fs::write(js.join("tools.js"), "a").unwrap();
+        let v1 = code_version(d.path());
+        assert_eq!(v1, code_version(d.path()));
+        std::fs::write(js.join("tools.js"), "ab").unwrap();
+        assert_ne!(v1, code_version(d.path()));
     }
 
     #[test]
