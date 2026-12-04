@@ -6,6 +6,11 @@
      node tools/mcp-bench/bench.js --adapter claude --model haiku --all
      node tools/mcp-bench/bench.js --adapter openrouter --model deepseek/deepseek-v4-flash --scenario creature --budget 0.05
      node tools/mcp-bench/bench.js --score out/mcp-bench/<run>          score a finished run again (no model calls)
+     node tools/mcp-bench/bench.js --follow-up <run>/<scenario> "and make her smirk"
+                      one more user turn on a finished scenario (same adapter, model and Studio folder; openrouter from
+                      its saved messages, codex / claude from their saved session), then the run is scored again.
+                      <run> is a folder under out/mcp-bench/ (or a path to it). --budget, --reasoning, --max-calls,
+                      --timeout and the CLI paths work as for a run
      node tools/mcp-bench/bench.js --list                               the scenarios
    options:
      --scenario a,b   which scenarios (ids from scenarios.json); --all for every one
@@ -76,9 +81,19 @@ function proxyArgs(dir) {
   return [path.join(__dirname, "proxy.js"), "--env", path.join(dir, "env.json"), "--log", path.join(dir, "calls.jsonl")].map(fwd);
 }
 
-function codexAdapter(o) {
+/** a finished scenario's saved CLI session: the newest session id in <prefix>-run<n>.jsonl, and n */
+function savedSession(dir, prefix, pick) {
+  const runs = fs.existsSync(dir) ? fs.readdirSync(dir).map((f) => (new RegExp("^" + prefix + "-run(\\d+)\\.jsonl$").exec(f) || [])[1]).filter(Boolean).map(Number).sort((a, b) => a - b) : [];
+  let session = null;
+  for (const n of runs) { const id = pick(jsonLines(fs.readFileSync(path.join(dir, `${prefix}-run${n}.jsonl`), "utf8"))); if (id) session = id; }
+  return { session, n: runs.length ? runs[runs.length - 1] : 0 };
+}
+
+function codexAdapter(o, resume) {
   const exe = o.codexExe || process.env.CODEX_EXE || "codex";
   let session = null, n = 0;
+  if (resume) ({ session, n } = savedSession(resume, "codex", (ev) => { const e = ev.find((x) => x.type === "thread.started"); return e && e.thread_id; }));
+  if (resume && !session) throw new Error("no saved Codex session in " + rel(resume) + " (codex-run<n>.jsonl)");
   return {
     name: `codex ${o.model} ${o.effort || ""}`.trim(),
     async turn(dir, msg) {
@@ -114,9 +129,11 @@ function codexAdapter(o) {
   };
 }
 
-function claudeAdapter(o) {
+function claudeAdapter(o, resume) {
   const exe = o.claudeExe || process.env.CLAUDE_EXE || "claude";
   let session = null, n = 0;
+  if (resume) ({ session, n } = savedSession(resume, "claude", (ev) => { const e = ev.filter((x) => x.session_id).pop(); return e && e.session_id; }));
+  if (resume && !session) throw new Error("no saved Claude Code session in " + rel(resume) + " (claude-run<n>.jsonl)");
   return {
     name: `claude ${o.model}`,
     async turn(dir, msg) {
@@ -143,9 +160,14 @@ function claudeAdapter(o) {
   };
 }
 
-function openrouterAdapter(o) {
+function openrouterAdapter(o, resume) {
   const T = require("../mcp-model-test.js");
   let S = null, tools = null, messages = null, spent = 0;
+  if (resume) {
+    const f = path.join(resume, "openrouter-messages.json");
+    if (!fs.existsSync(f)) throw new Error("no saved chat in " + rel(f));
+    messages = JSON.parse(fs.readFileSync(f, "utf8"));
+  }
   return {
     name: `openrouter ${o.model}`,
     async turn(dir, msg) {
@@ -156,7 +178,7 @@ function openrouterAdapter(o) {
         await S.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "mcp-bench", version: "1" } });
         S.notify("notifications/initialized");
         tools = (await S.rpc("tools/list")).result.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
-        messages = [{ role: "system", content: SYSTEM }];
+        if (!messages) messages = [{ role: "system", content: SYSTEM }];
       }
       messages.push({ role: "user", content: msg });
       const u = { tokens_in: 0, tokens_cached: 0, tokens_out: 0, cost_usd: 0 };
@@ -421,6 +443,7 @@ async function main() {
     process.stdout.write(fs.readFileSync(path.join(runDir, "results.md"), "utf8"));
     return;
   }
+  if (flag("--follow-up")) return followUp();
   const adapterName = opt("--adapter");
   const model = opt("--model");
   if (!adapterName || !model) { console.error("usage: bench.js --adapter codex|claude|openrouter --model <id> [--effort low] (--scenario a,b | --all); --list; --score <run dir>"); process.exit(2); }
@@ -432,7 +455,8 @@ async function main() {
   const date = new Date();
   const stamp = date.toISOString().slice(0, 16).replace(/[-:T]/g, "");
   const run = { name: opt("--run", `${stamp}-${adapterName}-${model.replace(/[^\w.-]+/g, "_")}${o.effort ? "-" + o.effort : ""}`), adapter: adapterName, model, effort: o.effort || null,
-    data: opt("--data", "mock"), index: opt("--index", "real"), date: date.toISOString(), scenarios: ids };
+    data: opt("--data", "mock"), index: opt("--index", "real"), date: date.toISOString(), scenarios: ids,
+    reasoning: o.reasoning || null, budget: o.budget, max_calls: o.maxCalls };
   const runDir = path.join(OUT, run.name);
   fs.mkdirSync(runDir, { recursive: true });
   const env = serverEnv(run.data, run.index);
@@ -473,6 +497,38 @@ async function main() {
   process.stdout.write("\n" + fs.readFileSync(path.join(runDir, "results.md"), "utf8"));
   console.log(`\nrun folder: ${rel(runDir)} (judge input: <scenario>/judge-input.md)`);
   return rows;
+}
+
+/** --follow-up <run>/<scenario> "message": one more user turn on a finished scenario, then the run scored again */
+async function followUp() {
+  const i = argv.indexOf("--follow-up"), target = argv[i + 1], msg = argv[i + 2];
+  if (!target || !msg || msg.startsWith("--")) { console.error('usage: bench.js --follow-up <run>/<scenario> "message"'); process.exit(2); }
+  const dir = [path.resolve(target), path.join(OUT, target)].find((d) => fs.existsSync(path.join(d, "transcript.json")));
+  if (!dir) { console.error(`no finished scenario at ${target} (a folder under out/mcp-bench/ with transcript.json)`); process.exit(2); }
+  if (path.relative(ROOT, dir).startsWith("..")) { console.error("the run must be inside this repo (its Studio folder is repo-relative): copy it under out/mcp-bench/ first"); process.exit(2); }
+  const runDir = path.dirname(dir), run = JSON.parse(fs.readFileSync(path.join(runDir, "run.json"), "utf8"));
+  const t = JSON.parse(fs.readFileSync(path.join(dir, "transcript.json"), "utf8"));
+  const o = { model: run.model, effort: run.effort || undefined, budget: Number(opt("--budget", run.budget != null ? run.budget : "0.25")), reasoning: opt("--reasoning", run.reasoning || undefined),
+    maxCalls: Number(opt("--max-calls", run.max_calls || "60")), timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe") };
+  const make = { codex: codexAdapter, claude: claudeAdapter, openrouter: openrouterAdapter }[run.adapter];
+  if (!make) { console.error("unknown adapter " + run.adapter); process.exit(2); }
+  const adapter = make(o, dir);
+  const t0 = Date.now(), before = readJsonl(path.join(dir, "calls.jsonl")).length;
+  console.log(`\n== ${t.scenario} (${adapter.name}): follow-up turn ${t.turns.length + 1}`);
+  let r;
+  try { r = await adapter.turn(dir, msg); } finally { if (adapter.stop) adapter.stop(); }
+  const callsNow = readJsonl(path.join(dir, "calls.jsonl")).length - before;
+  t.turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error, follow_up: true });
+  for (const k of ["tokens_in", "tokens_cached", "tokens_out"]) t.usage[k] = (t.usage[k] || 0) + (r.usage[k] || 0);
+  if (t.usage.cost_usd != null) t.usage.cost_usd = r.usage.cost_usd == null ? null : t.usage.cost_usd + r.usage.cost_usd;
+  t.ms = (t.ms || 0) + (Date.now() - t0);
+  // a pack made only now
+  if (!t.pack_dir) { const p = findPack(path.join(dir, "studio"), t.pack); if (p) t.pack_dir = rel(p); }
+  writeJson(path.join(dir, "transcript.json"), t);
+  console.log(`  ${callsNow} tool calls${r.error ? ", ERROR " + r.error.slice(0, 200) : ""}\n    > ${(r.reply || "").replace(/\s+/g, " ").slice(0, 300)}`);
+  await scoreRun(runDir, run);
+  process.stdout.write("\n" + fs.readFileSync(path.join(runDir, "results.md"), "utf8"));
+  console.log(`\nscenario folder: ${rel(dir)} (judge input: judge-input.md)`);
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });

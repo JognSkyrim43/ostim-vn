@@ -37,7 +37,15 @@ node tools/mcp-bench/bench.js --adapter codex --model gpt-6-luna --effort high -
 node tools/mcp-bench/bench.js --adapter claude --model haiku --all
 node tools/mcp-bench/bench.js --adapter openrouter --model deepseek/deepseek-v4-flash --all --budget 0.25
 node tools/mcp-bench/bench.js --score out/mcp-bench/<run>      score a finished run again (after changing the scorer)
+node tools/mcp-bench/bench.js --follow-up <run>/<scenario> "and make her smirk"   one more turn on a finished scenario
 ```
+
+`--follow-up` continues a finished scenario with one more user message: the same adapter and model (from `run.json`),
+the same Studio folder and pack, then the whole run is scored again (`transcript.json` gets the turn, marked
+`follow_up`). `openrouter` reloads its chat from `openrouter-messages.json`; `codex` and `claude` resume the session
+saved in their `codex-run<n>.jsonl` / `claude-run<n>.jsonl`. The run has to be under this repo's `out/mcp-bench/`.
+`--budget`, `--reasoning`, `--max-calls`, `--timeout` and the CLI paths work as for a run (runs made now save
+`reasoning`, `budget` and `max_calls` in `run.json` for it).
 
 Adapters:
 
