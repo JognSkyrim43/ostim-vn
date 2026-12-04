@@ -171,6 +171,9 @@ function fixFor(it) {
     [/wants a (male|female) actor in slot/, () => `fine when the actors fit; for other players add a version: new_story {"pack": "${pk}", "version_of": "${it.scriptId}", "pairing": "<e.g. FF>", "start_scene": "<a scene for them>"}`],
     [/looks like a base OStim id/, () => `use one of the closest ids it names: edit_beat {"beat": "${b}", "set": {"scene": "<id>"}}`],
     [/^no lines$/, () => `add_line {${ref}, "beat": "${b}", "who": "player", "text": "..."}`],
+    [/^mixes furniture/, () => `one story per furniture, chained with "then": keep the beats of one furniture here and end the last of them with edit_beat {${ref}, "beat": "<its last beat>", "set": {"end": true, "then": {"story": "<next story id>", "furniture": "bench"}}}; make the next story with new_story {"pack": "${pk}", "id": "<next story id>", "start_scene": "<a bench scene>", ...} and give it edit_story {"set": {"setup": {"furniture": {"type": "bench"}}}}; chain on to a bed story the same way (standing -> bench -> bed is three stories). guide {"topic": "features"}, "Furniture and chains"`],
+    [/but the story has no furniture/, () => `when the whole story plays there: edit_story {${ref}, "set": {"setup": {"furniture": {"type": "<that furniture>"}}}} (standing scenes play on it too). Else move this beat into its own story on that furniture and lead to it with "then" from an end beat: edit_beat {"beat": "<the end beat before>", "set": {"end": true, "then": {"story": "<the furniture story>", "furniture": "<type>"}}}`],
+    [/one story plays on one furniture$/, () => `use a scene for the story's furniture (find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}), or move this beat into a story on its own furniture, led to with "then" (edit_beat {"set": {"end": true, "then": {"story": "...", "furniture": "..."}}})`],
     [/is on a|has no furniture, but/, () => `use scenes for the story's furniture (find_scenes {"fits_story": ...}), or change it: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}} / {"furniture": false}`],
     [/^no title$/, () => `edit_story {${ref}, "set": {"title": "..."}}`],
     [/the cast needs/, () => `make the cast smaller (edit_story "remove"/"set" cast), mark a role "optional": true, or use a pairing with more actors`],
@@ -265,6 +268,10 @@ async function edit(args, example, fn, opt) {
     check: { errors: errs.length, warnings: warns.length, items: errs.map(withFix).concat(warns.slice(0, 8).map(withFix)) },
   };
   if (warns.length > 8) reply.check.more = `${warns.length - 8} more warnings: run check`;
+  // an animation-pack scene without a base stand-in: said at once, not only at check
+  const touchedBeats = new Set(res.beats || []);
+  const fb = warns.filter((x) => /from an animation pack|no fallback is a base OStim scene/.test(x.msg) && (!touchedBeats.size || touchedBeats.has(x.beatId)));
+  if (fb.length) reply.fallback = { note: "players without the animation pack get no story unless a base OStim scene stands in", beats: fb.map((x) => `${x.story || x.scriptId}/${x.beatId}: ${x.msg}`), fix: fixFor(fb[0]) };
   if (res.next) reply.next_step = res.next;
   return { text: j(reply, null, 1) };
 }
@@ -377,17 +384,34 @@ tool("read_story", "Read one story: the main script, each version for other pair
       check: { errors: its.filter((x) => x.level === "error").length, warnings: its.filter((x) => x.level === "warn").length, items: its.map(withFix) } }, null, 1) };
   });
 
-/** a character name or id -> { id, name, female } */
+/** the offline index's characters for a name or id (the load order's plugins; [] when the host has none) */
+async function indexed(q, limit) {
+  if (!D.gameIndex) return { source: "", list: [] };
+  try { const r = await D.gameIndex("npc", { query: q, limit: limit || 30 }); return { source: r.source || "", list: Array.isArray(r.list) ? r.list : [] }; }
+  catch (e) { return { source: "", list: [] }; }
+}
+/** a character name or id -> { id, name, female }: the game's (or mock's) list first, then the load order's plugins */
 async function character(q, example) {
   const cc = D.CheckCore();
   if (cc.CHAR_ID.test(q)) {
     const r = await D.characters("", 2000);
-    return r.list.find((c) => c.id.toLowerCase() === q.toLowerCase()) || { id: q, name: q };
+    const hit = r.list.find((c) => c.id.toLowerCase() === q.toLowerCase());
+    if (hit) return hit;
+    const x = (await indexed(q, 1)).list.find((c) => c.id.toLowerCase() === q.toLowerCase());
+    return x ? { id: x.id, name: x.name, female: x.female, unique: x.unique, race: x.race } : { id: q, name: q };
   }
-  const r = await D.characters(q, 50);
+  let r = await D.characters(q, 50);
+  if (!r.list.length) {
+    const x = await indexed(q, 50);
+    if (x.list.length) r = { source: x.source, list: x.list.map((c) => ({ id: c.id, name: c.name, female: c.female, unique: c.unique, race: c.race })) };
+  }
   const exact = r.list.filter((c) => c.name.toLowerCase() === q.toLowerCase());
   if (exact.length === 1) return exact[0];
-  if (exact.length > 1) { const u = exact.filter((c) => c.unique); if (u.length === 1) return u[0]; }
+  if (exact.length > 1) {
+    const u = exact.filter((c) => c.unique); if (u.length === 1) return u[0];
+    // the same name in a mod and in the game's own masters: the game's character (a mod's copy is named by its id)
+    const base = (u.length ? u : exact).filter((c) => /^(skyrim|update|dawnguard|hearthfires|dragonborn)\.esm\|/i.test(c.id)); if (base.length === 1) return base[0];
+  }
   const hits = exact.length ? exact : r.list;
   if (hits.length === 1) return hits[0];
   if (!hits.length) throw new UserError(`no character named '${q}' (from ${r.source})`, 'give the id instead ("<plugin>|<6 hex>", e.g. "Skyrim.esm|0A2C8E" for Lydia), or search with list_characters', example);
@@ -462,6 +486,9 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
         s.cast = { [role]: { id: ch.id } };
         did.push(`cast: '${role}' is ${ch.name || ch.id} (${ch.id}); lines use "who": "${role}" and {${role}}`);
       }
+      // a start scene on furniture: the story plays there (one story, one furniture; docs/reference.md section 10)
+      const sf = S.checkMap[scene] && S.checkMap[scene].furniture;
+      if (sf) { s.setup = { furniture: { type: String(sf).toLowerCase() } }; did.push(`setup.furniture: ${String(sf).toLowerCase()} (the start scene is on one; every beat plays there, standing scenes too; other furniture is another story, reached with "then")`); }
       s.start = sb;
       const tmp = Object.assign({}, scripts, { [id]: s });
       const say = lines(tmp, id, a.lines, ex);
@@ -936,12 +963,65 @@ tool("scene_words", "The words the installed scenes use, with how many scenes us
     return { text: j(out) };
   });
 
-tool("list_characters", "Find characters and their ids for a story's cast (\"<plugin>|<6 hex>\"). Uses the running game when it is up, else the preview server's mock, else the mock's small fixture list.\n" +
-  'Example: {"query": "lydia"}. The player is "player".',
-  { query: { type: "string", description: 'part of a name, e.g. "lydia"' }, limit: { type: "integer", description: "default 30" } }, [],
+tool("list_characters", "Find characters and their ids for a story's cast or a quest actor (\"<plugin>|<6 hex>\"): the running game's list when it is up (else the preview's mock), and every character of the load order's plugins, read offline (vanilla and mods). Names match loosely (\"camilla\" finds Camilla Valerius).\n" +
+  'Example: {"query": "camilla"}. The player is "player". find_places and find_quests find locations and quests the same way; find_dialogue shows what a character already says.',
+  { query: { type: "string", description: 'part of a name or editor id, e.g. "camilla"' }, limit: { type: "integer", description: "default 30" } }, [],
   async (a) => {
-    const r = await D.characters(a.query || "", Math.min(200, a.limit || 30));
-    return { text: j({ source: r.source, characters: r.list.map((c) => ({ id: c.id, name: c.name, female: c.female, race: c.race })), note: "an id names the base NPC record; the player is \"player\"" }, null, 1) };
+    const limit = Math.min(200, a.limit || 30);
+    const r = await D.characters(a.query || "", limit);
+    const out = r.list.map((c) => ({ id: c.id, name: c.name, female: c.female, race: c.race }));
+    const seen = new Set(out.map((c) => String(c.id).toLowerCase()));
+    const x = await indexed(a.query || "", limit);
+    for (const c of x.list) {
+      if (seen.has(c.id.toLowerCase()) || out.length >= limit) continue;
+      seen.add(c.id.toLowerCase());
+      out.push({ id: c.id, name: c.name, editor_id: c.edid || undefined, female: c.female, unique: c.unique, from: c.by && c.by !== c.plugin ? `${c.plugin}, changed by ${c.by}` : c.plugin });
+    }
+    const note = "an id names the base NPC record; the player is \"player\"" + (out.length ? "" : '. Nothing matched: try part of the name ("camilla"), or the editor id');
+    return { text: j({ source: [r.source, x.source].filter(Boolean).join("; then "), characters: out, note }, null, 1) };
+  });
+
+tool("find_places", "Find locations (LCTN) of the load order by name, read offline from the plugins: their ids for a quest start's when.where.places (\"<plugin>|<6 hex>\"), or to see where a character lives. Names match loosely.\n" +
+  'Example: {"query": "jorrvaskr"} -> Jorrvaskr, Skyrim.esm|01F877. Kinds of place ("inn", "home", "city"...) need no id: guide {"topic": "quests"}.',
+  { query: { type: "string", description: 'part of a name or editor id, e.g. "jorrvaskr", "sleeping giant"' }, limit: { type: "integer", description: "default 30" } }, ["query"],
+  async (a) => {
+    const r = await D.gameIndex("place", { query: String(a.query || ""), limit: Math.min(200, a.limit || 30) });
+    const list = (r.list || []).map((p) => ({ id: p.id, name: p.name, editor_id: p.edid || undefined }));
+    return { text: j({ source: r.source, places: list, note: list.length ? 'a start at that place: add_start "when": {"where": {"places": ["<id>"]}}' : "nothing matched: try another part of the name" }, null, 1) };
+  });
+
+tool("find_quests", "Find quests (QUST) of the load order by name, read offline from the plugins: the id, the stages with their journal text, and the objectives. Use it to hook a start into a vanilla or mod quest (add_start \"when\": {\"quests\": {\"<id>\": \">=100\"}}) or to see what happened in it.\n" +
+  'Example: {"query": "golden claw"} -> The Golden Claw, Skyrim.esm|039645. {"id": "Skyrim.esm|039645"} gives one quest with every stage.',
+  { query: { type: "string", description: 'part of the name or editor id, e.g. "golden claw"' }, id: { type: "string", description: 'one quest by id ("Skyrim.esm|039645"): every stage in full' }, limit: { type: "integer", description: "default 10" } }, [],
+  async (a) => {
+    const ex = { query: "golden claw" };
+    if (!a.query && !a.id) throw new UserError('give "query" (part of the name) or "id"', '{"query": "golden claw"}', ex);
+    const r = await D.gameIndex("quest", { query: String(a.id || a.query), limit: a.id ? 1 : Math.min(50, a.limit || 10) });
+    let list = r.list || [];
+    if (a.id) list = list.filter((q) => q.id.toLowerCase() === String(a.id).trim().toLowerCase());
+    const full = !!a.id || list.length === 1;
+    const out = list.map((q) => ({ id: q.id, name: q.name, editor_id: q.edid || undefined, from: q.by && q.by !== q.plugin ? `${q.plugin}, changed by ${q.by}` : q.plugin,
+      stages: q.stages.filter((s) => full || s.journal.length).map((s) => (s.journal.length ? { stage: s.stage, journal: full ? s.journal.join(" / ") : short(s.journal[0], 140) } : { stage: s.stage })),
+      objectives: q.objectives.length ? q.objectives.map((o) => `${o.index}: ${o.text}`) : undefined }));
+    const note = !out.length ? "nothing matched: try another part of the name, or the editor id"
+      : full ? 'a start after a stage: add_start "when": {"quests": {"<id>": ">=<stage>"}}; find_dialogue {"quest": "<id>"} has its lines'
+      : 'only stages with journal text are listed; "id" gives one quest with every stage';
+    return { text: j({ source: r.source, quests: out, note }, null, 1) };
+  });
+
+tool("find_dialogue", "What a character (or a quest) already says in the load order, read offline from the plugins' dialogue: each line, the player's prompt, its quest and stage. Read it before writing lines for an existing character or extending a mod, so the voice, the names and the events match.\n" +
+  'Example: {"npc": "Camilla Valerius"}; {"quest": "Skyrim.esm|039645"}; {"npc": "Aela", "query": "hunt", "first": "AmorousAdventures.esp"} (the lines of the mod you extend first).',
+  { npc: { type: "string", description: "a character's name or id (who says it)" }, quest: { type: "string", description: 'a quest id ("<plugin>|<6 hex>", from find_quests)' },
+    query: { type: "string", description: "words the lines contain" }, first: { type: "string", description: 'a plugin whose lines come first: the mod you extend ("AmorousAdventures.esp")' }, limit: { type: "integer", description: "default 40" } }, [],
+  async (a) => {
+    const ex = { npc: "Camilla Valerius" };
+    if (!a.npc && !a.quest && !a.query) throw new UserError('give "npc", "quest" or "query"', '{"npc": "Camilla Valerius"}', ex);
+    let npc = "", who = "";
+    if (a.npc) { const c = await character(String(a.npc).trim(), ex); npc = c.id; who = c.name || c.id; }
+    const r = await D.gameIndex("dialogue", { npc, quest: a.quest ? String(a.quest).trim() : "", query: a.query ? String(a.query) : "", first: a.first ? String(a.first).trim() : "", limit: Math.min(200, a.limit || 40) });
+    const lines = (r.lines || []).map((l) => ({ text: l.text, prompt: l.prompt || undefined, quest: l.quest || undefined, stage: l.stages ? l.stages.map((x) => `${x.op} ${x.value}`).join(", ") : undefined, topic: l.topic || l.topicEdid || undefined, plugin: l.plugin }));
+    const more = (r.total || 0) - lines.length;
+    return { text: j({ source: r.source, speaker: who ? `${who} (${npc})` : undefined, total: r.total || 0, lines, note: more > 0 ? `${more} more: narrow it with "query" or "quest", or raise "limit"` : lines.length ? undefined : "no lines found" }, null, 1) };
   });
 
 tool("list_actor_types", "OStim's actor types for creature pairings (from the installed \"actor properties\" files): use them as pairing slot types, e.g. [{\"sex\": \"F\"}, {\"type\": \"wolf\"}]. \"npc\" is a human.\nExample: {}",

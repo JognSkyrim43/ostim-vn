@@ -4,6 +4,7 @@
 
 pub mod assets;
 pub mod gamedata;
+pub mod gameindex;
 pub mod layout;
 pub mod mcp;
 pub mod mo2;

@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -861,6 +862,30 @@ def mock_scenes():
     out += base_scene_meta(referenced_scene_ids() - have)
     return out
 
+# ---------------------------------------------------------------- the offline game index
+def game_index(q):
+    """GET /api/studio/gamedata?kind=npc|place|quest|dialogue&q=&npc=&quest=&first=&limit=: the load order's characters,
+    places, quests or dialogue, read offline from the plugins by tools/lib/game-index.js (the fixture list when no load
+    order is set). As studio-app/src-tauri/src/gameindex.rs. -> (answer, status)"""
+    kind = q.get("kind", "")
+    if kind not in ("npc", "place", "quest", "dialogue"):
+        return {"error": "kind must be npc, place, quest or dialogue"}, 400
+    args = ["node", os.path.join(ROOT, "tools", "lib", "game-index.js"), "query", kind]
+    text = q.get("q", "").strip().lstrip("-")
+    if text:
+        args.append(text[:120])
+    for k in ("npc", "quest", "first"):
+        if q.get(k):
+            args += ["--" + k, q[k][:200]]
+    args += ["--limit", str(max(1, min(200, int(q.get("limit") or 30) if str(q.get("limit") or "30").isdigit() else 30)))]
+    try:
+        r = subprocess.run(args, capture_output=True, timeout=600, cwd=ROOT)
+        out = json.loads(r.stdout.decode("utf-8").strip().splitlines()[-1])
+    except Exception as e:
+        return {"error": "the game index failed: " + str(e)}, 500
+    return out, (500 if "error" in out else 200)
+
+
 # ---------------------------------------------------------------- the live MCP endpoint (as studio-app/src-tauri/src/mcp.rs)
 # POST /mcp is a standard MCP server (streamable HTTP, a JSON answer to each POST). The open Studio page carries out the
 # calls against the packs it has loaded: it long-polls /api/mcp/poll and answers with /api/mcp/reply
@@ -869,6 +894,31 @@ def mock_scenes():
 MCP_MANIFEST = os.path.join(VIEW, "dev", "studio", "js", "mcp", "manifest.json")
 MCP_NOT_OPEN = ("ERROR: the OStim VN Studio is not open, so nothing was done.\nFIX: ask the user to open the OStim VN Studio and keep it "
                 "open while you work (every change shows up there live), then call the tool again.")
+MCP_STALE = ("ERROR: the only open Studio tab runs older code than the Studio has now, so it can't take the call (it would "
+             "answer with outdated tools).\nFIX: ask the user to save their work in that Studio tab and reload it (F5), then call the tool again.")
+MCP_STALE_GRACE = 60
+MCP_CODE_DIR = os.path.join(VIEW, "dev", "studio", "js")
+
+
+def mcp_code_version():
+    """the version of the Studio code the server serves: a hash of view/dev/studio/js's file names, sizes and times (as
+    studio-app/src-tauri/src/mcp.rs code_version). A page loaded before the files changed sends an older one."""
+    h = hashlib.sha1()
+    for dp, dns, fns in os.walk(MCP_CODE_DIR):
+        dns.sort()
+        for fn in sorted(fns):
+            if not fn.endswith(".js"):
+                continue
+            p = os.path.join(dp, fn)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            rel = os.path.relpath(p, MCP_CODE_DIR).replace(os.sep, "/")
+            h.update(f"{rel}|{st.st_size}|{int(st.st_mtime)}\n".encode("utf-8"))
+    return h.hexdigest()[:12]
+
+
 MCP_CALL_TIMEOUT = 180
 MCP_PAGE_GRACE = 8
 
@@ -883,6 +933,19 @@ class McpBridge:
         # copy of the open mod in memory, so calls spread over two tabs would edit two copies and lose changes
         self.owner = None
         self.client, self.first_call, self.last_call, self.calls = None, None, None, 0
+        self.stale = {}   # pages running older code (told to reload): the page id -> when last heard from
+
+    def stale_seen(self, page):
+        """a page with older code polled: it takes no calls (and is no longer an open page)"""
+        with self.cv:
+            self.stale[page] = time.time()
+            self.pages.pop(page, None)
+            if self.owner == page:
+                self.owner = None
+            self.cv.notify_all()
+
+    def stale_open(self):
+        return any(time.time() - t < MCP_STALE_GRACE for t in self.stale.values())
 
     def page_open(self):
         return self.polling > 0 or any(time.time() - t < MCP_PAGE_GRACE for t in self.pages.values())
@@ -914,7 +977,7 @@ class McpBridge:
         """passes one message to the page: ("reply", response) | ("nopage", None) | ("timeout", None)"""
         with self.cv:
             if not self.page_open():
-                return "nopage", None
+                return ("stale" if self.stale_open() else "nopage"), None
             self.next += 1
             cid = self.next
             self.queue.append((cid, msg))
@@ -1007,6 +1070,8 @@ class McpBridge:
         kind, r = self.forward(msg)
         if kind == "reply":
             return r
+        if kind == "stale" and method == "tools/call":
+            return ok({"content": [{"type": "text", "text": MCP_STALE}], "isError": True})
         if kind == "timeout":
             if method == "tools/call":
                 return ok({"content": [{"type": "text", "text": "ERROR: the Studio did not answer in time (it may be waiting for the user in a dialog).\nFIX: ask the user to look at the Studio, then call the tool again."}], "isError": True})
@@ -1121,6 +1186,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(installed_ostimnet())
         if p == "/api/actor-types" and method == "GET":
             return self.send_json(actor_types())
+        if p == "/api/studio/gamedata" and method == "GET":
+            res, status = game_index(q)
+            return self.send_json(res, status)
         if p == "/api/studio/plugins" and method == "GET":
             return self.send_json([{k: v for k, v in x.items() if k != "path"} for x in installed_plugins()])
         if p == "/api/studio/script" and method == "GET":
@@ -1218,7 +1286,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json({"error": "bad json"}, 400)
             res, status = copy_pack(j if isinstance(j, dict) else {})
             return self.send_json(res, status)
-        if p in ("/mcp", "/api/mcp/poll", "/api/mcp/reply", "/api/mcp/status", "/api/mcp/bye"):
+        if p in ("/mcp", "/api/mcp/poll", "/api/mcp/reply", "/api/mcp/status", "/api/mcp/bye", "/api/mcp/code"):
             # only this machine's own clients and this server's pages: a web page elsewhere must not drive the tools
             host = (self.headers.get("Host") or "").lower()
             origin = self.headers.get("Origin")
@@ -1240,6 +1308,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 self.end_headers()
                 return True
             return self.send_json(out)
+        if p == "/api/mcp/code" and method == "GET":
+            return self.send_json({"code": mcp_code_version()})
+        if p in ("/api/mcp/poll", "/api/mcp/status") and method == "GET" and q.get("page") and q.get("v", "") != mcp_code_version():
+            # a page running older code (or code from before versions): no calls; it reloads
+            MCP.stale_seen(q["page"][:64])
+            return self.send_json({"calls": [], "reload": True, "code": mcp_code_version()})
         if p == "/api/mcp/poll" and method == "GET":
             return self.send_json({"calls": MCP.poll(q.get("page", "")[:64], 20), "status": MCP.status(q.get("page", "")[:64])})
         if p == "/api/mcp/reply" and method == "POST":

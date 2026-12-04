@@ -796,7 +796,10 @@ async function aiPath(B, stamp) {
   const made = await tool("new_story", { pack, id: "campfire", title: "By the campfire", pairing: "MF", start_scene: "fx_stand",
     lines: [{ who: "partner", text: "You came." }, { who: "player", text: "I said I would." }] });
   ok(!made.error, "new_story", made.text.slice(0, 200));
-  const b1 = await tool("add_beat", { pack, story: "campfire", id: "talk", after: "start", scene: "fx_sit", lines: [{ who: "partner", text: "Sit with me." }], end: true });
+  // the fire's seat is a bench: one story, one furniture (the standing start plays there too)
+  const fur = await tool("edit_story", { pack, story: "campfire", set: { setup: { furniture: { type: "bench" } } } });
+  ok(!fur.error, "edit_story: the story plays on a bench", fur.text.slice(0, 300));
+  const b1 =await tool("add_beat", { pack, story: "campfire", id: "talk", after: "start", scene: "fx_sit", lines: [{ who: "partner", text: "Sit with me." }], end: true });
   const b2 = await tool("set_choice", { pack, story: "campfire", beat: "start", text: "Sit down", next: "talk" });
   ok(!b1.error && !b2.error, "add_beat and set_choice", (b1.text + " " + b2.text).slice(0, 200));
   ok(await B.eval(`Store.state.mode === "build" && !!Store.scripts().campfire`), "Follow AI moves to Stories for the story");

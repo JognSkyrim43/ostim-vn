@@ -26,6 +26,18 @@ function defaultPlugin(pack) {
 }
 const checkOf = (pack, model) => QC.check(model, { scripts: pack.scripts });
 const fmt = (r) => ({ errors: r.errors, warnings: r.warnings, items: r.items.map((i) => ({ level: i.level, where: i.where, msg: i.msg })) });
+// warnings every quest has while it is being built (its starts come later): check lists them, the write tools'
+// replies only count them
+const BUILDING = /nothing moves the quest to this stage|has no starts/;
+/** a write tool's check in short: every error, the warnings this call added (not the building ones), a count of the rest */
+function brief(before, after) {
+  const old = new Set(before.items.map((i) => i.where + "|" + i.msg));
+  const errs = after.items.filter((i) => i.level === "error"), warns = after.items.filter((i) => i.level === "warn");
+  const shown = warns.filter((i) => !old.has(i.where + "|" + i.msg) && !BUILDING.test(i.msg));
+  const rest = warns.length - shown.length;
+  return { errors: errs.length, warnings: warns.length, items: errs.concat(shown).map((i) => `${i.level}: ${i.where}: ${i.msg}`),
+    note: rest ? `${rest} other warning${rest > 1 ? "s" : ""} (shown before, or normal while building: stages nothing moves to yet, quests without starts): check lists them` : undefined };
+}
 /** refuses a change that adds check errors (unless allow): the new errors, said in words */
 function guard(before, after, allow, example) {
   const old = new Set(before.items.filter((i) => i.level === "error").map((i) => i.where + "|" + i.msg));
@@ -53,12 +65,22 @@ function hours(v, example) {
 }
 
 /** the actor a name, key or id means: one of the model's actors, else a character from the game's list (added) */
-async function actor(model, q, character, example) {
+async function actor(model, q, character, example, nameHint) {
   if (typeof q !== "string" || !q.trim()) throw new UserError("an actor is missing", 'give a name ("Jenassa", "Meeko") or a character id ("Skyrim.esm|0B9982")', example);
   const s = q.trim(), low = s.toLowerCase();
   for (const [k, n] of Object.entries(model.npcs)) if (k === low || (n && ((n.name || "").toLowerCase() === low || (n.id || "").toLowerCase() === low))) return k;
-  const c = await character(s, example);
+  let c;
+  try { c = await character(s, example); }
+  catch (e) {
+    // a name nobody has: say which call comes first (the actor is added once, then its name works everywhere)
+    if (e instanceof UserError && !QC.CHAR.test(s)) throw new UserError(e.message, `find the id with list_characters {"query": "${s.split(/\s+/)[0]}"}, then add the actor first: add_actor {"npc": "<plugin>|<6 hex>", "name": "${s}"} (it works before any quest exists); after that "${s}" works in new_quest targets and add_start`, example);
+    throw e;
+  }
   if (!c || !c.id || !QC.CHAR.test(c.id)) throw new UserError(`'${s}' is not a character`, "search with list_characters and give the id", example);
+  // an id the character lists don't know has no name: the journal and the Studio would show the bare id
+  const name = nameHint && String(nameHint).trim() ? String(nameHint).trim() : c.name && !QC.CHAR.test(c.name) ? c.name : "";
+  if (!name) throw new UserError(`'${s}' is not in the character lists, so its name is unknown (the journal would say "${s} liked that")`, `give the name with it: add_actor {"npc": "${s}", "name": "<the character's name>"}; then use that name or the id`, Object.assign({}, example, { npc: s, name: "<name>" }));
+  c = Object.assign({}, c, { name });
   let key = String(c.name || s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   if (!/^[a-z]/.test(key)) key = "npc-" + key;
   key = key.slice(0, 28) || "npc";
@@ -146,6 +168,28 @@ return function installQuestTools(tool, h, D) {
   const saveQuests = async (dir, model) => { await mustWrite(dir); await D.saveQuests(dir, model); };
   const questFile = (dir) => D.relOf(dir) + "/quests.json";
 
+  /** the stories a start plays whose trigger is unset get "quest" (else they also show as Play buttons): the pack's
+      scripts in memory too, so the check after sees it. -> what it did, for the reply */
+  async function questTrigger(pack, ids) {
+    const changed = {};
+    for (const sid of ids) {
+      const s = pack.scripts[sid];
+      if (!isObj(s)) continue;
+      const main = typeof s.versionOf === "string" && isObj(pack.scripts[s.versionOf]) ? s.versionOf : sid;
+      const m = pack.scripts[main];
+      if (m.trigger != null || changed[main]) continue;
+      const out = {};
+      for (const [k, v] of Object.entries(m)) { out[k] = v; if (k === "title") out.trigger = "quest"; }
+      if (!out.trigger) out.trigger = "quest";
+      changed[main] = out;
+    }
+    const ids2 = Object.keys(changed);
+    if (!ids2.length) return [];
+    await D.savePack(pack, changed);
+    Object.assign(pack.scripts, changed);
+    return ids2.map((x) => `set story '${x}' to trigger "quest" (a quest start plays it, so it is no Play button; edit_story {"set": {"trigger": ["manual", "quest"]}} keeps both)`);
+  }
+
   const QUEST = { type: "string", description: 'the quest key: short, lower-case, e.g. "coin"' };
   const ALLOW = { type: "boolean", description: "keep a change that adds check errors (a later call fixes them). Default false: such changes are refused" };
 
@@ -184,7 +228,7 @@ return function installQuestTools(tool, h, D) {
       const after = checkOf(pack, model);
       guard(before, after, a.allow_errors, ex);
       await saveQuests(dir, model);
-      return { text: j(Object.assign({ ok: true, made: qk, file: questFile(dir), next: `add_start {"pack": "${pack.rel}", "quest": "${qk}", "id": "...", "npc": "<actor>", "say": "...", "reply": "...", "story": "<story id>"}` }, summary(pack, model))) };
+      return { text: j(Object.assign({ ok: true, made: qk, file: questFile(dir), next: `add_start {"pack": "${pack.rel}", "quest": "${qk}", "id": "...", "npc": "<actor>", "say": "...", "reply": "...", "story": "<story id>"}` }, summary(pack, model), { check: brief(before, after) })) };
     });
 
   tool("edit_quest", "Change a quest: its title, type, whether it starts with the game, its stages (the whole list, or add / remove one), remove a start; or delete the quest. Also renames the plugin.\n" +
@@ -235,9 +279,10 @@ return function installQuestTools(tool, h, D) {
       }
       if (a.plugin) { model.plugin = String(a.plugin).trim(); did.push("renamed the plugin"); }
       if (!did.length) throw new UserError("nothing to change", 'give "set", "stages", "add_stage", "remove_stage", "remove_start", "plugin" or "delete"', ex);
-      guard(before, checkOf(pack, model), a.allow_errors, ex);
+      const after = checkOf(pack, model);
+      guard(before, after, a.allow_errors, ex);
       await saveQuests(dir, model);
-      return { text: j(Object.assign({ ok: true, did }, summary(pack, model))) };
+      return { text: j(Object.assign({ ok: true, did }, summary(pack, model), { check: brief(before, after) })) };
     });
 
   tool("add_actor", "Add (or change) a quest actor: one character (a name or id, with \"actor_type\" for a creature), or anyone of a kind: \"match\" with races and/or keywords (\"Pet\" on any dog), the actors it leaves out (\"except\") and whether followers count. An actor of a kind has no map marker.\n" +
@@ -252,9 +297,9 @@ return function installQuestTools(tool, h, D) {
       const ex = { pack: "my-stories", key: "dog", name: "Any dog", actor_type: "canine", match: { races: ["Skyrim.esm|0131EE"], except: ["meeko"] } };
       const dir = await packDir(a, ex), pack = await D.loadPack(dir);
       await mustWrite(dir);
+      // works before any quest: quests.json is made with the actor (new_quest then adds the quests)
       const raw = await loadQuests(dir);
-      if (!raw) throw new UserError(`the pack '${pack.rel}' has no quests`, "make one with new_quest first", ex);
-      const model = QC.normalize(raw), before = checkOf(pack, model);
+      const model = QC.normalize(raw || QC.empty(defaultPlugin(pack))), before = checkOf(pack, model);
       let k;
       if (a.match != null) {
         if (!isObj(a.match)) throw new UserError("match must be an object", '{"races": ["Skyrim.esm|0131EE"]}', ex);
@@ -270,7 +315,7 @@ return function installQuestTools(tool, h, D) {
         model.npcs[k] = Object.assign(isObj(model.npcs[k]) && !model.npcs[k].id ? model.npcs[k] : {}, { name: String(a.name || k), match: mt });
       } else {
         if (!a.npc) throw new UserError('give "npc" (one character) or "match" (anyone of a kind)', "", ex);
-        k = await actor(model, String(a.npc), character, ex);
+        k = await actor(model, String(a.npc), character, ex, a.name);
         if (a.name) model.npcs[k].name = String(a.name);
       }
       if (typeof a.female === "boolean") model.npcs[k].female = a.female;
@@ -284,9 +329,10 @@ return function installQuestTools(tool, h, D) {
         if (!isObj(a.affection)) throw new UserError("affection must be an object", '{"ranks": {"friend": 3, "lover": 10}}', ex);
         if (Object.keys(a.affection).length) model.npcs[k].affection = clone(a.affection); else delete model.npcs[k].affection;
       }
-      guard(before, checkOf(pack, model), a.allow_errors, ex);
+      const after = checkOf(pack, model);
+      guard(before, after, a.allow_errors, ex);
       await saveQuests(dir, model);
-      return { text: j({ ok: true, actor: Object.assign({ key: k }, model.npcs[k]) }) };
+      return { text: j({ ok: true, actor: Object.assign({ key: k }, model.npcs[k]), file: raw ? undefined : questFile(dir) + " (made: new_quest adds the quests)", check: brief(before, after) }) };
     });
 
   tool("add_start", "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (no click: \"on\" \"arrive\", \"wake\" or \"hour\" with \"at\").\n" +
@@ -303,7 +349,7 @@ return function installQuestTools(tool, h, D) {
       prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, spell: { type: "string", description: 'spell: the lesser power\'s name, e.g. "Pet"' },
       story: { type: "string", description: "a story id of this pack (optional)" }, stories: { type: "array", items: { type: "string" }, description: "several stories, tried in order or offered in a menu (pick)" },
       pick: { type: "string", enum: ["first", "menu"], description: '"first" (default) or "menu"' },
-      refuse: { type: "string", description: "what the actor says (a notice for a prompt or a spell) when no story can play now" }, cooldown: { type: "string", description: '"once" (never again after its end), or game hours until it shows again ("24": once a day). "" removes it' }, when: { type: "object", description: '{"stage": ">=10", "hour": [18, 4], "follower": true, "flags": {...}, "pairing": "MF", "affection": ">=3", "form": "human", "quests": {...}, "globals": {...}, "where": {"places": ["inn"], "indoors": true, "near": 500, "weather": "rain"}} (all optional; guide {"topic": "quests"})' }, on_end: { type: "object", description: '{"stage": 20, "complete": true, "quests": {"<other quest>": 10}, "flags": {"mymod.trust": "+1"}, "affection": {"Lydia": "+1"}, "transform": {...}, "turn_back": "Farkas"} (guide {"topic": "quests"})' }, replace: { type: "boolean", description: "replace a start with the same id" }, allow_errors: ALLOW },
+      refuse: { type: "string", description: "what the actor says (a notice for a prompt or a spell) when no story can play now" }, cooldown: { type: "string", description: '"once" (never again after its end), or game hours until it shows again ("24": once a day). "" removes it' }, when: { type: "object", description: '{"stage": ">=10", "hour": [18, 4], "follower": true, "flags": {...}, "pairing": "MF", "affection": ">=3", "form": "human", "quests": {...}, "globals": {...}, "where": {"places": ["inn"], "indoors": true, "near": 500, "weather": "rain"}} (all optional; guide {"topic": "quests"})' }, on_end: { type: "object", description: '{"stage": 20, "complete": true, "quests": {"<other quest>": 10}, "flags": {"mymod.trust": "+1"}, "affection": {"Lydia": "+1"}, "transform": {...}, "turn_back": "Farkas"} (guide {"topic": "quests"})' }, replace: { anyOf: [{ type: "boolean" }, { type: "string" }], description: 'true: replace the start with the same id; "<old id>": replace that start (the new one takes its place under "id")' }, allow_errors: ALLOW },
     ["pack", "quest", "id"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", id: "evening", npc: "Jenassa", say: "Got a moment?", reply: "For you, always.", story: "osvex-coin-evening", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } };
@@ -317,12 +363,22 @@ return function installQuestTools(tool, h, D) {
       if (!q) throw new UserError(`the pack has no quest '${qk}'`, `use one of: ${Object.keys(model.quests).join(", ") || "none (new_quest)"}`, ex);
       const id = String(a.id).trim();
       if (!QC.KEY.test(id)) throw new UserError(`'${a.id}' is not a start id`, 'lower-case letters, digits, - and _, starting with a letter: "evening"', ex);
-      const at = q.starts.findIndex((s) => s.id === id);
+      let at = q.starts.findIndex((s) => s.id === id), replaced = "";
+      const ids = q.starts.map((s) => s.id).join(", ") || "none";
+      if (typeof a.replace === "string" && a.replace.trim() && a.replace.trim() !== id) {
+        // "replace": "<old id>": the new start takes the old one's place (and its form ids) under a new id
+        const old = q.starts.findIndex((s) => s.id === a.replace.trim());
+        if (old < 0) throw new UserError(`"replace": the quest has no start '${a.replace}' (starts: ${ids})`, 'name a start that exists, or "replace": true with the same id', ex);
+        if (at >= 0) throw new UserError(`the quest has a start '${id}' already, and "replace" names another one ('${a.replace}')`, `replace '${id}' itself ("replace": true), or remove one first: edit_quest {"remove_start": "${a.replace}"}`, ex);
+        at = old; replaced = a.replace.trim();
+      } else if (a.replace && at < 0) {
+        throw new UserError(`"replace": the quest has no start '${id}' to replace (starts: ${ids})`, `give the id of the start to replace ("id": "<its id>", "replace": true), or "replace": "<old id>" to replace it under the new id '${id}'; leave "replace" out to add a new start`, ex);
+      }
       if (at >= 0 && !a.replace) throw new UserError(`the quest has a start '${id}' already`, 'pass "replace": true to replace it, or pick another id', ex);
       if (a.story && !pack.scripts[a.story]) throw new UserError(`the pack has no story '${a.story}'`, `use one of: ${Object.keys(pack.scripts).join(", ") || "none (new_story makes one)"}`, ex);
       const event = String(a.how || "").toLowerCase() === "event" || (a.on != null && !a.how);
       if (!event && !a.npc) throw new UserError('a talk, spell or interact start needs "npc": the actor', '"npc": "Jenassa"', ex);
-      if (event) return addEvent(a, model, q, qk, id, at, pack, dir, before, ex);
+      if (event) return addEvent(a, model, q, qk, id, at, pack, dir, before, ex, replaced);
       const npc = await actor(model, String(a.npc), character, ex);
       if (a.actor_type != null && a.actor_type !== "") {
         const t = String(a.actor_type).trim().toLowerCase();
@@ -380,17 +436,18 @@ return function installQuestTools(tool, h, D) {
       st.when = when; st.onEnd = onEnd;
       // a replaced start keeps its form ids: the save's dialogue stays the same records
       if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
+      guard(before, checkOf(pack, model), a.allow_errors, ex);
+      const did = await questTrigger(pack, QC.storiesOf(st));
       const after = checkOf(pack, model);
-      guard(before, after, a.allow_errors, ex);
       await saveQuests(dir, model);
       const mine = after.items.filter((i) => i.quest === qk && i.start === id);
-      return { text: j({ ok: true, start: id, how, in_words: QC.describe(model, qk, st), actor: Object.assign({ key: npc }, model.npcs[npc]),
-        conditions: QC.conditionsOf(model, qk, st).map((c) => c.label), check: { errors: mine.filter((i) => i.level === "error").length, items: mine.map((i) => `${i.level}: ${i.msg}`) },
+      return { text: j({ ok: true, start: id, how, replaced: replaced || (at >= 0 ? id : undefined), did: did.length ? did : undefined, in_words: QC.describe(model, qk, st), actor: Object.assign({ key: npc }, model.npcs[npc]),
+        conditions: QC.conditionsOf(model, qk, st).map((c) => c.label), check: { errors: mine.filter((i) => i.level === "error").length, items: mine.filter((i) => !BUILDING.test(i.msg)).map((i) => `${i.level}: ${i.msg}`) },
         next: `preview_quest {"pack": "${pack.rel}", "talk": [{"quest": "${qk}", "start": "${id}"}]}` }) };
     });
 
   /** add_start with "how": "event": no say/reply/prompt; the actor is optional */
-  async function addEvent(a, model, q, qk, id, at, pack, dir, before, ex0) {
+  async function addEvent(a, model, q, qk, id, at, pack, dir, before, ex0, replaced) {
     const ex = { pack: "my-stories", quest: "coin", id: "inn", how: "event", on: "arrive", npc: "Jenassa", story: "osvex-coin-inn", when: { stage: 20, where: { places: ["inn"], near: 1500 } }, on_end: { stage: 30 } };
     const on = String(a.on || "").toLowerCase();
     if (!QC.EVENTS.includes(on)) throw new UserError(`on '${a.on == null ? "" : a.on}' is not an event`, '"arrive" (the player comes to a new place), "wake" (wakes up) or "hour" (with "at": 0-23)', ex);
@@ -414,12 +471,13 @@ return function installQuestTools(tool, h, D) {
     if (isObj(e.transform)) e.transform.npc = await actor(model, String(e.transform.npc || a.npc), character, ex);
     st.onEnd = e;
     if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
+    guard(before, checkOf(pack, model), a.allow_errors, ex);
+    const did = await questTrigger(pack, QC.storiesOf(st));
     const after = checkOf(pack, model);
-    guard(before, after, a.allow_errors, ex);
     await saveQuests(dir, model);
     const mine = after.items.filter((i) => i.quest === qk && i.start === id);
-    return { text: j({ ok: true, start: id, how: "event", in_words: QC.describe(model, qk, st), conditions: QC.conditionsOf(model, qk, st).map((c) => c.label),
-      check: { errors: mine.filter((i) => i.level === "error").length, items: mine.map((i) => `${i.level}: ${i.msg}`) },
+    return { text: j({ ok: true, start: id, how: "event", replaced: replaced || (at >= 0 ? id : undefined), did: did.length ? did : undefined, in_words: QC.describe(model, qk, st), conditions: QC.conditionsOf(model, qk, st).map((c) => c.label),
+      check: { errors: mine.filter((i) => i.level === "error").length, items: mine.filter((i) => !BUILDING.test(i.msg)).map((i) => `${i.level}: ${i.msg}`) },
       next: `preview_quest {"pack": "${pack.rel}", "where": {"place": "inn"}, "talk": [{"quest": "${qk}", "start": "${id}"}]}` }) };
   }
 

@@ -1,6 +1,7 @@
 {
   "osvex-aela-aa-after-the-hunt": {
     "title": "After the hunt",
+    "trigger": "quest",
     "pairing": "MF",
     "cast": { "aela": { "id": "Skyrim.esm|01A696" } },
     "start": "meet",

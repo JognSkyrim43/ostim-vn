@@ -677,6 +677,8 @@
           const e = cc.effective(scripts, s);
           const trig = e.trigger == null ? ["manual"] : list(e.trigger);
           if (trig.length && trig.every((t) => t === "test")) add("error", wst, `story '${sid}' is a dev test (trigger "test"): a quest can't start it`, qk, st.id);
+          // a story a quest starts that is also "manual" shows as a Play button too: often not meant
+          if (trig.includes("manual") && !trig.includes("quest")) add("warn", wst, `story '${sid}' has trigger ${e.trigger == null ? "unset (manual)" : JSON.stringify(e.trigger)}: besides this start it shows as a Play button any time. Set its trigger to "quest" when only the quest should start it`, qk, st.id);
           const cast = isObj(e.cast) ? e.cast : {};
           const ids = Object.values(cast).filter((r) => isObj(r) && typeof r.id === "string" && r.id !== "player" && !r.optional).map((r) => r.id.toLowerCase());
           const solo = (() => { const sl = cc.pairingSlots(e.pairing); return !!sl && sl.length === 1; })();
@@ -862,8 +864,15 @@
     if (plays.length && st.npc && !(isObj(st.when.where) && typeof st.when.where.near === "number"))
       add("warn", `the story plays only when ${npcName(m, st.npc)} is near the player: say how near (Where: "${npcName(m, st.npc)} is within ... units")`);
     const e = st.onEnd || {}, w = st.when || {};
-    if (e.stage == null && !e.complete && !isObj(e.quests) && w.cooldown == null && e.cooldown == null && st.cooldown == null)
-      add("warn", `nothing changes the quest after it, so it happens again every time ${eventWords(st).replace(/^it is/, "the clock reaches")}: move the quest to another stage after the story`);
+    // the start's own condition may stop it: a flag (global, affection) its "when" checks that its end changes
+    const own = (part) => (isObj(w[part]) && isObj(e[part]) ? Object.keys(w[part]).filter((k) => k in e[part]) : []);
+    const selfStop = own("flags").concat(own("globals"), own("affection"));
+    const watched = [].concat(isObj(w.flags) ? Object.keys(w.flags) : [], isObj(w.globals) ? Object.keys(w.globals) : []);
+    if (e.stage == null && !e.complete && !isObj(e.quests) && w.cooldown == null && e.cooldown == null && st.cooldown == null && !selfStop.length) {
+      const every = eventWords(st).replace(/^it is/, "the clock reaches");
+      if (watched.length) add("warn", `nothing here changes ${watched.join(", ")} (its condition) or the quest after it: it happens again every time ${every} while ${watched.length > 1 ? "they stay" : "it stays"} as it is. Fine when another start or story changes ${watched.length > 1 ? "them" : "it"}; else change it after the story (on_end) or move the quest to another stage`);
+      else add("warn", `nothing changes the quest after it, so it happens again every time ${every}: move the quest to another stage after the story, give it a cooldown, or a flag condition its end changes`);
+    }
     if (st.on === "hour" && Array.isArray(w.hour)) add("warn", "an hour event with \"only at certain hours\" too: the event's own hour is enough");
   }
   /** when.where's checks */

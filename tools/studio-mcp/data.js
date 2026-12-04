@@ -235,6 +235,13 @@ async function characters(q, limit) {
   return { source: "the mock's fixture list in tools/ui-serve.py (the game is not running: start it for every character)", list: list.slice(0, limit || 50) };
 }
 
+// ---------------------------------------------------------------- the offline game index (tools/lib/game-index.js)
+
+const GI = require(path.join(ROOT, "tools", "lib", "game-index.js"));
+const GAME_SRC = GI.sourceOf(CONFIG);
+/** the load order's characters ("npc"), places, quests or dialogue: { source, list } (dialogue: { source, total, lines }) */
+async function gameIndex(kind, a) { return GI.query(process.env.OSV_INDEX === "fixture" ? null : GAME_SRC, kind, a); }
+
 // ---------------------------------------------------------------- packs
 
 const PACK_ROOTS = () => {
@@ -465,6 +472,6 @@ function writeModFiles(dir, pack, files, example) {
   }
 }
 
-module.exports = { ROOT, SCENES_DIR, UserError, SceneDesc: SD, installedOStimNet, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters,
+module.exports = { ROOT, SCENES_DIR, UserError, SceneDesc: SD, installedOStimNet, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters, gameIndex,
   listPacks, findPack, loadPack, createPack, savePack, writable, relOf, isPackDir, readJson, pretty, fileText, topEntries, writeAtomic,
   newPackDir, hasQuests, packMeta, loadQuests, saveQuests, modRoot, writeModFiles };

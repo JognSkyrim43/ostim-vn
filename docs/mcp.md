@@ -398,6 +398,18 @@ rare ones. Use these names in `find_scenes`.
 { "source": "the mock's fixture list in tools/ui-serve.py (the game is not running: start it for every character)",
   "characters": [{ "id": "Skyrim.esm|0A2C8E", "name": "Lydia", "female": true, "race": "Nord" }] }
 ```
+Without the game it also reads the load order's plugins (the NPC records, offline, cached in `out/cache`), so any
+named character of any mod is found; with the game running the live list comes first. Matching is loose (part of a
+name, any order).
+
+### find_places, find_quests, find_dialogue
+Read-only lookups in the same offline index of the load order:
+- `find_places {"query": "jorrvaskr"}` → locations (LCTN) with their ids, for a start's `where.places`.
+- `find_quests {"query": "golden claw"}` → quests with their ids; one result lists every stage with its journal text,
+  for `startsAfter` and to know what happened.
+- `find_dialogue {"npc": "Camilla"}` or `{"quest": "<id>"}` (and `query`, `first`, `limit`) → the existing lines
+  of a character or a quest, the `first` plugin's lines first. Read them before extending a mod so new lines match its
+  voice, names and events.
 
 ### list_actor_types
 `{}` → `[{ "type": "npc", "words": "Human" }, { "type": "troll", "words": "Troll" }, ...]`: slot types for

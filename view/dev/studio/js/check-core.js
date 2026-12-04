@@ -581,11 +581,22 @@
           : (domRoles.length === 1 && lost.length === 1 ? domRoles[0] : lost.map((i) => "the actor in slot " + (i + 1)).join(" and ")) + " is not dominant here";
         warn(B, `scene '${sid}''s dominant slot${b.length === 1 ? " is" : "s are"} ${slotList(b)}; the first scene's ${a.length === 1 ? "is" : "are"} ${slotList(a)}: ${who}`);
       }
+      // one story plays on one furniture (docs/reference.md section 10: unset is false, no furniture): a scene on
+      // furniture needs setup.furniture of that type; standing scenes play on it too; another furniture is the next
+      // story's, reached with "then" on an end beat
+      const furnSeen = [];   // [type, scene id, beat id] of the beats' scenes on furniture
+      const storyType = sfur && typeof sfur === "object" && typeof sfur.type === "string" && sfur.type ? sfur.type.toLowerCase() : "";
       function furnitureFit(B, sid, what) {
         const d = dataOf(sceneData, sid);
         if (!d || !("furniture" in d)) return;
-        const m = furnitureMismatch(sfur, d.furniture);
-        if (m) warn(B, `${what} '${sid}' ${m}`);
+        const df = typeof d.furniture === "string" && d.furniture ? d.furniture.toLowerCase() : "";
+        if (df && what === "scene") furnSeen.push([df, sid, cur.beatId]);
+        const m = furnitureMismatch(sfur == null ? false : sfur, d.furniture);
+        if (!m) return;
+        // a fallback on other furniture still plays (a base stand-in): a warning; the beat's own scene can't
+        if (df && what === "scene" && !storyType) err(B, `scene '${sid}' is on a ${df}, but the story has no furniture (setup.furniture is ${sfur === false ? "false" : "not set"}): OStim can't move to it`);
+        else if (df && what === "scene") err(B, `scene '${sid}' is on a ${df}, but the story uses a ${storyType}: one story plays on one furniture`);
+        else warn(B, `${what} '${sid}' ${m}`);
       }
       // `then` on an end beat: the same scene moves on to another story, on other furniture (docs/api.md section 5, "Then")
       const sortedKey = (p) => { const sl = pairingSlots(p); return sl ? sl.map((x) => x.type + ":" + x.sex).sort().join(",") : ""; };
@@ -730,6 +741,13 @@
         if (!(b.say || []).length) warn(B, "no lines");
       }
       cur.beatId = "";
+      // the beats' scenes on two kinds of furniture (neither a kind of the other): one story can't play on both
+      const kinds = [];
+      for (const [t, sid, bid] of furnSeen) {
+        const k = kinds.find((x) => furnitureChildOf(x.type, t) || furnitureChildOf(t, x.type));
+        if (k) k.beats.push(bid); else kinds.push({ type: t, sid, beats: [bid] });
+      }
+      if (kinds.length > 1) err(W, `mixes furniture: ${kinds.map((k) => `${k.type} (beat${k.beats.length > 1 ? "s" : ""} ${[...new Set(k.beats)].join(", ")})`).join(", ")}. One story plays on one furniture: split it into one story per furniture, each end leading on with "then"`);
       // onClimax reaches beats too (a beat's to its targets, the story's from every beat); it is no way to an end: a
       // climax may never come
       const reach = {};
