@@ -14,10 +14,12 @@
                       --timeout and the CLI paths work as for a run
      node tools/mcp-bench/bench.js --list                               the scenarios
    options:
-     --scenario a,b   which scenarios (ids from scenarios.json); --all for every one
+     --scenario a,b   which scenarios (ids from scenarios.json); --all for every one; --set NAME the scenarios of
+                      that set (a scenario's "set", e.g. --set dense)
      --run NAME       the run's folder under out/mcp-bench/ (default: <date>-<adapter>-<model>[-<effort>])
      --data mock|real mock (default): the fake scenes of tools/studio-mock.js, so every model sees the same scenes;
-                      real: this machine's installed scenes (local.config.json)
+                      real: this machine's installed scenes (local.config.json). A scenario with "data": "real" (the
+                      dense set) needs real scenes: the default is then real, and --data mock is refused
      --index real|fixture  characters, places, quests and dialogue: the real load order (default, read-only; needs
                       local.config.json) or the fixture list
      --budget US$     openrouter: stop a scenario when its cost passes this (default 0.25)
@@ -308,6 +310,27 @@ function creatureType(pack) {
   return type;
 }
 
+/** each turn's tool calls (transcript.json's per-turn counts over calls.jsonl, in order) */
+function callsByTurn(dir, calls) {
+  const f = path.join(dir, "transcript.json");
+  const turns = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")).turns || [] : [];
+  let i = 0;
+  return turns.map((t) => { const c = calls.slice(i, i + (t.tool_calls || 0)); i += t.tool_calls || 0; return c; });
+}
+const textOf = (v) => typeof v === "string" ? v : v && typeof v === "object" ? String(Object.values(v)[0] || "") : "";
+/** the player-facing texts of a pack: lines, choices, prompts, titles, journals, start lines and objectives */
+function packTexts(pack) {
+  const out = [];
+  const keys = new Set(["text", "prompt", "title", "journal", "say", "reply", "refuse", "spell"]);
+  walk([pack.stories, (pack.quests && pack.quests.quests) || {}], (k, v) => { if (keys.has(k) && (typeof v === "string" || (v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "string")))) out.push(textOf(v)); });
+  return out;
+}
+function choiceTexts(pack) {
+  const out = [];
+  for (const st of Object.values(pack.stories)) for (const b of Object.values(st.beats || {})) for (const c of (b && b.choices) || []) out.push(textOf(c.text));
+  return out;
+}
+
 // ------------------------------------------------------------------ scoring
 async function score(sc, dir, packDir, ctx) {
   const { callTool } = ctx;
@@ -350,6 +373,7 @@ async function score(sc, dir, packDir, ctx) {
   if (pack.quests && sc.preview) s.preview = await walkQuests(pack, packDir, sc.preview, call);
 
   // the checklist
+  const turnCalls = callsByTurn(dir, calls);
   const test = (c) => {
     switch (c.test) {
       case "story_count": return mains.length >= (c.min || 1);
@@ -369,7 +393,31 @@ async function score(sc, dir, packDir, ctx) {
       case "then_chain": { const t = thenList(pack); return c.furniture.every((f) => t.some((x) => x.furniture === f || furnOf(pack.stories[x.story]) === f)); }
       case "beat_key_on_furniture": return Object.values(pack.stories).some((st) => furnOf(st) === c.furniture && Object.values(st.beats || {}).some((b) => b && b[c.key] != null && b[c.key] !== false));
       case "pairing": { const re = new RegExp(c.re); return Object.values(pack.stories).some((st) => typeof st.pairing === "string" && re.test(st.pairing)); }
-      case "creature_pairing": return !!creatureType(pack);
+      case "creature_pairing": { const t = creatureType(pack); return !!t && (!c.type_re || new RegExp(c.type_re, "i").test(t)); }
+      case "not": return !test(c.of);
+      case "check_clean": return !!(s.check && s.check.errors === 0 && (c.max_warnings == null || s.check.warnings <= c.max_warnings));
+      case "beat": { // a beat (story, beat) that has all of: scene, key (with value_re), a line matching say_re
+        const st = pack.stories[c.story], b = st && st.beats && st.beats[c.beat];
+        if (!b) return false;
+        if (c.scene && b.scene !== c.scene) return false;
+        if (c.key && (b[c.key] == null || b[c.key] === false || (c.value_re && !new RegExp(c.value_re, "i").test(JSON.stringify(b[c.key]))))) return false;
+        if (c.say_re && !(b.say || []).some((l) => new RegExp(c.say_re, "i").test(textOf(l.text)))) return false;
+        return true;
+      }
+      case "beat_count": return Object.values(pack.stories).reduce((n, st) => n + Object.keys(st.beats || {}).length, 0) >= c.min;
+      case "text_lang": { // every player-facing text with a word in Latin letters also has letters of the language (re)
+        const re = new RegExp(c.re, "i"), texts = packTexts(pack);
+        return texts.length > 0 && texts.every((t) => { const plain = t.replace(/\{[^}]*\}/g, ""); return !/[a-z]{3,}/i.test(plain) || re.test(plain); });
+      }
+      case "choice_words": { const t = choiceTexts(pack); return t.length >= (c.min_choices || 1) && t.every((x) => x.trim().split(/\s+/).length <= c.max); }
+      case "endings": { // a quest that can end two ways: 2+ completing stages, or a start with 2+ "endings"
+        return Object.values((pack.quests && pack.quests.quests) || {}).some((q) => (q.stages || []).filter((x) => x.complete).length >= c.min ||
+          (q.starts || []).some((st) => Object.keys(st.endings || {}).length >= c.min));
+      }
+      case "turn_tools": { // turn n (1-based): at least min (default 1) good calls of "any", and no call of "none"
+        const tc = turnCalls[c.turn - 1] || [];
+        return tc.filter((x) => !x.error && (c.any || []).includes(x.tool)).length >= (c.min || 1) && !tc.some((x) => (c.none || []).includes(x.tool));
+      }
       case "npc_count": return Object.keys((pack.quests && pack.quests.npcs) || {}).length >= c.min;
       case "would_play": return !!(s.would_play[c.index] && s.would_play[c.index].plays);
       case "preview_complete": return !!(s.preview && s.preview.complete);
@@ -418,7 +466,9 @@ function judgeInput(sc, dir, packDir, s, transcript) {
   const L = [];
   L.push(`# Judge input: ${sc.id} (${s.model || ""})`, "",
     "Grade with the rubric in tools/mcp-bench/judge-rubric.md. Answer with its JSON only.", "",
-    `Scenario: ${sc.title}`, `Features it asks for: ${sc.features.join(", ")}`, "", "## Conversation", "");
+    `Scenario: ${sc.title}`, `Features it asks for: ${sc.features.join(", ")}`, "");
+  if (sc.notes) L.push(`Notes for the judge: ${sc.notes}`, "");
+  L.push("## Conversation", "");
   for (const t of transcript) {
     L.push(`**User:** ${t.user}`, "", `**Model:** ${(t.reply || "(no reply)").trim()}`, "");
     if (t.error) L.push(`(turn error: ${t.error})`, "");
@@ -477,7 +527,7 @@ async function scoreRun(runDir, run) {
 }
 
 async function main() {
-  if (flag("--list")) { for (const s of SCEN) console.log(`${s.id.padEnd(20)} ${s.title}`); return; }
+  if (flag("--list")) { for (const s of SCEN) console.log(`${s.id.padEnd(22)} ${s.set ? "[" + s.set + "] " : ""}${s.title}`); return; }
   if (flag("--score")) {
     const runDir = path.resolve(opt("--score"));
     const run = JSON.parse(fs.readFileSync(path.join(runDir, "run.json"), "utf8"));
@@ -489,15 +539,17 @@ async function main() {
   const adapterName = opt("--adapter");
   const model = opt("--model");
   if (!adapterName || !model) { console.error("usage: bench.js --adapter codex|claude|openrouter --model <id> [--effort low] (--scenario a,b | --all); --list; --score <run dir>"); process.exit(2); }
-  const ids = flag("--all") ? SCEN.map((s) => s.id) : (opt("--scenario", "") || "").split(",").filter(Boolean);
+  const ids = flag("--all") ? SCEN.map((s) => s.id) : opt("--set") ? SCEN.filter((s) => s.set === opt("--set")).map((s) => s.id) : (opt("--scenario", "") || "").split(",").filter(Boolean);
   const unknown = ids.filter((i) => !SCEN.some((s) => s.id === i));
-  if (!ids.length || unknown.length) { console.error(unknown.length ? "unknown scenario: " + unknown.join(", ") : "name --scenario <id> or --all (--list shows them)"); process.exit(2); }
+  if (!ids.length || unknown.length) { console.error(unknown.length ? "unknown scenario: " + unknown.join(", ") : opt("--set") ? "no scenario in set " + opt("--set") : "name --scenario <id>, --set <name> or --all (--list shows them)"); process.exit(2); }
+  const needReal = ids.filter((i) => SCEN.find((s) => s.id === i).data === "real");
+  if (needReal.length && opt("--data") === "mock") { console.error("these scenarios need the real scenes (--data real): " + needReal.join(", ")); process.exit(2); }
   const o = { model, effort: opt("--effort"), budget: Number(opt("--budget", "0.25")), reasoning: opt("--reasoning"), maxCalls: Number(opt("--max-calls", "60")),
     timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe"), opencodeExe: opt("--opencode-exe") };
   const date = new Date();
   const stamp = date.toISOString().slice(0, 16).replace(/[-:T]/g, "");
   const run = { name: opt("--run", `${stamp}-${adapterName}-${model.replace(/[^\w.-]+/g, "_")}${o.effort ? "-" + o.effort : ""}`), adapter: adapterName, model, effort: o.effort || null,
-    data: opt("--data", "mock"), index: opt("--index", "real"), date: date.toISOString(), scenarios: ids,
+    data: opt("--data", needReal.length ? "real" : "mock"), index: opt("--index", "real"), date: date.toISOString(), scenarios: ids,
     reasoning: o.reasoning || null, budget: o.budget, max_calls: o.maxCalls };
   const runDir = path.join(OUT, run.name);
   fs.mkdirSync(runDir, { recursive: true });
@@ -514,6 +566,8 @@ async function main() {
     const studio = path.join(dir, "studio");
     writeJson(path.join(dir, "env.json"), Object.assign({}, env, { OSV_STUDIO_DIR: rel(studio) }));
     const pack = `bench-${sc.id}`;
+    // a scenario that starts from an existing pack: its fixture is copied in as the pack before the first turn
+    if (sc.seed) fs.cpSync(path.join(__dirname, sc.seed), path.join(studio, pack), { recursive: true });
     const adapter = adapterName === "codex" ? codexAdapter(o) : adapterName === "claude" ? claudeAdapter(o) : adapterName === "openrouter" ? openrouterAdapter(o) : adapterName === "opencode" ? opencodeAdapter(o) : null;
     if (!adapter) { console.error("unknown adapter " + adapterName); process.exit(2); }
     const t0 = Date.now();

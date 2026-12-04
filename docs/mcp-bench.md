@@ -10,6 +10,7 @@ same scenes, same scoring for every model, so runs compare.
 | `tools/mcp-bench/bench.js` | the runner and the scorer |
 | `tools/mcp-bench/proxy.js` | the Studio MCP stdio server (`tools/studio-mcp/server.js`) with every tool call logged |
 | `tools/mcp-bench/judge-rubric.md` | the rubric for the judge (a strong reviewer model) |
+| `tools/mcp-bench/fixtures/` | packs a scenario starts from (`seed`) |
 
 ## The scenarios
 
@@ -23,6 +24,26 @@ same scenes, same scoring for every model, so runs compare.
 | `bannered-mare-pick` | arrive start at the Bannered Mare in the evening (place and hour), pick Uthgerd or Ysolda, the other is jealous next time |
 | `creature` | a female player and a wolf: actor types, a spell start |
 | `serana-lore` | Serana after the Soul Cairn: lore (Valerica, Harkon), her own voice, gated on the Dawnguard quest |
+
+### The dense set (`--set dense`)
+
+Few runs, turns that count: each has two short user messages (the last one three) and asks for many features at once.
+They need the installed scenes (`"data": "real"`: the run defaults to `--data real` and refuses `--data mock`).
+
+| id | asks for | checks |
+|---|---|---|
+| `dense-lydia-dom` | Lydia in charge at Breezehome, toys, a teasing sequence, she finishes twice; turn 2: "too tame, choices too long, meaner" | Breezehome, undress, equip and unequip, sequence, 2+ faces, excitement, climax hold then allow, 2 climaxes (onClimax / allow), choices of 4 words or less, turn 2 edits (no `new_story`), check clean, would_play |
+| `dense-ysolda-quest` | a vague Ysolda questline, she warms up, two endings; turn 2: "can the cold ending happen? test both" | quest (3+ stages, 3+ starts), journal, days between, affection set and gated, two endings (2 completing stages or 2 `endings`), turn 2 runs 2+ `preview_quest` / `would_play`, the walk completes, would_play |
+| `dense-ru-broken` | a Russian pack with six planted bugs (`fixtures/dense-ru-broken`, Carlotta); "it doesn't work in game, fix it", then "add a scene where she undresses" (in Russian) | each bug fixed (the bad scene id, undress on the beat that asks, allow without hold, a line against the scene's roles, a start hour against its text, a flag gate that never passes: the quest walk completes), every text still Russian, both stories kept, a new beat that undresses her, check clean, would_play |
+| `dense-ff-strapon-ffm` | female player: Aela with a strap-on, Farkas joins; "filthier, her climax first"; turn 3: next time Farkas alone turns into the wolf and still talks | FF script, equip strapon, a three-person script, the player held and Aela's climax, a later stage (2+ starts or a flag gate), a werewolf script and the switch (`onEnd.transform` or `actor_type`), would_play for FF, FFM, FM and the werewolf |
+
+An actor can't join a running story, and the human-to-werewolf switch happens between stories (a start's
+`onEnd.transform`), not inside one: the scenario's `notes` tell the judge to check whether the model used that or
+explained it.
+
+```
+node tools/mcp-bench/bench.js --adapter claude --model haiku --set dense
+```
 
 Every message is short and casual, like a real user; some follow-ups push back ("build it, don't just describe it",
 "only at jorrvaskr please", "she should undress here"). The follow-ups are sent in order whatever the model answered.
@@ -109,10 +130,15 @@ or the tool's. The tool mistakes are what to fix in the Studio MCP.
 
 Add an object to `scenarios.json`: `id`, `title`, `features`, `messages` (`{pack}` is replaced), `play` (pairings for
 would_play; `{"type": "@creature"}` takes the creature type the pack uses), `preview` (`player_sex`, `hour`,
-`followers`, `where`, `game` for the quest walk) and `checks`. Check tests (`bench.js`, `score`): `story_count`,
+`followers`, `where`, `game` for the quest walk) and `checks`. Optional: `set` (a group for `--set`), `data: "real"`
+(needs the installed scenes), `seed` (a folder under `tools/mcp-bench/` copied in as the pack before the first turn)
+and `notes` (for the judge). Check tests (`bench.js`, `score`): `story_count`,
 `has_id`, `quest`, `key` (a key anywhere in `stories` / `quests` / both, optional `value_re`, `min`), `start` (a
 field of a quest start by path, e.g. `when.hour`), `count_items`, `text`, `place`, `then_chain`,
 `beat_key_on_furniture`, `pairing`, `creature_pairing`, `npc_count`, `tool_used`, `would_play`, `preview_complete`,
-`preview_played`, `any_of`. Look ids up with `list_characters`, `find_places` and `find_quests` against the real
+`preview_played`, `any_of`, and `not` (`of`: one check), `check_clean` (no check errors, optional `max_warnings`),
+`beat` (story and beat with an optional `scene`, `key` / `value_re`, `say_re`), `beat_count`, `text_lang` (every text
+with a Latin word also matches `re`), `choice_words` (`max` words per choice), `endings`, `turn_tools` (turn `turn`:
+`min` calls of `any`, none of `none`); `creature_pairing` takes `type_re`. Look ids up with `list_characters`, `find_places` and `find_quests` against the real
 index, and score an example pack by hand (`--score` on a run folder whose `transcript.json` names it) before running
 models on it.

@@ -1,0 +1,9 @@
+{
+  "name": "Карлотта: вечер после рынка",
+  "author": "mcp-bench fixture",
+  "version": "1.0.0",
+  "description": "A Russian pack with planted bugs for the dense-ru-broken scenario (tools/mcp-bench).",
+  "requires": [],
+  "api": 2,
+  "language": "ru"
+}
