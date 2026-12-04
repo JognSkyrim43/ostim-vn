@@ -304,6 +304,7 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
     }
     match (p.as_str(), m) {
         ("/api/scenes", "GET") => return json_resp(200, &app.mock_scenes()),
+        ("/api/ostimnet", "GET") => return json_resp(200, &app.with_game(|g| g.ostimnet())),
         ("/api/actor-types", "GET") => return json_resp(200, &json!(app.with_game(|g| g.actor_types().clone()))),
         ("/api/studio/plugins", "GET") => {
             let list: Vec<Value> = app.with_game(|g| g.plugins()).into_iter().map(|(name, layer, size, _)| json!({ "name": name, "mod": layer, "size": size })).collect();

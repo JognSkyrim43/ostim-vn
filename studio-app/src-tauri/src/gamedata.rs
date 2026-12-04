@@ -16,6 +16,9 @@ pub struct GameData {
     base_index: Option<HashMap<String, PathBuf>>,
     installed: Option<Vec<Value>>,
     actor_types: Option<Vec<String>>,
+    /// MO2's overwrite folder (an MO2 source): OStim Navigator saves the player's own scene descriptions there.
+    overwrite: Option<PathBuf>,
+    ostimnet: Option<Value>,
 }
 
 /// The layers of a source, highest priority first. An MO2 profile whose modlist.txt can't be read gives every mod
@@ -111,7 +114,11 @@ impl GameData {
                 .find(|(_, d)| path_ci(d, &["SKSE", "Plugins"]).is_some_and(|p| p.join("OStim.dll").is_file() || has_file_ci(&p, "ostim.dll")))
                 .and_then(|(_, d)| scenes_dir(d))
         });
-        GameData { layers, base_dir, base_index: None, installed: None, actor_types: None }
+        let overwrite = match source {
+            Some(Source::Mo2 { mods, .. }) => mods.parent().and_then(|p| path_ci(p, &["overwrite"])),
+            _ => None,
+        };
+        GameData { layers, base_dir, base_index: None, installed: None, actor_types: None, overwrite, ostimnet: None }
     }
 
     /// Every installed scene (each layer's SKSE/Plugins/OStim/scenes; the higher layer wins an id), in the
@@ -160,6 +167,9 @@ impl GameData {
                         "actions": actions(&j),
                         "tags": lower_strings(j.get("tags")),
                         "actorTags": j.get("actors").and_then(Value::as_array).into_iter().flatten().filter(|a| a.is_object()).map(|a| lower_strings(a.get("tags"))).collect::<Vec<_>>(),
+                        // the first speed's animation: a scene without an OStimNet description takes the one of a
+                        // scene that plays the same (view/dev/studio/js/scene-desc.js)
+                        "anim0": j.get("speeds").and_then(Value::as_array).and_then(|s| s.first()).and_then(|s| s.get("animation")).and_then(Value::as_str).map(str::to_lowercase).unwrap_or_default(),
                     })
                 })
                 .collect();
@@ -191,6 +201,58 @@ impl GameData {
         }
         out.sort_by_key(|(n, ..)| n.to_lowercase());
         out
+    }
+
+    /// GET /api/ostimnet: an installed OStimNet's scene data as the game sees it (SKSE/Plugins/OStimNet:
+    /// animationsDescriptions/*.json and OStimNetMetaData.json; MO2's overwrite folder first, then the layers, the
+    /// higher one wins a file): `{ descriptions: { id: text }, meta: { lower id: [intent, positions] }, files }`, or
+    /// null. As tools/ui-serve.py installed_ostimnet. Read once.
+    pub fn ostimnet(&mut self) -> Value {
+        if self.ostimnet.is_none() {
+            let roots: Vec<PathBuf> = self.overwrite.iter().cloned().chain(self.layers.iter().map(|(_, d)| d.clone())).collect();
+            let mut files: Vec<(String, PathBuf)> = Vec::new();
+            let mut meta_file: Option<PathBuf> = None;
+            for r in &roots {
+                let Some(d) = path_ci(r, &["SKSE", "Plugins", "OStimNet"]) else { continue };
+                if meta_file.is_none() {
+                    meta_file = std::fs::read_dir(&d).into_iter().flatten().flatten().map(|e| e.path())
+                        .find(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("OStimNetMetaData.json")));
+                }
+                let Some(dd) = path_ci(&d, &["animationsDescriptions"]) else { continue };
+                for e in std::fs::read_dir(&dd).into_iter().flatten().flatten() {
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    if name.ends_with(".json") && e.path().is_file() && !files.iter().any(|(n, _)| *n == name) {
+                        files.push((name, e.path()));
+                    }
+                }
+            }
+            let v = if files.is_empty() && meta_file.is_none() {
+                Value::Null
+            } else {
+                files.sort();
+                let mut desc = Map::new();
+                for (_, f) in &files {
+                    let Ok(j) = load_json_object(f) else { continue };
+                    for (id, t) in j {
+                        if t.is_string() {
+                            desc.insert(id, t);
+                        }
+                    }
+                }
+                let mut meta = Map::new();
+                if let Some(mf) = &meta_file {
+                    for (id, m) in load_json_object(mf).unwrap_or_default() {
+                        let Some(m) = m.as_object() else { continue };
+                        let intent = m.get("intent").and_then(Value::as_str).unwrap_or("");
+                        let pos: Vec<Value> = m.get("positions").and_then(Value::as_array).into_iter().flatten().filter(|p| p.is_string()).cloned().collect();
+                        meta.insert(id.to_lowercase(), json!([intent, pos]));
+                    }
+                }
+                json!({ "descriptions": desc, "meta": meta, "files": files.len() })
+            };
+            self.ostimnet = Some(v);
+        }
+        self.ostimnet.clone().unwrap_or(Value::Null)
     }
 
     /// The OStim actor types the layers define: the `type` of every JSON in SKSE/Plugins/OStim/actor properties/

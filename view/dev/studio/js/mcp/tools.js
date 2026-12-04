@@ -22,6 +22,10 @@ const LANG = /^[a-z]{2}$/;
 const mainOf = (pack) => D.TranslateCore().mainOf(pack && pack.meta);
 const short = (s, n) => { s = String(s).replace(/\s+/g, " "); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 const j = (v, r, n) => JSON.stringify(v, r, n);
+/** JSON with one line per top-level key and per object in a top-level list (scene lists: compact, still readable) */
+const NL = String.fromCharCode(10);
+const jl = (o) => "{" + NL + Object.entries(o).filter((e) => e[1] !== undefined).map(([k, v]) => " " + JSON.stringify(k) + ": " +
+  (Array.isArray(v) && v.length && isObj(v[0]) ? "[" + NL + v.map((x) => "  " + JSON.stringify(x)).join("," + NL) + NL + " ]" : JSON.stringify(v))).join("," + NL) + NL + "}";
 
 // ---------------------------------------------------------------- arguments
 
@@ -244,12 +248,18 @@ async function edit(args, example, fn, opt) {
 function slotStr(sc) {
   return D.CheckCore().sceneSlots(sc).map((x) => (x.type === "npc" ? x.sex : x.type + (x.sex !== "*" ? ":" + x.sex : ""))).join(" + ");
 }
-function sceneShort(S, s) {
+function sceneShort(S, s, descLen) {
   const o = { id: s.id, pack: s.pack, slots: slotStr(s), furniture: s.furniture || "none", actions: [...new Set(s.actions.map((a) => a.type))], moves: s.navigations.length };
   if (s.destination) o.transition_to = s.destination;
   if (S.base.has(s.id)) o.base = true;
+  if (s.intent) o.intent = s.intent;
+  if (s.positions && s.positions.length) o.positions = s.positions;
+  if (descLen !== 0 && S.notes) o.desc = SD().short(s, S.notes, null, descLen || 120);
   return o;
 }
+/** js/scene-desc.js: OStimNet's descriptions, intents and positions, and OStim Navigator's auto-description */
+const SD = () => D.SceneDesc || (typeof self !== "undefined" && self.OsvSceneDesc);
+const lowList = (v) => [].concat(v == null ? [] : v).map((x) => String(x).toLowerCase().trim()).filter(Boolean);
 /** what a story needs of a scene: its seated pairing (or start scene's count) and its furniture */
 function storyFilter(S, scripts, id, beat) {
   const cc = D.CheckCore(), s0 = scripts[id], s = cc.effective(scripts, s0);
@@ -666,15 +676,19 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix) }, null, 1) };
   });
 
-tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing is hidden). Returns ids with slots, furniture and action types, and the total count.\n" +
-  'Example: {"pairing": "MF", "furniture": "none", "actions_within": ["hug", "holdinghand", "kissing"], "limit": 20}\n' +
+tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions and a short description, and the total count.\n" +
+  'Example: {"pairing": "MF", "furniture": "none", "intent": "romantic", "text": "kiss neck", "limit": 20}\n' +
+  'text: every word must be in the description, id or pack ("embrace bed", "lifts her"). intent (mood, any of): platonic, romantic, lustful, transactional, dom, aggressive (OStimNet\'s; most scenes have none). ' +
+  'positions (any of): missionary, cowgirl, doggystyle, standing, spooning, ... (scene_words lists them, with the real tag and action names). desc: "short" (default), "full" or "none".\n' +
   'Filters (all optional, combined): actors (count), pairing (fits in any order, as the game seats it; "in_order": true for exact slot order), types (["troll"]), furniture ("none", "bed", "chair", ...; subtypes count), ' +
-  'actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack ("base" = base OStim), text (in the id), connects_from / connects_to (OStim moves), ' +
-  'fits_story ({"pack", "story"}: fits that story\'s actors and furniture), previewed (has a 3D preview), include_transitions. Slots read "M + F"; a creature slot "troll" or "troll:F".',
+  'actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack ("base" = base OStim), connects_from / connects_to (OStim moves), ' +
+  'fits_story ({"pack", "story"}: fits that story\'s actors and furniture), previewed (has a 3D preview), include_transitions. Slots read "M + F"; a creature slot "troll" or "troll:F". Descriptions name the actors "the man", "the woman" in slot order.',
   { actors: { type: "integer" }, pairing: PAIRING, in_order: { type: "boolean" }, types: { type: "array", items: { type: "string" } }, furniture: { type: "string" },
     actions: { type: "array", items: { type: "string" } }, actions_any: { type: "array", items: { type: "string" } }, actions_within: { type: "array", items: { type: "string" } },
     tags: { type: "array", items: { type: "string" } }, pack: { type: "string" }, text: { type: "string" }, connects_from: { type: "string" }, connects_to: { type: "string" },
-    fits_story: STORYREF, previewed: { type: "boolean" }, include_transitions: { type: "boolean" }, limit: { type: "integer" }, offset: { type: "integer" } }, [],
+    fits_story: STORYREF, previewed: { type: "boolean" }, include_transitions: { type: "boolean" }, limit: { type: "integer" }, offset: { type: "integer" },
+    intent: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, positions: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+    desc: { type: "string", enum: ["short", "full", "none"] } }, [],
   async (a) => {
     const ex = { pairing: "MF", furniture: "none", actions_within: ["hug", "holdinghand"], limit: 20 };
     const cc = D.CheckCore(), S = await D.scenes();
@@ -693,7 +707,19 @@ tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing
     if (a.actions_within) { const t = low(a.actions_within); fs_.push((s) => s.actions.every((y) => t.includes(y.type))); }
     if (a.tags) { const t = low(a.tags); fs_.push((s) => t.every((x) => s.tags.includes(x) || s.actorTags.some((l) => l.includes(x)))); }
     if (a.pack) { const p = String(a.pack).toLowerCase(); fs_.push((s) => (p === "base" ? S.base.has(s.id) : String(s.pack).toLowerCase().includes(p) || String(s.mod).toLowerCase().includes(p))); }
-    if (a.text) { const t = String(a.text).toLowerCase(); fs_.push((s) => s.id.toLowerCase().includes(t)); }
+    if (a.text) fs_.push((s) => SD().matches(s, S.notes, a.text));
+    if (a.intent != null) {
+      const want = lowList(a.intent), known = SD().INTENTS.concat("femdom");
+      const bad = want.filter((x) => !known.includes(x));
+      if (bad.length) throw new UserError(`intent '${bad.join(", ")}' is not one of ${known.join(", ")}`, "use one of them (most scenes have no intent: leave it out to see all)", ex);
+      fs_.push((s) => !!s.intent && s.intent.split(",").some((x) => want.includes(x.trim())));
+    }
+    if (a.positions != null) {
+      const al = SD().POSITION_ALIASES, want = lowList(a.positions).map((x) => al[x] || x.replace(/[\s-]+/g, ""));
+      const bad = want.filter((x) => !SD().POSITIONS.includes(x));
+      if (bad.length) throw new UserError(`position '${bad.join(", ")}' is not known`, `use one of: ${SD().POSITIONS.join(", ")}`, ex);
+      fs_.push((s) => (s.positions || []).some((x) => want.includes(x)));
+    }
     if (a.previewed != null) fs_.push((s) => s.preview === !!a.previewed);
     if (a.connects_from) { const f = D.sceneOf(S, sceneId(S, a.connects_from, "connects_from", ex)); const set = new Set(movesOf(S, f).map((m) => m.id)); fs_.push((s) => set.has(s.id)); }
     if (a.connects_to) { const t = sceneId(S, a.connects_to, "connects_to", ex); fs_.push((s) => movesOf(S, s).some((m) => m.id === t)); }
@@ -708,15 +734,17 @@ tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing
     const byPack = {};
     hits.forEach((s) => { byPack[s.pack] = (byPack[s.pack] || 0) + 1; });
     const top = Object.entries(byPack).sort((x, y) => y[1] - x[1]).slice(0, 12);
-    const out = { total: hits.length, shown: Math.max(0, Math.min(limit, hits.length - off)), offset: off, installed: S.list.length, by_pack: Object.fromEntries(top), scenes: hits.slice(off, off + limit).map((s) => sceneShort(S, s)) };
+    const dl = a.desc === "none" ? 0 : a.desc === "full" ? 100000 : 120;
+    const out = { total: hits.length, shown: Math.max(0, Math.min(limit, hits.length - off)), offset: off, installed: S.list.length, by_pack: Object.fromEntries(top), scenes: hits.slice(off, off + limit).map((s) => sceneShort(S, s, dl)) };
     if (hits.length > off + limit) out.more = `${hits.length - off - limit} more: repeat with "offset": ${off + limit}`;
-    if (!hits.length) out.hint = "nothing fits: drop a filter (furniture, actions) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture";
-    return { text: j(out, null, 1) };
+    if (!hits.length) out.hint = "nothing fits: drop a filter (furniture, actions, intent, text) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture";
+    return { text: jl(out) };
   });
 
-tool("scene_info", "Everything about one or more scenes: slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
-  'Example: {"scenes": ["OStim2PStandingHugMF"]} (or "scene": "OStim2PStandingHugMF").',
-  { scene: { type: "string" }, scenes: { type: "array", items: { type: "string" } } }, [],
+tool("scene_info", "Everything about one or more scenes: what it shows (description), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
+  'Example: {"scenes": ["OStim2PStandingHugMF"]} (or "scene": "OStim2PStandingHugMF"). "names": ["Lydia", "the player"] names the actors in slot order in the description (default "the man", "the woman"). ' +
+  'description_from: "ostimnet" (written for the scene), "inherited" (from a scene with the same animation) or "auto" (built from its actions and tags).',
+  { scene: { type: "string" }, scenes: { type: "array", items: { type: "string" } }, names: { type: "array", items: { type: "string" } } }, [],
   async (a) => {
     const ex = { scenes: ["OStim2PStandingHugMF"] };
     const S = await D.scenes(), cc = D.CheckCore();
@@ -724,14 +752,16 @@ tool("scene_info", "Everything about one or more scenes: slots (sex, type, domin
     if (!ids.length) throw new UserError("no scene given", 'add "scene": "<id>" (find_scenes lists ids)', ex);
     const out = ids.slice(0, 20).map((x) => {
       const s = D.sceneOf(S, sceneId(S, x, "scene", ex));
-      return { id: s.id, pack: s.pack, mod: s.mod, base: S.base.has(s.id), slots: cc.sceneSlots(s).map((y, i) => ({ slot: i + 1, sex: y.sex, type: y.type, dominant: y.dom })), slots_in_words: cc.pairingName(cc.pairingValue(cc.sceneSlots(s))),
+      const desc = S.notes ? SD().fill(SD().descOf(s, S.notes), Array.isArray(a.names) && a.names.length ? Object.assign(SD().namesFor(s), a.names.map(String)) : SD().namesFor(s)) : undefined;
+      return { id: s.id, pack: s.pack, mod: s.mod, base: S.base.has(s.id), description: desc, description_from: S.notes ? s.descFrom : undefined, intent: s.intent || undefined,
+        positions: s.positions && s.positions.length ? s.positions : undefined, slots: cc.sceneSlots(s).map((y, i) => ({ slot: i + 1, sex: y.sex, type: y.type, dominant: y.dom })), slots_in_words: cc.pairingName(cc.pairingValue(cc.sceneSlots(s))),
         furniture: s.furniture || "none", actions: s.actions, tags: s.tags, actor_tags: s.actorTags, moves_to: movesOf(S, s), moves_from: (S.incoming.get(s.id.toLowerCase()) || []).slice(0, 40),
         transition_to: s.destination || undefined, length: s.length, speeds: s.speeds, preview: s.preview };
     });
     return { text: j(out.length === 1 ? out[0] : out, null, 1) };
   });
 
-tool("next_scenes", "Where OStim can move from a scene by itself (its own moves; a transition is followed to where it leads). A story may also jump to any other scene with the same actors and furniture: OStim moves are only the smooth way.\n" +
+tool("next_scenes", "Where OStim can move from a scene by itself, each with a short description (its own moves; a transition is followed to where it leads). A story may also jump to any other scene with the same actors and furniture: OStim moves are only the smooth way.\n" +
   'Example: {"scene": "OStim2PStandingHoldingMF"} or {"scene": "OStim2PStandingHoldingMF", "fits_story": {"pack": "my-stories", "story": "mymod-evening-walk"}}',
   { scene: { type: "string" }, fits_story: STORYREF }, ["scene"],
   async (a) => {
@@ -740,9 +770,33 @@ tool("next_scenes", "Where OStim can move from a scene by itself (its own moves;
     const s = D.sceneOf(S, sceneId(S, a.scene, "scene", ex));
     let ok = () => true;
     if (a.fits_story) { const pack = await D.loadPack(await packDir(a.fits_story, ex)); ok = storyFilter(S, pack.scripts, storyOf(pack, a.fits_story, ex), a.fits_story.beat); }
-    const moves = movesOf(S, s).map((m) => Object.assign(sceneShort(S, D.sceneOf(S, m.id) || { id: m.id, pack: "?", actors: [], actions: [], navigations: [] }), m.via ? { via: m.via } : {})).filter((m) => ok(D.sceneOf(S, m.id) || { actors: [] }));
+    const moves = movesOf(S, s).map((m) => Object.assign(D.sceneOf(S, m.id) ? sceneShort(S, D.sceneOf(S, m.id), 90) : { id: m.id, pack: "?", slots: "", furniture: "none", actions: [], moves: 0 }, m.via ? { via: m.via } : {})).filter((m) => ok(D.sceneOf(S, m.id) || { actors: [] }));
     const back = (S.incoming.get(s.id.toLowerCase()) || []).map((x) => D.sceneOf(S, x)).filter((x) => x && ok(x)).map((x) => x.id);
-    return { text: j({ scene: s.id, moves_to: moves, moves_from: back }, null, 1) };
+    return { text: jl({ scene: s.id, moves_to: moves, moves_from: back }) };
+  });
+
+tool("scene_words", "The words the installed scenes use, with how many scenes use each: action types, scene tags, actor tags, positions and moods (intents). Use the real names in find_scenes filters.\n" +
+  'Example: {"kind": "actions"} or {"kind": "all", "pairing": "MF", "min": 5}. kind: "actions", "tags", "actor_tags", "positions", "intents", "all" (default). pairing / furniture count only the scenes that fit.',
+  { kind: { type: "string", enum: ["all", "actions", "tags", "actor_tags", "positions", "intents"] }, pairing: PAIRING, furniture: { type: "string" }, min: { type: "integer" } }, [],
+  async (a) => {
+    const ex = { kind: "actions", pairing: "MF" };
+    const cc = D.CheckCore(), S = await D.scenes();
+    let list = S.list.filter((s) => !s.destination);
+    if (a.pairing != null) { const e = cc.pairingError(a.pairing); if (e) throw new UserError("pairing: " + e, 'use "MF", "FF", "M", or [{"sex":"F"},{"type":"troll"}]', ex); list = list.filter((s) => !!cc.seatSlots(a.pairing, cc.sceneSlots(s))); }
+    if (a.furniture) { const f = String(a.furniture).toLowerCase(); list = list.filter((s) => (f === "none" ? !s.furniture : !!s.furniture && cc.furnitureChildOf(s.furniture, f))); }
+    const min = Math.max(1, a.min || 1), kind = a.kind || "all";
+    const count = (get) => {
+      const c = {};
+      for (const s of list) for (const w of new Set(get(s))) if (w) c[w] = (c[w] || 0) + 1;
+      return Object.fromEntries(Object.entries(c).filter((e) => e[1] >= min).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)));
+    };
+    const getters = { actions: (s) => s.actions.map((x) => x.type), tags: (s) => s.tags, actor_tags: (s) => s.actorTags.flat(), positions: (s) => s.positions || [],
+      intents: (s) => (s.intent ? s.intent.split(",").map((x) => x.trim()) : []) };
+    const out = { scenes: list.length };
+    for (const k of Object.keys(getters)) if (kind === "all" || kind === k) out[k] = count(getters[k]);
+    if (kind === "all" || kind === "intents") out.intents_known = SD().INTENTS;
+    if (!S.notes || !S.notes.installed) out.note = "OStimNet is not installed: intents and descriptions come from the copy bundled with the Studio";
+    return { text: j(out) };
   });
 
 tool("list_characters", "Find characters and their ids for a story's cast (\"<plugin>|<6 hex>\"). Uses the running game when it is up, else the preview server's mock, else the mock's small fixture list.\n" +

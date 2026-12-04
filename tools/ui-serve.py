@@ -743,9 +743,77 @@ def installed_scenes():
                     "actions": [{"type": a["type"].lower(), "actor": a.get("actor"), "target": a.get("target")}
                                 for a in j.get("actions") or [] if isinstance(a, dict) and isinstance(a.get("type"), str)],
                     "tags": _lower_strings(j.get("tags")),
-                    "actorTags": [_lower_strings(a.get("tags")) for a in j.get("actors") or [] if isinstance(a, dict)]})
+                    "actorTags": [_lower_strings(a.get("tags")) for a in j.get("actors") or [] if isinstance(a, dict)],
+                    # the first speed's animation: a scene without an OStimNet description takes the one of a scene
+                    # that plays the same (view/dev/studio/js/scene-desc.js)
+                    "anim0": _anim0(j)})
     _INSTALLED_SCENES = out
     return out
+
+
+def _anim0(j):
+    sp = j.get("speeds")
+    a = sp[0].get("animation") if isinstance(sp, list) and sp and isinstance(sp[0], dict) else None
+    return a.lower() if isinstance(a, str) else ""
+
+
+_OSTIMNET = None
+
+
+def _json_sig(path):
+    try:
+        with open(path, encoding="utf-8-sig") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
+
+
+def installed_ostimnet():
+    """GET /api/ostimnet: an installed OStimNet's scene data as the game sees it (SKSE/Plugins/OStimNet:
+    animationsDescriptions/*.json and OStimNetMetaData.json; MO2's overwrite folder first, where OStim Navigator saves
+    the player's own descriptions, then the enabled mods, top wins a file): { descriptions: { id: text }, meta:
+    { lower id: [intent, positions] }, files }, or null. As tools/studio-mcp/data.js installedOStimNet. Read once."""
+    global _OSTIMNET
+    if _OSTIMNET is not None:
+        return _OSTIMNET or None
+    try:
+        with open(MO2_MODLIST, encoding="utf-8-sig") as fh:
+            mods = [ln[1:].strip() for ln in fh if ln.startswith("+")]
+    except OSError:
+        mods = []
+    roots = []
+    ow = _child_ci(os.path.dirname(os.path.abspath(MO2_MODS)), "overwrite") if MO2_MODS else None
+    if ow:
+        roots.append(ow)
+    roots += [os.path.join(MO2_MODS, m) for m in mods]
+    files, meta_file = {}, None
+    for r in roots:
+        d = r
+        for part in ("SKSE", "Plugins", "OStimNet"):
+            d = _child_ci(d, part) if d else None
+        if not d:
+            continue
+        if not meta_file:
+            meta_file = next((os.path.join(d, f) for f in os.listdir(d) if f.lower() == "ostimnetmetadata.json"), None)
+        dd = _child_ci(d, "animationsDescriptions")
+        for f in (os.listdir(dd) if dd else []):
+            if f.lower().endswith(".json") and f.lower() not in files:
+                files[f.lower()] = os.path.join(dd, f)
+    if not files and not meta_file:
+        _OSTIMNET = {}
+        return None
+    desc, meta = {}, {}
+    for k in sorted(files):
+        j = _json_sig(files[k])
+        if isinstance(j, dict):
+            desc.update({i: t for i, t in j.items() if isinstance(t, str)})
+    mj = _json_sig(meta_file) if meta_file else None
+    for i, m in (mj.items() if isinstance(mj, dict) else []):
+        if isinstance(m, dict):
+            meta[i.lower()] = [m.get("intent") if isinstance(m.get("intent"), str) else "",
+                               [p for p in m.get("positions") or [] if isinstance(p, str)]]
+    _OSTIMNET = {"descriptions": desc, "meta": meta, "files": len(files)}
+    return _OSTIMNET
 
 
 def mock_scenes():
@@ -989,6 +1057,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         p = u.path
         if p == "/api/scenes" and method == "GET":
             return self.send_json(mock_scenes())
+        if p == "/api/ostimnet" and method == "GET":
+            return self.send_json(installed_ostimnet())
         if p == "/api/actor-types" and method == "GET":
             return self.send_json(actor_types())
         if p == "/api/studio/plugins" and method == "GET":

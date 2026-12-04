@@ -246,6 +246,26 @@ async function noPage() {
   ok(r.error && /not open/i.test(r.text), "a tool call says to open the Studio first", r.text.slice(0, 120));
 }
 
+/** the scene picker: OStimNet's descriptions (the mock's mod, and the player's own in MO2's overwrite folder), the
+    auto-description for the rest, search by what happens, the mood filter */
+async function scenePicker(B) {
+  await B.eval(`(() => { const s = Store.script(); BuildScenePick.open(document.getElementById("modName"), { script: s, beatId: s.start, beat: s.beats[s.start], changed() {}, done() {} }); return true; })()`);
+  const rowText = (id) => `(() => { const r = [...document.querySelectorAll(".sp-row")].find((x) => x.title === ${JSON.stringify(id)}); const d = r && r.querySelector(".ds"); return d ? d.textContent : ""; })()`;
+  const stand = await B.eval(rowText("fx_stand"));
+  ok(/^The man and the woman stand close and kiss under the mock lanterns/.test(stand), "a row shows the scene's OStimNet description, the actors named", stand);
+  ok(/mock fire/.test(await B.eval(rowText("fx_sit"))), "the player's own description (MO2's overwrite folder) wins", await B.eval(rowText("fx_sit")));
+  const auto = await B.eval(rowText("mk_embrace"));
+  ok(/^The man/.test(auto) && /woman/.test(auto), "a scene without one gets a description built from its actions and tags", auto);
+  const ids = `[...document.querySelectorAll(".sp-row")].map((x) => x.title).filter(Boolean).join(",")`;
+  await B.eval(`(() => { const i = document.querySelector('.sp input[type=search]'); i.value = "mock fire"; i.dispatchEvent(new Event("input")); return true; })()`);
+  ok(await B.eval(ids) === "fx_sit", "search finds a scene by what happens in it", await B.eval(ids));
+  await B.eval(`(() => { const i = document.querySelector('.sp input[type=search]'); i.value = ""; i.dispatchEvent(new Event("input"));
+    const m = document.querySelector('.sp select[aria-label="Mood"]'); m.value = "romantic"; m.dispatchEvent(new Event("change")); return true; })()`);
+  ok(await B.eval(ids) === "fx_stand", "the mood filter keeps the romantic scenes", await B.eval(ids));
+  log("  shot " + path.relative(ROOT, await B.shot("06b-scene-picker")));
+  await B.eval(`(() => { const m = document.querySelector('.sp select[aria-label="Mood"]'); m.value = ""; m.dispatchEvent(new Event("change")); BuildScenePick.close(); return true; })()`);
+}
+
 async function handPath(B, stamp) {
   log("Home page and the By hand guide");
   await B.go(base() + "/dev/studio/");
@@ -287,6 +307,7 @@ async function handPath(B, stamp) {
   log("  shot " + path.relative(ROOT, await B.shot("06-hand-story")));
   await B.click(".tour-foot .primary", "Keep Any pair");
   await atStep(B, "Pick the first scene");
+  await scenePicker(B);
   // the scene, lines and choice are set the way the editor sets them (the same Store calls), the rest is clicked
   await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Write two lines");

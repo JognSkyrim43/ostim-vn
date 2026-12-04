@@ -104,6 +104,12 @@ Publish your story or portrait pack as your own mod that requires OStim VN.
 Build, test and source layout: [docs/development.md](docs/development.md). Contributing:
 [CONTRIBUTING.md](CONTRIBUTING.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
+## Credits
+
+- tetherball88: the scene descriptions, moods (intents) and positions of [OStimNet](https://github.com/tetherball88/OStimNet)
+  and the scene description builder of [OStim Navigator](https://github.com/tetherball88/OStimNavigator), used in the
+  Studio with the author's permission.
+
 ## Licence
 
 GPL-3.0-or-later ([LICENSE](LICENSE)). Third-party notices: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

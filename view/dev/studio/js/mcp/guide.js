@@ -14,7 +14,8 @@ The game moves OStim to each beat's scene by itself, so beats don't need to be n
 ## The steps (use the tools; never hand-write the whole JSON)
 1. list_packs, or pick a new pack name (new_story makes it in out/studio/<name>).
 2. list_characters {"query": "lydia"} to get a character id (or leave the partner open: any partner).
-3. find_scenes {"pairing": "MF", "furniture": "none", "actions_any": ["hug","holdinghand"]} for scenes.
+3. find_scenes {"pairing": "MF", "furniture": "none", "text": "hug", "intent": "romantic"} for scenes: each comes with
+   a short description of what it shows (scene_info has the whole one). scene_words lists the real action and tag names.
 4. new_story {"pack", "id", "title", "pairing", "partner", "start_scene", "lines"}: a valid one-beat story.
 5. add_beat {"after": "<beat>"} to add the next beat in line (it takes over that beat's ending),
    set_choice to branch, add_line to add dialogue, edit_beat / edit_story to change fields.

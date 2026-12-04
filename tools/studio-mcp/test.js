@@ -68,7 +68,7 @@ async function main() {
   notify("notifications/initialized");
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name);
-  const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "list_characters", "list_actor_types", "would_play", "export_text", "import_text",
+  const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "scene_words", "list_characters", "list_actor_types", "would_play", "export_text", "import_text",
     "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp", "list_translations", "set_translations"];
   ok(want.every((n) => names.includes(n)), `tools/list has ${want.length} tools`, names.join(", "));
   ok(list.result.tools.every((t) => /Example:/.test(t.description) && t.inputSchema.type === "object"), "every tool has an example and a schema");
@@ -140,6 +140,21 @@ async function main() {
   ok(good(r) && r.json.base && r.json.actions.some((a) => a.type === "hug") && r.json.slots.length === 2, "scene_info", r.text);
   r = await call("next_scenes", { scene: "OStim2PStandingHugMF", fits_story: { pack: PACK, story: STORY } });
   ok(good(r) && r.json.moves_to.some((m) => m.id === "OStim2PStandingHoldingMF"), "next_scenes", r.text);
+  // what scenes show (OStimNet's descriptions and intents, bundled or installed; Navigator's auto-description)
+  ok(good(r) && r.json.moves_to.every((m) => typeof m.desc === "string" && m.desc.length > 10 && m.desc.length <= 90), "next_scenes: a short description per move", r.text);
+  r = await call("scene_info", { scene: "OStim2PStandingHugMF", names: ["Ralof", "Lydia"] });
+  ok(good(r) && /^Ralof /.test(r.json.description) && /Lydia/.test(r.json.description) && !/scenedata/.test(r.json.description) && r.json.description_from === "ostimnet" && r.json.intent === "platonic",
+    "scene_info: the description with the actors' names, its source and the intent", r.text);
+  r = await call("find_scenes", { pairing: "MF", intent: "romantic", text: "kiss", limit: 5 });
+  ok(good(r) && r.json.total > 0 && r.json.scenes.every((s) => /romantic/.test(s.intent) && /kiss/i.test(s.desc + s.id)), `find_scenes: intent and text over the descriptions (${r.json && r.json.total})`, r.text);
+  r = await call("find_scenes", { positions: ["doggy style"], pairing: "MF", limit: 3, desc: "none" });
+  ok(good(r) && r.json.total > 0 && r.json.scenes.every((s) => s.positions.includes("doggystyle") && s.desc === undefined), "find_scenes: positions by alias, desc none", r.text);
+  r = await call("find_scenes", { intent: "spicy" });
+  ok(r.isError && /platonic/.test(r.text), "find_scenes: an unknown intent is refused with the list", r.text);
+  r = await call("find_scenes", { pairing: "MF", furniture: "bed", limit: 50 });
+  ok(good(r) && r.json.scenes.every((s) => typeof s.desc === "string" && s.desc.length > 10 && !/scenedata/.test(s.desc)), "find_scenes: every scene has a description (written or built)", r.text);
+  r = await call("scene_words", { kind: "all", pairing: "MF", min: 2 });
+  ok(good(r) && r.json.actions.vaginalsex > 0 && r.json.actions.hug > 0 && Object.keys(r.json.tags).length > 0 && r.json.intents_known.length === 6 && r.text.length < 20000, `scene_words: real action and tag names with counts (${r.text.length} chars)`, r.text.slice(0, 300));
   r = await call("list_characters", { query: "lydia" });
   ok(good(r) && r.json.characters.some((c) => c.id === "Skyrim.esm|0A2C8E"), `list_characters (${r.json && r.json.source})`, r.text);
   r = await call("list_actor_types", {});

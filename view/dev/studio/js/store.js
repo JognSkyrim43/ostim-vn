@@ -303,6 +303,19 @@
       p.stamps[f] = r.stamp;
       return r;
     },
+    /** what each scene shows (js/scene-desc.js): OStimNet's descriptions, intents and positions (the copy bundled in
+        data/, then the installed OStimNet's from GET /api/ostimnet over it) and OStim Navigator's auto-description for
+        the rest. Sets id, intent, positions, desc (built when first asked for) on each scene; S.state.sceneNotes */
+    async describeScenes(scenes) {
+      const SD = window.OsvSceneDesc;
+      if (!SD) return;
+      const get = (p) => S.api(p).catch((e) => { console.warn("no " + p + ":", e.message); return null; });
+      const [bundled, installed, actions] = await Promise.all([get("data/ostimnet-scenes.json"), get("/api/ostimnet"), get("data/ostim-actions.json")]);
+      const N = SD.notes(bundled, installed, actions);
+      for (const [id, s] of Object.entries(scenes)) { s.id = id; if (typeof s.anim0 !== "string") s.anim0 = ""; else s.anim0 = s.anim0.toLowerCase(); }
+      SD.annotate(Object.values(scenes), N);
+      S.state.sceneNotes = N;
+    },
     async loadScenes() {
       const scenes = {};
       try {
@@ -323,6 +336,7 @@
           for (const k of ["actions", "tags", "actorTags"]) if (Array.isArray(s[k])) have[k] = s[k];
         }
       } catch (e) { console.warn("no scene list:", e.message); }
+      await S.describeScenes(scenes);
       S.state.scenes = scenes; S.emit("scenes", scenes);
       return scenes;
     },

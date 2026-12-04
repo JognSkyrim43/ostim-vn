@@ -27,9 +27,11 @@ function record(id, j, pack, mod) {
     destination: typeof j.destination === "string" && j.destination ? j.destination : null,
     furniture: typeof j.furniture === "string" && j.furniture ? j.furniture : null,
     length: j.length || 0, speeds: Array.isArray(j.speeds) ? j.speeds.length : j.speeds || 0,
-    actions: (j.actions || []).filter((a) => a && typeof a.type === "string").map((a) => ({ type: a.type.toLowerCase(), actor: a.actor, target: a.target })),
+    actions: (j.actions || []).filter((a) => a && typeof a.type === "string").map((a) => Object.assign({ type: a.type.toLowerCase(), actor: a.actor, target: a.target }, Number.isInteger(a.performer) ? { performer: a.performer } : {})),
     tags: strs(j.tags),
     actorTags: Array.isArray(j.actorTags) ? j.actorTags.map(strs) : acts.map((a) => strs(a.tags)),
+    // the first speed's animation (a scene without an OStimNet description takes the one of the scene it shares it with)
+    anim0: typeof j.anim0 === "string" ? j.anim0.toLowerCase() : Array.isArray(j.speeds) && j.speeds[0] && typeof j.speeds[0].animation === "string" ? j.speeds[0].animation.toLowerCase() : "",
     preview: false,
   };
 }
