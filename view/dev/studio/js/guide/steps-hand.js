@@ -8,6 +8,9 @@
   const S = () => window.Store;
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
   const q = (s) => `"${s}"`;
+  // the examples the choice step offers: two choices that fit the start's "Sit with me?", and a line for each branch
+  const CHOICE_EX = ["Sit by the fire", "Hold her close"];
+  const BRANCH_EX = ["Then sit. Tell me about your day.", "Come here. Don't let go."];
 
   const lib = (T.lib = {
     /** the open mod, when it is one you can change */
@@ -61,22 +64,65 @@
       }
       return best;
     },
-    /** the scene step the choice step points at: an empty step a choice leads to, else the step with the choice */
-    choiceBeat(s) {
-      const beats = (s && s.beats) || {};
-      let first = "";
-      for (const [bid, b] of Object.entries(beats)) {
-        if (!b || !Array.isArray(b.choices) || !b.choices.length) continue;
-        first = first || bid;
-        const empty = b.choices.map((c) => c && c.next).find((n) => n && n !== bid && beats[n] && !lib.beatLines(beats[n]));
-        if (empty) return empty;
+    /** the choice step, one thing at a time: what to do next, the control to ring, and what the card leaves free.
+        { text, target() -> Element | null, avoid() -> [Element] }; text "" when the choice is done. A field you are
+        typing in stays the thing to do until you leave it, so the ring doesn't jump after the first letter. */
+    choiceTodo(ctx) {
+      const s = lib.story(ctx);
+      if (!s) return { text: "Open your story in Stories.", target: () => null, avoid: () => [] };
+      const beats = s.beats || {}, inL = lib.lang() !== "en" ? ` in ${lib.langName(lib.lang())}` : "";
+      const sec = (bid) => document.getElementById("beat-" + bid);
+      const inSec = (bid, sel) => { const e = sec(bid); return e ? e.querySelector(sel) : null; };
+      const typing = (sel) => { const f = document.activeElement; return !!(f && f.matches && f.matches(sel)); };
+      const todo = (text, target, avoid) => ({ text, target: target || (() => null), avoid: avoid || (() => []) });
+      let bid = Object.keys(beats).find((k) => beats[k] && Array.isArray(beats[k].choices) && beats[k].choices.length);
+      if (!bid) {
+        const first = (window.BuildUtil && BuildUtil.storyOrder ? BuildUtil.storyOrder(s).order[0] : "") || Object.keys(beats)[0];
+        return todo("Under the lines of the first scene step, click Player chooses.",
+          () => { const e = sec(first); return e ? [...e.querySelectorAll('.ending [role="radio"]')].find((b) => b.textContent.trim() === "Player chooses") || null : null; },
+          () => [inSec(first, ".ending")]);
       }
-      return first;
-    },
-    /** the scene step section of an empty step a choice leads to, if any */
-    emptyBranch(ctx) {
-      const s = lib.story(ctx), bid = lib.choiceBeat(s);
-      return bid && s.beats[bid] && !(s.beats[bid].choices && s.beats[bid].choices.length) ? document.getElementById("beat-" + bid) : null;
+      const ch = beats[bid].choices, key = (i) => `[data-key="${bid}:choice:${i}"]`;
+      const ending = () => [inSec(bid, ".ending")];
+      const named = ch.map((c) => !!(c && lib.txt(c.text)));
+      const count = named.filter(Boolean).length;
+      const typeChoice = (i) => {
+        const nth = named.slice(0, i).filter(Boolean).length;
+        return todo(`Type the ${nth ? "second" : "first"} choice${inL}: what the player picks. Write your own, or copy and paste: ${CHOICE_EX[Math.min(nth, 1)]}`,
+          () => inSec(bid, key(i)), ending);
+      };
+      const at = ch.findIndex((c, i) => typing(key(i)));
+      if (at >= 0 && count - (named[at] ? 1 : 0) < 2) return typeChoice(at);
+      if (count < 2) {
+        const empty = ch.findIndex((c, i) => c && !named[i]);
+        if (empty >= 0) return typeChoice(empty);
+        return todo("Click Add choice for the second choice.", () => inSec(bid, ".ending .choices + .addbtn") || lib.byText(`#beat-${bid} .ending .addbtn`, "Add choice"), ending);
+      }
+      // each named choice to its own scene step
+      const seen = new Map();
+      for (let i = 0; i < ch.length; i++) {
+        if (!named[i]) continue;
+        const n = ch[i].next, sel = () => inSec(bid, `li.ch[data-i="${i}"] select`);
+        if (!n || !beats[n] || n === bid) return todo(`Choice ${i + 1} goes ${n === bid ? "back to this scene step" : "nowhere"}. In its "goes to" list, pick New scene step.`, sel, ending);
+        if (seen.has(n)) return todo(`Choices ${seen.get(n) + 1} and ${i + 1} both go to scene step ${q(n)}. In the "goes to" list of choice ${i + 1}, pick New scene step.`, sel, ending);
+        seen.set(n, i);
+      }
+      // a line in each scene step a choice goes to
+      let nth = 0;
+      for (const [n, i] of seen) {
+        const b = beats[n], lineKey = (j) => `[data-key="${n}:line:${j}"]`, rows = Array.isArray(b.say) ? b.say : [];
+        const typingAt = rows.findIndex((l, j) => typing(lineKey(j)));
+        if (lib.beatLines(b) && typingAt < 0) { nth++; continue; }
+        const free = () => [inSec(n, ".lines")];
+        const what = `Choice ${q(lib.txt(ch[i].text))} goes to scene step ${q(n)}`;
+        const row = typingAt >= 0 ? typingAt : rows.findIndex((l) => l && !lib.txt(l.text));
+        if (row < 0) return todo(`${what}, which has no lines yet. Click Add line there.`, () => inSec(n, ".add-line"), free);
+        return todo(`${what}. Type what is said there${inL}. Write your own, or copy and paste: ${BRANCH_EX[Math.min(nth, 1)]}`, () => inSec(n, lineKey(row)), free);
+      }
+      const stuck = window.OsvStuck ? OsvStuck.story(s) : [];
+      if (stuck.length) return todo(`Scene step ${q(stuck[0].beat)} ${stuck[0].why}: the story would get stuck there.`, () => sec(stuck[0].beat));
+      // another scene step's choice is the one still to finish
+      return todo(lib.choiceNeeds(s));
     },
     quests() { const m = S().quests(false); return m ? Object.entries(m.quests || {}) : []; },
     npcName(st) { const m = S().quests(false); return (m && st && window.QuestCore && QuestCore.npcName(m, st.npc)) || "them"; },
@@ -122,7 +168,7 @@
     modStep(ai) {
       return {
         id: "mod", title: "Create your mod", required: true, noMod: true, mode: "home",
-        text: (ctx) => (S().state.mode !== "home" ? "Go to the home page and click Create a mod." : "Click Create a mod and give it a name.") +
+        text: (ctx) => ctx.data.pack && lib.onMod(ctx) ? `Your mod is ${q(lib.modName())}.` : (S().state.mode !== "home" ? "Go to the home page and click Create a mod." : "Click Create a mod and give it a name.") +
           (lib.pack() && !ctx.data.pack ? ` Or keep working in ${q(lib.modName())}.` : "") + (ai ? " Your AI app will write into it." : ""),
         go: () => window.Home && Home.show(),
         goLabel: "Go to the home page",
@@ -138,7 +184,7 @@
         text: () => {
           const menu = document.getElementById("packMenu"), dlg = document.querySelector(".md-mod");
           if (dlg) return "Click Export (it saves first)." + (mo2() ? " Then Install into MO2 puts it in Mod Organizer 2." : " The window then says how to copy it into Mod Organizer 2.");
-          return (menu && menu.open ? "Click Export as mod…." : "Click the mod's name at the top to open its menu, then Export as mod….");
+          return menu && menu.open ? "Click Export as mod… in the menu." : "Click the mod's name at the top to open its menu.";
         },
         go: () => { const m = document.getElementById("packMenu"); if (m) m.open = true; },
         goLabel: "Open the Mod menu",
@@ -238,28 +284,25 @@
       },
       go: () => lib.toBuild(),
       goLabel: "Open Stories",
-      target: () => S().state.mode !== "build" ? lib.step("build") : lib.pick("section.beat .lines", "section.beat .add-line"),
+      // the line you type in, else the first empty one, so the ring is on a field and not on the whole box
+      target: () => {
+        if (S().state.mode !== "build") return lib.step("build");
+        const box = lib.pick("section.beat .lines"), f = document.activeElement;
+        if (box && f && box.contains(f) && f.matches("textarea.t, input.t")) return f;
+        const empty = box && [...box.querySelectorAll("textarea.t, input.t")].find((t) => !t.value.trim());
+        return empty || box || lib.pick("section.beat .add-line");
+      },
       avoid: () => S().state.mode === "build" ? lib.all("section.beat .lines").slice(0, 1) : [],
       done: (ctx) => lib.onMod(ctx) && lib.lines(lib.story(ctx)) >= 2,
     },
     {
       id: "choice", title: "Add a choice that branches", story: true, mode: "build",
-      text: (ctx) => {
-        if (S().state.mode !== "build") return `Click ${lib.stepName("build")} at the top.`;
-        const need = lib.choiceNeeds(lib.story(ctx));
-        return need === "Under the lines, set \"After this scene step\" to \"Player chooses\"." ? need + " Type two choices (e.g. Kiss her and Talk instead) and send each to its own scene step with a line in it." : need;
-      },
+      text: (ctx) => S().state.mode !== "build" ? `Click ${lib.stepName("build")} at the top.` : lib.choiceTodo(ctx).text,
       go: () => lib.toBuild(),
       goLabel: "Open Stories",
-      target: (ctx) => {
-        if (S().state.mode !== "build") return lib.step("build");
-        const e = lib.emptyBranch(ctx);
-        if (e) return e.querySelector(".lines") || e.querySelector(".add-line") || e;
-        const bid = lib.choiceBeat(lib.story(ctx)), sec = bid && document.getElementById("beat-" + bid);
-        return (sec && sec.querySelector(".ending")) || lib.pick("section.beat .ending", ".doc-end");
-      },
-      // an empty branch: only its lines stay free; else the endings, where the choices are made
-      avoid: (ctx) => S().state.mode !== "build" ? [] : lib.emptyBranch(ctx) ? [] : lib.all("section.beat .ending"),
+      // the ring is on the one control to use now, and moves only when that is done
+      target: (ctx) => S().state.mode !== "build" ? lib.step("build") : lib.choiceTodo(ctx).target(),
+      avoid: (ctx) => S().state.mode !== "build" ? [] : lib.choiceTodo(ctx).avoid().filter(Boolean),
       done: (ctx) => lib.onMod(ctx) && lib.choiceNeeds(lib.story(ctx)) === "",
     },
     {
@@ -267,14 +310,17 @@
       text: () => {
         if (S().state.mode !== "quest") return `Click ${lib.stepName("quest")} at the top.`;
         if (!lib.storyStarts().length) return "On your start, under Then the story, pick your story.";
-        return "Under When the story reaches its end, pick what the quest does: move to a stage, or complete it.";
+        return "Under When the story reaches its end, tick Complete the quest. The quest then ends with the story.";
       },
       go: () => lib.toQuest(),
       goLabel: "Open Quests",
       target: () => {
         if (S().state.mode !== "quest") return lib.step("quest");
         const c = document.querySelector(".qm-start"); if (!c) return null;
-        return !lib.storyStarts().length ? c.querySelector('select[aria-label="Story"]') : c.querySelector('select[aria-label="After the story: stage"]') || c.querySelector(".qm-col:last-child");
+        if (!lib.storyStarts().length) return c.querySelector('select[aria-label="Story"]');
+        // a new quest has one stage, so "Moves to stage" offers only the stage it is at: Complete the quest is the one to use
+        const done = [...c.querySelectorAll("label.qm-check")].find((l) => /Complete the quest/.test(l.textContent));
+        return done || c.querySelector('select[aria-label="After the story: stage"]') || c.querySelector(".qm-col:last-child");
       },
       avoid: () => { const c = S().state.mode === "quest" && document.querySelector(".qm-start"); return c ? [c.querySelector(".qm-col:last-child")].filter(Boolean) : []; },
       done: (ctx) => lib.onMod(ctx) && lib.storyStarts().some(([, st]) => lib.endChanges(st)),
@@ -284,7 +330,7 @@
       text: () => {
         const m = S().state.mode;
         if (m === "play" && lib.previewPending()) return "Play the story to its end: click through the lines and pick a choice. The journal then shows where the quest went.";
-        if (m === "play" && lib.byText(".pl-qline button", "Talk")) return "Click Talk, then play the story to its end.";
+        if (m === "play" && lib.byText(".pl-qline button", "Talk")) return "Click Talk.";
         if (m === "quest") return "Click Try it in Play on your start.";
         return `Click ${lib.stepName("quest")} at the top, then Try it in Play on your start.`;
       },

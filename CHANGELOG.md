@@ -81,6 +81,10 @@ Added
   and `translations`.
 
 Changed
+- Studio tutorial (By hand): the choice step asks for one thing at a time and rings that control (Player chooses,
+  each choice, Add choice, New scene step…, Add line in each branch), with example choices and lines to copy. The
+  quest step rings Complete the quest, the lines step the empty line, and the Mod menu step asks for one click at a
+  time.
 - Creatures: OCreatures 2.1.12 or later (the LoversLab fork; OCreatures Reforged is gone). It is detected by
   `OCreatures.esp`; Meeko's dog scene is `OCrCanineIdleFC`, Farkas' werewolf scenes are `FlufyWerewolfGoodBoy-1` and
   `FlufyWerewolfVanhelsingHowl-1` (FlufyFox Animation Pack). OCreatures has no scene for a man and a dog, so Meeko's

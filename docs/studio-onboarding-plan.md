@@ -111,8 +111,12 @@ The choice is kept in the app's settings (`/api/app/prefs`, "How you work" in Se
 3. Stories: add a story and say who is in it (the pairing under the title, or keep Any pair).
 4. Pick the first scene.
 5. Write two lines.
-6. Add a choice that branches into two scene steps, each with a line.
-7. Back to Quests: the start plays the story; say what happens when it reaches its end.
+6. Add a choice that branches into two scene steps, each with a line. The card asks for one control at a time and
+   rings it: Player chooses, the first choice, Add choice (or Enter), the second choice, New scene step… in a choice's
+   list when both go to one step, then Add line and a line in each branch. Where you type it gives an example to
+   copy (Sit by the fire / Hold her close), and the ring stays on a field until you leave it.
+7. Back to Quests: the start plays the story; tick Complete the quest (a new quest has one stage, so moving to a
+   stage isn't offered yet).
 8. Play: Try it in Play, then Talk, and play the story to its end; the journal shows where the quest went.
 9. Export as mod (and, in the desktop app when it knows MO2, Install into MO2).
 
