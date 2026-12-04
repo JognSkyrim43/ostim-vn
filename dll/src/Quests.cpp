@@ -144,6 +144,24 @@ namespace OSV::Quests
 			}
 		}
 
+		// "000803" -> the runtime form id that local id has in that plugin, whether the form is loaded now or not: the game
+		// loads a quest's INFOs only while the quest runs, so the line of a quest that starts later (startsAfter) is not
+		// there at kDataLoaded; its id is fixed all the same (the plugin's load index and the local id). 0: no such plugin
+		RE::FormID RuntimeId(const std::string& a_hex, const std::string& a_plugin)
+		{
+			if (a_hex.empty()) return 0;
+			try {
+				const auto local = static_cast<RE::FormID>(std::stoul(a_hex, nullptr, 16));
+				const auto dh = RE::TESDataHandler::GetSingleton();
+				const auto file = dh ? dh->LookupModByName(a_plugin) : nullptr;
+				if (!file || file->compileIndex == 0xFF) return 0;
+				if (file->IsLight()) return 0xFE000000u | (static_cast<RE::FormID>(file->smallFileCompileIndex) << 12) | (local & 0xFFFu);
+				return (static_cast<RE::FormID>(file->compileIndex) << 24) | (local & 0xFFFFFFu);
+			} catch (...) {
+				return 0;
+			}
+		}
+
 		// a comparison as the checker writes it: ">=20", "<3", "==1", "!=0", or a bare number (==)
 		bool Compare(std::int32_t a_v, const json& a_cond)
 		{
@@ -240,13 +258,20 @@ namespace OSV::Quests
 			return Want::kShown;
 		}
 
+		// a quest runs (Papyrus IsRunning): its enabled flag. CommonLib's TESQuest::IsRunning() is true for a quest that
+		// never started (it only checks that the quest isn't stopping), so it can't tell "not started" from "running"
+		bool Running(const RE::TESQuest* a_q)
+		{
+			return a_q && a_q->IsEnabled() && !a_q->IsStopping();
+		}
+
 		void SyncPowers(const QuestDef& a_def);
 
 		void Sync(const QuestDef& a_def)
 		{
 			SyncPowers(a_def);
 			const auto q = RE::TESForm::LookupByID<RE::TESQuest>(a_def.form);
-			if (!q || !q->IsRunning()) return;
+			if (!q || !Running(q)) return;
 			auto stage = q->GetCurrentStageID();
 			// a quest that runs without its start-up stage (the plugin added to a save, or the stage did not run)
 			if (stage == 0 && a_def.startsWithGame && !a_def.stages.empty() && !q->IsCompleted()) {
@@ -281,7 +306,7 @@ namespace OSV::Quests
 		{
 			if (a_def.after.empty() || a_def.stages.empty()) return;
 			const auto q = RE::TESForm::LookupByID<RE::TESQuest>(a_def.form);
-			if (!q || q->IsRunning() || q->IsCompleted() || q->GetCurrentStageID() != 0) return;
+			if (!q || Running(q) || q->IsCompleted() || q->GetCurrentStageID() != 0) return;
 			std::string why;
 			for (const auto& [id, cmps] : a_def.after) {
 				const auto other = RE::TESForm::LookupByID<RE::TESQuest>(id);
@@ -645,7 +670,7 @@ namespace OSV::Quests
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto q = RE::TESForm::LookupByID<RE::TESQuest>(a_def.form);
 			if (!pc || !q) return;
-			const bool want = q->IsRunning() && !q->IsCompleted();
+			const bool want = Running(q) && !q->IsCompleted();
 			for (const auto id : a_def.powers) {
 				const auto sp = RE::TESForm::LookupByID<RE::SpellItem>(id);
 				if (!sp) continue;
@@ -987,6 +1012,8 @@ namespace OSV::Quests
 						sd.at = st.contains("at") && st["at"].is_number_integer() ? st["at"].get<int>() : -1;
 					}
 					sd.info = Resolve(StrOf(st["fids"], sd.interact || !sd.on.empty() ? "effect" : "info"), plugin);
+					// a Talk to start's INFO is loaded only while its quest runs: take its id from the plugin
+					if (!sd.info && !sd.interact && sd.on.empty()) sd.info = RuntimeId(StrOf(st["fids"], "info"), plugin);
 					if (sd.interact) sd.spell = Resolve(StrOf(st["fids"], "spell"), plugin);
 					if (spell && sd.spell) qd.powers.push_back(sd.spell);
 					if (!sd.info) {
