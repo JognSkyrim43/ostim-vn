@@ -57,7 +57,17 @@ function makeProtocol(o) {
     return `ERROR: the server hit a bug: ${e && e.message}\n(${String(e && e.stack || "").split("\n").slice(1, 3).join(" ").trim()})\nFIX: try the call again with simpler arguments, or tell the user.`;
   }
 
-  async function callTool(name, args) {
+  // the calls run one at a time, in the order they came: an edit reads the story, changes it and writes it back, so two
+  // edits at once (an AI app's parallel calls) would each start from the same story and the later write would drop
+  // the earlier one; a read waits for the edits before it, so every tool sees the same, current state
+  let chain = Promise.resolve();
+  function callTool(name, args) {
+    const r = chain.then(() => callTool1(name, args));
+    chain = r.catch(() => {});
+    return r;
+  }
+
+  async function callTool1(name, args) {
     const t = TOOLS.find((x) => x.name === name);
     if (!t) return { content: [{ type: "text", text: `ERROR: no tool '${name}'.\nFIX: use one of: ${TOOLS.map((x) => x.name).join(", ")}` }], isError: true };
     args = args && typeof args === "object" ? args : {};

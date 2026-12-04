@@ -245,7 +245,7 @@ return function installQuestTools(tool, h, D) {
     'One character: {"pack": "my-stories", "npc": "Meeko", "actor_type": "canine"}. Affection as a vanilla relationship: {"pack": "my-stories", "npc": "Lydia", "affection": {"ranks": {"friend": 3, "confidant": 6, "lover": 10}}}.',
     { pack: P, key: { type: "string", description: "the actor's key (for match actors; a character gets one from its name)" }, npc: { type: "string", description: "one character: a name or id" },
       name: { type: "string", description: "the name the Studio shows" }, actor_type: { type: "string", description: 'OStim actor type ("canine", "werewolf") or "human"' },
-      female: { type: "boolean" }, match: { type: "object", description: '{"races": ["<plugin>|<6 hex>"], "keywords": [...], "except": ["<actor key>"], "followers": false}' },
+      female: { type: "boolean", description: "the actor is female (taken from the character list when left out)" }, match: { type: "object", description: '{"races": ["<plugin>|<6 hex>"], "keywords": [...], "except": ["<actor key>"], "followers": false}' },
       affection: { type: "object", description: 'how the actor\'s affection (raised by on_end.affection) shows: {"ranks": {"friend": 3, "confidant": 6, "lover": 10}} also raises the vanilla relationship rank (other mods see it), "lower": true lets it fall again, "quiet": true hides the notices. {} removes it' }, allow_errors: ALLOW },
     ["pack"],
     async (a) => {
@@ -484,7 +484,7 @@ return function installQuestTools(tool, h, D) {
   tool("export_esp", "Export a pack's quests as a light (ESL-flagged) plugin: the quests, their journal and objectives, the dialogue lines with their conditions, the prompts of Interact starts (a perk OStimVN.dll gives the player, with a spell and effect per prompt), plus the SEQ file the quests need on a new game. The form ids it gives are saved back to quests.json, so a later export keeps them (saves stay valid). Refused while the quests have check errors.\n" +
     'Spell starts become a lesser power (SPEL + MGEF, the conditions on the effect) OStimVN.dll gives the player while the quest runs. Transform effects need no record: OStimVN.dll does them.\n' +
     'Example: {"pack": "my-stories"}. The files go to the pack\'s mod folder (<mod>/<plugin>.esp and <mod>/SEQ/<plugin>.seq, when the pack is <mod>/OStimVN/scripts/<pack>), else to out/studio-mods/<pack id>/. "dry_run": true only builds and checks.',
-    { pack: P, dry_run: { type: "boolean" } }, ["pack"],
+    { pack: P, dry_run: { type: "boolean", description: "true: only build and check, write nothing" } }, ["pack"],
     async (a) => {
       const ex = { pack: "my-stories" };
       const dir = await packDir(a, ex), pack = await D.loadPack(dir);

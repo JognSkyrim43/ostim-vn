@@ -53,7 +53,10 @@ bar opens the panel (the link's state, **Connect your AI…**, **Follow AI**, an
 - **The Studio page runs each call** on the open mod, with the same tool code. A change is one undo step named
   "AI: …" (Undo takes it back), an unsaved change (nothing is written until you press **Save**), and an entry in the
   activity list; with Follow AI on, the view moves to it. With no Studio page open, the tools are listed but a call
-  replies "open the Studio first".
+  replies "open the Studio first". With the Studio open in two tabs or windows, only the first one takes the calls
+  (each has its own copy of the mod in memory); the other says so, and takes over when the first is closed.
+- **Calls run one at a time**, in the order they come, also when an AI app sends several at once: each edit works on
+  what the one before it left, and every tool reads the same, current state.
 - **`OStimVNStudio.exe --mcp`**: a stdio MCP server for AI apps that only start a command. It passes everything to the
   running Studio (the port from the app's `server.json`); no Node.js needed.
 - The Studio watches the open mod's files: a change made outside it (this repo's Node server, a text editor) is
@@ -102,7 +105,8 @@ the address, or the command `OStimVNStudio.exe --mcp`.
 `prompts/*` itself and queues `tools/call`. Each Studio page long-polls `GET /api/mcp/poll?page=<id>` for calls and
 posts the result to `POST /api/mcp/reply`; `GET /api/mcp/status?page=<id>` is its heartbeat (every 4 s). A call taken
 by a page that stops polling (closed or reloaded; not heard from for 8 s) is queued again for the next page, so a
-reload never loses a call. The app (`studio-app/src-tauri/src/mcp.rs`) and `tools/ui-serve.py` do the same.
+reload never loses a call. One page takes the calls (the first one open; its status has `"here": true`); a closing page
+posts `POST /api/mcp/bye?page=<id>` so the next takes over at once. The app (`studio-app/src-tauri/src/mcp.rs`) and `tools/ui-serve.py` do the same.
 `node tools/studio-e2e.js` tests it end to end, `--opencode` with a real OpenCode session.
 
 ## No MCP client? Use the command line

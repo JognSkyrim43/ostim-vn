@@ -78,6 +78,8 @@ async function main() {
   const g = await call("guide", { topic: "rules" });
   ok(good(g) && /exactly one of: next/.test(g.text), "guide");
 
+  await schemas(list.result.tools);
+  await inOrder();
   await quests();
   await translations();
 
@@ -125,6 +127,34 @@ async function main() {
   ok(good(r) && r.json.check.errors === 0, "edit_story sets the story's mute and onClimax", r.text);
   r = await call("edit_beat", { pack: PACK, story: STORY, beat: "talk", remove: ["excitement", "climax", "expression", "mute", "onClimax"] });
   r = await call("edit_story", { pack: PACK, story: STORY, remove: ["mute", "onClimax"] });
+
+  // parallel writes (an AI app's calls sent in one batch) all land: each runs on the state the one before left
+  const par = [
+    call("set_choice", { pack: PACK, story: STORY, beat: "meet", text: "Walk on", next: "par-a", new_beat: { lines: [{ who: "lydia", text: "This way." }] } }),
+    call("set_choice", { pack: PACK, story: STORY, beat: "meet", text: "Wait here", next: "par-b", new_beat: { lines: [{ who: "lydia", text: "As you like." }] } }),
+    call("set_choice", { pack: PACK, story: STORY, beat: "meet", prompt: "Where to?" }),
+    call("add_line", { pack: PACK, story: STORY, beat: "meet", who: "player", text: "Lead on." }),
+  ];
+  const inProc = require("./server.js").callTool;   // the same tools in this process: no stdio queue in between
+  par.push(inProc("add_line", { pack: PACK, story: STORY, beat: "meet", who: "narrator", text: "A bird calls." }).then((x) => ({ isError: !!x.isError, text: x.content[0].text })));
+  const parR = await Promise.all(par);
+  ok(parR.every(good), "five writes at once all succeed", parR.map((x) => x.text.slice(0, 120)).join("\n"));
+  r = await call("read_story", { pack: PACK, story: STORY });
+  const meet = r.json && r.json.script.beats.meet;
+  ok(meet && meet.choices && meet.choices.length === 2 && meet.prompt === "Where to?" && r.json.script.beats["par-a"] && r.json.script.beats["par-b"] && meet.say.some((l) => l.text === "Lead on.") && meet.say.some((l) => l.text === "A bird calls."),
+    "and every one of them is in the story", JSON.stringify(meet));
+  r = await call("set_choice", { pack: PACK, story: STORY, beat: "meet", index: 1, text: "Stay a while" });
+  ok(good(r) && /changed choice 1/.test(r.text), "set_choice sees the same choices as read_story", r.text);
+  r = await call("set_choice", { pack: PACK, story: STORY, beat: "meet", text: "Run", next: "par-c", new_beat: { say: [{ who: "lydia", text: "Hey!" }] } });
+  ok(r.isError && /new_beat has no field 'say'/.test(r.text) && /lines/.test(r.text), "new_beat with an unknown field is refused (not ignored)", r.text);
+  r = await call("edit_beat", { pack: PACK, story: STORY, beat: "meet", set: { next: "talk" } });
+  ok(good(r) && /\[meet\][^[]*-> talk/.test(r.json.story.join("\n")) && !/\[meet\][^[]*choice/.test(r.json.story.join("\n")), "edit_beat set next drops the choices again", r.text);
+  for (const b of ["par-a", "par-b"]) await call("edit_beat", { pack: PACK, story: STORY, beat: b, delete: true });
+  r = await call("add_line", { pack: PACK, story: STORY, beat: "meet", remove: 3 });
+  r = await call("add_line", { pack: PACK, story: STORY, beat: "meet", remove: 2 });
+  r = await call("new_story", { pack: PACK, id: "osvtest-face", title: "Face", pairing: "MF", start_scene: "OStim2PStandingApartMF", lines: [{ who: "partner", text: "Mm.", expression: "kiss" }] });
+  ok(good(r) && r.json.story.some((l) => /\[face kiss\]/.test(l)), "new_story takes a line's expression", r.text);
+  await call("edit_story", { pack: PACK, story: "osvtest-face", delete: true });
 
   r = await call("check", { pack: PACK, story: STORY });
   ok(good(r) && r.json.ok === true && r.json.errors === 0, `check: ok (${r.json && r.json.warnings} warnings)`, r.text);
@@ -233,6 +263,68 @@ async function main() {
   const cs = spawnSync(process.execPath, [path.join(ROOT, "tools", "check-scripts.js"), PACK_ABS], { encoding: "utf8" });
   ok(cs.status === 0, "tools/check-scripts.js passes the pack", cs.stdout + cs.stderr);
   JSON.parse(fs.readFileSync(path.join(PACK_ABS, STORY + ".json"), "utf8"));
+}
+
+// ---- every argument a description or the guide shows is one the tool's schema takes, and every argument is explained
+async function schemas(tools) {
+  const by = Object.fromEntries(tools.map((t) => [t.name, t]));
+  /** the JSON objects in a text that are not inside another one, with the text before each */
+  function objects(s) {
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] !== "{") continue;
+      let d = 0, str = false, end = -1;
+      for (let j = i; j < s.length && end < 0; j++) {
+        const c = s[j];
+        if (str) { if (c === "\\") j++; else if (c === '"') str = false; }
+        else if (c === '"') str = true; else if (c === "{") d++; else if (c === "}" && !--d) end = j;
+      }
+      if (end < 0) continue;
+      try { out.push({ o: JSON.parse(s.slice(i, end + 1)), before: s.slice(Math.max(0, i - 40), i) }); i = end; } catch (e) { /* not JSON: look inside */ }
+    }
+    return out;
+  }
+  const bad = [];
+  function scan(where, text, own) {
+    for (const { o, before } of objects(text)) {
+      if (!o || Array.isArray(o)) continue;
+      const m = /([a-z_]+)\s*$/.exec(before), named = m && by[m[1]];
+      const t = named || own;
+      if (!t) continue;
+      const props = t.inputSchema.properties, keys = Object.keys(o);
+      // an object in a tool's own text is a call when most of its keys are arguments (else it is a field's value)
+      if (!named && (keys.filter((k) => props[k]).length * 2 < keys.length || /"[a-z_]+":\s*$/.test(before))) continue;
+      const unknown = keys.filter((k) => !props[k]);
+      if (unknown.length) bad.push(`${where}: ${t.name} ${JSON.stringify(o).slice(0, 80)} has ${unknown.join(", ")}`);
+    }
+  }
+  for (const t of tools) scan(t.name, t.description, t);
+  scan("guide", (await call("guide", { topic: "all" })).text, null);
+  ok(!bad.length, "every call in the descriptions and the guide uses arguments the schema takes", bad.join("\n"));
+  const quiet = [];
+  for (const t of tools) for (const [k, p] of Object.entries(t.inputSchema.properties)) if (!p.description && !t.description.includes(k)) quiet.push(`${t.name}.${k}`);
+  ok(!quiet.length, "every argument is explained (its own description or the tool's)", quiet.join(", "));
+  // the fields a description lists are the ones the tool takes
+  const D = require("./data.js"), cc = D.CheckCore();
+  const eb = by.edit_beat, f = /Fields for "set": ([^.]*)\./.exec(eb.description)[1].split(", ").map((x) => x.replace(/ \(.*\)$/, ""));
+  ok(f.length === cc.BEAT_KEYS.length && f.every((k) => cc.BEAT_KEYS.includes(k)), "edit_beat lists every beat field it takes", f.join(","));
+  const sf = /\(whole values\): (.*)$/.exec(by.edit_story.inputSchema.properties.set.description)[1].split(", ");
+  const takes = cc.SCRIPT_KEYS.filter((k) => k !== "beats" && k !== "pack");
+  ok(sf.length === takes.length && sf.every((k) => takes.includes(k)), "edit_story lists every story field it takes", sf.join(","));
+}
+
+// ---- tool calls run one at a time, in order (the protocol's queue; the same code runs in the Studio page)
+async function inOrder() {
+  const { makeProtocol } = require(path.join(ROOT, "view", "dev", "studio", "js", "mcp", "protocol.js"));
+  let state = [];
+  const tick = () => new Promise((r) => setTimeout(r, Math.random() * 10));
+  const schema = { type: "object", properties: { v: { type: "integer" } }, required: [] };
+  const TOOLS = [{ name: "push", description: "", inputSchema: schema, handler: async (a) => { const s = state.slice(); await tick(); s.push(a.v); await tick(); state = s; return { text: "ok" }; } },
+    { name: "fail", description: "", inputSchema: schema, handler: async () => { await tick(); throw new Error("boom"); } },
+    { name: "read", description: "", inputSchema: schema, handler: async () => ({ text: JSON.stringify(state) }) }];
+  const P = makeProtocol({ TOOLS, UserError: class extends Error {} });
+  const rs = await Promise.all([1, 2, 3].map((v) => P.callTool("push", { v })).concat([P.callTool("fail", {}), P.callTool("push", { v: 4 }), P.callTool("read", {})]));
+  ok(JSON.stringify(state) === "[1,2,3,4]" && rs[3].isError && rs[5].content[0].text === "[1,2,3,4]", "calls at once run one after the other, in order (a failing one does not stop the rest)", JSON.stringify(state));
 }
 
 // ---- quests (docs/quests.md): need no installed scenes, so they run everywhere. The story is written as a file

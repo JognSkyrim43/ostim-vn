@@ -362,7 +362,7 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
         ("/mcp", _) => return json_resp(405, &json!({ "error": "POST only" })),
         ("/api/mcp/poll", "GET") => {
             let calls = app.mcp.poll(&page_of(&q), crate::mcp::POLL_WAIT);
-            return json_resp(200, &json!({ "calls": calls, "status": app.mcp.status() }));
+            return json_resp(200, &json!({ "calls": calls, "status": app.mcp.status(Some(&page_of(&q))) }));
         }
         ("/api/mcp/reply", "POST") => {
             let j = body!();
@@ -374,7 +374,12 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
             if let Some(page) = q.iter().find(|(k, _)| k == "page") {
                 app.mcp.seen(&page.1);
             }
-            return json_resp(200, &app.mcp.status());
+            return json_resp(200, &app.mcp.status(q.iter().find(|(k, _)| k == "page").map(|p| p.1.as_str())));
+        }
+        // the page is closing (pagehide): another open page takes the calls at once
+        ("/api/mcp/bye", "POST") => {
+            app.mcp.bye(&page_of(&q));
+            return json_resp(200, &json!({ "ok": true }));
         }
         _ => {}
     }

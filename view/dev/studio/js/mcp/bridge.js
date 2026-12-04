@@ -63,8 +63,15 @@
     requestAnimationFrame(() => document.querySelectorAll(sel).forEach((el) => { el.classList.remove("ai-flash"); void el.offsetWidth; el.classList.add("ai-flash"); }));
   }
 
-  /** one message from the endpoint -> its response */
-  async function run(msg) {
+  /** one message from the endpoint -> its response; one at a time, in the order they came (each call reads the state
+      the one before it left) */
+  let chain = Promise.resolve();
+  function run(msg) {
+    const r = chain.then(() => run1(msg));
+    chain = r.catch(() => {});
+    return r;
+  }
+  async function run1(msg) {
     if (!msg || msg.method !== "tools/call") return P.handle(msg);
     const name = msg.params && msg.params.name, args = (msg.params && msg.params.arguments) || {};
     const writes = WRITES.has(name) && !args.dry_run;
@@ -163,6 +170,8 @@
   /** the status in words: { cls: "on" | "wait" | "off", text } */
   function words2() {
     if (st.none) return { cls: "off", text: "No live AI link on this server" };
+    // the server gives the calls to one Studio page only (each has its own copy of the mod in memory)
+    if (st.here === false) return { cls: "off", text: "The AI link is in another Studio tab or window (close that one to work here)" };
     if (st.calls > 0) return { cls: "on", text: `AI assistant connected (${clientName() || "MCP"})` };
     if (st.client) return { cls: "wait", text: `${clientName()} is connected and has not called a tool yet` };
     return { cls: "off", text: "No AI assistant connected" };
@@ -210,6 +219,8 @@
       loop();
       // also while the window is hidden: it is the heartbeat that says this page is still there
       poll(); setInterval(poll, 4000);
+      // closing or reloading: another open Studio page takes the calls at once (not after the grace time)
+      window.addEventListener("pagehide", () => { try { navigator.sendBeacon("/api/mcp/bye?page=" + PAGE); } catch (e) { /* the server notices later */ } });
       setInterval(renderList, 30000);
     },
     status: () => st,
