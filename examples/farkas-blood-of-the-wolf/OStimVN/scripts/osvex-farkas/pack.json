@@ -12,20 +12,20 @@
       "name": "OCreatures",
       "link": "https://www.loverslab.com/files/file/49059-ocreatures/",
       "detect": {
-        "plugin": "OCreaturesReforged.esp",
+        "plugin": "OCreatures.esp",
         "type": "canine",
         "scene": "OCr"
       },
       "for": "the werewolf actor type: without it the werewolf story doesn't play"
     },
     {
-      "name": "OCreatures Reforged - Werewolf and Vampire Lord",
+      "name": "OCreatures - FlufyFox Animation Pack",
       "link": "https://www.loverslab.com/files/file/49059-ocreatures/",
       "detect": {
         "type": "werewolf",
-        "scene": "WVLF"
+        "scene": "FlufyWerewolf"
       },
-      "for": "the werewolf scenes WVLFlufywwgoodboy-1 and WVLFlufywwvanhel-1 (an animation pack for OCreatures)"
+      "for": "the werewolf scenes FlufyWerewolfGoodBoy-1 and FlufyWerewolfVanhelsingHowl-1 (an animation pack for OCreatures)"
     }
   ],
   "api": 2

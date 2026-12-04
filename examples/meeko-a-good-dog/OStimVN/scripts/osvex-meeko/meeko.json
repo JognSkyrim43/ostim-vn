@@ -8,7 +8,7 @@
     "start": "hello",
     "beats": {
       "hello": {
-        "scene": "OCrCanineIdleFM",
+        "scene": "OCrCanineIdleFC",
         "say": [
           { "who": "narrator", "text": "{meeko} flops over at your feet, paws in the air, belly up." },
           { "who": "player", "text": "Is that a hint, Meeko?", "emotion": "happy" }

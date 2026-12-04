@@ -15,9 +15,11 @@ on also moves the scene on.
 - Optional: OStim Prism. To hide Prism while the overlay shows, add `OStimVNMenu` to `TrackedMenus` (section
   `[UIBehaviour]`) in Prism's ini. Without that edit, both show.
 - Optional, for the settings menu in the game: SkyUI and MCM Helper, with `OStimVN.esp` enabled (see "Settings").
-- Optional: [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/), for creature support:
+- Optional: [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/) 2.1.12 or later, for creature support:
   without it creature animations aren't available and creature stories don't play.
-  OStim VN itself doesn't need it; only stories with creatures do (the examples Farkas and Meeko require it).
+  OStim VN itself doesn't need it; only stories with creatures do (the examples Farkas and Meeko require it, Farkas
+  also its FlufyFox Animation Pack). The older OCreatures Reforged (`OCreaturesReforged.esp`) is not supported: its
+  scene names differ.
 
 If OStim or Magelight UI is missing or too old, a message in the top-left corner says so when you load a game.
 

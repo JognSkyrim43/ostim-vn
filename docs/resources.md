@@ -95,7 +95,7 @@ A scene slot's `type` is an OStim actor type. People are `npc` (a slot with no `
 | Source | Types |
 |---|---|
 | OStim Standalone | `npc` only (its files set properties of people, not new types) |
-| OCreatures Reforged | `AtronachFlame`, `AtronachFrost`, `AtronachStorm`, `Bear`, `Boar`, `BoarMount`, `Canine` (dogs and wolves), `Chaurus`, `ChaurusFlyer`, `ChaurusReaper`, `Chicken`, `Cow`, `Deer`, `Dragon`, `Dragonpriest`, `Draugr`, `DwarvenBallista`, `DwarvenCenturion`, `DwarvenSphere`, `DwarvenSpider`, `Falmer`, `Fox`, `Gargoyle`, `Giant`, `Goat`, `Hagraven`, `Horker`, `Horse`, `Icewraith`, `Lurker`, `Mammoth`, `Netch`, `Rabbit`, `Riekling`, `SabreCat`, `Scrib`, `Seeker`, `Skeever`, `Slaughterfish`, `Spider`, `SpiderGiant`, `SpiderLarge`, `Spriggan`, `Troll`, `VampireLord`, `Werewolf`, `Wisp`, `Wispmother` |
+| OCreatures 2.1.12 | `AtronachFlame`, `AtronachFrost`, `AtronachStorm`, `Bear`, `Boar`, `BoarMount`, `Canine` (dogs and wolves), `Chaurus`, `ChaurusFlyer`, `ChaurusReaper`, `Chicken`, `Cow`, `Deer`, `Dragon`, `Dragonpriest`, `Draugr`, `DwarvenBallista`, `DwarvenCenturion`, `DwarvenSphere`, `DwarvenSpider`, `Falmer`, `Fox`, `Gargoyle`, `Giant`, `Goat`, `Hagraven`, `Horker`, `Horse`, `Icewraith`, `Lurker`, `Mammoth`, `Netch`, `Rabbit`, `Riekling`, `SabreCat`, `Scrib`, `Seeker`, `Skeever`, `Slaughterfish`, `Spider`, `SpiderGiant`, `SpiderLarge`, `Spriggan`, `Troll`, `VampireLord`, `Werewolf`, `Wisp`, `Wispmother` |
 
 - Scene files spell the type with capitals (`"type": "Canine"`). OStim VN compares types in lower case: write
   `"canine"` in a pairing (`[{ "sex": "F" }, { "type": "canine" }]`).
@@ -114,7 +114,7 @@ Used by `docs/recipes.md`.
 | `OStim2PStandingApartMM` | OStim Standalone | M M (idle) | MM version (recipe 2) |
 | `OStim3PStandingMFF` | OStim Standalone | M F F (idle) | three-person story (recipe 4) |
 | `OA3PP_3PStandingKissF1HoldF2Hand`, `OA3PP_3PStandingKissF1` | Open Animations 3P Plus (Claude) | any, any, any | three-person story, with `OStim3PStandingMFF` as fallback |
-| `WVLFlufywwgoodboy-1`, `WVLFlufywwvanhel-1` | OCreatures Reforged - Werewolf and Vampire Lord | werewolf (M), F | creature story (recipe 3). No base fallback exists |
+| `FlufyWerewolfGoodBoy-1`, `FlufyWerewolfVanhelsingHowl-1` | OCreatures - FlufyFox Animation Pack | werewolf (M), F | creature story (recipe 3). No base fallback exists |
 
 - OStim plays its own transition scenes between some of these. The Director waits them out.
 - If two beats' scenes have no OStim move between them, the Director jumps. Any order in this list works.

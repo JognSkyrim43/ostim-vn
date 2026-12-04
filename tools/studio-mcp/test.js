@@ -209,7 +209,7 @@ async function quests() {
   fs.writeFileSync(path.join(QPACK_ABS, "talks.json"), JSON.stringify({ "osvtest-talk": { title: "A talk", trigger: ["manual", "quest"], pairing: "MF", start: "a",
     beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } },
     "osvtest-pet": { title: "A good dog", trigger: ["manual", "quest"], pairing: [{ sex: "F" }, { type: "canine", sex: "M" }], cast: { dog: {} }, start: "a",
-      beats: { a: { scene: "OCrCanineIdleFM", say: [{ who: "narrator", text: "{dog} wags his tail." }], end: true } } } }, null, 2) + "\n");
+      beats: { a: { scene: "OCrCanineIdleFC", say: [{ who: "narrator", text: "{dog} wags his tail." }], end: true } } } }, null, 2) + "\n");
   let r = await call("new_quest", { pack: QPACK, quest: "favor", title: "A Favor", stages: [
     { stage: 10, journal: "Lydia wants a word.", objectives: [{ text: "Talk to Lydia", target: "Lydia" }] },
     { stage: 20, journal: "We talked.", complete: true }] });

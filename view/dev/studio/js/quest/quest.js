@@ -135,7 +135,7 @@
     const n = key && m.npcs[key] ? m.npcs[key] : { name: "", match: { races: [], keywords: [] } };
     const name = h("input", { value: n.name || "", placeholder: "Any dog", "aria-label": "Name" });
     const races = h("textarea", { rows: 2, value: (n.match.races || []).join(", "), placeholder: "Skyrim.esm|0131EE, Dawnguard.esm|003D01", "aria-label": "Races" });
-    const kws = h("textarea", { rows: 1, value: (n.match.keywords || []).join(", "), placeholder: "OCreaturesReforged.esp|005C32", "aria-label": "Keywords" });
+    const kws = h("textarea", { rows: 1, value: (n.match.keywords || []).join(", "), placeholder: "OCreatures.esp|000807", "aria-label": "Keywords" });
     const others = Object.entries(m.npcs).filter(([k, x]) => k !== key && !QC.isGroup(x));
     const except = others.map(([k, x]) => { const cb = h("input", { type: "checkbox", checked: (n.match.except || []).includes(k) }); cb.dataset.k = k; return h("label", { class: "qm-check" }, cb, " not " + (x.name || k)); });
     const fol = h("input", { type: "checkbox", checked: !!n.match.followers });

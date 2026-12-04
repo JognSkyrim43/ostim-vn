@@ -88,7 +88,7 @@
     "start": "calm",
     "beats": {
       "calm": {
-        "scene": "WVLFlufywwgoodboy-1",
+        "scene": "FlufyWerewolfGoodBoy-1",
         "say": [
           {
             "who": "narrator",
@@ -99,7 +99,7 @@
         "next": "rest"
       },
       "rest": {
-        "scene": "WVLFlufywwvanhel-1",
+        "scene": "FlufyWerewolfVanhelsingHowl-1",
         "say": [
           {
             "who": "narrator",

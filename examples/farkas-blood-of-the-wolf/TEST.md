@@ -1,6 +1,6 @@
 # Test: Farkas: Blood of the Wolf
 
-**Requires OCreatures** (the werewolf actor type) and its werewolf animations (`WVLF...` scenes). Without them stage
+**Requires OCreatures** (the werewolf actor type) and its werewolf animations (`FlufyWerewolf...` scenes, FlufyFox pack). Without them stage
 30's werewolf story doesn't play, and the start says "Farkas doesn't come."
 
 Automated: `node tools/test-examples.js` (section "Farkas") walks these steps in the quest preview.
