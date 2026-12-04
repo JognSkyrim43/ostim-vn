@@ -101,7 +101,8 @@
   }
   // the pairing switch: for the story's actor count every Man / Woman combination, plus one option per version whose
   // pairing has a creature slot ("Woman + Troll"), plus "As the scene says". H.sexes holds the slots of the pick.
-  let pairingFor = "", pairOpts = [];
+  // H.pairingFor: the story the switch was last set for (quest-preview.js sets it with H.sexes)
+  let pairOpts = [];
   function roleWord(s, r) { return r === "player" ? "Player" : H.names[r] || (H.roles(s).length ? H.defaultName(s, r) : cap(r)); }
   const cap = (x) => String(x).charAt(0).toUpperCase() + String(x).slice(1);
   function pairingOptions(id) {
@@ -130,16 +131,24 @@
     pairOpts = pairingOptions(id);
     const html = `<option value="">As the scene's slots say</option>` + pairOpts.map((o) => `<option value="${esc(o.key)}" title="${esc(o.title)}">${esc(o.label)}</option>`).join("");
     if ($.pairing.innerHTML !== html) $.pairing.innerHTML = html;
-    if (pairingFor !== id) {
-      // a new story: the first option its main script fits
-      pairingFor = id;
-      const p = pairingOf(id), o = p != null ? pairOpts.find((x) => CheckCore.fitsAnyOrder(p, x.slots)) : null;
-      H.sexes = o ? o.slots.map((x) => Object.assign({}, x)) : null;
-    }
+    defaultPairing(id);
     const cur = H.toSlots(H.sexes), key = cur ? CheckCore.pairingKey(cur) : "";
     const o = pairOpts.find((x) => x.key === key);
     $.pairing.value = o ? o.key : "";
     $.pairing.title = o ? o.title : "The actors' sexes come from the scene's slots";
+  }
+  /** a story the switch is not set for yet: the first option the story, else one of its versions, fits (a "Woman +
+      Werewolf" story plays as that, not as the last story's Man + Woman; a woman's story with a female player) */
+  function defaultPairing(id) {
+    const m = mainOf(id);
+    if (!Store.scripts()[m] || (H.pairingFor && mainOf(H.pairingFor) === m)) return;
+    H.pairingFor = m;
+    const opts = pairingOptions(m);
+    for (const v of versionsOf(m)) {
+      const p = pairingOf(v), o = p != null ? opts.find((x) => CheckCore.fitsAnyOrder(p, x.slots)) : null;
+      if (o) { H.sexes = o.slots.map((x) => Object.assign({}, x)); return; }
+    }
+    H.sexes = null;
   }
   /** the switch's slots that make a version play: the first option its pairing fits */
   function sexesFor(versionId) {
@@ -470,7 +479,7 @@
     }
     showEmpty(false);
     stageReady.then((s) => s && s.setVisible(Store.state.mode === "play"));
-    if (scriptId) { renderCast(scriptId); const v = check(scriptId); if (v && !v.ok && !force) { log(`would not play in game: ${v.reason}: ${v.detail} (Play anyway plays it)`, "error"); fillScripts(); blocked(scriptId, v); return; } }
+    if (scriptId) { defaultPairing(scriptId); renderCast(scriptId); const v = check(scriptId); if (v && !v.ok && !force) { log(`would not play in game: ${v.reason}: ${v.detail} (Play anyway plays it)`, "error"); fillScripts(); blocked(scriptId, v); return; } }
     if (force) log("play anyway: the game's checks are skipped");
     const st = await H.start(scriptId, beatId, force);
     if (!st) {
@@ -633,12 +642,12 @@
       Store.on("play", (p) => {
         // "Play" on a version: set the pairing switch so that version is the one the game would pick
         const m = mainOf(p.scriptId);
-        if (m !== p.scriptId) { pairingFor = m; H.sexes = sexesFor(p.scriptId); }
+        if (m !== p.scriptId) { H.pairingFor = m; H.sexes = sexesFor(p.scriptId); }
         schedule(p.scriptId, p.beatId || "");
       });
       Store.on("pack", () => {
         H.drop(); if (frame) { frame.remove(); frame = null; }
-        H.scriptId = ""; H.startBeat = ""; lastBeat = ""; preview = "";
+        H.scriptId = ""; H.startBeat = ""; H.pairingFor = ""; lastBeat = ""; preview = "";
         fillLangs(); fillScripts(); renderStatus();
         if (Store.state.mode === "play") schedule(Store.state.scriptId || $.script.value, "");
       });

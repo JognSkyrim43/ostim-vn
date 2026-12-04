@@ -36,6 +36,7 @@
     const npc = m.npcs[st.npc] || {};
     pending = { quest: a.quest, start: a.start, story: c.id, picked: c.story };
     H.sexes = c.solo ? [{ type: "npc", sex: opts.playerSex }] : slotsFor(a, npc, c.id);
+    H.pairingFor = c.id;   // the play page keeps this pick (it sets its own only for a story it is not set for)
     // the actor of the start plays the story's partner: its cast roles, or "partner" for a story with no cast
     if (H.names && npc.name) {
       const s = Store.scripts()[c.id] || {}, cast = isObj(s.cast) ? Object.keys(s.cast).filter((r) => r !== "player" && !(isObj(s.cast[r]) && s.cast[r].id === "player")) : [];

@@ -338,7 +338,7 @@ return function installQuestTools(tool, h, D) {
   tool("add_start", "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (no click: \"on\" \"arrive\", \"wake\" or \"hour\" with \"at\").\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}\n' +
-      '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play. on_end runs when the story ends (with a "then" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {"topic": "quests"}, Recipes.\n' +
+      '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform); "endings": more per end beat ({"warm": {"stage": 40}}). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play. on_end runs when the story ends (with a "then" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {"topic": "quests"}, Recipes.\n' +
       'guide {"topic": "quests"} has every option, with examples (events, creatures, transforms, extending another mod).',
     { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
       actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
@@ -349,7 +349,7 @@ return function installQuestTools(tool, h, D) {
       prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, spell: { type: "string", description: 'spell: the lesser power\'s name, e.g. "Pet"' },
       story: { type: "string", description: "a story id of this pack (optional)" }, stories: { type: "array", items: { type: "string" }, description: "several stories, tried in order or offered in a menu (pick)" },
       pick: { type: "string", enum: ["first", "menu"], description: '"first" (default) or "menu"' },
-      refuse: { type: "string", description: "what the actor says (a notice for a prompt or a spell) when no story can play now" }, cooldown: { type: "string", description: '"once" (never again after its end), or game hours until it shows again ("24": once a day). "" removes it' }, when: { type: "object", description: '{"stage": ">=10", "hour": [18, 4], "follower": true, "flags": {...}, "pairing": "MF", "affection": ">=3", "form": "human", "quests": {...}, "globals": {...}, "where": {"places": ["inn"], "indoors": true, "near": 500, "weather": "rain"}} (all optional; guide {"topic": "quests"})' }, on_end: { type: "object", description: '{"stage": 20, "complete": true, "quests": {"<other quest>": 10}, "flags": {"mymod.trust": "+1"}, "affection": {"Lydia": "+1"}, "transform": {...}, "turn_back": "Farkas"} (guide {"topic": "quests"})' }, replace: { anyOf: [{ type: "boolean" }, { type: "string" }], description: 'true: replace the start with the same id; "<old id>": replace that start (the new one takes its place under "id")' }, allow_errors: ALLOW },
+      refuse: { type: "string", description: "what the actor says (a notice for a prompt or a spell) when no story can play now" }, cooldown: { type: "string", description: '"once" (never again after its end), or game hours until it shows again ("24": once a day). "" removes it' }, when: { type: "object", description: '{"stage": ">=10", "hour": [18, 4], "follower": true, "flags": {...}, "pairing": "MF", "affection": ">=3", "form": "human", "quests": {...}, "globals": {...}, "where": {"places": ["inn"], "indoors": true, "near": 500, "weather": "rain"}} (all optional; guide {"topic": "quests"})' }, on_end: { type: "object", description: '{"stage": 20, "complete": true, "quests": {"<other quest>": 10}, "flags": {"mymod.trust": "+1"}, "affection": {"Lydia": "+1"}, "transform": {...}, "turn_back": "Farkas"} (guide {"topic": "quests"})' }, endings: { type: "object", description: 'more end effects per end beat of the story, on top of on_end: {"warm": {"stage": 40, "affection": {"Ysolda": "+1"}}, "cold": {"stage": 50}} (a stage and journal per ending). Kept when "replace" leaves it out; {} removes it' }, replace: { anyOf: [{ type: "boolean" }, { type: "string" }], description: 'true: replace the start with the same id; "<old id>": replace that start (the new one takes its place under "id")' }, allow_errors: ALLOW },
     ["pack", "quest", "id"],
     async (a) => {
       const ex = { pack: "my-stories", quest: "coin", id: "evening", npc: "Jenassa", say: "Got a moment?", reply: "For you, always.", story: "osvex-coin-evening", when: { stage: 10, pairing: "MF" }, on_end: { stage: 20 } };
@@ -409,6 +409,7 @@ return function installQuestTools(tool, h, D) {
         else if (k === "stage" || k === "quests" || k === "flags" || k === "affection" || k === "where") when[k] = v;
         else throw new UserError(`when: unknown field '${k}'`, "stage, quests, globals, hour, follower, flags, form, pairing, affection, where", ex);
       }
+      const endOf = async (e, what) => {
       const onEnd = {};
       for (const [k, v] of Object.entries(e)) {
         if (k === "complete") { if (v) onEnd.complete = true; }
@@ -426,14 +427,18 @@ return function installQuestTools(tool, h, D) {
           onEnd.affection = {};
           for (const [who, n] of Object.entries(v)) onEnd.affection[await actor(model, String(who), character, ex)] = n;
         }
-        else throw new UserError(`on_end: unknown field '${k}'`, "stage, complete, quests, flags, transform, turn_back, affection", ex);
+        else throw new UserError(`${what}: unknown field '${k}'`, "stage, complete, quests, flags, transform, turn_back, affection", ex);
       }
+      return onEnd;
+      };
+      const onEnd = await endOf(e, "on_end");
       const st = how === "interact" ? { id, npc, interact: String(a.prompt).trim() } : how === "spell" ? { id, npc, spell: String(a.spell).trim() } : { id, npc, say: String(a.say).trim(), reply: String(a.reply).trim() };
       if (a.story) st.story = a.story;
       if (a.stories) { st.stories = a.stories.slice(); if (a.pick === "menu") st.pick = "menu"; }
       if (a.refuse) st.refuse = String(a.refuse);
       if (a.cooldown != null && a.cooldown !== "") st.cooldown = String(a.cooldown).trim().toLowerCase() === "once" ? "once" : Number(a.cooldown);
       st.when = when; st.onEnd = onEnd;
+      await setEndings(a, st, at >= 0 ? q.starts[at] : null, endOf, ex);
       // a replaced start keeps its form ids: the save's dialogue stays the same records
       if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
       guard(before, checkOf(pack, model), a.allow_errors, ex);
@@ -445,6 +450,19 @@ return function installQuestTools(tool, h, D) {
         conditions: QC.conditionsOf(model, qk, st).map((c) => c.label), check: { errors: mine.filter((i) => i.level === "error").length, items: mine.filter((i) => !BUILDING.test(i.msg)).map((i) => `${i.level}: ${i.msg}`) },
         next: `preview_quest {"pack": "${pack.rel}", "talk": [{"quest": "${qk}", "start": "${id}"}]}` }) };
     });
+
+  /** a start's "endings" ({ "<end beat>": { on_end fields } }: more end effects when the story ends on that beat): from
+      the call, else kept from the start it replaces ({} removes them) */
+  async function setEndings(a, st, old, endOf, ex) {
+    if (a.endings == null) { if (old && isObj(old.endings)) st.endings = old.endings; return; }
+    if (!isObj(a.endings)) throw new UserError('endings must be { "<end beat>": { on_end fields } }', '{"warm": {"stage": 40, "affection": {"Ysolda": "+1"}}, "cold": {"stage": 50}}', ex);
+    const out = {};
+    for (const [beat, x] of Object.entries(a.endings)) {
+      if (!isObj(x)) throw new UserError(`endings.${beat} must be an object of on_end fields`, '{"stage": 40}', ex);
+      out[beat] = await endOf(clone(x), `endings.${beat}`);
+    }
+    if (Object.keys(out).length) st.endings = out;
+  }
 
   /** add_start with "how": "event": no say/reply/prompt; the actor is optional */
   async function addEvent(a, model, q, qk, id, at, pack, dir, before, ex0, replaced) {
@@ -471,6 +489,13 @@ return function installQuestTools(tool, h, D) {
     if (e.turn_back) { e.turnBack = await actor(model, String(e.turn_back), character, ex); delete e.turn_back; }
     if (isObj(e.transform)) e.transform.npc = await actor(model, String(e.transform.npc || a.npc), character, ex);
     st.onEnd = e;
+    await setEndings(a, st, at >= 0 ? q.starts[at] : null, async (x) => {
+      const y = clone(x);
+      if (y.turn_back) { y.turnBack = await actor(model, String(y.turn_back), character, ex); delete y.turn_back; }
+      if (isObj(y.transform)) y.transform.npc = await actor(model, String(y.transform.npc || a.npc), character, ex);
+      if (isObj(y.affection)) { const af = {}; for (const [who, n] of Object.entries(y.affection)) af[await actor(model, String(who), character, ex)] = n; y.affection = af; }
+      return y;
+    }, ex);
     if (at >= 0) { if (q.starts[at].fids) st.fids = q.starts[at].fids; q.starts[at] = st; } else q.starts.push(st);
     guard(before, checkOf(pack, model), a.allow_errors, ex);
     const did = await questTrigger(pack, QC.storiesOf(st));

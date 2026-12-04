@@ -277,7 +277,9 @@ Sets `title`, `trigger`, `priority`, `cast`, `setup`, `requires`, `sets`, `start
 `next`, `end`, `speed`, `prompt`, `sets`, `hold`, `undress`, `dress` (clothes: `"all"`, parts like `["top", "feet"]`, or
 per person `{"lydia": "all"}`; `docs/reference.md` section 9c), `expression`, `excitement`, `climax`, `equip`,
 `unequip`, `mute` (each a bare value for everyone or per person `{"lydia": 60}`), `onClimax` (`{"lydia": "after"}`)
-and `sequence` (an OStim sequence id; section 9d).
+and `sequence` (an OStim sequence id; section 9d). When OStim has no move from the beat before (`after`) to the new
+scene, `did` notes the jump and the `next_scenes` call with `"to"` that finds steps between; `edit_beat` does the same
+for a new `scene`.
 
 ### edit_beat
 ```json
@@ -331,12 +333,17 @@ FIX: fix the errors and send it again
 { "ok": true, "pack": "out/studio/doc-session", "errors": 0, "warnings": 0, "scene_data": "files", "items": [] }
 ```
 Each item: `{ level, story, beat, where, msg, fix }`. Two warnings come from this server only (`"source": "mcp"`): a
-scene that is not installed in this load order, and `TODO` text. Leave out `story` to check the whole pack.
+scene that is not installed in this load order, and `TODO` text. Leave out `story` to check the whole pack. When
+nothing in the pack changed since its last check, the reply has `since_last_check` ("no edits since the last check"),
+so a turn that built nothing doesn't pass for done.
 
 Some warnings are only hints on how full the night is, never errors, and the user's request wins over them: no
 build-up (kiss, touching, undressing, foreplay) before the first sex step, only one sex position, the sex as one last
-step, and two stories with the same people on other furniture (one id is the other's plus `-<word>`) that no `then`
-joins. The guide recommends furniture in moderation (mostly none; a chair or a bed sometimes); `move_to` chains
+step, an ending on the climax or an afterglow with no talk, and two stories with the same people on other furniture
+(one id is the other's plus `-<word>`) that no `then` joins. Other warnings with a way out: a `speed` above the
+scene's top speed, a story for three or more with two slots of one sex that doesn't pin the player
+(`setup.positions`), and in quests: affection that no start reads (and no ranks), three talk meetings that can play
+back to back, and an opening (narrator lines, a greeting) that names a time of day or a place the start doesn't check. The guide recommends furniture in moderation (mostly none; a chair or a bed sometimes); `move_to` chains
 the places a user names.
 
 ### find_scenes
@@ -574,7 +581,9 @@ for where the player is.
 `when.form` (`"human"`, `"werewolf"`) is the actor's current form; `when.quests` and `when.globals` take the game's
 or another mod's form ids. `on_end.transform` turns the actor (OStimVN.dll, `docs/quests.md`, "Transform"), with
 `back` (turn back after their next story) and `requires` (a quest's stage, a global, a script property);
-`on_end.turn_back` turns an actor back.
+`on_end.turn_back` turns an actor back. `endings` adds end effects per end beat of the story, on top of `on_end`:
+`{"warm": {"stage": 40, "affection": {"Lydia": "+1"}}, "cold": {"stage": 50}}` (a stage and journal per ending; kept
+when a `replace` leaves it out, `{}` removes it).
 
 ```json
 {"pack": "my-stories", "quest": "trust", "id": "again", "npc": "Lydia", "say": "Sit with me a while?", "reply": "Gladly.",

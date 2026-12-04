@@ -348,6 +348,26 @@ async function schemas(tools) {
   const hint = (sc) => cc.check(sc, { scenes: sd }).items.filter((x) => /has no sex/.test(x.msg));
   const h1 = hint(mk({}, { climax: { player: "now" } })), h2 = hint(mk({ climax: { player: "allow" } }, {})), h3 = hint(mk({}, { climax: { player: "allow" } }));
   ok(h1.length === 1 && h1[0].level === "warn" && h1[0].beatId === "c" && !h2.length && h3.length === 1, "check: climax now/allow on a beat without sex is a warning; on the sex beat it is fine", JSON.stringify([h1, h2, h3]));
+  // an ending on the climax, or an afterglow with only the narrator: a hint; an afterglow where they talk: none
+  const mkE = (b, c) => ({ "osvtest-e": { title: "e", pairing: "MF", start: "a", beats: { a: { scene: "K", say: [{ who: "partner", text: "Hi." }], climax: { player: "hold" }, next: "b" },
+    b: Object.assign({ scene: "X", say: [{ who: "partner", text: "Now." }], climax: { player: "now" } }, b), ...(c ? { c: Object.assign({ scene: "K", end: true }, c) } : {}) } } });
+  const after = (sc) => cc.check(sc, { scenes: sd }).items.filter((x) => /^the story ends on the climax|^the afterglow '/.test(x.msg));
+  const e1 = after(mkE({ end: true })), e2 = after(mkE({ next: "c" }, { say: [{ who: "narrator", text: "Quiet." }] })), e3 = after(mkE({ next: "c" }, { say: [{ who: "partner", text: "Stay." }] }));
+  ok(e1.length === 1 && e1[0].beatId === "b" && e1[0].level === "warn" && e2.length === 1 && e2[0].beatId === "c" && !e3.length, "check: an ending on the climax or a silent afterglow is a hint; an afterglow with talk is not", JSON.stringify([e1, e2, e3]));
+  // a speed the scene doesn't have
+  const sdS = Object.assign({ S1: { actors: [{ intendedSex: "male" }, { intendedSex: "female" }], actions: ["kissing"], speeds: 1 } }, sd);
+  const sp = (v) => cc.check({ "osvtest-s": { title: "s", pairing: "MF", start: "a", beats: { a: { scene: "S1", speed: v, say: [{ who: "partner", text: "Hi." }], end: true } } } }, { scenes: sdS }).items.filter((x) => /^speed \d/.test(x.msg));
+  ok(sp(2).length === 1 && sp(2)[0].level === "warn" && /one speed \(0\)/.test(sp(2)[0].msg) && !sp(0).length, "check: a speed above the scene's speeds is a warning", JSON.stringify(sp(2)));
+  // three people, two of one sex: the player's slot pinned with setup.positions, else a hint
+  const three = (setup) => cc.check({ "osvtest-3": { title: "3", pairing: "MFF", setup, start: "a", beats: { a: { say: [{ who: "partner", text: "Hi." }], end: true } } } }, {}).items.filter((x) => /player fits \d slots/.test(x.msg));
+  ok(three(undefined).length === 1 && /female player fits 2 slots/.test(three(undefined)[0].msg) && !three({ positions: ["partner", "partner2", "player"] }).length && !three({ dominant: ["player"] }).length,
+    "check: a three-person story with two slots of one sex and no positions for the player is a hint", JSON.stringify(three(undefined)));
+  // the bench marks a provider's content filter as blocked, not a model failure
+  const B = require(path.join(ROOT, "tools", "mcp-bench", "bench.js"));
+  ok(B.isBlocked({ error: 'exit 1: {"type":"error","error":{"name":"provider.content-filter","data":{"message":"Provider blocked the response"}}}' }) && B.isBlocked({ error: "OpenRouter 403: Your chosen model requires moderation and your input was flagged" }) && !B.isBlocked({ error: "exit 1: timeout" }) && !B.isBlocked({}),
+    "mcp-bench: content-filter and moderation errors count as provider blocks");
+  const md = B.summaryMd({ name: "t", adapter: "opencode", model: "m", data: "real", index: "x", date: "d" }, [{ scenario: "dense-a", score: { built: false }, usage: { tokens_in: 1, tokens_out: 0, cost_usd: 0 }, ms: 1, turns: 2, blocked: 2 }]);
+  ok(/\| dense-a \| no \| 2\/2 turns \|/.test(md) && /Provider-blocked: dense-a \(2 of 2 turns\)/.test(md) && /not model failures/.test(md), "mcp-bench: results.md says the run was provider-blocked", md);
 }
 
 // ---- tool calls run one at a time, in order (the protocol's queue; the same code runs in the Studio page)
@@ -417,6 +437,17 @@ async function quests() {
   // a story's choices: preview_quest follows them, applies their flags and reports what each beat does in game
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" } });
   ok(good(r) && r.json.check.errors === 0, "add_start: a start whose story has choices", r.text);
+  // endings: more end effects per end beat (a stage per ending, affection with the actor's name)
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" },
+    endings: { after: { stage: 20, affection: { Lydia: "+1" } }, talk: { stage: 15 } }, replace: true });
+  const qAsk = () => JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")).quests.favor.starts.find((x) => x.id === "ask");
+  let qa = qAsk();
+  ok(good(r) && r.json.check.errors === 0 && qa.endings && qa.endings.after.affection.lydia === "+1" && qa.endings.talk.stage === 15, "add_start: endings per end beat, affection by the actor's key", r.text + JSON.stringify(qa));
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" }, replace: true });
+  qa = qAsk();
+  ok(good(r) && qa.endings && qa.endings.talk.stage === 15, "add_start: a replace without endings keeps them", JSON.stringify(qa));
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" }, endings: {}, replace: true });
+  ok(good(r) && !qAsk().endings, "add_start: endings {} removes them", JSON.stringify(qAsk()));
   r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: ["Kiss her"] }] });
   let st = good(r) && r.json.steps[1].story;
   ok(st && st.path === "a -> kiss -> after" && st.ended && r.json.flags["osvtest.kissed"] === 1 && !("osvtest.talked" in r.json.flags) && /0 "Kiss her"/.test(st.steps[0].choice),
@@ -531,6 +562,25 @@ async function furniture() {
   await call("edit_story", { pack: PACK, story: "osvtest-bed", delete: true });
   await goingSomewhere();
   await readingHints();
+  await jumpsAndRepeats();
+}
+
+// add_beat / edit_beat note a scene OStim can't move to from the beat before; check says when nothing changed since
+async function jumpsAndRepeats() {
+  let r = await call("new_story", { pack: PACK, id: "osvtest-jump", title: "Jump", pairing: "MF", start_scene: "OStim2PStandingApartMF", lines: ["partner: Hi."] });
+  ok(good(r), "jumps: new_story", r.text);
+  r = await call("add_beat", { pack: PACK, story: "osvtest-jump", id: "hold", after: "start", scene: "OStim2PStandingHoldingMF", lines: ["partner: Closer."] });
+  ok(good(r) && !r.json.did.some((d) => /no move from/.test(d)), "add_beat: an OStim move from the beat before: no note", r.text);
+  const jump = await call("add_beat", { pack: PACK, story: "osvtest-jump", id: "kneel", after: "hold", scene: "OStim2PKneelingBlowjobMF", lines: ["partner: Down."] });
+  const note = jump.json && jump.json.did.find((d) => /no move from 'OStim2PStandingHoldingMF'/.test(d));
+  ok(good(jump) && note && /next_scenes .*"to": "OStim2PKneelingBlowjobMF"/.test(note), "add_beat: a jump to a scene OStim can't move to is noted, with next_scenes \"to\"", jump.text);
+  r = await call("check", { pack: PACK, story: "osvtest-jump" });
+  const r2 = await call("check", { pack: PACK, story: "osvtest-jump" });
+  ok(good(r) && !r.json.since_last_check && good(r2) && /no edits since the last check/.test(r2.json.since_last_check || ""), "check: a second check with no edits between says so", r2.text);
+  await call("add_line", { pack: PACK, story: "osvtest-jump", beat: "kneel", who: "partner", text: "Good." });
+  r = await call("check", { pack: PACK, story: "osvtest-jump" });
+  ok(good(r) && !r.json.since_last_check, "check: after an edit, no such note", r.text);
+  await call("edit_story", { pack: PACK, story: "osvtest-jump", delete: true });
 }
 
 // a move to other furniture mid-story (move_to): the beat ends the story, a story on that furniture with the same people
