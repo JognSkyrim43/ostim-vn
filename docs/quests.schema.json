@@ -99,7 +99,7 @@
           "properties": {
             "stage": { "type": "integer" },
             "complete": { "type": "boolean" },
-            "quests": { "type": "object", "additionalProperties": { "type": "integer" } },
+            "quests": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "{ \"<quest key>\": 20 } for this pack's quests, or { \"<plugin>|<6 hex>\": 50 } for another mod's quest (set once the player and the actor are out of OStim: that stage may start the mod's own scene)" },
             "flags": { "type": "object", "additionalProperties": { "$ref": "#/$defs/set" } },
             "globals": { "type": "object", "propertyNames": { "$ref": "#/$defs/form" }, "description": "{ \"<plugin>|<6 hex>\": 5 | \"+1\" | \"days+3\" }: set a global of the game or another mod (\"days+N\": the days passed plus N)",
               "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "string", "pattern": "^(days)?[+-][0-9]+([.][0-9]+)?$" }] } },
@@ -125,6 +125,11 @@
             "turnBack": { "oneOf": [{ "$ref": "#/$defs/key" }, { "type": "array", "items": { "$ref": "#/$defs/key" } }], "description": "Then <npc> turns back" },
             "affection": { "type": "object", "propertyNames": { "$ref": "#/$defs/key" }, "additionalProperties": { "$ref": "#/$defs/set" }, "description": "{ \"<actor>\": \"+1\" }: raise, lower (\"-1\") or set an actor's affection (0 to 100); the player gets a notice (\"Lydia liked that.\")" }
           }
+        },
+        "endings": {
+          "type": "object",
+          "description": "{ \"<end beat id>\": { the same fields as onEnd } }: more end effects when the story ends on that beat (they add to onEnd and win over it). E.g. \"original\": { \"quests\": { \"Their.esp|504852\": 50 } } hands over to the extended mod's own scene",
+          "additionalProperties": { "type": "object" }
         },
         "fids": {
           "type": "object",

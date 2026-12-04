@@ -418,7 +418,7 @@ function isObjC(v) { return v != null && typeof v === "object" && !Array.isArray
 async function extendTests() {
   console.log("extending another mod");
   const PR = require(path.join(ROOT, "view/dev/studio/js/plugin-read.js"));
-  const { fakePlugin, FAKE } = require("./lib/fake-plugin.js");
+  const { fakePlugin, fakeScripts, FAKE } = require("./lib/fake-plugin.js");
   const zlib = require("zlib");
   const theirs = await PR.read(fakePlugin(), { name: FAKE.plugin, inflate: (b) => new Uint8Array(zlib.inflateSync(b)) });
   ok(theirs.plugin === FAKE.plugin && theirs.quests.length === 1 && theirs.npcs.length === 1 && theirs.globals.length === 1 && theirs.factions.length === 2 && theirs.topics.length === 1,
@@ -431,6 +431,22 @@ async function extendTests() {
   ok(tt.text === "Shall we walk by the river?" && tt.speakers[0] === FAKE.npc && tt.stages[0].quest === FAKE.quest && tt.stages[0].op === ">=" && tt.stages[0].value === 30,
     "plugin-read: the topic, who it is said to and from which stage", JSON.stringify(tt));
   ok(PR.forms(theirs).get(FAKE.lover.toLowerCase()).label.includes("Mock Lovers"), "plugin-read: the forms map names a faction");
+  ok(tq.stages[2].fragment && tq.stages[2].fragment.script === "MockRomanceQuestFragments" && tq.stages[2].fragment.fn === "Fragment_2" && !tq.stages[0].fragment,
+    "plugin-read: the quest's VMAD: stage 50 runs a script fragment", JSON.stringify(tq.stages));
+  // their scene at that stage: the fragment's calls, followed through their scripts (js/pex-read.js)
+  const Pex = require(path.join(ROOT, "view/dev/studio/js/pex-read.js"));
+  const pexes = fakeScripts();
+  const getScript = async (n) => pexes[n] || null;
+  const parsed = Pex.parse(pexes.MockRomanceQuestFragments);
+  ok(parsed.name === "MockRomanceQuestFragments" && parsed.functions.fragment_2.types.kmyquest === "MockRomanceUtil" && parsed.functions.fragment_2.calls[0].name === "LoveScene",
+    "pex-read: a script's functions, locals and calls", JSON.stringify(parsed.functions));
+  const sc = await Pex.findScene(getScript, "MockRomanceQuestFragments", "Fragment_2");
+  ok(sc && sc.kind === "OStim" && sc.via.join(">") === "MockRomanceQuestFragments.Fragment_2>MockRomanceUtil.LoveScene>OThread.QuickStart" && sc.strings.includes("mock_mira_river_regular"),
+    "pex-read: stage 50's fragment starts an OStim scene (OThread.QuickStart, through their util script)", JSON.stringify(sc));
+  ok(await Pex.findScene(getScript, "MockRomanceQuestFragments", "Fragment_1") === null && await Pex.findScene(async () => null, "Nope", "Fragment_2") === null,
+    "pex-read: a fragment without a scene, or a script that isn't there: none");
+  let threw = false; try { Pex.parse(Uint8Array.of(1, 2, 3, 4, 5)); } catch (e) { threw = true; }
+  ok(threw && Pex.starts("SexLabFramework", "StartSex") === "SexLab" && Pex.starts("OThreadBuilder", "Start") === "OStim" && !Pex.starts("Debug", "Notification"), "pex-read: not a .pex throws; which calls start a scene");
 
   const ext = {
     plugin: "OSVQ_Ext.esp",
@@ -469,6 +485,20 @@ async function extendTests() {
   bad.quests.walk.starts[0].when.factions[FAKE.lover] = "lover";
   const bc = QC.check(bad, {}).items.filter((x) => x.level === "error").map((x) => x.msg).join(" | ");
   ok(/extends/.test(bc) && /days\*3/.test(bc) && /lover/.test(bc), "the checks catch extending itself, a bad global value and a bad faction rank", bc);
+  // their scene or yours: a start's ending hands over to their quest's stage
+  const two = JSON.parse(JSON.stringify(ext));
+  const tst = two.quests.walk.starts[0];
+  tst.story = "mira-walk";
+  tst.endings = { original: { quests: { [FAKE.quest]: 50 } } };
+  const twoScripts = { "mira-walk": { title: "A walk", pairing: "MF", start: "a", beats: { a: { say: [], choices: [{ text: "Play the new scene (OStim VN)", next: "mine" }, { text: "Play the original scene (Mock Romance)", next: "original" }] }, mine: { say: [], end: true }, original: { say: [], end: true } } } };
+  const tc = QC.check(two, { scripts: twoScripts });
+  ok(tc.errors === 0, "endings.original with another mod's quest stage checks", show(tc.items));
+  tst.endings = { orignal: { quests: { [FAKE.quest]: "fifty", walk: 99 }, colour: 1 } };
+  const tb = QC.check(two, { scripts: twoScripts }).items.filter((x) => x.level === "error").map((x) => x.msg).join(" | ");
+  ok(/no end beat 'orignal'/.test(tb) && /"fifty" is not a stage number/.test(tb) && /quest 'walk' has no stage 99/.test(tb) && /unknown field 'colour'/.test(tb), "the checks catch an ending on a missing beat, a bad stage and an unknown field", tb);
+  tst.endings = "x"; tst.onEnd.quests = { "Nope.esp|ZZ": 5 };
+  const tb2 = QC.check(two, { scripts: twoScripts }).items.filter((x) => x.level === "error").map((x) => x.msg).join(" | ");
+  ok(/endings is not/.test(tb2) && /onEnd.quests: 'Nope.esp\|ZZ' is not a quest of this pack, nor another mod's quest/.test(tb2), "the checks catch endings that are no object and a bad quest id", tb2);
   ok(QC.globalSetOk(5) && QC.globalSetOk("+1") && QC.globalSetOk("days+2.5") && !QC.globalSetOk("days") && !QC.globalSetOk("x"), "global values: a number, +N / -N, days+N");
 
   let s = QC.initial(ext, { external: { [FAKE.quest]: 30 } });

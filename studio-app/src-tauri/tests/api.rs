@@ -52,6 +52,9 @@ fn fixture() -> Fx {
     // plugins: the top mod's copy wins a name; a disabled mod's and the base game's are not listed
     write(&mo2.join("mods/Top Pack/Their Mod.esp"), "TES4 top");
     write(&mo2.join("mods/OStim Standalone/Their Mod.esp"), "TES4 lower");
+    write(&mo2.join("mods/Top Pack/scripts/TheirQuestFragments.pex"), "pex top");
+    write(&mo2.join("mods/OStim Standalone/Scripts/TheirQuestFragments.pex"), "pex lower");
+    write(&mo2.join("mods/Disabled/Scripts/HiddenScript.pex"), "pex hidden");
     write(&mo2.join("mods/OStim Standalone/Skyrim.esm"), "");
     write(&mo2.join("mods/Disabled/Hidden.esp"), "");
     let layout = Layout::portable(&bundle, &root.join("state"), &root.join("Documents"));
@@ -257,6 +260,11 @@ fn game_data_from_data_folder_and_mo2() {
     let r = raw(&f.app, "GET", "/api/studio/plugin?name=their%20mod.esp", Vec::new(), None, None);
     assert_eq!((r.status, r.body.as_slice()), (200, b"TES4 top".as_slice()));
     assert_eq!(call(&f.app, "GET", "/api/studio/plugin?name=Hidden.esp", None).0, 404);
+    // a loose compiled script as the game loads it (the top mod wins, any case), never a disabled mod's or a path
+    let r = raw(&f.app, "GET", "/api/studio/script?name=theirquestfragments", Vec::new(), None, None);
+    assert_eq!((r.status, r.body.as_slice()), (200, b"pex top".as_slice()));
+    assert_eq!(call(&f.app, "GET", "/api/studio/script?name=HiddenScript", None).0, 404);
+    assert_eq!(call(&f.app, "GET", "/api/studio/script?name=..%2FTheirQuestFragments", None).0, 404);
 }
 
 #[test]

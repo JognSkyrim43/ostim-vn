@@ -154,6 +154,8 @@
 .qm-extstage { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: center; width: 100%; }
 .qm-extj { font-size: 12px; color: var(--dim); }
 .qm-extact { font-size: 12px; }
+.qm-exttheirs { margin: 0 0 4px 0; padding: 4px 8px; border-left: 3px solid var(--acc); font-size: 12px; }
+.qm-exttheirs .qm-extact { margin-left: 8px; }
 .qm-formname { margin: -2px 0 2px; }
 
 /* Where (when.where): the places as chips, then the situation in rows of two */

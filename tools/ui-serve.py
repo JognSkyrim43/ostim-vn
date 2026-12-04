@@ -601,6 +601,33 @@ def plugin_file(name):
     return None, 404, "no such plugin in the enabled mods"
 
 
+def script_file(name):
+    """GET /api/studio/script?name=: the loose compiled script Scripts/<name>.pex as the game loads it (MO2's overwrite
+    folder first, then the enabled mods, the highest wins), or None. As studio-app gamedata.rs script_file."""
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,128}", str(name or "")):
+        return None
+    try:
+        with open(MO2_MODLIST, encoding="utf-8-sig") as fh:
+            mods = [ln[1:].strip() for ln in fh if ln.startswith("+")]
+    except OSError:
+        mods = []
+    roots = []
+    ow = _child_ci(os.path.dirname(os.path.abspath(MO2_MODS)), "overwrite") if MO2_MODS else None
+    if ow:
+        roots.append(ow)
+    roots += [os.path.join(MO2_MODS, m) for m in mods]
+    for r in roots:
+        d = _child_ci(r, "Scripts") if os.path.isdir(r) else None
+        try:
+            hits = [c for c in os.listdir(d) if c.lower() == name.lower() + ".pex"] if d else []
+        except OSError:
+            hits = []
+        f = os.path.join(d, hits[0]) if hits else None
+        if f and os.path.isfile(f) and os.path.getsize(f) <= 8 * 1024 * 1024:
+            return f
+    return None
+
+
 MOD_FILE_MAX = 64 * 1024 * 1024
 _RESERVED = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])")
 
@@ -1063,6 +1090,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(actor_types())
         if p == "/api/studio/plugins" and method == "GET":
             return self.send_json([{k: v for k, v in x.items() if k != "path"} for x in installed_plugins()])
+        if p == "/api/studio/script" and method == "GET":
+            f = script_file(q.get("name", ""))
+            if not f:
+                return self.send_json({"error": "no loose script of that name in the enabled mods"}, 404)
+            with open(f, "rb") as fh:
+                data = fh.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return None
         if p == "/api/studio/plugin" and method == "GET":
             data, status, err = plugin_file(q.get("name", ""))
             if data is None:

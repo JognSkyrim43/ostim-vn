@@ -323,6 +323,16 @@ pub fn route(app: &Arc<App>, req: &Req) -> Resp {
                 Err(e) => json_resp(500, &json!({ "error": "read failed", "detail": e.to_string() })),
             };
         }
+        ("/api/studio/script", "GET") => {
+            let Some(path) = app.with_game(|g| g.script_file(&qget("name"))) else {
+                return json_resp(404, &json!({ "error": "no loose script of that name in the enabled mods" }));
+            };
+            return match std::fs::read(&path) {
+                Ok(body) if body.len() <= 8 * 1024 * 1024 => Resp { status: 200, content_type: "application/octet-stream".into(), body, location: None },
+                Ok(_) => json_resp(413, &json!({ "error": "the script is larger than 8 MB" })),
+                Err(e) => json_resp(500, &json!({ "error": "read failed", "detail": e.to_string() })),
+            };
+        }
         ("/api/furniture-types", "GET") => return json_resp(200, &json!(app.with_game(|g| g.furniture_types()))),
         ("/api/studio/packs", "GET") => return json_resp(200, &studio::packs(l)),
         ("/api/studio/pack", "GET") => {

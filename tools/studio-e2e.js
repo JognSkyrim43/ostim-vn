@@ -494,6 +494,12 @@ async function extendPath(B) {
   log("  shot " + path.relative(ROOT, await B.shot("05b-extend-browse")));
   const stage50 = `[...document.querySelectorAll(".qm-extstage")].find((r) => /stage 50/.test(r.textContent))`;
   await B.eval(`(${stage50}.querySelector(".qm-extact").click(), true)`);
+  // stage 50's script starts their own OStim scene (the mock's .pex files): the "their scene or yours" suggestion
+  await waitFor(() => B.eval(`[...document.querySelectorAll(".qm-exttheirs")].some((x) => !x.hidden)`), 5000, "the stage's scene to be found");
+  ok(await B.eval(`(() => { const t = [...document.querySelectorAll(".qm-exttheirs")].filter((x) => !x.hidden); return t.length === 1 && /Stage 50 plays Mock Romance's own sex scene/.test(t[0].textContent) && /Play the original scene \\(Mock Romance\\)/.test(t[0].textContent) && /Play the new scene \\(OStim VN\\)/.test(t[0].textContent) && /mock_mira_river_regular/.test(t[0].textContent); })()`),
+    "stage 50 plays their own scene: the suggestion names both choices (and only that stage gets one)", await B.eval(`[...document.querySelectorAll(".qm-exttheirs")].filter((x) => !x.hidden).map((x) => x.textContent)`));
+  await B.click(".qm-exttheirs .qm-extact", "Hand \"original\" over");
+  ok(await B.eval(`(() => { const st = Object.values(Store.quests(false).quests)[0].starts[0]; return !!(st.endings && st.endings.original && st.endings.original.quests["Mock Romance.esp|000D62"] === 50); })()`), "the button hands the ending \"original\" over to their stage 50");
   await B.click(".md .qm-seg button", "Factions");
   await B.click(".qm-extact", "Line shows only if the actor is in it");
   await B.click(".md .qm-seg button", "Globals");

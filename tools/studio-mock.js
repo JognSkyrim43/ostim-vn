@@ -19,7 +19,7 @@
 const fs = require("fs");
 const path = require("path");
 const cp = require("child_process");
-const { fakePlugin, NAME: FAKE_PLUGIN } = require("./lib/fake-plugin.js");
+const { fakePlugin, fakeScripts, NAME: FAKE_PLUGIN } = require("./lib/fake-plugin.js");
 
 const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "out", "mock-game");
@@ -99,6 +99,8 @@ function build() {
   writeGameFiles(path.join(MODS, "Mock Creatures"), { types: true });
   fs.mkdirSync(path.join(MODS, "Disabled Mock Mod"), { recursive: true });
   for (const dir of [path.join(MODS, "Mock Romance"), DATA]) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, FAKE_PLUGIN), fakePlugin()); }
+  // its quest's stage 50 script starts an OStim scene (Extend a mod's "their scene or yours" suggestion)
+  for (const [n, b] of Object.entries(fakeScripts())) { fs.mkdirSync(path.join(MODS, "Mock Romance", "Scripts"), { recursive: true }); fs.writeFileSync(path.join(MODS, "Mock Romance", "Scripts", n + ".pex"), b); }
   writeOStimNet(path.join(MODS, "Mock Creatures"));
   writeOStimNet(path.join(MO2, "overwrite"), true);
   writeGameFiles(DATA, { scenes: true, types: true, furniture: true });

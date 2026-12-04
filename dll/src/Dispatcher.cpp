@@ -93,6 +93,7 @@ namespace OSV::Dispatcher
 				} else if (kind == "back") {
 					Scripts::SendEvent("OSV_Back", script + ":" + beat, 0.0f);   // the player went back to this beat
 				} else if (kind == "end") {
+					if (args.value("completed", false)) Quests::NoteEndBeat(script, beat);   // before OSV_ScriptEnd: a start's endings
 					Scripts::SendEvent("OSV_ScriptEnd", script, args.value("completed", false) ? 1.0f : 0.0f);
 				}
 			} else if (op == "settings") {

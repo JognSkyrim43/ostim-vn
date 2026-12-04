@@ -3,6 +3,9 @@
    (GET /api/studio/plugins, /api/studio/plugin) with js/plugin-read.js; what the author uses goes into quests.json as
    form ids ("<plugin>|<6 hex>"): when.quests / when.globals / when.factions on a start, a quest's startsAfter, a
    start's onEnd.globals, actors. The export makes that plugin a master of the pack's plugin (js/esp.js).
+   A stage whose script starts the mod's own sex scene (its fragment, followed through the mod's loose scripts by
+   js/pex-read.js, GET /api/studio/script) gets a suggestion: let the player choose "Play the original scene (<mod>)"
+   or "Play the new scene (OStim VN)", and a button that hands the start's ending "original" over to that stage.
    Plain script; quest.js calls window.QuestExtend. */
 (function () {
   "use strict";
@@ -12,6 +15,26 @@
   const h = (...a) => U().h(...a);
   const cache = new Map();   // plugin name (lower case) -> Promise<index>
   let forms = new Map();     // "<plugin>|<id>" (lower case) -> { kind, label } of the loaded plugins
+  const scripts = new Map(); // the .pex reads (js/pex-read.js findScene's cache), shared by every plugin
+  const scenes = new Map();  // "<quest id>|<stage>" -> Promise<{ kind, via, strings } | null>
+
+  /** does this stage start the mod's own scene? (its fragment, through the mod's loose scripts) */
+  function sceneAt(it, s) {
+    if (!s.fragment || !window.PexRead) return Promise.resolve(null);
+    const k = it.id + "|" + s.stage;
+    if (!scenes.has(k)) {
+      const get = async (name) => {
+        const r = await fetch("/api/studio/script?name=" + encodeURIComponent(name));
+        return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+      };
+      scenes.set(k, window.PexRead.findScene(get, s.fragment.script, s.fragment.fn, { cache: scripts }).catch(() => null));
+    }
+    return scenes.get(k);
+  }
+  /** the mod's name for the choice's wording: "Amorous Adventures" */
+  function modName(x) {
+    return String(x.name || x.plugin || "the mod").replace(/\.(esp|esm|esl)$/i, "");
+  }
 
   /** a plugin's index (read once per page) */
   function load(Store, name) {
@@ -146,6 +169,21 @@
       const box = h("div", { class: "qm-extrow" }, head(it.title || it.edid, `${it.edid} · ${id}`));
       for (const s of it.stages) {
         const j = s.journal.join(" ");
+        const theirs = h("div", { class: "qm-help qm-exttheirs", hidden: true });
+        sceneAt(it, s).then((sc) => {
+          if (!sc) return;
+          const name = modName(m.extends || {}), tags = [...new Set(sc.strings.filter((t) => /^[A-Za-z0-9]+_[A-Za-z0-9_]+$/.test(t)))].slice(0, 3);
+          const orig = `Play the original scene (${name})`, mine = "Play the new scene (OStim VN)";
+          theirs.hidden = false;
+          theirs.append(h("b", { text: `Stage ${s.stage} plays ${name}'s own sex scene` }),
+            h("span", { text: ` (${sc.kind}: ${sc.via.slice(1).join(" → ")}${tags.length ? "; " + tags.join(", ") : ""}). If your story plays at this point too, a suggestion: let the player choose between "${orig}" and "${mine}", so neither replaces the other. "Original" ends your story on a beat "original"; the button below makes that ending set their quest to stage ${s.stage} once your scene is over, so their own scene plays.` }),
+            act("Hand \"original\" over to this stage", `endings.original: when the start's story ends on its beat "original", OStimVN.dll sets ${it.edid} to stage ${s.stage} after your scene. Then add to your story the choices "${orig}" (to an end beat "original") and "${mine}"`, () => {
+              st.endings = Object.assign({}, isObj(st.endings) ? st.endings : {});
+              st.endings.original = Object.assign({}, isObj(st.endings.original) ? st.endings.original : {});
+              st.endings.original.quests = Object.assign({}, isObj(st.endings.original.quests) ? st.endings.original.quests : {}, { [id]: s.stage });
+              changed(true);
+            }, noSt));
+        });
         box.append(h("div", { class: "qm-extstage" }, h("span", { class: "qm-tag", text: "stage " + s.stage }), h("span", { class: "qm-extj", text: j || "(no journal text)" }),
           act("Start my quest at this stage", "Your quest starts (its first stage) once theirs reaches this stage", () => {
             q.startsAfter = Object.assign({}, isObj(q.startsAfter) ? q.startsAfter : {}, { [id]: ">=" + s.stage });
@@ -154,6 +192,7 @@
           act("Line shows from this stage", "The start's line (or prompt) shows only while their quest is at this stage or later", () => {
             st.when.quests = Object.assign({}, isObj(st.when.quests) ? st.when.quests : {}, { [id]: ">=" + s.stage }); changed(true);
           }, noSt)));
+        box.append(theirs);
       }
       return box;
     }

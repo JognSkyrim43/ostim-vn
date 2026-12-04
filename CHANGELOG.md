@@ -11,6 +11,13 @@ Fixed
   Amorous Adventures extension (each TEST.md says what is left).
 
 Added
+- **Their scene or yours** (Extend a mod): where the extended mod plays its own sex scene, the player can choose
+  "Play the original scene (<mod>)" or "Play the new scene (OStim VN)". A quest start's `endings` add end effects for
+  the end beat the story reached, and `onEnd.quests` can set another mod's quest stage (once the scene is over, so the
+  scene that stage starts can play). The Studio's Browse → Quests reads the mod's stage scripts (.pex) and marks a
+  stage that starts an OStim or SexLab scene, with the suggestion and a button for the hand-over. The Amorous
+  Adventures example offers both (AA's own love scene with Aela, or ours) next to "Just hold her tonight".
+  `docs/extend-a-mod.md`, "Their scene or yours" (not tested in game yet).
 - **Clothes per scene step**: a beat can take clothes off (`undress`: everything, or the head, top, bottom, hands or
   feet, for everyone or one person) or put them back on (`dress`). OStim does it, so it still puts everything back on
   when the scene ends. A scene step's scene can now also be one of OStim's undressing animations (it plays once, then

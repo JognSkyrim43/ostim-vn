@@ -2,7 +2,9 @@
    a quest (stages with journal text, an objective), a character, a global (a cooldown), two factions and a dialogue
    topic said to that character at a stage. Everything here is invented; no game file is read. Built with js/esp.js's
    writer (Esp.serialize of records made here), so "Extend a mod" can be tried and tested without Skyrim.
-   fakePlugin() -> Uint8Array; FAKE: the form ids, "<plugin>|<6 hex>" */
+   Its quest's stage 50 runs a script fragment (VMAD) whose made-up scripts start an OStim scene: fakeScripts() gives
+   them as compiled .pex bytes (js/pex-read.js; "Their scene or yours" in docs/extend-a-mod.md).
+   fakePlugin() -> Uint8Array; fakeScripts() -> { name: Uint8Array }; FAKE: the form ids, "<plugin>|<6 hex>" */
 "use strict";
 const path = require("path");
 const Esp = require(path.join(__dirname, "..", "..", "view", "dev", "studio", "js", "esp.js"));
@@ -29,11 +31,48 @@ const grp = (label, children, gtype) => ({ kind: "group", gtype: gtype || 0, lab
 // a CTDA: comparison, value, function, first parameter (run on the subject)
 const ctda = (op, value, fn, p1) => sub("CTDA", cat(Uint8Array.of(op, 0, 0, 0), f32(value), u16(fn), u16(0), u32(p1), u32(0), u32(0), u32(0), Uint8Array.from([0xff, 0xff, 0xff, 0xff])));
 
+const wz = (t) => cat(u16(Esp.encode(t).length), Uint8Array.from(Esp.encode(t)));
+/** the quest's VMAD: no scripts of its own, one fragment file, stage 50 -> MockRomanceQuestFragments.Fragment_2 */
+function vmad() {
+  return cat(u16(5), u16(2), u16(0), Uint8Array.of(2), u16(1), wz("MockRomanceQuestFragments"),
+    u16(50), u16(0), u32(0), Uint8Array.of(1), wz("MockRomanceQuestFragments"), wz("Fragment_2"));
+}
+
+/** two compiled scripts (Skyrim .pex, big-endian): the stage's fragment calls MockRomanceUtil.LoveScene on a local of
+    that type, which calls OThread.QuickStart with a sequence tag */
+function fakeScripts() {
+  const be16 = (n) => Uint8Array.of((n >> 8) & 255, n & 255);
+  const be32 = (n) => Uint8Array.of((n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255);
+  const ws = (t) => cat(be16(t.length), Uint8Array.from(Array.from(t, (c) => c.charCodeAt(0))));
+  const pex = (name, parent, fns) => {
+    const strs = [];
+    const S = (t) => { let i = strs.indexOf(t); if (i < 0) { i = strs.length; strs.push(t); } return be16(i); };
+    const ident = (t) => cat(Uint8Array.of(1), S(t)), str = (t) => cat(Uint8Array.of(2), S(t)), int = (n) => cat(Uint8Array.of(3), be32(n));
+    const body = fns.map((f) => {
+      const ins = f.calls.map((c) => c.cls
+        ? cat(Uint8Array.of(25), ident(c.cls), ident(c.name), ident("::NoneVar"), int(c.args.length), ...c.args.map(str))
+        : cat(Uint8Array.of(23), ident(c.name), ident(c.obj), ident("::NoneVar"), int(0)));
+      return cat(S(f.name), S("None"), S(""), be32(0), Uint8Array.of(0), be16(0), be16(f.locals.length), ...f.locals.map(([a, t]) => cat(S(a), S(t))), be16(ins.length), ...ins);
+    });
+    const obj = cat(S(parent), S(""), be32(0), S(""), be16(0), be16(0), be16(1), S(""), be16(fns.length), ...body);
+    const objs = cat(be16(1), S(name), be32(obj.length + 4), obj);
+    return cat(be32(0xfa57c0de), Uint8Array.of(3, 2), be16(1), new Uint8Array(8), ws(name + ".psc"), ws("tests"), ws("tests"),
+      be16(strs.length), ...strs.map(ws), Uint8Array.of(0), be16(0), objs);
+  };
+  return {
+    MockRomanceQuestFragments: pex("MockRomanceQuestFragments", "Quest", [
+      { name: "Fragment_1", locals: [], calls: [] },
+      { name: "Fragment_2", locals: [["kmyQuest", "MockRomanceUtil"]], calls: [{ name: "LoveScene", obj: "kmyQuest" }] }]),
+    MockRomanceUtil: pex("MockRomanceUtil", "Quest", [
+      { name: "LoveScene", locals: [], calls: [{ cls: "OThread", name: "QuickStart", args: ["mock_mira_river_regular"] }] }]),
+  };
+}
+
 function fakePlugin() {
   const own = 1 << 24;   // one master (Skyrim.esm): this plugin's forms have index 1
   const id = (k) => own | parseInt(FAKE[k].split("|")[1], 16);
   const quest = rec("QUST", id("quest"), [
-    sub("EDID", enc("MockRomanceQuest")), sub("FULL", enc("A Mock Courtship")),
+    sub("EDID", enc("MockRomanceQuest")), sub("VMAD", vmad()), sub("FULL", enc("A Mock Courtship")),
     sub("DNAM", cat(u16(0), Uint8Array.of(50, 0xff), u32(0), u32(8))), sub("NEXT", new Uint8Array(0)),
     sub("INDX", cat(u16(10), Uint8Array.of(2, 0))), sub("QSDT", Uint8Array.of(0)), sub("CNAM", enc("I met Mira, a bard with a sharp tongue.")),
     sub("INDX", cat(u16(30), Uint8Array.of(0, 0))), sub("QSDT", Uint8Array.of(0)), sub("CNAM", enc("Mira agreed to a walk by the river.")),
@@ -58,4 +97,4 @@ function fakePlugin() {
   return Esp.serialize({ tes4, top });
 }
 
-module.exports = { fakePlugin, FAKE, NAME };
+module.exports = { fakePlugin, fakeScripts, FAKE, NAME };
