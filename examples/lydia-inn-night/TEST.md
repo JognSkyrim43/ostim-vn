@@ -16,18 +16,12 @@ A male player with Lydia as a follower (the stories are for a man and a woman). 
 5. Rent a room, sleep. On waking, "Morning at the inn" plays and the quest completes.
 6. Close OStimNet's Configure Scene dialog with Cancel if it opens.
 
+Steps 1, 2, 3 (a house, sneaking into the inn), 4 (inside) and 5 passed in game on 2026-12-04 (the Sleeping Giant
+Inn in Riverwood, Lydia as a follower).
+
 ## Not tested in game yet
 
-Everything here is new and was written without the game:
-
-- The DLL's event sinks: `TESActorLocationChangeEvent` (arriving), `TESSleepStopEvent` (waking) and the 5-second
-  clock for "hour" events; the 3-second delay after a load screen; skipping while a menu, a dialogue, a fight or a
-  scene is on.
-- `TESCondition::IsTrue` on the hidden MGEF's conditions (subject Lydia, target the player).
-- The new CTDAs in game: `LocationHasKeyword` (on PlayerRef) in an inn's interior, `IsInInterior`, `IsSneaking`,
-  `GetDistance` to PlayerRef, and the weather ones (`IsRaining`, `IsSnowing`, `IsPleasant`, `IsCloudy`, used only in
-  the unit tests).
-- That the inn's interior location keeps `LocTypeInn` (the Bannered Mare: `BanneredMareLocation`), so "at an inn"
-  passes inside.
-- An "hour" event (unit tests only).
-- The DLL compiles (MSVC, RelWithDebInfo) but has not run in game.
+- Step 4 outside the inn: "Join me for a drink?" is hidden there.
+- Skipping an event while a menu, a dialogue, a fight or a scene is on (only the load screen case was seen:
+  `the game is busy`).
+- An "hour" event, and the weather conditions (`IsRaining`, `IsSnowing`, `IsPleasant`, `IsCloudy`): unit tests only.

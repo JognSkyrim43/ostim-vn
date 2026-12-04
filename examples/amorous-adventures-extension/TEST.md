@@ -9,7 +9,8 @@ references, no missing masters.
 
 ## In game
 
-**Not tested in game yet.**
+Steps 2 to 6 passed in game on 2026-12-04 (`setstage SexLabAmorousAdventuresAela 50` on a test save). Not tested in
+game yet: steps 7 and 8.
 
 1. Enable Amorous Adventures, then this mod below it. Load a male character before Aela's romance.
 2. Before Hunting The Huntress reaches stage 50: no "After the Hunt" in the journal, no new line on Aela.

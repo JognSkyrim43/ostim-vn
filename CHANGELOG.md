@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+Fixed
+- Quests: a quest with **startsAfter** (another mod's quest stage) never started: CommonLib's `TESQuest::IsRunning()`
+  is true for a quest that never ran. The DLL now reads the quest's enabled flag.
+- Quests: a Talk to start of a quest that isn't running at load (startsAfter) was dropped ("is not in the plugin"):
+  the game loads a quest's dialogue only while it runs. Its line's id now comes from the plugin's load index.
+- Tested in game: the campfire's Again and affection, the inn's arrive and wake starts and Where conditions, the
+  Amorous Adventures extension (each TEST.md says what is left).
+
 Added
 - Studio: the scene picker shows what each scene shows in one line, searches by it and has a Mood filter. The
   descriptions, moods and positions are OStimNet's (the installed one, else a bundled copy); scenes without one get

@@ -24,12 +24,5 @@ runs below (`set gamehour to 20`).
    higher (she is the player's housecarl: ally), only lover raises it.
 10. Console on Lydia: `GetFactionRank OSVExCampfire_LydiaAffection` gives her affection.
 
-## Not tested in game yet
-
-Steps 6 to 10 (cooldown and affection are new in OStimVN.dll and the plugin):
-
-- the cooldown global (`OSVExCampfire_Campfire_AgainCooldown`) set at the story's end and compared with
-  GameDaysPassed ("use global" condition); "once" sets it to 1e9;
-- the line of a completed quest still shows (stage 20 completes "Around the Fire": the quest keeps running);
-- `AddToFaction` the first time, `Actor.SetFactionRank` after; the notices;
-- `Actor.GetRelationshipRank` / `SetRelationshipRank` with the player, and that a higher rank is never lowered.
+Steps 1 to 10 passed in game on 2026-12-04 (male player, Lydia as housecarl: her rank stayed ally at affection 1
+to 3 and went to lover at 4).
