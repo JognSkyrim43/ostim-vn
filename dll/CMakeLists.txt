@@ -131,6 +131,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 		src/Settings.cpp
 		src/View.cpp
 		src/Scene.cpp
+		src/Camera.cpp
 		src/Dispatcher.cpp
 		src/Test.cpp
 		src/Characters.cpp

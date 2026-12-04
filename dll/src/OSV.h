@@ -59,6 +59,15 @@ namespace OSV
 		void Reply(std::uint64_t a_id, bool a_ok, const json& a_data);  // osv_reply(json): {id, ok, data | error}
 	}
 
+	// The player's camera across OStim's furniture moves (Camera.cpp): OStim's ChangeFurniture restarts its scene camera,
+	// which drops the third-person zoom to the player's head; the view before the move is put back for a few seconds.
+	namespace Camera
+	{
+		void Init();                           // kDataLoaded: the ostim_furniturechanged sink
+		void Tick(std::uint32_t a_thread);     // each poll tick of the player's scene (game thread): read the camera
+		void SceneEnd();                       // the scene ended or a game loads
+	}
+
 	// OStim NG mod API (Thread + Scene interfaces). Game thread only, except Init.
 	namespace Scene
 	{

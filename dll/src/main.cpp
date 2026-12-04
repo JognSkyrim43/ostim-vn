@@ -53,6 +53,7 @@ namespace
 				OSV::View::Init();
 				OSV::View::RegisterInput();   // the cursor key (OStimVN.ini CursorKey / the MCM)
 				OSV::Scene::Init();
+				OSV::Camera::Init();
 				OSV::Test::Register();
 				OSV::Web::Start();
 				// after every plugin's kDataLoaded (OStim builds its scene table in its own): read OStim's scene files on a
