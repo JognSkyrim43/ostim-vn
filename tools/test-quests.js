@@ -91,7 +91,7 @@ for (const t of ["DIAL", "INFO", "DLBR", "DLVW"]) {
   // without a placed reference
   const q = p.records.find((x) => x.type === "QUST");
   const lay = Esp.layout(q).filter((t) => t !== "QSDT").join(" ");
-  ok(/^EDID FULL DNAM NEXT (INDX CNAM )+(QOBJ FNAM NNAM QSTA )+ANAM (ALST ALID FNAM (ALFR|ALUA) ALED ?)+$/.test(lay), "QUST: header, stages, objectives, aliases in order", lay);
+  ok(/^EDID FULL DNAM NEXT (INDX CNAM )+(QOBJ FNAM NNAM QSTA )+ANAM (ALST ALID FNAM (ALFR|ALUA) VTCK ALED ?)+$/.test(lay), "QUST: header, stages, objectives, aliases in order (each alias with a null VTCK, as the Creation Kit writes)", lay);
 }
 const words = Esp.describe(p);
 const info = (id) => words.find((x) => x.type === "INFO" && x.formId.endsWith(b.model.quests.evening.starts.find((s) => s.id === id).fids.info));

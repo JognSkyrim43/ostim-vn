@@ -55,6 +55,8 @@ Added
   and `translations`.
 
 Changed
+- Quest plugins: each quest alias carries an empty voice-types subrecord (VTCK), as the Creation Kit writes it;
+  the example plugins are exported again.
 - Studio: no language switch in the top bar; stories are always edited in the main language.
 - The overlay falls back to a text's pack main language (then English) when the player's language has no translation.
   `OStimVN.dll`, the Studio app and `tools/ui-serve.py` pass the main language with each script (`language`).
