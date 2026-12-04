@@ -39,7 +39,6 @@
   };
   H.setStage = function (s) { stage = s; };
   const log = (msg, level) => ui && ui.log(msg, level);
-  const SEQ_MS = 4000;   // a beat's sequence in the preview
   /** lower-case actor type -> its file spelling (/api/actor-types, put on the Store by build mode), or undefined */
   H.spelled = () => (Store && Store.state && Store.state.typeSpelling) || undefined;
   /** the pairing switch's value as slots [{ type, sex }], or null: takes a slot list or pairing letters */
@@ -368,28 +367,34 @@
       return {};
     },
     // faces, excitement, climax, equip objects, moans (view/js/actions.js): excitement and climaxes change the preview's
-    // numbers (a held climax waits at 100), the rest only logs
+    // numbers (a held climax waits at 100), the rest only logs. why "line": a line's face; "back": Back restores the
+    // excitement of the beat it returns to (Play mode shows both under the scene; a beat's own effects it reads itself)
     actors(a) {
       const st = H.st, name = (x) => x.name || (x.player ? "player" : "partner");
+      if (a.why === "line") (a.list || []).forEach((e) => { const x = (st.actors || []).find((y) => y.formId === e.formId); if (x && e.act === "expression") effect(`Face (${name(x)}): ${e.value === "none" ? "OStim's own again" : e.value}`, { key: "face:" + x.formId, beat: a.beat || "" }); });
+      if (a.why === "back") {
+        const vals = (a.list || []).filter((e) => e.act === "excitement").map((e) => { const x = (st.actors || []).find((y) => y.formId === e.formId); return x ? `${name(x)} ${Math.round(+e.value || 0)}` : ""; }).filter(Boolean);
+        if (vals.length) effect("Back: excitement as it was, " + vals.join(", "), { key: "back" });
+      }
       (a.list || []).forEach((e) => {
         const x = (st.actors || []).find((y) => y.formId === e.formId);
         if (!x) return log(`actors: ${e.formId} is not in the scene`, "error");
         if (e.act === "excitement") x.excitement = Math.max(0, Math.min(100, Math.round(+e.value || 0)));
         else if (e.act === "stall") x.stalled = true;
         else if (e.act === "permit") x.stalled = false;
-        else if (e.act === "climax") { x.climaxes++; x.excitement = 0; }
+        else if (e.act === "climax") { x.climaxes++; x.excitement = 0; x.stalled = false; }
         else if (e.act === "mute" || e.act === "unmute") x.muted = e.act === "mute";
         log(`${name(x)}: ${e.act}${e.value != null ? " " + e.value : ""}${/^(expression|equip|unequip|mute|unmute)$/.test(e.act) ? " (in game OStim does it; the preview doesn't show it)" : ""}`, "event");
       });
       setTimeout(() => push("state"), 50);
       return {};
     },
-    // a beat's sequence: the preview has no sequences; it runs as one for a few seconds
+    // a beat's sequence: the preview has no sequences; it runs until the author ends it (H.endSequence, Play mode's
+    // "Sequence ends"), then the story goes on by itself as in game
     sequence(a) {
-      const st = H.st, my = session;
-      st.sequence = true; log(`sequence ${a.id} (in game OStim plays its scenes; the preview waits ${SEQ_MS / 1000} s)`, "event");
+      const st = H.st;
+      st.sequence = true; H.sequenceId = a.id || ""; log(`sequence ${a.id} (in game OStim plays its scenes, then the story goes on; here "Sequence ends" ends it)`, "event");
       setTimeout(() => push("state"), 50);
-      setTimeout(() => { if (my === session && H.st === st) { st.sequence = false; push("state"); } }, SEQ_MS);
       return {};
     },
     auto(a) { setAuto(!!a.on); setTimeout(() => push("state"), 50); return {}; },
@@ -419,6 +424,29 @@
     if (!m || typeof m !== "object") return;
     if (m.osv === "call") handle(m);
   });
+
+  /** a line for Play mode's effects row: text, { key (replaces the one with this key), keep (survives the next beat) } */
+  function effect(text, o) { if (ui && ui.effect) ui.effect(text, o || {}); }
+  /** an actor climaxes now (Play mode's "Climax" buttons, or the excitement tick at 100): unless the story holds their
+      climax, the count goes up and the page's Director follows onClimax */
+  H.climax = function (formId) {
+    const st = H.st, x = st && st.active && (st.actors || []).find((y) => y.formId === formId);
+    if (!x) return false;
+    const n = x.name || (x.player ? "Player" : "Partner");
+    if (x.stalled) { x.excitement = 100; log(`${n}: climax held (the story holds it)`, "event"); effect(`Climax held for ${n}: nothing happens`, { key: "climax:" + formId }); push("state"); return false; }
+    x.climaxes++; x.excitement = 0;
+    log(`${n} climaxes (${x.climaxes})`, "event");
+    effect(`${n} climaxes`, { key: "climax:" + formId, keep: 1 });
+    push("state");
+    return true;
+  };
+  /** the sequence that plays ends: the story goes on (the page's Director sees state.sequence go false) */
+  H.endSequence = function () {
+    const st = H.st;
+    if (!st || !st.sequence) return false;
+    st.sequence = false; log("sequence ended", "event"); push("state");
+    return true;
+  };
 
   // ---------------------------------------------------------------- OStim's auto mode, excitement, cursor
   function setAuto(on) {
@@ -502,8 +530,9 @@
     tickT = setInterval(() => {
       const st = H.st;
       if (my !== session || !st || !st.active) return;
-      st.actors.forEach((a) => { a.excitement = Math.min(100, a.excitement + 1 + st.speed); if (a.excitement >= 100 && !a.stalled) { a.excitement = 0; a.climaxes++; } });
-      push("state");
+      let climaxed = false;
+      st.actors.forEach((a) => { a.excitement = Math.min(100, a.excitement + 1 + st.speed); if (a.excitement >= 100 && !a.stalled) { H.climax(a.formId); climaxed = true; } });
+      if (!climaxed) push("state");
     }, 1000);
     log(`start: ${H.scriptId || "(no script)"}${H.startBeat ? " from " + H.startBeat : ""} in ${scene}`);
     changed();

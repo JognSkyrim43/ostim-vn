@@ -85,6 +85,7 @@
         touched = touched || { scripts: new Set(), quests: false, files: new Set() };
         touched.disk = dir;
       },
+      Effects: () => window.OsvEffects,
       /** would_play sets its own game state; the Play toolbar's stays as it is */
       WouldPlay() {
         const W = window.WouldPlay;

@@ -333,6 +333,7 @@ const STORYREF = { type: "object", description: 'only scenes that fit this story
 const SCENE = { type: "string", description: 'an installed OStim scene id (from find_scenes or next_scenes), e.g. "OStim2PStandingHugMF". Leave out to keep the scene as it is' };
 const FALLBACK = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "a base OStim scene (or a list) to play when the scene's animation pack is not installed. find_scenes {\"pack\": \"base\"} finds one" };
 const SPEED = { type: "integer", description: "OStim's speed when the beat shows (0, 1, 2...)" };
+const CHOICES = { type: "array", items: { anyOf: [{ type: "integer" }, { type: "string" }, { type: "object" }] }, description: 'the story\'s choices in order: an index (0 = the first), the choice\'s text, or the beat it goes to; {"climax": "<who>"} makes that person climax at the beat reached (onClimax)' };
 const SETS = { type: "object", description: 'flags to set, e.g. {"mymod.kissed": 1} or {"mymod.trust": "+1"}. Another story can require them (requires.flags)' };
 const BEAT = { type: "string", description: 'a beat id of the story, e.g. "talk" (read_story lists them)' };
 const DRY = { type: "boolean", description: "true: show the result without writing anything" };
@@ -1038,12 +1039,39 @@ const REASONS = {
   flags: "a requires.flags condition fails: pass the flags this story needs in \"flags\"",
   hour: "the hour is outside requires.hour: pass \"hour\"",
 };
+/** a story walked as a player plays it, with their choices (js/play/effects.js): each beat, what it does in game
+    beside its lines (clothes, faces, excitement, climax, objects, moans, sequence, then), the choice taken and the
+    flags set. choices: [0, "Kiss her", "beat-id", {"climax": "lydia"}]. Throws a UserError for a choice the beat lacks */
+async function walkStory(pack, id, choices, flags, ex) {
+  const E = D.Effects(), s0 = pack.scripts[id];
+  if (!E || !isObj(s0)) return undefined;
+  if (choices != null && !Array.isArray(choices)) throw new UserError('"choices" must be a list', '"choices": [0, "Kiss her", {"climax": "lydia"}]', ex);
+  for (const [i, c] of (choices || []).entries()) {
+    if (!(typeof c === "number" && Number.isInteger(c) && c >= 0) && !(typeof c === "string" && c) && !(isObj(c) && typeof c.climax === "string" && c.climax))
+      throw new UserError(`choices[${i}] ${JSON.stringify(c)} is not a choice`, 'a choice index (0 = the first), its text, the beat it goes to, or {"climax": "<who>"}', ex);
+  }
+  const s = Object.assign({}, D.CheckCore().effective(pack.scripts, s0), { beats: s0.beats });
+  const S = await D.scenes(), M = mainOf(pack);
+  let r;
+  try {
+    r = E.walk(s, { choices: choices || [], flags: flags || {}, text: (t) => txt(t, M), sceneOf: (x) => D.sceneOf(S, x) });
+  } catch (e) {
+    if (e && e.code === "choice") throw new UserError(e.message, "pass a choice that beat has: its index, its text or the beat it goes to", ex);
+    throw e;
+  }
+  return { story: id, path: r.path.join(" -> "), ended: r.ended, then: r.then || undefined,
+    steps: r.steps.map((x) => ({ beat: x.beat, effects: x.effects, faces: x.faces, climax: x.climax, choice: x.choice, sets: x.sets, note: x.note })),
+    flags_set: Object.keys(r.flags).length ? r.flags : undefined, notes: r.notes.length ? r.notes : undefined };
+}
+
 tool("would_play", "Would a story play for these actors? The same checks the game runs (and the Studio's Play mode): the cast, the version picked for the actors, scenes, flags, hour. Game state the tool can't see (quests, followers, items...) passes unless \"fail\" names it.\n" +
   'The reply\'s plays / version / reason / detail are one route\'s verdict, named in "route" (the first route that plays, else the one that got furthest). "routes" has every route; with versions, each route lists every version and its first failing check.\n' +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "player_sex": "M", "actors": [{"name": "Lydia", "sex": "F"}]}\n' +
-  'actors: the others in the scene (not the player): {"name"} or {"id"}, "sex" "M"/"F" (taken from the character list when left out), "type" for creatures ("troll"). Optional: "flags" {"mymod.trust": 2}, "hour" 0-23, "busy": true, "fail": ["quest|MyMod.esp|000D62"] (keys listed in the reply\'s toggles).',
+  'actors: the others in the scene (not the player): {"name"} or {"id"}, "sex" "M"/"F" (taken from the character list when left out), "type" for creatures ("troll"). Optional: "flags" {"mymod.trust": 2}, "hour" 0-23, "busy": true, "fail": ["quest|MyMod.esp|000D62"] (keys listed in the reply\'s toggles).\n' +
+  '"choices": [1, "Kiss her", {"climax": "lydia"}] plays the story through with those choices (index from 0, the text, or the beat it goes to; {"climax": who} = that person climaxes at the beat reached, following onClimax unless the story holds it): the reply\'s "walk" lists each beat, what it does in game (clothes, faces, excitement, climax, objects, moans, sequence, then), the choice taken and the flags set. "walk": true walks with the first choices.',
   { pack: P, story: STORY, actors: { type: "array", items: { type: "object" }, description: 'the others in the scene: [{"name": "Lydia", "sex": "F"}] or [{"type": "troll"}]' }, player_sex: { type: "string", enum: ["M", "F"] }, player_type: { type: "string", description: "the player's actor type (default npc, a human)" },
-    flags: { type: "object", description: 'flags as they would be, e.g. {"mymod.trust": 2}' }, hour: { type: "number", description: "game hour 0-23 (default 12)" }, busy: { type: "boolean" }, fail: { type: "array", items: { type: "string" }, description: "game checks to fail (keys from the reply's toggles)" } },
+    flags: { type: "object", description: 'flags as they would be, e.g. {"mymod.trust": 2}' }, hour: { type: "number", description: "game hour 0-23 (default 12)" }, busy: { type: "boolean" }, fail: { type: "array", items: { type: "string" }, description: "game checks to fail (keys from the reply's toggles)" },
+    choices: CHOICES, walk: { type: "boolean", description: "walk the story (with the first choices, or \"choices\") and list what each beat does in game" } },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", player_sex: "M", actors: [{ name: "Lydia", sex: "F" }] };
@@ -1082,6 +1110,7 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
       out.then = ends.map(([bid, b]) => Object.assign({ beat: bid, furniture: b.then.furniture || "the next story's own" }, next(b.then.story),
         b.then.fallback ? { fallback: next(b.then.fallback) } : {}));
     }
+    if (a.choices != null || a.walk) out.walk = await walkStory(pack, r.version || id, a.choices, a.flags, ex);
     return { text: j(out, null, 1) };
   });
 
@@ -1190,7 +1219,7 @@ tool("set_translations", "Fill or change translations of a pack's texts in one l
   });
 
 // quests (docs/quests.md): list_quests, new_quest, edit_quest, add_start, preview_quest, export_esp
-const quest = installQuestTools(tool, { P, packDir, character }, D);
+const quest = installQuestTools(tool, { P, packDir, character, walkStory, CHOICES }, D);
 
 return { TOOLS, outline, runCheck, questItems: quest.questItems };
 });

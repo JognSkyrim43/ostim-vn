@@ -162,7 +162,7 @@ Suggestions only; skip what doesn't fit the story.
 - Extending a mod that has its own scene there: do the options say whose scene plays ("Play the original scene
   (Amorous Adventures)" / "Play the new scene (OStim VN)")?
 - check: no errors, and the warnings read.
-- would_play with the actors you have in mind; preview_quest when the pack has quest starts.`;
+- would_play with the actors you have in mind, with "choices" to walk each branch and see what it does in game; preview_quest when the pack has quest starts (its talk items take "choices" too, so the story's flags apply).`;
 
 const QUESTS = `## Quest starts (add_start)
 A start is how the player begins a story with an actor, while a quest runs.

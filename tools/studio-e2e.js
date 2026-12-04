@@ -883,7 +883,14 @@ async function playAndLayout(B, stamp) {
       start: { scene: "fx_stand", say: [{ who: "partner", text: "You came back. I was starting to think the cold had taken you." }, { who: "player", text: "Not yet." }],
         prompt: "What now?", choices: [{ text: "Sit with her", next: "sit" }, { text: "Kiss her", next: "beat1" }] },
       sit: { scene: "fx_sit", say: [{ who: "partner", text: "Sit. The fire is warm." }], end: true },
-      beat1: { say: [], end: true } } } },
+      beat1: { say: [], end: true } } },
+      // what a scene step does in game (clothes, face, excitement, climax, a sequence, onClimax): Play shows it in words
+      "e2e-fx": { title: "Effects", pairing: "MF", start: "a", onClimax: { partner: "after" }, beats: {
+        a: { scene: "fx_stand", undress: { partner: ["top", "hands"] }, expression: "kiss", excitement: { partner: 40, player: 30 }, climax: { player: "hold" },
+          say: [{ who: "partner", text: "Closer.", expression: "moan" }], next: "b" },
+        b: { sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }], next: "c" },
+        c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true },
+        after: { scene: "fx_stand", say: [{ who: "partner", text: "That was something." }], end: true } } } },
     "quests.json": { plugin: "OSVQ_E2EFire.esp", npcs: { serana: { id: "Dawnguard.esm|002B6C", name: "Serana", female: true } },
       quests: { fire: { title: "By the fire", type: "side", startsWithGame: true,
         stages: [{ stage: 10, journal: "Serana waits by the fire.", objectives: [{ text: "Talk to Serana", target: "serana", index: 10 }] }, { stage: 20, journal: "We sat by the fire.", complete: true, objectives: [] }],
@@ -936,6 +943,36 @@ async function playAndLayout(B, stamp) {
   await B.click('.pl-note [data-k="noteGo"]');
   await waitFor(() => B.eval(`/stage 20, completed/.test(document.querySelector(".pl-quest-body").textContent)`), 8000, "the quest to move on").then(() => ok(true, "Go on ends the story and the quest moves on by itself"), () => ok(false, "Go on ends the story and the quest moves on by itself"));
   ok(await B.eval(`document.querySelector(".pl-note").hidden`), "the note goes when the story ends");
+
+  // what a scene step does in game: words under the scene, Climax buttons (a held climax does nothing, onClimax jumps),
+  // a sequence waits for "Sequence ends", Back puts the excitement back
+  await B.eval(`(() => { document.querySelector('.pl-quest [data-k="questClose"]').click(); PlayMode.restart("e2e-fx", "", true); return true; })()`);
+  const D = `PlayMode.frame().contentWindow.Director`, fxText = `[...document.querySelectorAll(".pl-fx-list span")].map((x) => x.textContent).join(" | ")`;
+  await waitFor(() => B.eval(`!!PlayMode.frame() && !!${D} && ${D}.active && ${D}.name === "e2e-fx" && ${D}.beatId === "a" && !document.querySelector(".pl-fx").hidden`), 15000, "the effects story to play");
+  await waitFor(() => B.eval(`/Face \\(\\w+\\): moan/.test(${fxText})`), 5000).catch(() => {});
+  let fx = await B.eval(fxText);
+  ok(/\w+: takes off top, hands/.test(fx) && /Face: kiss/.test(fx) && /Excitement: \w+ 40, Player 30/.test(fx) && /Climax held for Player/.test(fx) && /When \w+ climaxes: goes to after \(any scene step\)/.test(fx),
+    "Play shows the step's effects under the scene (clothes, face, excitement, held climax, onClimax)", fx);
+  ok(/Face \(\w+\): moan/.test(fx), "and a line's face when the line shows", fx);
+  const btns = await B.eval(`[...document.querySelectorAll('.pl-fx [data-fx="climax"]')].map((b) => b.textContent)`);
+  ok(btns.length === 2 && btns.includes("Climax: Player"), "a Climax button per actor (the story has onClimax)", btns);
+  log("  shot " + path.relative(ROOT, await B.shot("24b-play-effects")));
+  await B.click('.pl-fx [data-fx="climax"][data-form="20"]', "Climax: Player");
+  await B.settle();
+  fx = await B.eval(fxText);
+  ok(/Climax held for Player: nothing happens/.test(fx) && (await B.eval(`${D}.beatId`)) === "a", "the player's climax is held: nothing happens, the story stays", fx);
+  await B.eval(`(${D}.forward(), true)`);
+  await waitFor(() => B.eval(`${D}.beatId === "b" && !!document.querySelector('.pl-fx [data-fx="seq"]')`), 8000, "the sequence step");
+  fx = await B.eval(fxText);
+  ok(/Plays the sequence e2e-seq \(continues by itself\)/.test(fx) && !(await B.eval(`${D}.canForward()`)), "a sequence step shows as playing, and Next waits for it", fx);
+  await B.click('.pl-fx [data-fx="seq"]', "Sequence ends");
+  await waitFor(() => B.eval(`${D}.beatId === "c"`), 8000, "the story to go on after the sequence").then(() => ok(true, "Sequence ends: the story goes on by itself"), () => ok(false, "Sequence ends: the story goes on by itself"));
+  await B.click('.pl-fx [data-fx="climax"]:not([data-form="20"])');
+  await waitFor(() => B.eval(`${D}.beatId === "after"`), 8000, "onClimax").then(() => ok(true, "the partner's Climax follows onClimax to 'after'"), () => ok(false, "the partner's Climax follows onClimax to 'after'"));
+  fx = await B.eval(fxText);
+  ok(/\w+ climaxes/.test(fx), "and says who climaxed", fx);
+  await B.eval(`(${D}.back(), true)`);
+  await waitFor(() => B.eval(`/Back: excitement as it was/.test(${fxText})`), 5000).then(() => ok(true, "Back puts the excitement back, and says so"), async () => ok(false, "Back puts the excitement back, and says so", await B.eval(fxText)));
 
   // the layout at 390x844: the top bar's buttons and the steps in view, the editors stacked, no sideways scroll
   for (const [w, hgt] of [[1280, 720], [390, 844]]) {

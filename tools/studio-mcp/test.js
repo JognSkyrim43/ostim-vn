@@ -229,6 +229,21 @@ async function main() {
   ok(good(r) && r.json.plays === false && r.json.reason === "flags" && r.json.routes.some((x) => x.how === r.json.route) && r.json.routes.every((x) => x.reason === "flags"), "would_play: flags unmet -> flags, with its route", r.text);
   r = await call("would_play", { pack: PACK, story: "osvtest-flags", player_sex: "M", actors: [{ name: "Lydia", sex: "F" }], flags: { "osvtest.met": 1 } });
   ok(good(r) && r.json.plays === true, "would_play: flags met -> plays", r.text);
+  // a walk: would_play follows the choices and says what each beat does in game
+  r = await call("write_story", { pack: PACK, scripts: {
+    "osvtest-fxwalk": { title: "Walk", pairing: "MF", trigger: ["manual"], cast: { lydia: { id: "Skyrim.esm|0A2C8E" } }, mute: { lydia: true },
+      start: "a", beats: {
+        a: { scene: "OStim2PStandingApartMF", equip: { lydia: "light" }, say: [{ who: "lydia", text: "Choose." }], choices: [{ text: "Stay", next: "b" }, { text: "Leave", next: "c", sets: { "osvtest.left": 1 } }] },
+        b: { sequence: "osvtest-seq", say: [{ who: "lydia", text: "Good." }], next: "c" },
+        c: { scene: "OStim2PStandingApartMF", say: [{ who: "lydia", text: "Bye." }], end: true, then: { story: "osvtest-flags", furniture: "bed" } } } } } });
+  ok(good(r) && r.json.ok, "write_story: a story with a choice, a sequence and then", r.text);
+  r = await call("would_play", { pack: PACK, story: "osvtest-fxwalk", player_sex: "M", actors: [{ name: "Lydia", sex: "F" }], choices: ["Stay"] });
+  const w = good(r) && r.json.walk, wt = w ? JSON.stringify(w.steps) : "";
+  ok(w && w.path === "a -> b -> c" && w.ended && /Moans muted \(Lydia\) \(whole story\)/.test(wt) && /Lydia equips a light/.test(wt) && /Plays the sequence osvtest-seq \(continues by itself\)/.test(wt) && /Moves to a bed \(story osvtest-flags\)/.test(wt) && w.then.story === "osvtest-flags",
+    "would_play: choices walk the story and list its effects (moans, objects, sequence, then)", r.text);
+  r = await call("would_play", { pack: PACK, story: "osvtest-fxwalk", player_sex: "M", actors: [{ name: "Lydia", sex: "F" }], choices: ["c"] });
+  ok(good(r) && r.json.walk.path === "a -> c" && r.json.walk.flags_set["osvtest.left"] === 1, "would_play: a choice by the beat it goes to, with its flags", r.text);
+  r = await call("edit_story", { pack: PACK, story: "osvtest-fxwalk", delete: true });
 
   // ---- text round trip
   r = await call("export_text", { pack: PACK, stories: [STORY] });
@@ -341,7 +356,15 @@ async function quests() {
   fs.writeFileSync(path.join(QPACK_ABS, "talks.json"), JSON.stringify({ "osvtest-talk": { title: "A talk", trigger: ["manual", "quest"], pairing: "MF", start: "a",
     beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } },
     "osvtest-pet": { title: "A good dog", trigger: ["manual", "quest"], pairing: [{ sex: "F" }, { type: "canine", sex: "M" }], cast: { dog: {} }, start: "a",
-      beats: { a: { scene: "OCrCanineIdleFC", say: [{ who: "narrator", text: "{dog} wags his tail." }], end: true } } } }, null, 2) + "\n");
+      beats: { a: { scene: "OCrCanineIdleFC", say: [{ who: "narrator", text: "{dog} wags his tail." }], end: true } } },
+    // a story with choices that set flags, and OStim features (clothes, face, excitement, climax, onClimax)
+    "osvtest-choose": { title: "A choice", trigger: ["manual", "quest"], pairing: "MF", start: "a", onClimax: { partner: "after" },
+      beats: {
+        a: { scene: "OStim2PStandingApartMF", undress: { partner: ["top", "hands"] }, expression: "kiss", excitement: { partner: 40, player: 30 }, climax: { player: "hold" },
+          say: [{ who: "partner", text: "Well?", expression: "moan" }], choices: [{ text: "Kiss her", next: "kiss", sets: { "osvtest.kissed": 1 } }, { text: "Just talk", next: "talk" }] },
+        kiss: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Mm." }], next: "after" },
+        talk: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Fine." }], sets: { "osvtest.talked": 1 }, end: true },
+        after: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Again soon." }], end: true } } } }, null, 2) + "\n");
   let r = await call("new_quest", { pack: QPACK, quest: "favor", title: "A Favor", stages: [
     { stage: 10, journal: "Lydia wants a word.", objectives: [{ text: "Talk to Lydia", target: "Lydia" }] },
     { stage: 20, journal: "We talked.", complete: true }] });
@@ -376,6 +399,29 @@ async function quests() {
   ok(pet && pet.shown && pet.how === "interact" && pet.prompt === "Pet" && pet.plays === "osvtest-pet" && r.json.flags["osvtest.pets"] === 1, "preview_quest: the prompt shows for a woman and plays the creature version", r.text);
   r = await call("preview_quest", { pack: QPACK, player_sex: "M" });
   ok(good(r) && r.json.steps[0].lines.find((x) => x.start === "pet").shown === false, "preview_quest: not for a man", r.text);
+  // a story's choices: preview_quest follows them, applies their flags and reports what each beat does in game
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" } });
+  ok(good(r) && r.json.check.errors === 0, "add_start: a start whose story has choices", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: ["Kiss her"] }] });
+  let st = good(r) && r.json.steps[1].story;
+  ok(st && st.path === "a -> kiss -> after" && st.ended && r.json.flags["osvtest.kissed"] === 1 && !("osvtest.talked" in r.json.flags) && /0 "Kiss her"/.test(st.steps[0].choice),
+    "preview_quest: choices [\"Kiss her\"] takes that choice, sets its flag", r.text);
+  const eff = st ? st.steps[0].effects.join(" | ") : "";
+  ok(/Partner: takes off top, hands/.test(eff) && /Face: kiss/.test(eff) && /Excitement: Partner 40, Player 30/.test(eff) && /Climax held for Player/.test(eff) && /When Partner climaxes: goes to after/.test(eff) && st.steps[0].faces[0] === "Face (Partner): moan",
+    "preview_quest: the story's effects in words (clothes, face, excitement, climax, onClimax)", eff);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: [1] }] });
+  st = good(r) && r.json.steps[1].story;
+  ok(st && st.path === "a -> talk" && r.json.flags["osvtest.talked"] === 1 && !("osvtest.kissed" in r.json.flags), "preview_quest: choices [1] takes the second choice and its beat's flags", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask" }] });
+  st = good(r) && r.json.steps[1].story;
+  ok(st && st.path === "a -> kiss -> after" && st.notes && /first choice/.test(st.notes[0]), "preview_quest: no choices takes the first, and says so", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: [{ climax: "player" }, { climax: "partner" }] }] });
+  st = good(r) && r.json.steps[1].story;
+  ok(st && st.path === "a -> after" && /climax held/.test(st.steps[0].climax[0]) && /Partner climaxes: goes to after/.test(st.steps[0].climax[1]), "preview_quest: a held climax does nothing, the partner's follows onClimax", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: ["Dance"] }] });
+  ok(r.isError && /no choice "Dance"/.test(r.text) && /Kiss her/.test(r.text), "preview_quest: a choice the beat doesn't have is an error that lists the choices", r.text);
+  r = await call("edit_quest", { pack: QPACK, quest: "favor", remove_start: "ask" });
+  if (!good(r)) { const q = JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")); q.quests.favor.starts = q.quests.favor.starts.filter((x) => x.id !== "ask"); fs.writeFileSync(path.join(QPACK_ABS, "quests.json"), JSON.stringify(q, null, 2)); }
   r = await call("list_quests", { pack: QPACK });
   ok(good(r) && r.json[0].quests[0].starts[0].id === "evening" && r.json[0].check.errors === 0, "list_quests", r.text);
   r = await call("check", { pack: QPACK });

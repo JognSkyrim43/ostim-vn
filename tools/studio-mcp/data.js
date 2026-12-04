@@ -41,6 +41,8 @@ const CheckCore = () => requireFresh(path.join(STUDIO_JS, "check-core.js"));
 const ScriptText = () => requireFresh(path.join(STUDIO_JS, "script-text.js"));
 /** translate-core.js: the main language and the translations of a pack */
 const TranslateCore = () => requireFresh(path.join(STUDIO_JS, "translate-core.js"));
+/** effects.js: a story's effects in words, and a walk through it with the player's choices */
+const Effects = () => requireFresh(path.join(STUDIO_JS, "play", "effects.js"));
 /** wouldplay.js: a browser script (window.WouldPlay); run in a sandbox whose window has CheckCore */
 function WouldPlay() {
   const cc = CheckCore();
@@ -486,6 +488,6 @@ function writeModFiles(dir, pack, files, example) {
   }
 }
 
-module.exports = { ROOT, SCENES_DIR, UserError, SceneDesc: SD, installedOStimNet, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters, gameIndex,
+module.exports = { ROOT, SCENES_DIR, UserError, SceneDesc: SD, installedOStimNet, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, Effects, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters, gameIndex,
   listPacks, findPack, loadPack, createPack, savePack, writable, relOf, isPackDir, readJson, pretty, fileText, topEntries, writeAtomic,
   newPackDir, hasQuests, packMeta, loadQuests, saveQuests, modRoot, writeModFiles };
