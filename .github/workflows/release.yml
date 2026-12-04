@@ -49,12 +49,22 @@ jobs:
           $rh = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE ".rustup" }
           $env:RUSTFLAGS = "--remap-path-prefix=$ch=cargo --remap-path-prefix=$rh=rustup --remap-path-prefix=$PWD=osv-anim"
           cargo build --release --locked
+      - name: Build the Studio app (portable exe)
+        working-directory: studio-app/src-tauri
+        shell: pwsh
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          $ch = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $rh = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE ".rustup" }
+          $env:RUSTFLAGS = "--remap-path-prefix=$ch=cargo --remap-path-prefix=$rh=rustup --remap-path-prefix=${{ github.workspace }}=ostim-vn"
+          cargo build --release --locked
       - name: Embeddable Python for the Studio
         shell: pwsh
         run: Invoke-WebRequest https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip -OutFile out/python-embed.zip
       - name: Release archives
         shell: pwsh
-        run: ./tools/release.ps1 -BuildDir out/build -PythonEmbed out/python-embed.zip
+        run: ./tools/release.ps1 -BuildDir out/build -PythonEmbed out/python-embed.zip -StudioExe studio-app/src-tauri/target/release/OStimVNStudio.exe
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}

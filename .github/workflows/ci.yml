@@ -76,6 +76,42 @@ jobs:
         working-directory: tools/osv-anim
         run: cargo build --release --locked
 
+  # The Studio desktop app (studio-app/): its tests, the portable exe, and a smoke test of that exe on Windows
+  # (portable start with the WebView2 window, a fake game Data folder, a fake MO2 instance; tools/studio-app-smoke.ps1)
+  studio-app:
+    if: inputs.dll          # the release workflow builds the exe itself
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust stable
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Tests
+        working-directory: studio-app/src-tauri
+        run: cargo test --locked
+      - name: Build the portable exe
+        working-directory: studio-app/src-tauri
+        shell: pwsh
+        run: |
+          # no build-machine paths in the exe (cargo registry, rustup, the checkout): the privacy check would fail
+          $ch = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+          $rh = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE ".rustup" }
+          $env:RUSTFLAGS = "--remap-path-prefix=$ch=cargo --remap-path-prefix=$rh=rustup --remap-path-prefix=${{ github.workspace }}=ostim-vn"
+          cargo build --release --locked
+          New-Item -ItemType Directory ../../out/studio-check | Out-Null
+          Copy-Item target/release/OStimVNStudio.exe ../../out/studio-check
+          node ../../tools/privacy-check.js --no-tracked --dir ../../out/studio-check
+      - name: Smoke test
+        shell: pwsh
+        run: ./tools/studio-app-smoke.ps1 -Exe studio-app/src-tauri/target/release/OStimVNStudio.exe -Shot out/studio-smoke.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OStimVNStudio-exe
+          path: |
+            studio-app/src-tauri/target/release/OStimVNStudio.exe
+            out/studio-smoke.png
+          if-no-files-found: ignore
+
   secrets:
     runs-on: ubuntu-latest
     steps:

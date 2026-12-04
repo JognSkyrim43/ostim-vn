@@ -17,3 +17,5 @@
 *.7z
 __pycache__/
 *.pyc
+/studio-app/src-tauri/target/
+/studio-app/src-tauri/gen/

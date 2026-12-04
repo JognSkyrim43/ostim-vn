@@ -19,7 +19,9 @@ copies every line, so it has to accept them too.
 ## What you need
 
 - Skyrim SE with OStim Standalone and OStim VN, to play the story.
-- **OStim VN Studio**: the Studio zip from the mod's Files tab, unpacked anywhere.
+- **OStim VN Studio tools**: the Studio Tools zip (`OStimVN-Studio-Tools-<version>.zip`) from the mod's Files tab,
+  unpacked anywhere. (The Studio app, `OStimVN-Studio-<version>.7z`, plays your stories too: see
+  [The Studio](modding.md#the-studio).)
 - **Node.js** (the LTS version from https://nodejs.org). The agent's story tools run on it.
 - **OpenCode**, the agent app: the Windows desktop app from https://opencode.ai, or `npm install -g @opencode/cli`.
 - Models, one of:

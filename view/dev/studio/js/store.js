@@ -99,6 +99,9 @@
       S.emit("actorTypes", S.state.actorTypes);
       return S.state.actorTypes;
     },
+    /** the desktop app's facts (GET /api/app/info: folders, MO2), or null in a browser on tools/ui-serve.py */
+    app: null,
+    async loadApp() { try { S.app = await S.api("/api/app/info"); } catch (e) { S.app = null; } return S.app; },
     async loadPacks() { S.state.packs = await S.api("/api/studio/packs"); S.emit("packs", S.state.packs); return S.state.packs; },
     async loadPack(dir) {
       S.state.pack = await S.api("/api/studio/pack?dir=" + encodeURIComponent(dir));

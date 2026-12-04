@@ -69,7 +69,9 @@ const textRules = [
 ];
 const binaryRules = [
   ...textRules,
-  { name: "absolute drive path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]{1,2}(?!Users[\\/])[A-Za-z0-9_][^\s"'<>|*?]*/g },
+  // a drive, a folder and a name of 3+ characters: compressed bytes (images embedded in an exe) often read as a
+  // drive letter, a colon and a short run, but a build folder always has a real folder and file name after the drive
+  { name: "absolute drive path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]{1,2}(?!Users[\\/])[A-Za-z0-9_][A-Za-z0-9_ .-]*[\\/][A-Za-z0-9_.-]{3,}/g },
 ];
 // the folder names after Users/ or home/ that are placeholders or shared accounts, not a person
 const PLACEHOLDER = /^(<|\$|%|\{|\*|\.\.\.|you\b|your|name\b|user\b|username|me\b|runner\b|dev\b|shared\b|public\b|default\b|example)/i;

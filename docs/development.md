@@ -92,7 +92,7 @@ dll\build.cmd                       # -> <buildOut>\OStimVN.dll (default out\bui
 powershell -File tools\build.ps1    # the same; output in out\build.log, ends with BUILD OK / BUILD FAILED (exit 0 / 1)
 powershell -File tools\stage.ps1    # -> stage\ (mod folder layout)
 powershell -File tools\install.ps1  # -> <MO2 instance>\mods\<installMod> (default "OStim VN")
-powershell -File tools\release.ps1  # -> release\ (the player archive, the Studio zip, the Jenassa example archive)
+powershell -File tools\release.ps1  # -> release\ (the player archive, the Studio app and tools archives, the Jenassa example archive)
 ```
 
 The DLL needs Visual Studio 2022 (C++ tools), CMake 3.21+, Ninja and vcpkg (`dll/vcpkg.json`, manifest mode; the

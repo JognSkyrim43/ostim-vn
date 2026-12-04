@@ -97,6 +97,10 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   `meshes/actors/**/skeleton*.hkx`). The server serves `out/anim-all` at `/anim/` when it exists (`OSV_ANIM`
   overrides); open http://127.0.0.1:8777/dev/anim.html. It reads your own MO2 instance: never commit or ship its
   output. `tools/osv-anim` is GPL-3.0-or-later (decoder vendored from mudcrab).
+- Studio desktop app: `studio-app/` (Tauri 2; `cargo test` and `cargo build --release` in `studio-app/src-tauri`,
+  smoke test `tools\studio-app-smoke.ps1`). The same API as `tools/ui-serve.py` in Rust: change both together. Run
+  inside the repo it uses the repo's roots (dev mode); the release exe is portable and keeps its state in
+  `%LOCALAPPDATA%\OStimVN Studio`, never next to itself (`docs/studio-plan.md`, "The desktop app").
 - Studio (`docs/studio-plan.md`): http://127.0.0.1:8777/dev/studio/ (served by `tools\ui-serve.ps1`). Build mode
   (the "Write" tab) edits script packs (it saves to the repo's pack files; test saves go to a pack made under
   `out/studio/`). Play mode plays a script in the real overlay page (iframe, `?studio=1`) over the 3D preview, with
@@ -140,7 +144,7 @@ The DLL lands in the configured build folder (`buildOut`, default `out\build`). 
   `node tools/pex-scrub.js out/papyrus/Scripts/OStimVN.pex --out dll/papyrus/OStimVN.pex`.
 - `tools/stage.ps1` puts the DLL, the ini, the page and the MCM into a mod folder layout; `tools/install.ps1` copies
   that into your MO2 instance (`installMod`).
-- Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive, Studio zip, the
+- Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive, the Studio app archive, the Studio tools zip, the
   optional Jenassa example archive, `SHA256SUMS.txt`; privacy-checked); `tools\export-public.ps1` → `out\public` (a
   fresh one-commit repo, privacy-checked; no push).
   `tools/privacy-check.js`: no personal or machine data in tracked files, new commits (default: what is not yet on

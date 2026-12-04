@@ -44,18 +44,44 @@ Writing stories has its own docs. Start at `docs/README.md`:
 The built-in pack (`scripts/ostimvn/`) holds only the dev test `osvdev-basic`; new stories go in their own packs.
 Director errors (a missing beat, a move that never arrives) go to `OStimVN.log` as `director: …`.
 
-## The Studio (write and play in a browser)
+## The Studio
 
-The Studio edits script packs and plays them over a 3D preview of the scenes, without the game. It is a dev tool, not
-part of the mod.
+The Studio edits script packs and plays them over a 3D preview of the scenes, without the game. It is a separate
+download, not part of the mod.
 
-- **Open:** start `tools\ui-serve.ps1` (needs Python 3), then open `http://127.0.0.1:8777/dev/studio/`. Pick a pack in
-  the top bar, or **New pack** (it goes to `out/studio/<id>/`). The Studio reads and writes packs in `scripts/`,
-  `examples/*/OStimVN/scripts/`, `tests/packs/` and `out/studio/`.
+- **The app (`OStimVN-Studio-<version>.7z`):** one portable program, `OStimVNStudio.exe` (Windows 10 / 11; it uses the
+  system's WebView2 runtime and says so with a download link if it is missing). Install the archive in MO2 like any mod
+  (it puts the exe in `Tools\OStim VN Studio\`), then add it as an MO2 executable, like BodySlide: the executables
+  menu (the gears next to **Run**) > **Edit Executables** > **+** > **Add from file**, pick
+  `mods\<the Studio mod>\Tools\OStim VN Studio\OStimVNStudio.exe`, **Apply**, then run it from MO2's Run list.
+  - **Run from MO2** (best): the exe sees the game's `Data` folder through MO2's virtual file system, with every enabled
+    mod of the profile you run, and reads the scenes, actor types, furniture types and animations from there. The
+    setup has nothing to ask but the scan.
+  - **Run on its own** (double-click): it looks for MO2 (the global instances in `%LOCALAPPDATA%\ModOrganizer`,
+    portable ones in the usual folders, or a folder you browse to), reads its `ModOrganizer.ini` for the mods and
+    profiles folders, and lets you pick the profile. It only reads MO2, and says "Run it from MO2 for the best
+    results". A game folder a mod manager deploys into (Vortex) works too: pick its `Data` folder.
+  - **The scan** (first start, and Settings > Rescan): the installed OStim scenes and actor types, and the 3D previews
+    (every installed scene, only base OStim's, or none). The previews are decoded from your own files by
+    `tools/osv-anim` (linked into the app) and stay on your PC. Creatures whose skeleton is only in the game's BSAs get
+    no 3D preview.
+  - **Where things go:** the app writes nothing next to the exe (run from MO2, writes into `Data` would land in MO2's
+    overwrite folder). Its settings, your packs, the previews and the WebView2 profile are in
+    `%LOCALAPPDATA%\OStimVN Studio`; exported mods go to `Documents\OStim VN Studio\mods`. The examples that come
+    with it are read-only: **Pack menu > Copy to my packs** makes an editable copy.
+  - **Export as mod** then **Install into MO2** copies the export into MO2's mods folder as a new mod (when the app
+    knows the folder: run from MO2, or picked in Settings). It never overwrites another mod: a name that is taken gets
+    a "name (2)" offer, and only a mod the Studio installed itself can be updated. Press F5 in MO2 and tick it.
+  - `OStimVNStudio.exe --serve` runs the server without a window (`--port`, `--state <folder>`); inside a checkout of
+    this repo it uses the repo's packs and roots, like `tools\ui-serve.ps1` (dev mode, `studio-app/`).
+- **The browser version (`tools\ui-serve.ps1`, needs Python 3; also in `OStimVN-Studio-Tools-<version>.zip` as
+  `Start Studio.cmd`):** open `http://127.0.0.1:8777/dev/studio/`. Pick a pack in the top bar, or **New pack** (it goes
+  to `out/studio/<id>/`). It reads and writes packs in `scripts/`, `examples/*/OStimVN/scripts/`, `tests/packs/` and
+  `out/studio/`.
 - **Export as mod:** writes the saved pack (it saves first) as a Mod Organizer 2 mod folder,
-  `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` with a `README.txt` and a `meta.ini`. To install it, copy that
-  folder into MO2's mods folder (Open > Open Mods folder), press F5 and tick it; it has no plugin. A pack with a file
-  that doesn't load is not exported.
+  `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` (the app: `Documents\OStim VN Studio\mods\<name>\...`) with a
+  `README.txt` and a `meta.ini`. To install it by hand, copy that folder into MO2's mods folder (Open > Open Mods
+  folder), press F5 and tick it; it has no plugin. A pack with a file that doesn't load is not exported.
 - **Build:** the left side lists the stories and the beats of the open one. The middle is the story as a document:
   the header card (title, **Settings**: who, pairing, when it plays, only if, scene setup, flags), then each beat with
   its scene, its lines and how it ends (continues, choices, ends). The scene picker shows each scene's actor slots
