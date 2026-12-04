@@ -13,11 +13,11 @@ const { guideText, installQuestTools } = deps;
 const TOPICS = ["all", "workflow", "features", "quests", "checklist", "rules", "session", "example"];
 /** the checklist in short, for a passing check's reply */
 const CHECKLIST_SHORT = [
-  "Do the lines match what each beat's scene shows (scene_info)?",
-  "Would a choice, a feeling (emotion) or a smoother scene order (next_scenes) help? Optional.",
-  "Does each animation-pack scene have a base OStim fallback, or is the warning accepted?",
-  "Who should it play for: would_play with those actors (a version for other pairings when needed)?",
-  "How does it start: the Play button, a scene trigger, or a quest start?",
+  "Must: reread the user's request; is every ask in the pack (choices when asked, spicy when asked)?",
+  "Must: do the lines match each beat's scene (scene_info), and each start's conditions its text (indoors, time, place)?",
+  "Must: undress and sex scenes come after the choice that leads to them; climax \"allow\" only after a \"hold\"",
+  "Must: can every branch, gated start and ending happen? Walk them with would_play \"choices\" / preview_quest",
+  "Then consider (optional): choices, emotions, next_scenes order, base fallbacks, other pairings, how it starts (guide {\"topic\": \"checklist\"})",
 ];
 
 const { UserError } = D;
