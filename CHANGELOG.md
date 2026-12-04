@@ -7,6 +7,10 @@ Fixed
   OStim restarts its scene camera and the view dropped to the player's head (black or blurred with Cinematic OStim
   Camera). OStim VN now puts the camera back as it was before the move (third person and its zoom). Nothing changes
   when the camera wasn't moved. Tested in game with Cinematic OStim Camera (chair and bed moves).
+- Studio MCP: several edits sent at once (an AI app's parallel calls) could lose changes, and the tools could then
+  disagree about a story (two choices in one, one in another). With the Studio open in two tabs, each call went to
+  either tab's own copy of the mod. Now only the first tab takes the calls (the other says so), and the tools run
+  one call at a time, in order. `set_choice`'s `new_beat` refuses a field it doesn't take instead of ignoring it.
 - Quests: a quest with **startsAfter** (another mod's quest stage) never started: CommonLib's `TESQuest::IsRunning()`
   is true for a quest that never ran. The DLL now reads the quest's enabled flag.
 - Quests: a Talk to start of a quest that isn't running at load (startsAfter) was dropped ("is not in the plugin"):

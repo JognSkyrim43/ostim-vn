@@ -175,7 +175,8 @@
       "description": "display name of a new pack"
      },
      "author": {
-      "type": "string"
+      "type": "string",
+      "description": "the author of a new pack"
      },
      "language": {
       "type": "string",
@@ -208,7 +209,7 @@
      },
      "set": {
       "type": "object",
-      "description": "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax"
+      "description": "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf"
      },
      "remove": {
       "type": "array",
@@ -643,16 +644,20 @@
       "description": "{ \"<story id>\": script, ... }"
      },
      "file": {
-      "type": "string"
+      "type": "string",
+      "description": "the file for new scripts (default \"<first id>.json\")"
      },
      "dry_run": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "true: show the result without writing anything"
      },
      "pack_name": {
-      "type": "string"
+      "type": "string",
+      "description": "display name of a new pack"
      },
      "author": {
-      "type": "string"
+      "type": "string",
+      "description": "the author of a new pack"
      },
      "language": {
       "type": "string",
@@ -798,7 +803,8 @@
       "description": "default 50"
      },
      "offset": {
-      "type": "integer"
+      "type": "integer",
+      "description": "skip this many results (the next page: offset 50)"
      },
      "intent": {
       "anyOf": [
@@ -1082,7 +1088,8 @@
       "description": "file for new scripts"
      },
      "dry_run": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "true: show the result without writing anything"
      },
      "allow_errors": {
       "type": "boolean",
@@ -1154,7 +1161,8 @@
       }
      },
      "dry_run": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "true: show the result without writing anything"
      }
     },
     "required": [
@@ -1308,7 +1316,8 @@
       "description": "OStim actor type (\"canine\", \"werewolf\") or \"human\""
      },
      "female": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "the actor is female (taken from the character list when left out)"
      },
      "match": {
       "type": "object",
@@ -1504,7 +1513,8 @@
       "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
      },
      "dry_run": {
-      "type": "boolean"
+      "type": "boolean",
+      "description": "true: only build and check, write nothing"
      }
     },
     "required": [

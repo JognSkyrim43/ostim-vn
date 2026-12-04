@@ -28,6 +28,11 @@ struct State {
     replies: HashMap<u64, Option<Value>>,
     next: u64,
     polling: usize,
+    /// the pages in a long poll now (they count as heard from all the while)
+    polling_pages: HashMap<String, usize>,
+    /// the one page that carries out the calls (the first one open; the next when it goes away). Each page has its own
+    /// copy of the open mod in memory, so calls spread over two tabs would edit two copies and lose changes.
+    owner: Option<String>,
     /// each page (a tab, the app's window) by the id it sends: when it was last heard from
     pages: HashMap<String, Instant>,
     client: Option<Value>,
@@ -51,6 +56,33 @@ pub enum Forward {
 impl Bridge {
     fn page_open(s: &State) -> bool {
         s.polling > 0 || s.pages.values().any(|t| t.elapsed() < PAGE_GRACE)
+    }
+
+    fn alive(s: &State, page: &str) -> bool {
+        s.polling_pages.contains_key(page) || s.pages.get(page).is_some_and(|t| t.elapsed() < PAGE_GRACE)
+    }
+
+    /// Whether this page carries out the calls: it is the owner, or the owner is gone (then it becomes the owner).
+    fn take_owner(s: &mut State, page: &str) -> bool {
+        let free = match &s.owner {
+            None => true,
+            Some(o) => o == page || !Self::alive(s, o),
+        };
+        if free {
+            s.owner = Some(page.to_owned());
+        }
+        free
+    }
+
+    /// A page said it is closing (its pagehide): the next page takes the calls at once, and the calls it took and
+    /// did not answer go back in the queue.
+    pub fn bye(&self, page: &str) {
+        let mut s = self.s.lock().unwrap();
+        s.pages.remove(page);
+        if s.owner.as_deref() == Some(page) {
+            s.owner = None;
+        }
+        self.cv.notify_all();
     }
 
     pub fn page_connected(&self) -> bool {
@@ -83,7 +115,7 @@ impl Bridge {
             }
             // a page that took the call and went away (closed, reloaded) without answering: the call goes back in the
             // queue for the page that is open now
-            let lost = s.taken.get(&id).is_some_and(|(page, _)| s.pages.get(page).is_none_or(|t| t.elapsed() >= PAGE_GRACE));
+            let lost = s.taken.get(&id).is_some_and(|(page, _)| !Self::alive(&s, page));
             if lost {
                 let (_, m) = s.taken.remove(&id).unwrap();
                 s.queue.push_front((id, m));
@@ -107,20 +139,30 @@ impl Bridge {
     pub fn poll(&self, page: &str, wait: Duration) -> Vec<Value> {
         let mut s = self.s.lock().unwrap();
         s.polling += 1;
+        *s.polling_pages.entry(page.to_owned()).or_insert(0) += 1;
         s.pages.insert(page.to_owned(), Instant::now());
         let until = Instant::now() + wait;
-        while s.queue.is_empty() {
+        // only the owner takes calls; another page waits (and takes over when the owner goes away)
+        let mut mine = Self::take_owner(&mut s, page);
+        while s.queue.is_empty() || !mine {
             let now = Instant::now();
             if now >= until {
                 break;
             }
-            s = self.cv.wait_timeout(s, until - now).unwrap().0;
+            s = self.cv.wait_timeout(s, (until - now).min(Duration::from_secs(1))).unwrap().0;
+            mine = Self::take_owner(&mut s, page);
         }
-        let taken: Vec<(u64, Value)> = s.queue.drain(..).collect();
+        let taken: Vec<(u64, Value)> = if mine { s.queue.drain(..).collect() } else { Vec::new() };
         for (id, msg) in &taken {
             s.taken.insert(*id, (page.to_owned(), msg.clone()));
         }
         s.polling -= 1;
+        if let Some(n) = s.polling_pages.get_mut(page) {
+            *n -= 1;
+            if *n == 0 {
+                s.polling_pages.remove(page);
+            }
+        }
         s.pages.insert(page.to_owned(), Instant::now());
         taken.into_iter().map(|(id, msg)| json!({ "id": id, "msg": msg })).collect()
     }
@@ -138,12 +180,14 @@ impl Bridge {
         known
     }
 
-    pub fn status(&self) -> Value {
+    /// `page`: the asking page; `here` says whether it carries out the calls (false: another Studio tab or window does)
+    pub fn status(&self, page: Option<&str>) -> Value {
         let s = self.s.lock().unwrap();
         let ago = |t: Option<Instant>| t.map(|t| t.elapsed().as_millis() as u64);
+        let here = page.is_none_or(|p| s.owner.as_deref().is_none_or(|o| o == p || !Self::alive(&s, o)));
         json!({
             "client": s.client, "calls": s.calls, "firstCallAgo": ago(s.first_call), "lastCallAgo": ago(s.last_call),
-            "page": Self::page_open(&s),
+            "page": Self::page_open(&s), "here": here,
         })
     }
 
@@ -414,6 +458,46 @@ mod tests {
         }
         pages.join().unwrap();
         assert!(b.s.lock().unwrap().queue.is_empty());
+    }
+
+    #[test]
+    fn one_page_takes_the_calls() {
+        let b = std::sync::Arc::new(Bridge::default());
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let took: std::sync::Arc<Mutex<Vec<&'static str>>> = Default::default();
+        let mut pages = Vec::new();
+        for name in ["first", "second"] {
+            let (b2, stop2, took2) = (b.clone(), stop.clone(), took.clone());
+            pages.push(std::thread::spawn(move || {
+                while !stop2.load(std::sync::atomic::Ordering::Relaxed) {
+                    for c in b2.poll(name, Duration::from_millis(50)) {
+                        took2.lock().unwrap().push(name);
+                        b2.reply(c["id"].as_u64().unwrap(), json!({ "result": name }));
+                    }
+                }
+            }));
+            // the first page is open before the second
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        let calls: Vec<_> = (0..6)
+            .map(|i| {
+                let b2 = b.clone();
+                std::thread::spawn(move || matches!(b2.forward(json!({ "jsonrpc": "2.0", "id": i, "method": "tools/call" })), Forward::Reply(_)))
+            })
+            .collect();
+        for c in calls {
+            assert!(c.join().unwrap());
+        }
+        assert!(took.lock().unwrap().iter().all(|p| *p == "first"), "{:?}", took.lock().unwrap());
+        assert_eq!(b.status(Some("second"))["here"], false);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        for p in pages {
+            p.join().unwrap();
+        }
+        // the first page closes (its pagehide): the second takes the calls at once
+        assert_eq!(b.status(Some("second"))["here"], false);
+        b.bye("first");
+        assert_eq!(b.status(Some("second"))["here"], true);
     }
 
     #[test]

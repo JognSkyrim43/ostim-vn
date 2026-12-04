@@ -805,6 +805,27 @@ async function aiPath(B, stamp) {
   ok(await B.eval(`!Store.scripts().campfire.beats.start.choices`), "Undo takes back the AI's last change");
   await B.click("#redo");
   ok(await B.eval(`!!Store.scripts().campfire.beats.start.choices`), "Redo puts it back");
+  // the Studio open in a second tab: the calls still go to this page only (each tab has its own copy of the mod in
+  // memory, so calls spread over both would lose changes), also when they come at once; the other tab says so
+  const B2 = await launchChrome({ cache: "ai2" });
+  try {
+    await B2.go(base() + "/dev/studio/");
+    await sleep(1500);   // its poll is waiting on the server
+    const both = await Promise.all([
+      tool("set_choice", { pack, story: "campfire", beat: "start", text: "Stay standing", next: "stand", new_beat: { lines: [{ who: "partner", text: "Fine." }] } }),
+      tool("set_choice", { pack, story: "campfire", beat: "start", text: "Walk away", next: "walk", new_beat: { lines: [{ who: "partner", text: "Oh." }] } }),
+      tool("set_choice", { pack, story: "campfire", beat: "start", prompt: "Well?" }),
+    ]);
+    const st2 = await B.eval(`(() => { const b = Store.scripts().campfire.beats; return { n: b.start.choices.length, prompt: b.start.prompt, stand: !!b.stand, walk: !!b.walk }; })()`);
+    ok(both.every((x) => !x.error) && st2.n === 3 && st2.prompt === "Well?" && st2.stand && st2.walk, "with a second Studio tab open, writes sent at once all land in the first", { both: both.map((x) => x.text.slice(0, 80)), st2 });
+    await waitFor(() => B2.eval(`OsvMcpBridge.status().here === false`), 6000).catch(() => {});
+    ok(await B2.eval(`OsvMcpBridge.status().here === false && /another Studio tab/.test(OsvMcpBridge.words().text)`), "the second tab says the AI link is in another tab", await B2.eval("OsvMcpBridge.words().text"));
+  } finally { await B2.close(); }
+  for (const [i, b] of [[2, "walk"], [1, "stand"]]) {
+    await tool("set_choice", { pack, story: "campfire", beat: "start", remove: i });
+    await tool("edit_beat", { pack, story: "campfire", beat: b, delete: true });
+  }
+  await tool("edit_beat", { pack, story: "campfire", beat: "start", remove: ["prompt"] });
   const a = await tool("add_start", { pack, quest: "evening", id: "talk", npc: "Lydia", say: "Sit by the fire?", reply: "Gladly.", story: "campfire", on_end: { complete: true } });
   ok(!a.error, "add_start", a.text.slice(0, 300));
   await atStep(B, "Review it and play it");

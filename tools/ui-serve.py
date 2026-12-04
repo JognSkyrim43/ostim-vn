@@ -878,10 +878,32 @@ class McpBridge:
         self.cv = threading.Condition()
         self.queue, self.taken, self.replies, self.next = [], {}, {}, 0
         self.polling, self.pages = 0, {}   # pages: the id each page sends -> when it was last heard from
+        self.polling_pages = {}   # the pages in a long poll now -> how many polls
+        # the one page that carries out the calls (the first open; the next when it goes away): each page has its own
+        # copy of the open mod in memory, so calls spread over two tabs would edit two copies and lose changes
+        self.owner = None
         self.client, self.first_call, self.last_call, self.calls = None, None, None, 0
 
     def page_open(self):
         return self.polling > 0 or any(time.time() - t < MCP_PAGE_GRACE for t in self.pages.values())
+
+    def alive(self, page):
+        return page in self.polling_pages or time.time() - self.pages.get(page, 0) < MCP_PAGE_GRACE
+
+    def take_owner(self, page):
+        """whether this page carries out the calls: it is the owner, or the owner is gone (then it becomes it)"""
+        if self.owner is None or self.owner == page or not self.alive(self.owner):
+            self.owner = page
+            return True
+        return False
+
+    def bye(self, page):
+        """the page is closing (pagehide): another page takes the calls at once, and its unanswered calls go back"""
+        with self.cv:
+            self.pages.pop(page, None)
+            if self.owner == page:
+                self.owner = None
+            self.cv.notify_all()
 
     def seen(self, page):
         with self.cv:
@@ -905,7 +927,7 @@ class McpBridge:
                     return "reply", self.replies.pop(cid)
                 # a page that took the call and went away (closed, reloaded) without answering: back in the queue
                 t = self.taken.get(cid)
-                if t and time.time() - self.pages.get(t[0], 0) >= MCP_PAGE_GRACE:
+                if t and not self.alive(t[0]):
                     del self.taken[cid]
                     self.queue.insert(0, (cid, t[1]))
                     self.cv.notify_all()
@@ -920,15 +942,24 @@ class McpBridge:
     def poll(self, page, wait):
         with self.cv:
             self.polling += 1
+            self.polling_pages[page] = self.polling_pages.get(page, 0) + 1
             self.pages[page] = time.time()
             until = time.time() + wait
-            while not self.queue and time.time() < until:
-                self.cv.wait(until - time.time())
-            calls = [{"id": i, "msg": m} for i, m in self.queue]
-            for i, m in self.queue:
-                self.taken[i] = (page, m)
-            self.queue = []
+            # only the owner takes calls; another page waits (and takes over when the owner goes away)
+            mine = self.take_owner(page)
+            while (not self.queue or not mine) and time.time() < until:
+                self.cv.wait(min(1, until - time.time()))
+                mine = self.take_owner(page)
+            calls = []
+            if mine:
+                calls = [{"id": i, "msg": m} for i, m in self.queue]
+                for i, m in self.queue:
+                    self.taken[i] = (page, m)
+                self.queue = []
             self.polling -= 1
+            self.polling_pages[page] -= 1
+            if not self.polling_pages[page]:
+                del self.polling_pages[page]
             self.pages[page] = time.time()
             return calls
 
@@ -943,11 +974,13 @@ class McpBridge:
             self.cv.notify_all()
             return True
 
-    def status(self):
+    def status(self, page=None):
+        """page: the asking page; "here" says whether it carries out the calls (false: another Studio tab does)"""
         with self.cv:
             ago = lambda t: None if t is None else int((time.time() - t) * 1000)
+            here = page is None or self.owner is None or self.owner == page or not self.alive(self.owner)
             return {"client": self.client, "calls": self.calls, "firstCallAgo": ago(self.first_call), "lastCallAgo": ago(self.last_call),
-                    "page": self.page_open()}
+                    "page": self.page_open(), "here": here}
 
     def answer(self, msg):
         """one JSON-RPC message -> its response, or None for a notification"""
@@ -1185,7 +1218,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json({"error": "bad json"}, 400)
             res, status = copy_pack(j if isinstance(j, dict) else {})
             return self.send_json(res, status)
-        if p in ("/mcp", "/api/mcp/poll", "/api/mcp/reply", "/api/mcp/status"):
+        if p in ("/mcp", "/api/mcp/poll", "/api/mcp/reply", "/api/mcp/status", "/api/mcp/bye"):
             # only this machine's own clients and this server's pages: a web page elsewhere must not drive the tools
             host = (self.headers.get("Host") or "").lower()
             origin = self.headers.get("Origin")
@@ -1208,7 +1241,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return True
             return self.send_json(out)
         if p == "/api/mcp/poll" and method == "GET":
-            return self.send_json({"calls": MCP.poll(q.get("page", "")[:64], 20), "status": MCP.status()})
+            return self.send_json({"calls": MCP.poll(q.get("page", "")[:64], 20), "status": MCP.status(q.get("page", "")[:64])})
         if p == "/api/mcp/reply" and method == "POST":
             try:
                 j = json.loads(self.body() or b"{}")
@@ -1219,7 +1252,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if p == "/api/mcp/status" and method == "GET":
             if q.get("page"):
                 MCP.seen(q["page"][:64])   # the page's heartbeat, also while it works on a call
-            return self.send_json(MCP.status())
+            return self.send_json(MCP.status(q["page"][:64] if q.get("page") else None))
+        if p == "/api/mcp/bye" and method == "POST":   # the page is closing: another open page takes the calls at once
+            MCP.bye(q.get("page", "")[:64])
+            return self.send_json({"ok": True})
         if p == "/api/scripts":
             return self.send_json(all_scripts())
         if p == "/api/info":

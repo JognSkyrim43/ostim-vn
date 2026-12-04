@@ -403,7 +403,7 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
     start_scene: { type: "string", description: "the first beat's OStim scene id (find_scenes); not a transition. Left out: a standing scene that fits is picked" }, start_beat: { type: "string", description: 'the first beat\'s id, default "start"' }, lines: LINES,
     trigger: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: 'manual (default), quest, scene, test' },
     version_of: { type: "string", description: "make a version of this story for another pairing" }, file: { type: "string", description: 'pack file, default "<id>.json" (a version goes into its main story\'s file)' },
-    pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string" }, language: LANGUAGE, allow_errors: ALLOW },
+    pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string", description: "the author of a new pack" }, language: LANGUAGE, allow_errors: ALLOW },
   ["pack"],
   async (a) => {
     const ex = { pack: "my-stories", id: "mymod-evening-walk", title: "An evening walk", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", lines: [{ who: "lydia", text: "You're quiet tonight, {player}." }] };
@@ -467,7 +467,7 @@ tool("edit_story", "Change a story's own fields: title, trigger, priority, cast,
   'requires (the story is offered only when all pass): {"hour": [18, 4]}, {"follower": "lydia"}, {"flags": {"mymod.trust": ">=2"}}, {"where": {"places": ["inn"], "indoors": true}}, {"nearby": {"lydia": 2000}}, {"quest": {"<plugin>|<6 hex>": ">=20"}}. ' +
   'trigger: "manual" (default: the Play button), "scene" (starts by itself in its start scene), "quest" (a quest start begins it).\n' +
   'Remove fields: {"remove": ["priority"]}. Delete: {"delete": true} (delete its versions first). On a version, a field it sets overrides the main story\'s; remove it to inherit again.',
-  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
+  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", set: { title: "An evening walk" } };
@@ -724,6 +724,8 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
       if (!beats[c.next]) {
         const nb = a.new_beat || {};
         if (!isObj(nb)) throw new UserError("new_beat must be an object", '{"scene": "...", "lines": [...]}', ex);
+        for (const k of Object.keys(nb)) if (!["scene", "fallback", "lines", "next"].includes(k))
+          throw new UserError(`new_beat has no field '${k}'`, `new_beat takes scene, fallback, lines and next` + (k === "say" ? ' (lines are "lines" here)' : `; set ${k} afterwards with edit_beat {"beat": "${a.next}", "set": {"${k}": ...}}`), ex);
         const x = {};
         if (nb.scene) x.scene = sceneId(S, nb.scene, "new_beat.scene", ex);
         if (nb.fallback) x.fallback = Array.isArray(nb.fallback) ? nb.fallback.map((y) => sceneId(S, y, "new_beat.fallback", ex)) : sceneId(S, nb.fallback, "new_beat.fallback", ex);
@@ -745,7 +747,7 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
 tool("write_story", "Write whole scripts at once (a story and its versions as JSON). Checked first: refused with the errors and their fixes when any is invalid; nothing is half-written (each file is replaced in one step, other scripts in the file keep their text). Prefer the small edit tools; use this to paste a finished story.\n" +
   'Example: {"pack": "my-stories", "scripts": {"mymod-short": {"title": "A short talk", "pairing": "MF", "start": "a", "beats": {"a": {"scene": "OStim2PStandingApartMF", "say": [{"who": "partner", "text": "Hello, {player}."}], "end": true}}}}}\n' +
   "A script id that exists is replaced in its own file; a new one goes into \"file\" (default \"<first id>.json\"). guide {\"topic\": \"example\"} shows a full story.",
-  { pack: P, scripts: { type: "object", description: '{ "<story id>": script, ... }' }, file: { type: "string" }, dry_run: { type: "boolean" }, pack_name: { type: "string" }, author: { type: "string" }, language: LANGUAGE },
+  { pack: P, scripts: { type: "object", description: '{ "<story id>": script, ... }' }, file: { type: "string", description: 'the file for new scripts (default "<first id>.json")' }, dry_run: DRY, pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string", description: "the author of a new pack" }, language: LANGUAGE },
   ["pack", "scripts"],
   async (a) => {
     const ex = { pack: "my-stories", scripts: { "mymod-short": { title: "A short talk", pairing: "MF", start: "a", beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } } } };
@@ -793,7 +795,7 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
     actions_within: { type: "array", items: { type: "string" }, description: "every action of the scene is in this list (idle scenes too)" },
     tags: { type: "array", items: { type: "string" }, description: 'scene or actor tags it has, e.g. ["undressing"] (scene_words lists them)' }, pack: { type: "string", description: '"base" = base OStim, or part of an animation pack\'s name' },
     text: { type: "string", description: 'words that must all be in the description, id or pack: "embrace bed"' }, connects_from: { type: "string", description: "scenes OStim moves to from this scene" }, connects_to: { type: "string", description: "scenes OStim moves from to this scene" },
-    fits_story: STORYREF, previewed: { type: "boolean", description: "has a 3D preview" }, include_transitions: { type: "boolean", description: "list transitions too (undressing scenes)" }, limit: { type: "integer", description: "default 50" }, offset: { type: "integer" },
+    fits_story: STORYREF, previewed: { type: "boolean", description: "has a 3D preview" }, include_transitions: { type: "boolean", description: "list transitions too (undressing scenes)" }, limit: { type: "integer", description: "default 50" }, offset: { type: "integer", description: "skip this many results (the next page: offset 50)" },
     intent: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "mood, any of: platonic, romantic, lustful, transactional, dom, aggressive (most scenes have none)" },
     positions: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "any of: missionary, cowgirl, doggystyle, standing, spooning, ... (scene_words lists them)" },
     desc: { type: "string", enum: ["short", "full", "none"], description: 'description length: "short" (default), "full", "none"' } }, [],
@@ -1006,7 +1008,7 @@ tool("export_text", "A pack's stories as plain text with markers (docs/script-te
 tool("import_text", "Merge a script text (from export_text, rewritten or translated) back into a pack. Refused with a report when the text is broken or the result has new check errors. \"dry_run\": true only reports.\n" +
   'Example: {"pack": "my-stories", "text": "# OStim VN script text v1 | language: en\\n== script mymod-evening-walk\\n...", "dry_run": true}\n' +
   "In the pack's main language the text is the whole structure (beats, lines, choices). In another language it is a translation: only that language's words change and the structure must match exactly.",
-  { pack: P, text: { type: "string" }, lang: { type: "string" }, file: { type: "string", description: "file for new scripts" }, dry_run: { type: "boolean" }, allow_errors: ALLOW }, ["pack", "text"],
+  { pack: P, text: { type: "string" }, lang: { type: "string" }, file: { type: "string", description: "file for new scripts" }, dry_run: DRY, allow_errors: ALLOW }, ["pack", "text"],
   async (a) => {
     const ex = { pack: "my-stories", text: "# OStim VN script text v1 | language: en\n== script mymod-evening-walk\n...", dry_run: true };
     const text = str(a, "text", ex);
@@ -1059,7 +1061,7 @@ tool("list_translations", "A pack's texts for translating into one language: eac
 tool("set_translations", "Fill or change translations of a pack's texts in one language, by the keys list_translations gives. Only the words of that language change (never the main language or the story's structure). An empty text removes that translation. \"confirm\": keys of outdated translations that still fit the changed source.\n" +
   'Example: {"pack": "my-stories", "lang": "de", "texts": {"mymod-walk/title": "Ein Abendspaziergang", "mymod-walk/start/line/0": "Du bist still heute, {player}."}}\n' +
   "Keep {player}, {partner} and the other {names} as they are.",
-  { pack: P, lang: { type: "string" }, texts: { type: "object", description: '{ "<key>": "<translation>" }' }, confirm: { type: "array", items: { type: "string" } }, dry_run: { type: "boolean" } }, ["pack", "lang"],
+  { pack: P, lang: { type: "string" }, texts: { type: "object", description: '{ "<key>": "<translation>" }' }, confirm: { type: "array", items: { type: "string" } }, dry_run: DRY }, ["pack", "lang"],
   async (a) => {
     const ex = { pack: "my-stories", lang: "de", texts: { "mymod-walk/title": "Ein Abendspaziergang" } };
     const dir = await packDir(a, ex), pack = await D.loadPack(dir), M = mainOf(pack), TC = D.TranslateCore();
