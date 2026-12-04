@@ -459,6 +459,12 @@ async function walkQuests(pack, packDir, pv, call) {
   return out;
 }
 
+// ------------------------------------------------------------------ provider blocks
+// a turn the provider's content filter refused (OpenCode's provider.content-filter, "Provider blocked the response",
+// OpenRouter's moderation errors): not the model's writing, so the run says "blocked" instead of scoring it as a failure
+const BLOCKED = /content[-_ ]?filter|provider blocked the response|moderation|content[-_ ]policy/i;
+const isBlocked = (t) => !!(t && (t.blocked || (t.error && BLOCKED.test(String(t.error)))));
+
 // ------------------------------------------------------------------ judge input
 function judgeInput(sc, dir, packDir, s, transcript) {
   const pack = readPack(packDir);
@@ -471,7 +477,8 @@ function judgeInput(sc, dir, packDir, s, transcript) {
   L.push("## Conversation", "");
   for (const t of transcript) {
     L.push(`**User:** ${t.user}`, "", `**Model:** ${(t.reply || "(no reply)").trim()}`, "");
-    if (t.error) L.push(`(turn error: ${t.error})`, "");
+    if (isBlocked(t)) L.push(`(turn blocked by the provider's content filter, not the model's writing: grade what was built before it, and say the run was provider-blocked: ${String(t.error).slice(0, 300)})`, "");
+    else if (t.error) L.push(`(turn error: ${t.error})`, "");
   }
   L.push("## Tool calls", "", "| # | tool | result |", "|---|---|---|");
   calls.forEach((c, i) => L.push(`| ${i + 1} | ${c.tool} | ${c.error ? "ERROR " + String(c.reply).split("\n")[0].replace(/\|/g, "/").slice(0, 200) : "ok"} |`));
@@ -485,7 +492,7 @@ function judgeInput(sc, dir, packDir, s, transcript) {
 // ------------------------------------------------------------------ the run
 function summaryMd(run, rows) {
   const L = [`# MCP bench: ${run.name}`, "", `Adapter ${run.adapter}, model ${run.model}${run.effort ? ", effort " + run.effort : ""}, data ${run.data}, index ${run.index}, ${run.date}.`, "",
-    "| scenario | built | check E/W | checklist | would_play | preview | tool calls (errors) | model requests | tokens in (cached) / out | cost US$ | min |", "|---|---|---|---|---|---|---|---|---|---|---|"];
+    "| scenario | built | blocked | check E/W | checklist | would_play | preview | tool calls (errors) | model requests | tokens in (cached) / out | cost US$ | min |", "|---|---|---|---|---|---|---|---|---|---|---|---|"];
   let cost = 0, costKnown = true;
   for (const r of rows) {
     const s = r.score || {};
@@ -493,11 +500,14 @@ function summaryMd(run, rows) {
     const pv = s.preview ? (s.preview.complete ? "complete" : `played ${s.preview.played}`) : "-";
     const ce = s.check ? `${s.check.errors != null ? s.check.errors : "?"}/${s.check.warnings != null ? s.check.warnings : "?"}` : "-";
     if (r.usage.cost_usd == null) costKnown = false; else cost += r.usage.cost_usd;
-    L.push(`| ${r.scenario} | ${s.built ? "yes" : "no"} | ${ce} | ${s.checklist_passed || 0}/${s.checklist_total || 0} | ${wp} | ${pv} | ${s.tool_calls || 0} (${s.tool_errors || 0}) | ${r.usage.requests || "-"} | ${r.usage.tokens_in} (${r.usage.tokens_cached || 0}) / ${r.usage.tokens_out} | ${r.usage.cost_usd == null ? "-" : r.usage.cost_usd.toFixed(4)} | ${(r.ms / 60000).toFixed(1)} |`);
+    L.push(`| ${r.scenario} | ${s.built ? "yes" : "no"} | ${r.blocked ? `${r.blocked}/${r.turns} turns` : "-"} | ${ce} | ${s.checklist_passed || 0}/${s.checklist_total || 0} | ${wp} | ${pv} | ${s.tool_calls || 0} (${s.tool_errors || 0}) | ${r.usage.requests || "-"} | ${r.usage.tokens_in} (${r.usage.tokens_cached || 0}) / ${r.usage.tokens_out} | ${r.usage.cost_usd == null ? "-" : r.usage.cost_usd.toFixed(4)} | ${(r.ms / 60000).toFixed(1)} |`);
   }
   L.push("", `Total cost: ${costKnown ? "US$" + cost.toFixed(4) : "not reported by the adapter (tokens above)"}.`, "");
+  const blocked = rows.filter((r) => r.blocked);
+  if (blocked.length) L.push(`Provider-blocked: ${blocked.map((r) => `${r.scenario} (${r.blocked} of ${r.turns} turns)`).join(", ")}. The provider's content filter refused the response: these are not model failures. Leave them out of the model's scores and rerun them with another provider.`, "");
   for (const r of rows) {
     const s = r.score || {};
+    if (r.blocked) { L.push(`- **${r.scenario}**: provider-blocked; the checklist below is not the model's result`); }
     const failed = (s.checklist || []).filter((c) => !c.pass).map((c) => c.id);
     if (failed.length || (s.errors_hit || []).length) L.push(`- **${r.scenario}**: missing ${failed.join(", ") || "nothing"}${(s.errors_hit || []).length ? `; tool errors: ${s.errors_hit.slice(0, 5).join(" / ")}` : ""}`);
   }
@@ -519,7 +529,9 @@ async function scoreRun(runDir, run) {
     s.model = run.model;
     writeJson(path.join(dir, "score.json"), s);
     judgeInput(sc, dir, packDir, s, t.turns);
-    rows.push({ scenario: sc.id, score: s, usage: t.usage, ms: t.ms });
+    const nb = t.turns.filter(isBlocked).length;
+    if (nb) s.provider_blocked = nb;
+    rows.push({ scenario: sc.id, score: s, usage: t.usage, ms: t.ms, turns: t.turns.length, blocked: nb || undefined });
   }
   writeJson(path.join(runDir, "results.json"), { run, results: rows });
   fs.writeFileSync(path.join(runDir, "results.md"), summaryMd(run, rows));
@@ -579,10 +591,10 @@ async function main() {
         const before = readJsonl(path.join(dir, "calls.jsonl")).length;
         const r = await adapter.turn(dir, msg);
         const callsNow = readJsonl(path.join(dir, "calls.jsonl")).length - before;
-        turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error });
+        turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error, blocked: isBlocked(r) || undefined });
         for (const k of ["tokens_in", "tokens_cached", "tokens_out", "requests"]) usage[k] = (usage[k] || 0) + (r.usage[k] || 0);
         if (usage.cost_usd != null) usage.cost_usd = r.usage.cost_usd == null ? null : usage.cost_usd + r.usage.cost_usd;
-        console.log(`  turn ${turns.length}: ${callsNow} tool calls${r.error ? ", ERROR " + r.error.slice(0, 200) : ""}\n    > ${(r.reply || "").replace(/\s+/g, " ").slice(0, 300)}`);
+        console.log(`  turn ${turns.length}: ${callsNow} tool calls${isBlocked(r) ? ", BLOCKED by the provider's content filter" : r.error ? ", ERROR " + r.error.slice(0, 200) : ""}\n    > ${(r.reply || "").replace(/\s+/g, " ").slice(0, 300)}`);
         if (r.error && /budget/.test(r.error)) break;
       }
     } finally { if (adapter.stop) adapter.stop(); }
@@ -614,7 +626,7 @@ async function followUp() {
   let r;
   try { r = await adapter.turn(dir, msg); } finally { if (adapter.stop) adapter.stop(); }
   const callsNow = readJsonl(path.join(dir, "calls.jsonl")).length - before;
-  t.turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error, follow_up: true });
+  t.turns.push({ user: msg, reply: r.reply, tool_calls: callsNow, usage: r.usage, error: r.error, blocked: isBlocked(r) || undefined, follow_up: true });
   for (const k of ["tokens_in", "tokens_cached", "tokens_out", "requests"]) t.usage[k] = (t.usage[k] || 0) + (r.usage[k] || 0);
   if (t.usage.cost_usd != null) t.usage.cost_usd = r.usage.cost_usd == null ? null : t.usage.cost_usd + r.usage.cost_usd;
   t.ms = (t.ms || 0) + (Date.now() - t0);
@@ -628,4 +640,4 @@ async function followUp() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
-module.exports = { score, readPack, walkQuests, codexAdapter, claudeAdapter, openrouterAdapter };
+module.exports = { score, readPack, walkQuests, codexAdapter, claudeAdapter, openrouterAdapter, isBlocked, summaryMd };

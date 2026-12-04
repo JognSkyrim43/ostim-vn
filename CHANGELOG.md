@@ -15,8 +15,23 @@ Added
 - Checker: a warning (a hint) for climax "now" on a beat whose scene has no sex, or "allow" there with no sex after
   it, with the fix (release on the sex beat, or onClimax to the afterglow).
 - mcp-bench: `--follow-up <run>/<scenario> "message"` sends one more turn to a finished scenario and scores it again.
+- Checker hints (warnings with a fix): a speed above the scene's top speed; a story for three or more with two slots
+  of the player's sex and no `setup.positions` for the player; an ending on the climax or an afterglow with no talk;
+  in quests, affection that no start reads, three talk meetings that can play back to back, and an opening (narrator
+  lines, a greeting) that names a time of day or a place the start doesn't check.
+- Studio MCP: add_beat / edit_beat note a scene OStim can't move to from the beat before (with next_scenes "to");
+  check says "no edits since the last check" when nothing changed; add_start takes `endings` (end effects per end
+  beat).
+- mcp-bench: a turn the provider's content filter refused is marked "blocked", and results.md says the scenario was
+  provider-blocked instead of scoring it as a model failure.
 
 Changed
+- Studio MCP guide: list each ask of the latest message and the call that built it before replying; what "meaner" /
+  "filthier" means per beat; the strap-on is the only toy; pin the player's slot in a three-person story; gate a start
+  that leads to a transform, or give it a fallback; a slow-romance recipe (affection per ending, gated meetings, a day
+  between them, a journal stage per ending).
+- Studio Play: the "Who" switch takes the first pairing a newly picked story fits (two women, a creature), also when
+  the story is picked while another one plays.
 - Studio MCP guide: read a scene's roles before writing who does what; release the climax on a sex beat (or
   onClimax), the afterglow after; every expression and emotion name, and the closest one when there is no exact match
   (a smirk: "smug").

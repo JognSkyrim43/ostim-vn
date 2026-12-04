@@ -19,6 +19,7 @@
     st: null,              // the state the page sees
     flags: {},             // what `sets` wrote; kept across plays in this session (resetFlags() clears them)
     sexes: null,           // the play toolbar's pairing switch: slots [{ type, sex }] in actor order; null = as the scene says
+    pairingFor: "",        // the story the pairing switch was last set for (play.js sets a default for a new one)
     version: null,         // the last version pick: { id, asked, order, reason, note }
     scriptId: "", startBeat: "",
     standIns: true,        // a beat whose scene is unknown plays its `fallback`, as the DLL does for a missing pack

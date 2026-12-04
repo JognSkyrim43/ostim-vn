@@ -11,9 +11,11 @@
 "use strict";
 const { guideText, installQuestTools } = deps;
 const TOPICS = ["all", "workflow", "features", "quests", "checklist", "rules", "session", "example"];
+// each pack's contents at its last check (the check tool says when nothing changed since)
+const lastCheck = new Map();
 /** the checklist in short, for a passing check's reply */
 const CHECKLIST_SHORT = [
-  "Must: reread the user's request; is every ask in the pack (choices when asked, spicy when asked)?",
+  "Must: list each ask of the user's latest message and the call that built it; anything without one is not done (choices when asked, spicy when asked)",
   "Must: do the lines match each beat's scene (scene_info), and each start's conditions its text (indoors, time, place)?",
   "Must: undress and sex scenes come after the choice that leads to them; climax \"allow\" only after a \"hold\"",
   "Must: can every branch, gated start and ending happen? Walk them with would_play \"choices\" / preview_quest",
@@ -208,6 +210,15 @@ function afterSex(S, s, id, pack) {
   if (sex.length !== 1 || !beats[sex[0]].end || beats[sex[0]].then) return null;
   const k = sex[0];
   return `'${k}' (sex) ends the story. What can follow (unless the user wants it short): another position (next_scenes {"scene": "${beats[k].scene}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then add_beat {"after": "${k}", ...}), a climax ("climax": "now" on the last sex beat, or onClimax to the next beat), an afterglow where they talk (add_beat with a cuddling or lying scene and lines from both). When done: check {"pack": "${pack.rel}", "story": "${id}"}`;
+}
+
+/** a note when OStim has no move between the beat before and this beat's scene (the scene jumps): where to look for
+    steps between. null when there is a move, a scene is unknown or a transition, or the scene stays */
+function jumpNote(S, pack, id, fromBeat, from, to) {
+  if (typeof from !== "string" || typeof to !== "string" || !from || !to || from.toLowerCase() === to.toLowerCase()) return null;
+  const cc = D.CheckCore(), a = cc.findScene(S.checkMap, from), b = cc.findScene(S.checkMap, to);
+  if (!a || !b || a[1].destination || b[1].destination || !(a[1].navigations || []).length || cc.moveBetween(S.checkMap, from, to)) return null;
+  return `note: OStim has no move from '${a[0]}' (beat '${fromBeat}') to '${b[0]}', so the scene jumps. Smoother: next_scenes {"scene": "${a[0]}", "to": "${b[0]}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}} (each step can be a beat), or a scene from next_scenes {"scene": "${a[0]}"}. Keep the jump if it is wanted`;
 }
 
 /** check-core over a pack's scripts, plus two hints only this server gives (warnings: not installed here, TODO text) */
@@ -740,6 +751,8 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       let mv = null;
       if (a.move_to != null) mv = moveTo(scripts, pack, S, id, bid, b, a.move_to, ex);
       if (!b.say.length) did.push(`'${bid}' has no lines: add_line {"beat": "${bid}"}`);
+      const jn = a.after != null && b.scene ? jumpNote(S, pack, id, a.after, beats[a.after].scene, b.scene) : null;
+      if (jn) did.push(jn);
       did.unshift(`added the beat '${bid}'`);
       const shows = [b.scene].concat(mv ? Object.values(mv.changed).map((x) => x.beats && x.beats[x.start] && x.beats[x.start].scene) : []);
       if (mv) return { changed: Object.assign({ [id]: s }, mv.changed), did: did.concat(mv.did), focus: [id].concat(Object.keys(mv.changed)), file: pack.owner[id], next: mv.next, beats: [bid], shows };
@@ -817,6 +830,12 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         did.push(`renamed '${bid}' to '${nb}'` + (refs.length ? ` (links from ${refs.join(", ")} follow)` : ""));
       }
       if (!did.length) throw new UserError("nothing to change", 'give "set", "remove", "rename" or "delete"', ex);
+      // a new scene that OStim can't reach from any beat before it: a note (said once, for the first such beat)
+      if (a.set && a.set.scene && b.scene) {
+        const from = Object.entries(s.beats || {}).filter(([k, x]) => isObj(x) && x.scene && (x.next === (a.rename || bid) || (Array.isArray(x.choices) && x.choices.some((c) => c && c.next === (a.rename || bid)))));
+        const notes = from.map(([k, x]) => jumpNote(S, pack, id, k, x.scene, b.scene));
+        if (from.length && notes.every(Boolean)) did.push(notes[0]);
+      }
       const nx = a.set && (a.set.scene || a.set.end) ? afterSex(S, scripts[id], id, pack) : null;
       return { changed: { [id]: s }, did, focus: [id], shows: a.set && a.set.scene ? [b.scene] : [], next: nx || undefined };
     });
@@ -947,7 +966,13 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
       : (more ? `the night could have more (a hint; the user's request wins): ${withFix(more).fix}. Then ` : "") + `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Ideas for a last pass: guide {"topic": "checklist"}`;
     // a passing check: the checklist in short, in the reply (the whole one: guide {"topic": "checklist"})
     const before_you_finish = errors ? undefined : CHECKLIST_SHORT;
-    return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), before_you_finish, next_step }, null, 1) };
+    // nothing written since this pack's last check: said, so a turn that built nothing doesn't pass for done
+    let qm = null;
+    try { qm = await D.loadQuests(dir); } catch (e) { /* the quest check says it */ }
+    const fp = JSON.stringify([pack.scripts, qm]), same = lastCheck.get(pack.rel) === fp;
+    lastCheck.set(pack.rel, fp);
+    const since_last_check = same ? "no edits since the last check of this pack: anything the user asked for since then is not built yet. List each ask of their latest message and the call that builds it" : undefined;
+    return { text: j({ ok: !errors, pack: pack.rel, since_last_check, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), before_you_finish, next_step }, null, 1) };
   });
 
 tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions, a short description and the roles (who sits, lies or kneels, who is on whom, who sets the pace; actor 0 is the first slot), and the total count. " +

@@ -890,7 +890,10 @@ async function playAndLayout(B, stamp) {
           say: [{ who: "partner", text: "Closer.", expression: "moan" }], next: "b" },
         b: { sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }], next: "c" },
         c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true },
-        after: { scene: "fx_stand", say: [{ who: "partner", text: "That was something." }], end: true } } } },
+        after: { scene: "fx_stand", say: [{ who: "partner", text: "That was something." }], end: true } } },
+      // for the Who switch: two women on a bench, a woman and a creature
+      "e2e-ff": { title: "Two on a bench", pairing: "FF", setup: { furniture: { type: "bench" } }, start: "a", beats: { a: { scene: "mk_ff_sit", say: [{ who: "partner", text: "Sit." }], end: true } } },
+      "e2e-wolf": { title: "The wolf", pairing: [{ sex: "F" }, { type: "mockwolf", sex: "M" }], start: "a", beats: { a: { scene: "mk_wolf_greet", say: [{ who: "narrator", text: "It sniffs the air." }], end: true } } } },
     "quests.json": { plugin: "OSVQ_E2EFire.esp", npcs: { serana: { id: "Dawnguard.esm|002B6C", name: "Serana", female: true } },
       quests: { fire: { title: "By the fire", type: "side", startsWithGame: true,
         stages: [{ stage: 10, journal: "Serana waits by the fire.", objectives: [{ text: "Talk to Serana", target: "serana", index: 10 }] }, { stage: 20, journal: "We sat by the fire.", complete: true, objectives: [] }],
@@ -973,6 +976,15 @@ async function playAndLayout(B, stamp) {
   ok(/\w+ climaxes/.test(fx), "and says who climaxed", fx);
   await B.eval(`(${D}.back(), true)`);
   await waitFor(() => B.eval(`/Back: excitement as it was/.test(${fxText})`), 5000).then(() => ok(true, "Back puts the excitement back, and says so"), async () => ok(false, "Back puts the excitement back, and says so", await B.eval(fxText)));
+
+  // the Who switch follows a story picked while another plays: the first pairing the story fits, a creature's too
+  for (const [id, want] of [["e2e-ff", /^Woman \+ Woman$/], ["e2e-wolf", /wolf/i], ["e2e-fire", /^Man \+ Woman$/]]) {
+    await B.eval(`(() => { const s = document.querySelector('#play [data-k="script"]'); s.value = ${JSON.stringify(id)}; s.onchange(); return true; })()`);
+    await B.settle();
+    const who = await B.eval(`(() => { const p = document.querySelector('#play [data-k="pairing"]'), e = document.querySelector('#play [data-k="ended"]');
+      return { label: p.selectedOptions[0] ? p.selectedOptions[0].textContent : "", ended: e && !e.hidden ? e.textContent : "" }; })()`);
+    ok(want.test(who.label) && !/"sexes"/.test(who.ended), `Play: picking '${id}' sets Who to the pairing it is for`, who);
+  }
 
   // the layout at 390x844: the top bar's buttons and the steps in view, the editors stacked, no sideways scroll
   for (const [w, hgt] of [[1280, 720], [390, 844]]) {

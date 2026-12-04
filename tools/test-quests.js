@@ -634,6 +634,26 @@ console.log("a story's requires.where (the first that can play, by place)");
   ok(r.items.some((i) => /places is a list/.test(i.msg)) && r.items.some((i) => /unknown field 'near'/.test(i.msg)), "the checker catches a bad requires.where", r.items.map((i) => i.msg).join("\n"));
 }
 
+console.log("how quests play (hints)");
+{
+  // a slow romance done in a rush: three talk meetings back to back, affection nobody reads, an opening that names the
+  // morning and her stall with no hour or place
+  const st = (id, stage, next, extra) => Object.assign({ id, npc: "ysolda", say: "Hello.", reply: "Hi.", story: "hq-" + id, when: { stage }, onEnd: { stage: next } }, extra || {});
+  const m = { plugin: "HintTest.esp", npcs: { ysolda: { id: "Skyrim.esm|013BAB", name: "Ysolda", female: true, unique: true } },
+    quests: { q: { title: "Q", startsWithGame: true, stages: [{ stage: 10, journal: "a" }, { stage: 20, journal: "b" }, { stage: 30, journal: "c" }, { stage: 40, journal: "d", complete: true }],
+      starts: [st("first", 10, 20, { onEnd: { stage: 20, affection: { ysolda: "+1" } } }), st("second", 20, 30), st("third", 30, 40)] } } };
+  const story = (id, lines) => ({ ["hq-" + id]: { title: id, trigger: "quest", pairing: "MF", cast: { ysolda: { id: "Skyrim.esm|013BAB" } }, start: "a", beats: { a: { say: lines, end: true } } } });
+  const sc = Object.assign(story("first", [{ who: "narrator", text: "A quiet morning at her stall." }]), story("second", [{ who: "ysolda", text: "Come find me tonight." }]), story("third", [{ who: "ysolda", text: "Good evening." }]));
+  const hints = (mm) => QC.check(mm, { scripts: sc }).items.filter((i) => /affection, but no start checks it|one right after the other|the opening says/.test(i.msg));
+  const h = hints(m), has = (re, start) => h.find((i) => re.test(i.msg) && (!start || i.start === start));
+  ok(h.every((i) => i.level === "warn") && has(/Ysolda's affection, but no start checks it/, "first"), "quests: affection that no start reads is a hint", show(h));
+  ok(has(/'first', 'second' and 'third' can play one right after the other/, "third") && !has(/one right after/, "second"), "quests: three meetings back to back is a hint (two are left alone)", show(h));
+  ok(has(/the opening says "morning"/, "first") && has(/the opening says "her stall"/, "first") && has(/the opening says "Good evening"/, "third") && !has(/the opening says/, "second"), "quests: an opening that names a time or place the start doesn't check (narrator lines, greetings; not a later 'tonight')", show(h));
+  const m2 = JSON.parse(JSON.stringify(m)), [a2, b2, c2] = m2.quests.q.starts;
+  a2.when.hour = [6, 11]; a2.when.where = { places: ["store"] }; b2.when.flags = { "hq.days": ">=1" }; c2.when.affection = ">=1"; c2.when.hour = [18, 23];
+  ok(!hints(m2).length, "quests: none of these hints once the starts check the hour, the place, the days and the affection", show(hints(m2)));
+}
+
 console.log("example packs");
 
 for (const m of fs.readdirSync(path.join(ROOT, "examples")).sort()) {

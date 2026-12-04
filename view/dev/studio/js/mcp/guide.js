@@ -51,8 +51,9 @@ const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 7. Check. check {"pack", "story"}; every item has a FIX. Then would_play for the actors you have in mind.
 8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has the must-dos and ideas for a
    last pass.
-9. Tell the user how the story starts in game (would_play names the route, e.g. the overlay's Play button). The
-   replies already showed the outline, so there is no need to read the story back.`;
+9. Before you reply: list each ask of the user's latest message and the call that built it (check says "no edits
+   since the last check" when nothing was written). Tell the user how the story starts in game (would_play names the
+   route, e.g. the overlay's Play button). The replies already showed the outline: no need to read it back.`;
 
 const FEATURES = `## Features you can use (optional: pick what fits the story; none is required)
 
@@ -85,6 +86,8 @@ Writing it well (recommendations: the user's request comes first; skip what does
 - Furniture in moderation: players often have none nearby. Mostly no furniture; a chair or a bed sometimes; a table,
   wall, shelf, bench or cooking pot only when the user asks or the place is clearly a home. Installed scenes (7672):
   none 6933, chair 175, bed about 159, table 145, wall 116, bench 89. A bed story plays standing scenes too.
+- "Meaner", "filthier", "more explicit": on every intimate beat, dirty talk, plain words for what the scene shows,
+  and for a dom orders and a cruder attitude. Don't soften what they asked for (no added check-ins or hedging).
 - Intimate beats: lines from both people, not only the narrator; a face ("expression"), clothes coming off
   ("undress"), excitement where it fits. Two or three different lines beat five that say the same thing.
 - Use what the mod has before inventing: the table below.
@@ -92,11 +95,12 @@ Writing it well (recommendations: the user's request comes first; skip what does
 What you want -> the built-in for it
 - A character likes the player more (or less) -> affection: on_end.affection {"Lydia": "+1"}, when.affection ">=3"
   (guide {"topic": "quests"}). Not a "trust" flag of your own.
-- Each ending moves the quest to its own stage (with its own journal) -> a start's "endings" {"<end beat>":
-  {"stage": 40}} (quests.json, or Studio's Quest mode; add_start sets only on_end). Not a flag named "mymod.stage",
-  and not hidden clock starts.
+- Each ending moves the quest to its own stage (with its own journal) -> add_start "endings" {"<end beat>":
+  {"stage": 40}}. Not a flag named "mymod.stage", and not hidden clock starts.
 - Days pass between two meetings -> the "N days between two starts" recipe (guide {"topic": "quests"}).
 - She leads, and both actors are the same sex -> setup.dominant: ["<her role>"], so she gets the dominant slot.
+- Three people, two of the player's sex -> setup.positions (the roles in slot order, "player" included), so the
+  player gets the place the lines describe.
 - Remember a choice for a later story -> "sets" on the choice, requires.flags on the later story.
 
 Furniture and chains
@@ -166,6 +170,8 @@ What a beat does to the actors (each optional, run when the beat shows; a bare v
   edit_story for every beat; "everyone" = anyone). A beat like "after" can hold the lines for that moment; it may
   be reached only through onClimax, but the story still needs a normal way to an end (a climax may never come).
 - equip / unequip: OStim's objects: strapon, light, tongue, tail, book (mods add more). {"equip": {"lydia": ["strapon"]}}
+  The strap-on is the only toy: use it (pegging too), or tell the user that other toys (cuffs, rings, plugs) can only
+  be words. Don't write a toy into the lines as if it were on.
 - mute: true stops moans and talk, false brings them back. {"mute": {"lydia": true}} (also a story field).
 - sequence: an OStim sequence id plays as the beat and the story goes on by itself when it ends (the beat then has
   no scene and no choices). edit_beat {"beat": "dance", "set": {"sequence": "OCR_FM_CaressHug", "next": "after"}}
@@ -192,8 +198,8 @@ Language
 
 const CHECKLIST = `## Before you finish: must do
 Fix these before you call it done (check warns about some of them):
-- The request: reread it and list each ask (choices, spice, places, people, mood). Is each one in the pack? Choices
-  when they asked for choices; explicit when they asked for spicy.
+- The request: list each ask of the user's latest message (choices, spice, places, people, mood) and the call that
+  built it; one without a call is not done. Choices when they asked for choices; explicit when they asked for spicy.
 - Lines match the scene: what a line says the bodies do (kissing, sitting, turned away) is what the beat's scene
   shows (scene_info, or "scene_shows" in the add_beat reply).
 - Effects after the choice: an undress or a sex scene comes on the beat a choice leads to, not on the beat that asks
@@ -259,7 +265,9 @@ A start is how the player begins a story with an actor, while a quest runs.
   sees "Lydia liked that."), "transform" {"npc": "Farkas", "into": "werewolf", "back": true (turn back after their
   next story), "requires": {"quests": {"Skyrim.esm|06E803": ">=200"}, "globals": {...}, "property": {"quest":
   "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true}}},
-  "turn_back" "Farkas". Without a story the end applies right away.
+  "turn_back" "Farkas". Without a story the end applies right away. A transform with "requires" can fail (Farkas was
+  cured): give the start that leads to it the same condition, or give the beast-form start a fallback story for him
+  as a human ("stories": ["<beast story>", "<human story>"]), so the quest can't get stuck.
 - "cooldown": "once" or game hours (24, 72) after the story reaches its end. "refuse": what the actor says (a notice
   for a prompt or a spell) when no story can play now.
 - Every pairing a start shows for needs a story version that plays: when check says a start has no version for a
@@ -294,8 +302,10 @@ Recipes (suggestions; adapt them)
   {"mymod.last": 1} on the Lydia story, 2 on the Aela one). Give each start "stories": ["<her jealous story>", "<her
   story>"] (pick "first"); the jealous one has requires.flags {"mymod.last": 2} (the other was picked last). One flag
   says who came last; counters for each would need more conditions.
-- A relationship that grows: several meetings (one start per stage, or flags), each with a few beats, and affection or
-  flags carrying what happened into the next one.`;
+- A slow romance: one talk start per meeting. Kind choices lead to end beats whose "endings" give affection +1, rude
+  ones -1 (add_start "endings": {"<end beat>": {"stage": 20, "affection": {"Ysolda": "+1"}}}), each ending a stage
+  with its own journal (20 warm, 25 cool). Gate the later meetings and the warm ending on it (when.affection
+  ">=2"; the cold one "<2"), and put at least a day between meetings (the "N days" recipe). A few beats per meeting.`;
 
 const RULES = `## Format rules (check refuses or warns about these)
 - Story id: lower-case kebab-case, prefixed with your mod ("mymod-evening-walk"). Beat ids: short words ("meet", "talk").

@@ -98,7 +98,10 @@ models running at the same time (or a later run) never see or edit each other's 
 `out/mcp-bench/<run>/`:
 
 - `results.md`: a table per run (built, check errors/warnings, checklist, would_play per pairing, the quest walk,
-  tool calls and errors, tokens, cost, minutes) and what each scenario missed.
+  tool calls and errors, tokens, cost, minutes) and what each scenario missed. A turn the provider's content filter
+  refused (`provider.content-filter`, "Provider blocked the response", OpenRouter moderation errors) is marked
+  `blocked` in `transcript.json`; the table's "blocked" column and a note say the scenario was provider-blocked, so
+  it is not counted as a model failure (rerun it with another provider).
 - `results.json`: the same, in full.
 - `<scenario>/calls.jsonl` (every tool call with its reply), `transcript.json` (the turns, replies, usage),
   `score.json`, `judge-input.md`, `studio/` (the packs the model made), and the adapter's raw output.

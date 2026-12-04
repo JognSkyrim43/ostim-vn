@@ -46,7 +46,7 @@ function index(records, base, source) {
   // the map check-core takes: { id: { actors, destination, furniture, navigations, actions } } (actions: their types;
   // none when the scene list had none: then the checker's story hints leave the scene alone)
   const checkMap = {};
-  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture, navigations: s.navigations, actions: s.noActions ? undefined : s.actions.map((a) => a.type) };
+  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture, navigations: s.navigations, speeds: s.speeds || undefined, actions: s.noActions ? undefined : s.actions.map((a) => a.type) };
   return { list, byLower, base: base || new Set(), incoming, checkMap, source, ids: list.map((s) => s.id) };
 }
 const sceneOf = (S, id) => (typeof id === "string" ? S.byLower.get(id.toLowerCase()) || null : null);

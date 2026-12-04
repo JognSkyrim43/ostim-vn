@@ -744,9 +744,62 @@
       if (!q.starts.length) add("warn", wq, "has no starts: nothing in game leads the player to it", qk);
     }
     for (const k of Object.keys(m.npcs)) if (!usedNpcs.has(k)) add("warn", `actor '${k}'`, "is not used by any start or objective", "", "");
+    questHints(m, scripts, cc, add);
     formCount += affectionActors(m).length;
     if (formCount > LAST_ID - FIRST_ID + 1) add("error", "quests.json", `needs ${formCount} records; a light plugin holds ${LAST_ID - FIRST_ID + 1}`);
     return done(items);
+  }
+  // words in a story's opening that name a time of day or a place (questHints); kept narrow, so they rarely misfire
+  const TIME_WORDS = /\b(good morning|this morning|morning|dawn|sunrise|breakfast|good evening|this evening|evening|dusk|sunset|tonight|midnight)\b/i;
+  const PLACE_WORDS = /\b((?:her|his|the|my|your) stall|the market|the marketplace|the inn|the tavern)\b/i;
+  /** how the quests play (warnings only, each with a way out): affection that nothing reads, two meetings that can
+      play back to back, and opening lines that name a time or a place the start doesn't check */
+  function questHints(m, scripts, cc, add) {
+    const starts = [];
+    for (const [qk, q] of Object.entries(m.quests)) if (isObj(q)) for (const st of q.starts || []) if (isObj(st) && typeof st.id === "string") starts.push([qk, st]);
+    const endsOf = (st) => [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : []).filter(isObj);
+    // affection that goes up or down but that no start reads and no rank turns into anything
+    const read = new Set(starts.filter(([, st]) => isObj(st.when) && st.when.affection != null).map(([, st]) => st.npc));
+    const said = new Set();
+    for (const [qk, st] of starts) for (const e of endsOf(st)) for (const k of isObj(e.affection) ? Object.keys(e.affection) : []) {
+      const n = m.npcs[k];
+      if (!isObj(n) || read.has(k) || said.has(k) || (isObj(n.affection) && isObj(n.affection.ranks) && Object.keys(n.affection.ranks).length)) continue;
+      said.add(k);
+      add("warn", `quest '${qk}' start '${st.id}'`, `changes ${npcName(m, k)}'s affection, but no start checks it (when.affection) and the actor has no affection ranks: the player sees "${npcName(m, k)} liked that." and nothing else changes. Gate a later meeting or the warm ending on it (when.affection ">=3"), or give the actor ranks`, qk, st.id);
+    }
+    // three talk meetings with one actor in a row, each one's end setting the stage the next needs, and nothing waiting
+    // between (no day count, hour, flag or place): the whole relationship can happen in a minute. Two in a row is
+    // often one visit (a walk, then the night), so it is left alone
+    const meeting = (st) => !isEvent(st) && !isPrompt(st) && !!st.npc && storiesOf(st).length > 0;
+    const before = (qk, b) => {
+      const w = isObj(b.when) ? b.when : {}, stg = list(w.stage).map(String);
+      if (!meeting(b) || !stg.length || !stg.every((c) => CMP.test(c)) || w.flags != null || w.hour != null || w.globals != null || w.quests != null || w.factions != null || w.affection != null || (isObj(w.where) && w.where.places != null)) return null;
+      const a = starts.find(([qa, x]) => qa === qk && x !== b && meeting(x) && x.npc === b.npc &&
+        endsOf(x).some((e) => Number.isInteger(e.stage) && stg.every((c) => { const p = parseCmp(c); return compare(e.stage, p.op, p.value); })));
+      return a ? a[1] : null;
+    };
+    for (const [qk, c] of starts) {
+      const b = before(qk, c), a = b && before(qk, b);
+      if (a && a !== c) add("warn", `quest '${qk}' start '${c.id}'`, `'${a.id}', '${b.id}' and '${c.id}' can play one right after the other: the same actor, each one's end sets the stage the next needs, and nothing waits between. For meetings on other days: the "N days between two starts" recipe (an hour event that counts mornings; when.flags on the later start), or when.hour. Keep it if they are one visit`, qk, c.id);
+    }
+    // the opening names a time of day or a place that the start doesn't check: the narrator's lines in the first beat
+    // ("A quiet morning at her stall"), and a greeting anywhere in it or in the actor's reply. What people say about
+    // later ("come find me tonight") is left alone
+    const text = (t) => (typeof t === "string" ? t : isObj(t) ? String(t.en || Object.values(t)[0] || "") : "");
+    const GREETING = /\b(good morning|good evening)\b/i;
+    for (const [qk, st] of starts) {
+      const plays = storiesOf(st).map((sid) => (isObj(scripts[sid]) && cc ? cc.effective(scripts, scripts[sid]) : scripts[sid])).filter(isObj);
+      if (!plays.length) continue;
+      const first = [].concat(...plays.map((s) => (isObj(s.beats) && isObj(s.beats[s.start]) && Array.isArray(s.beats[s.start].say) ? s.beats[s.start].say.filter(isObj) : [])));
+      const told = first.filter((l) => (l.who || "narrator") === "narrator").map((l) => text(l.text)).join("\n");
+      const greet = GREETING.exec([text(st.reply)].concat(first.map((l) => text(l.text))).join("\n"));
+      const w = isObj(st.when) ? st.when : {}, rq = (s) => (isObj(s.requires) ? s.requires : {});
+      const tm = TIME_WORDS.exec(told) || greet, pl = PLACE_WORDS.exec(told);
+      if (tm && w.hour == null && !(isEvent(st) && (st.on === "hour" || st.on === "wake")) && !plays.every((s) => rq(s).hour != null))
+        add("warn", `quest '${qk}' start '${st.id}'`, `the opening says "${tm[1]}", but the start has no hour (when.hour), so it can play at any time of day. Add when.hour (e.g. [6, 11] for the morning, [18, 23] for the evening), or word it for any hour`, qk, st.id);
+      if (pl && !(isObj(w.where) && (w.where.places != null || w.where.indoors != null)) && !(isEvent(st) && st.on === "arrive") && !plays.every((s) => isObj(rq(s).where)))
+        add("warn", `quest '${qk}' start '${st.id}'`, `the opening says "${pl[1]}", but the start has no place (when.where), so it can play wherever the player meets them. Add when.where.places (a kind of place or a location id), or word it for anywhere`, qk, st.id);
+    }
   }
   /** a start's end effects (onEnd, or one of its endings): their form ids, stages and fields */
   function checkEnd(m, e, where, wst, add, qk, sid, seen, setBy) {

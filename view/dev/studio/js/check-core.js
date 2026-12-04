@@ -505,6 +505,15 @@
         if (dup) warn(B, `lines ${dup[0]} and ${dup[1]} say nearly the same thing (${dup[2].join(", ")}): cut one, or let the second move things on`);
       }
       cur.beatId = "";
+      // three or more people, two or more of one sex: a player of that sex may get any of those slots unless
+      // setup.positions (or setup.dominant) names the player, and lines that give the player one place read wrong
+      const psl = pairingSlots(s.pairing), pst = s.setup || {};
+      const pinned = ["positions", "dominant"].some((k) => Array.isArray(pst[k]) && pst[k].includes("player"));
+      if (psl && psl.length >= 3 && !pinned) {
+        const sx = ["F", "M"].find((x) => psl.filter((y) => y.type === "npc" && y.sex === x).length >= 2);
+        if (sx) warn(W + " setup", `${pairingName(s.pairing)}: a ${sx === "F" ? "female" : "male"} player fits ${psl.filter((y) => y.type === "npc" && y.sex === sx).length} slots, and nothing says which one, so OStim may put the player in any of them. ` +
+          `When the lines give the player one place (held, in the middle, on top), pin it: setup.positions lists the roles in slot order, the player included, e.g. ["<role in slot 1>", "<role in slot 2>", "player"]`);
+      }
       if (!sceneData) return;
       // the scene each beat shows: its own, else the one it was reached in (a beat without a scene keeps it)
       const at = {}, todo = [s.start];
@@ -611,6 +620,21 @@
         } else if (sex.length && new Set(sex.map((k) => at[k])).size === 1 && !leadsOn && !chainedIn && !autoStart) {
           cur.beatId = sex[0];
           warn(`${W} beat '${sex[0]}'`, `only one sex position ('${at[sex[0]]}'): two or more, linked with OStim's own moves (next_scenes), make a fuller night. Keep one if the user wants it short`);
+        }
+        // an ending right after the climax with no afterglow talk: the story ends on the climax beat, or the beat after
+        // it has no line from the people in it (a climax that leads on through onClimax is left alone)
+        const climaxTo = (k) => [s.onClimax].concat(Object.values(beats).map((b) => b && b.onClimax)).some((v) => v != null && Actions.parseOnClimax(v).entries.some((e) => e.beat === k));
+        const talks = (k) => (beats[k].say || []).some((l) => l && (l.who || "narrator") !== "narrator");
+        const releases = (k) => vals(beats[k]).some((x) => x === "now" || x === "allow");
+        for (const k of Object.keys(beats)) {
+          const b = beats[k];
+          if (!b || b.end !== true || b.then || lvAt(k) == null) continue;
+          const onSex = lvAt(k) >= 3 && releases(k) && b.onClimax == null && s.onClimax == null;
+          const after = lvAt(k) < 3 && !talks(k) && (climaxTo(k) || Object.keys(edges).some((p) => (edges[p] || []).includes(k) && (lvAt(p) || 0) >= 3 && releases(p)));
+          if (!onSex && !after) continue;
+          cur.beatId = k;
+          warn(`${W} beat '${k}'`, onSex ? `the story ends on the climax ('${k}'): an afterglow beat after it (cuddling, lying together) where they talk reads better in a visual novel. Keep it if the user wants it to end there`
+            : `the afterglow '${k}' after the climax has no line from the people in it: a line or two of talk (what they say after) reads better. Keep it if the user wants it quiet`);
         }
       }
       // two people of the same sex and a scene with a dominant slot: who takes it is open unless setup.dominant pins it.
@@ -917,6 +941,11 @@
           }
         } else if (b.scene && !sceneTypo && !isBase(b.scene) && baseCanFit) {
           warn(B, `scene '${b.scene}' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack`);
+        }
+        // a speed above the scene's top one plays as the top one (OStim's speeds count from 0; the DLL clamps)
+        if (typeof b.speed === "number" && b.scene && sceneData) {
+          const sp = (dataOf(sceneData, b.scene) || {}).speeds, n = Array.isArray(sp) ? sp.length : sp;   // a count, or the scene file's list
+          if (typeof n === "number" && n > 0 && b.speed > n - 1) warn(B, `speed ${b.speed}: scene '${b.scene}' has ${n === 1 ? "one speed (0)" : `${n} speeds (0 to ${n - 1})`}, so it plays at ${n - 1}${n === 1 ? " and the speed does nothing" : ""}. Use ${n - 1 ? `0 to ${n - 1}` : "0"}, or drop the speed`);
         }
         if (b.next != null) { if (!beats[b.next]) err(B, `next '${b.next}' does not exist`); else edges[bid].push(b.next); }
         if (b.choices != null) {
