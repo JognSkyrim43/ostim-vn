@@ -136,7 +136,9 @@ The log is `Documents\My Games\Skyrim Special Edition\SKSE\OStimVN.log`.
 | A portrait doesn't change | Press **Show in game** on the Characters page |
 | No OStim VN page in the MCM | SkyUI and MCM Helper installed, `OStimVN.esp` enabled; on an old save the menu needs a few seconds after loading |
 | Left Alt does something in Prism too | Tell us (the log says `input: cursor key hook in` when OStim VN takes the key); meanwhile pick another cursor key in the MCM |
-| Another mod's window pops up when a scene starts (for example OStimNet's "Configure scene") | That window belongs to the other mod; close it as usual |
+| OStim asks "add actors?" or "who do you want to be?" when a story starts | Stories started through OStim VN skip these. If you still see them, the story mod started its scene without a start scene: tell its author (the log says `no start scene`) |
+| Another mod's window pops up when a scene starts (for example OStimNet's "Configure scene") | That window belongs to the other mod; close it with Cancel / Keep. OStim VN doesn't change other mods' settings |
+| OStimNet (SkyrimNet) undresses, changes the position or the mood, or stops the scene during a story | OStim VN asks OStimNet to stay out of its scenes, but OStimNet doesn't support that yet. Until it does: close its "Configure scene" window with Cancel / Keep. Turning off **External scenes: Player thread** in SkyrimNet's OStimNet settings stops the window, but then OStimNet's AI takes the scene over by itself |
 
 ## Settings file
 

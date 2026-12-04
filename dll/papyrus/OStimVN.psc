@@ -21,8 +21,10 @@ ScriptName OStimVN Hidden
 ; version as is; no version choice here, the actors keep your order). Use it in place of OThreadBuilder.Start.
 ; scriptId "" starts it with no script: a story with trigger "scene" whose start scene the thread starts in may pick it,
 ; else the panel offers the stories with trigger "manual" (Play).
-; OStim VN sets the builder's thread metadata to "osv:script=<id>" (OStim stores it in lower case) plus extraMetadata
+; OStim VN sets the builder's thread metadata to "osv:script=<id>" (OStim stores it in lower case), "ostimnet:ignore", plus extraMetadata
 ; (a comma-separated list) before OThreadBuilder.Start: it replaces metadata you set on the builder, so pass yours here.
+; Give the builder a starting animation (SetStartingAnimation): without one OStim may ask its own questions, among them
+; "add actors?" (a list of nearby people), and a third actor breaks a two-person story (docs/api.md section 5).
 ; Returns the thread id, or -1 (OStim refused, or the script is unknown; the builder is then cancelled).
 int Function Start(int builderID, string scriptId, string extraMetadata = "") global
 	if scriptId != "" && !HasScript(scriptId)
@@ -34,6 +36,7 @@ int Function Start(int builderID, string scriptId, string extraMetadata = "") gl
 	if scriptId != ""
 		meta = "osv:script=" + scriptId
 	endif
+	meta += ",ostimnet:ignore"   ; asks OStimNet (with its opt-out, docs/api.md section 5) to leave the thread alone
 	if extraMetadata != ""
 		meta += "," + extraMetadata
 	endif
@@ -79,10 +82,6 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 	if dominant.Length > 0
 		OThreadBuilder.SetDominantActors(b, dominant)
 	endif
-	string startScene = StartSceneOf(version)
-	if startScene != ""
-		OThreadBuilder.SetStartingAnimation(b, startScene)   ; with a starting scene OStim asks no role question
-	endif
 	ObjectReference furnitureRef = None
 	string useType = FurnitureType(version)
 	if useType != ""
@@ -92,6 +91,17 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 		OThreadBuilder.SetFurniture(b, furnitureRef)
 	else
 		OThreadBuilder.NoFurniture(b)   ; no "use bed?" question
+	endif
+	; Always a starting scene: without one OStim asks who the player plays and offers to add nearby actors (its "add
+	; actors at start" option), and a third actor breaks a two-person story. OStim's own setting is left alone.
+	string startScene = StartSceneOf(version)
+	if startScene == ""
+		startScene = FallbackStartScene(ordered, furnitureRef)
+	endif
+	if startScene != ""
+		OThreadBuilder.SetStartingAnimation(b, startScene)
+	else
+		Log("OStimVN.StartScript(" + version + "): no start scene; OStim picks one and may ask its own questions")
 	endif
 	if !SetupFlag(version, "undress", true)
 		OThreadBuilder.NoUndressing(b)
@@ -105,6 +115,20 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 		OThreadBuilder.NoPostDialogue(b)
 	endif
 	return Start(b, version)
+EndFunction
+
+; A start scene for a script whose beats name none: what OStim itself would pick (an "intro", else an "idle" scene for
+; these actors on this furniture, by OStim's own library), so OStim gets a starting scene and asks nothing. "" if none.
+string Function FallbackStartScene(Actor[] actors, ObjectReference furnitureRef) global
+	string furnType = ""
+	if furnitureRef
+		furnType = OFurniture.GetFurnitureType(furnitureRef)
+	endif
+	string pick = OLibrary.GetRandomFurnitureSceneWithSceneTag(actors, furnType, "intro")
+	if pick == ""
+		pick = OLibrary.GetRandomFurnitureSceneWithSceneTag(actors, furnType, "idle")
+	endif
+	return pick
 EndFunction
 
 ; StartScript with up to four actors (None is skipped), e.g. from a dialogue fragment: StartScriptWith("id", akSpeaker)

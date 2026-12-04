@@ -62,6 +62,8 @@ jobs:
           node-version: 22
       - name: Script packs
         run: node tools/check-scripts.js
+      - name: Thread starts (no questions from OStim)
+        run: node tools/test-starts.js
       - name: Studio MCP server
         run: node tools/studio-mcp/test.js
       - name: Seating

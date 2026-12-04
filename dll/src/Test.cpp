@@ -111,6 +111,13 @@ namespace OSV::Test
 					" and OStim's 'intended sex only' is on (use a save with a male player, e.g. nspdev_ostimvn_cinecam)");
 			std::vector<RE::Actor*> actors{ player, a_partner };
 			if (female(player) && !female(a_partner)) std::swap(actors[0], actors[1]);
+			// OStim drops a start scene the actors don't fulfil and then asks its own questions (who the player plays, add
+			// nearby actors): refuse instead, so the test thread never gets a third actor
+			if (Scene::FulfilsStart(actors, start) == false) {
+				std::swap(actors[0], actors[1]);
+				if (Scene::FulfilsStart(actors, start) == false)
+					return Fail(name, "OStim says these actors don't fulfil the start scene " + start + " (its actor requirements)");
+			}
 
 			if (a_partner->GetPosition().GetDistance(player->GetPosition()) > 600.0f) a_partner->MoveTo(player);
 
@@ -140,7 +147,7 @@ namespace OSV::Test
 					const bool ok3 = Builder("SetMetadataCSV", [name, builder, start](const Var&) {
 						Chain(name, builder, { "NoFurniture", "NoUndressing", "NoAutoMode", "NoPostDialogue" }, start);
 					},
-						std::int32_t{ builder }, RE::BSFixedString("osv:script=" + name + ",osv:test"));
+						std::int32_t{ builder }, RE::BSFixedString("osv:script=" + name + ",osv:test,ostimnet:ignore"));
 					if (!ok3) Fail(name, "OThreadBuilder.SetMetadataCSV could not be called");
 				},
 					std::int32_t{ builder }, RE::BSFixedString(start));

@@ -179,6 +179,7 @@ int Function StartScriptNearby(string scriptId, float radius = 2000.0) global   
 
 ; Start a thread you built with OStim's OThreadBuilder as OStim VN's: use it in place of OThreadBuilder.Start.
 ; scriptId "" = no story yet (a "scene" story may pick it, else the Play buttons). extraMetadata: see below.
+; Set a starting animation on the builder: without one OStim may offer to add nearby actors (section 5).
 int Function Start(int builderID, string scriptId, string extraMetadata = "") global
 ```
 
@@ -255,7 +256,7 @@ OStimVN.StartScriptWith("lydia-aela-campfire", akSpeaker, AelaRef)
 ```
 
 `Start` marks the thread as OStim VN's by setting the builder's OStim thread metadata to `osv:script=<id>` (`osv` with no
-script; `OSVTest` adds `osv:test`) before `OThreadBuilder.Start`. That metadata is how OStim VN knows its threads: when
+script; `OSVTest` adds `osv:test`) and `ostimnet:ignore` (section 5) before `OThreadBuilder.Start`. That metadata is how OStim VN knows its threads: when
 the player's thread starts it reads it (`OThread.GetMetadata`), with no time limit, so dialogue or OStim's own questions
 before the scene starts can take as long as they like. Other mods can see it with `OThread.HasMetadata`; OStim stores
 metadata in lower case (script ids match in any case). `OThreadBuilder.SetMetadataCSV` replaces the builder's list and the builder can't be read back, so pass
@@ -321,9 +322,23 @@ jump into a scene whose furniture doesn't fit the running scene's
 (`OStimVN.log`: `jump -> <id> refused: scene <id> is for a bed, the running scene has no furniture`); the story then
 stops with "The scene could not move on", like any failed jump. The Studio's checker warns about such beats.
 
-A script that names no start `scene` lets OStim pick its own start for the furniture or actor count. Then OStim may ask
-the role question. With OStim's "intended sex only" setting, an MF start scene needs one male and one female actor:
-give the script a `pairing` (and versions for other pairings) so `CheckScript` says `"sexes"` instead.
+A script that names no start `scene` still starts in one: `StartScript` asks OStim's own library for an "intro" scene
+(else an "idle" one) for those actors and that furniture, as OStim would. Only when OStim has none does the thread start
+without one, and then OStim asks its questions. With OStim's "intended sex only" setting, an MF start scene needs one
+male and one female actor: give the script a `pairing` (and versions for other pairings) so `CheckScript` says
+`"sexes"` instead.
+
+**Questions at the start.** OStim VN never changes another mod's settings, not even for one start. What it does per
+thread:
+
+| Question | From | OStim VN |
+|---|---|---|
+| "Add actors?" (a list of nearby people), "Who do you want to be?" | OStim | skipped: `StartScript` and `OSVTest` always give a starting scene the actors fulfil (`CheckScript` says `"requirements"` otherwise) |
+| "Use bed?", furniture choice | OStim | skipped: `StartScript` sets the furniture or turns it off |
+| "Configure Scene" (intent and roles), AI evaluation, undressing, narration, AI actions in the scene (position, pace, intent, stop, join) | OStimNet for SkyrimNet | every OStim VN thread carries the metadata `ostimnet:ignore`. OStimNet doesn't read it yet; until it does it treats the thread like any other. Its window's Cancel / Keep leaves the thread to OStim VN |
+
+`OStimVN.Start(builder, ...)` starts your builder as it is: give it `OThreadBuilder.SetStartingAnimation` and furniture
+(or `NoFurniture`), or OStim may ask these questions, and "add actors" can bring a third actor into a two-person story.
 
 ## 6. Gating on the game
 
