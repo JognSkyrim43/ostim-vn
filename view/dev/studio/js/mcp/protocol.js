@@ -11,10 +11,10 @@
 
 const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INFO = { name: "osv-studio", title: "OStim VN Studio", version: "1.0.0" };
-const INSTRUCTIONS = "Write OStim VN stories (visual-novel dialogue over OStim scenes). Start with the guide tool. " +
-  "Build a story with new_story, add_beat, set_choice and add_line (never hand-write the whole JSON), find scenes with find_scenes, and finish with check. " +
-  "Write every text in the pack's main language (list_packs shows it); translate later with list_translations and set_translations. " +
-  "Every error says how to fix it.";
+const INSTRUCTIONS = "Write OStim VN stories (visual-novel dialogue over OStim scenes). Start with the guide tool: it has the workflow, every feature with an example, and a checklist. " +
+  "Workflow: plan the beats; find a scene per beat with find_scenes (filters, tags, descriptions) and next_scenes (OStim's smooth moves); build with new_story, add_beat, add_line and set_choice (never hand-write the whole JSON); " +
+  "consider the extras (clothes, emotions, furniture and chains, versions, creatures, quest starts); finish with check, then would_play. " +
+  "Write every text in the pack's main language (list_packs shows it). Replies often end with a next_step, and every error says how to fix it.";
 
 const RESOURCES = [
   { uri: "osv://guide", name: "guide", title: "Writing guide", description: "the steps, the rules, a worked session and an example story", mimeType: "text/markdown" },
@@ -26,7 +26,10 @@ const PROMPTS = [{ name: "write-story", title: "Write a story", description: "Wr
 function getPrompt(name, args) {
   if (name !== "write-story") return null;
   const t = `Write an OStim VN story: ${args.idea || "(no idea given)"}. Characters: ${args.characters || "the player and any partner"}. Pack: ${args.pack || "my-stories"}.\n` +
-    "1. Call guide. 2. list_characters for named characters. 3. find_scenes for scenes that fit the pairing. 4. new_story, then add_beat / set_choice / add_line. 5. check, and fix every error. 6. would_play for the actors.\n" +
+    "1. Call guide. 2. Plan the beats: per beat, what the bodies do and who says what. 3. list_characters for named characters. " +
+    "4. For each beat, find_scenes (pairing, furniture, text, tags, intent) or next_scenes from the previous beat's scene; scene_info for the whole description. " +
+    "5. new_story, then add_beat / add_line / set_choice. 6. Go over guide {\"topic\": \"features\"} and use what fits (clothes, emotions, furniture, chains, versions, quest starts). " +
+    "7. check, and fix every error. 8. would_play for the actors. guide {\"topic\": \"checklist\"} has ideas for a last pass.\n" +
     "Keep lines short.";
   return { description: "Write a story", messages: [{ role: "user", content: { type: "text", text: t } }] };
 }

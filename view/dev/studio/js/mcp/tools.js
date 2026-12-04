@@ -10,6 +10,7 @@
 })(typeof self !== "undefined" ? self : this, function makeTools(D, deps) {
 "use strict";
 const { guideText, installQuestTools } = deps;
+const TOPICS = ["all", "workflow", "features", "checklist", "rules", "session", "example"];
 const { UserError } = D;
 
 const STORY_ID = /^[a-z0-9][a-z0-9-]*$/, BEAT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/, PACK_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -304,21 +305,27 @@ function movesOf(S, s) {
 
 const P = { type: "string", description: 'the pack: a repo folder ("out/studio/my-stories", "scripts/ostimvn") or a pack id ("my-stories"); list_packs shows them' };
 const STORY = { type: "string", description: 'the story (script) id, e.g. "mymod-evening-walk"' };
-const LINES = { type: "array", description: 'lines: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
+const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
 const ALLOW = { type: "boolean", description: "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused" };
 const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'text in the pack\'s main language (list_packs shows it; English by default). Translations: list_translations / set_translations' };
 const LANGUAGE = { type: "string", description: 'main language of a new pack (two-letter code, default "en"): every text is written in it' };
 const PAIRING = { anyOf: [{ type: "string" }, { type: "array", items: { type: "object" } }], description: 'who the story is for, one letter per actor incl. the player, any order: "MF", "FF", "M" (alone), "MFF"; creatures: [{"sex":"F"},{"type":"troll"}]' };
-const STORYREF = { type: "object", description: 'a story the scenes must fit: { "pack": "...", "story": "...", "beat": "<beat being changed, optional>" }', properties: { pack: { type: "string" }, story: { type: "string" }, beat: { type: "string" } } };
+const STORYREF = { type: "object", description: 'only scenes that fit this story (its actors and furniture): { "pack": "...", "story": "...", "beat": "<beat being changed, optional>" }', properties: { pack: { type: "string" }, story: { type: "string" }, beat: { type: "string" } } };
 
+const SCENE = { type: "string", description: 'an installed OStim scene id (from find_scenes or next_scenes), e.g. "OStim2PStandingHugMF". Leave out to keep the scene as it is' };
+const FALLBACK = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "a base OStim scene (or a list) to play when the scene's animation pack is not installed. find_scenes {\"pack\": \"base\"} finds one" };
+const SPEED = { type: "integer", description: "OStim's speed when the beat shows (0, 1, 2...)" };
+const SETS = { type: "object", description: 'flags to set, e.g. {"mymod.kissed": 1} or {"mymod.trust": "+1"}. Another story can require them (requires.flags)' };
+const BEAT = { type: "string", description: 'a beat id of the story, e.g. "talk" (read_story lists them)' };
+const DRY = { type: "boolean", description: "true: show the result without writing anything" };
 const TOOLS = [];
 function tool(name, description, properties, required, handler) {
   TOOLS.push({ name, description, inputSchema: { type: "object", properties, required: required || [], additionalProperties: false }, handler });
 }
 
-tool("guide", "The short writing guide: the steps, the rules, a worked session and a finished example story. Read it first.\n" +
-  'Example: {"topic": "all"}. Topics: "all" (default), "rules", "session", "example".',
-  { topic: { type: "string", enum: ["all", "rules", "session", "example"] } }, [],
+tool("guide", "The writing guide. Read it first. It has the workflow (plan, find scenes, build beats, choices, extras, check, fix), every feature with an example call (scene search, descriptions, natural scene order, furniture and chains, clothes, choices, emotions, versions, creatures, quests, extending another mod), a checklist to go over before you finish, the format rules, a worked session and a finished story.\n" +
+  'Example: {"topic": "all"}. Topics: "all" (default), "workflow", "features", "checklist", "rules", "session", "example".',
+  { topic: { type: "string", enum: TOPICS, description: '"all" (default) or one part: "workflow", "features", "checklist", "rules", "session", "example"' } }, [],
   async (a) => ({ text: guideText(a.topic || "all") }));
 
 tool("list_packs", "List the story packs and the stories in each (id, title, who it is for, versions, file).\n" +
@@ -391,9 +398,9 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
   'partner: a character name or id ("Lydia", "Skyrim.esm|0A2C8E"); she becomes a cast role (role: "lydia") that lines can use as "who". Leave it out for a story with any partner (lines then use "partner").\n' +
   'Version: {"pack": "my-stories", "version_of": "mymod-evening-walk", "pairing": "FF", "start_scene": "<a scene for two women>"} copies the main story\'s beats when start_scene is left out.\n' +
   "Without start_scene a scene that fits the pairing is picked (no furniture, base OStim and standing first); without pairing it is taken from the start scene's slots.",
-  { pack: P, id: { type: "string", description: "new story id, lower-case kebab-case, prefixed with your mod" }, title: TEXT, pairing: PAIRING,
-    partner: { type: "string", description: "a character name or id for the cast" }, role: { type: "string", description: "the cast role name for partner (default: the name's first word, lower case)" },
-    start_scene: { type: "string" }, start_beat: { type: "string", description: 'default "start"' }, lines: LINES,
+  { pack: P, id: { type: "string", description: 'new story id, lower-case kebab-case, prefixed with your mod: "mymod-evening-walk"' }, title: TEXT, pairing: PAIRING,
+    partner: { type: "string", description: 'a character name or id for the cast ("Lydia"); list_characters finds them. Leave out for any partner' }, role: { type: "string", description: "the cast role name for partner (default: the name's first word, lower case)" },
+    start_scene: { type: "string", description: "the first beat's OStim scene id (find_scenes); not a transition. Left out: a standing scene that fits is picked" }, start_beat: { type: "string", description: 'the first beat\'s id, default "start"' }, lines: LINES,
     trigger: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: 'manual (default), quest, scene, test' },
     version_of: { type: "string", description: "make a version of this story for another pairing" }, file: { type: "string", description: 'pack file, default "<id>.json" (a version goes into its main story\'s file)' },
     pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string" }, language: LANGUAGE, allow_errors: ALLOW },
@@ -450,14 +457,17 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
       if (!say.length) { say.push({ who: "narrator", text: "TODO: write the opening line." }); did.push("added a TODO line: replace it with add_line {\"replace\": 0}"); }
       s.beats = { [sb]: { scene, say, end: true } };
       did.push(`made '${id}' in ${pack.rel} with the beat '${sb}' (ends the story)`);
-      return { changed: { [id]: s }, file: a.file || id + ".json", did, focus: [id], next: `add_beat {"pack": "${pack.rel}", "story": "${id}", "id": "<next beat>", "after": "${sb}", "scene": "...", "lines": [...]}` };
+      return { changed: { [id]: s }, file: a.file || id + ".json", did, focus: [id], next: `pick the next beat's scene with next_scenes {"scene": "${scene}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}} or find_scenes {"fits_story": {"pack": "${pack.rel}", "story": "${id}"}, "text": "..."}, then add_beat {"pack": "${pack.rel}", "story": "${id}", "id": "<next beat>", "after": "${sb}", "scene": "<id>", "lines": [...]}` };
     }, { create: true });
   });
 
 tool("edit_story", "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own). Or delete the story.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "set": {"trigger": ["manual", "quest"], "cast": {"lydia": {"id": "Skyrim.esm|0A2C8E"}}, "setup": {"furniture": false}}}\n' +
+  'setup: {"furniture": {"type": "bed"}} (the story plays on a bed: every beat\'s scene must fit it), {"undress": true} (start undressed; leave out to start dressed), "auto": false (OStim\'s auto mode off). ' +
+  'requires (the story is offered only when all pass): {"hour": [18, 4]}, {"follower": "lydia"}, {"flags": {"mymod.trust": ">=2"}}, {"where": {"places": ["inn"], "indoors": true}}, {"nearby": {"lydia": 2000}}, {"quest": {"<plugin>|<6 hex>": ">=20"}}. ' +
+  'trigger: "manual" (default: the Play button), "scene" (starts by itself in its start scene), "quest" (a quest start begins it).\n' +
   'Remove fields: {"remove": ["priority"]}. Delete: {"delete": true} (delete its versions first). On a version, a field it sets overrides the main story\'s; remove it to inherit again.',
-  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values)" }, remove: { type: "array", items: { type: "string" } }, delete: { type: "boolean" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", set: { title: "An evening walk" } };
@@ -533,13 +543,14 @@ function clothes(v, field, ex) {
   return v;
 }
 
-tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story.\n" +
+tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. " +
+  "Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
   'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
   CLOTHES_HELP + "\n" + ACT_HELP,
-  { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows" }, scene: { type: "string" },
-    fallback: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, lines: LINES, next: { type: "string" }, end: { type: "boolean" },
-    speed: { type: "integer" }, prompt: TEXT, sets: { type: "object" }, hold: { type: "number" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows (it takes over that beat's next or end)" }, scene: SCENE,
+    fallback: FALLBACK, lines: LINES, next: { type: "string", description: "the beat after this one (must exist)" }, end: { type: "boolean", description: "true: this beat ends the story" },
+    speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "id"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", id: "talk", after: "meet", scene: "OStim2PStandingHoldingMF", lines: [{ who: "player", text: "Just thinking." }] };
@@ -579,7 +590,9 @@ tool("add_beat", "Add a beat to a story. With \"after\": the new beat comes righ
       beats[bid] = b;
       if (!b.say.length) did.push(`'${bid}' has no lines: add_line {"beat": "${bid}"}`);
       did.unshift(`added the beat '${bid}'`);
-      return { changed: { [id]: s }, did, focus: [id] };
+      const sc = b.scene || (a.after && beats[a.after] && beats[a.after].scene);
+      const nx = b.end ? `another beat: ${sc ? `next_scenes {"scene": "${sc}", "fits_story": {"pack": "${pack.rel}", "story": "${id}"}}, then ` : ""}add_beat {"after": "${bid}", ...}; a branch: set_choice {"beat": "${bid}", ...}; when done: check {"pack": "${pack.rel}", "story": "${id}"}` : null;
+      return { changed: { [id]: s }, did, focus: [id], next: nx };
     });
   });
 
@@ -588,7 +601,8 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
   'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence. Setting next, end or choices drops the other two.\n' +
   CLOTHES_HELP + '\n' + ACT_HELP + '\n' +
   'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (furniture: an OStim type; default the next story\'s own; fallback plays where they are when none is near, else the scene ends). "remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).',
-  { pack: P, story: STORY, beat: { type: "string" }, set: { type: "object" }, remove: { type: "array", items: { type: "string" } }, rename: { type: "string" }, delete: { type: "boolean" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  { pack: P, story: STORY, beat: BEAT, set: { type: "object", description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },
+    remove: { type: "array", items: { type: "string" }, description: 'beat fields to remove, e.g. ["fallback"]' }, rename: { type: "string", description: "a new id for the beat (links follow)" }, delete: { type: "boolean", description: "delete the beat (only when no beat links to it)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", set: { scene: "OStim2PStandingHugMF" } };
@@ -656,9 +670,11 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
 tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "who": "lydia", "text": "About what?", "emotion": "shy"}\n' +
   'Several at once: {"lines": [{"who": "player", "text": "..."}, "narrator: ..."]}. "at": 0 inserts at that index (default: at the end). "replace": 1 replaces line 1. "remove": 1 removes line 1.\n' +
-  "who: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line.",
-  { pack: P, story: STORY, beat: { type: "string" }, who: { type: "string" }, text: TEXT, emotion: { type: "string" }, expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, lines: LINES,
-    at: { type: "integer" }, replace: { type: "integer" }, remove: { type: "integer" }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  "who: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line. " +
+  "emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, default. expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax (mods add more). Lines that match what the scene shows read best (scene_info has its description).",
+  { pack: P, story: STORY, beat: BEAT, who: { type: "string", description: "player, partner, partner2, narrator, or a cast role" }, text: TEXT,
+    emotion: { type: "string", description: "happy, sad, angry, shy, surprised or default (optional)" }, expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, lines: LINES,
+    at: { type: "integer", description: "insert at this index (default: at the end)" }, replace: { type: "integer", description: "replace the line with this index" }, remove: { type: "integer", description: "remove the line with this index" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", who: "lydia", text: "About what?" };
@@ -676,17 +692,18 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
     });
   });
 
-tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end). When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given.\n" +
+tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "text": "Hug her", "next": "hug", "new_beat": {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}\n' +
   '"index": 1 changes choice 1; "remove": 1 removes it (the beat ends when no choice is left). "prompt" sets the question over the choices. "sets": {"mymod.hugged": 1} sets a flag when picked.',
-  { pack: P, story: STORY, beat: { type: "string" }, text: TEXT, next: { type: "string" }, sets: { type: "object" }, index: { type: "integer" }, remove: { type: "integer" }, prompt: TEXT,
-    new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, allow_errors: ALLOW, dry_run: { type: "boolean" } },
+  { pack: P, story: STORY, beat: BEAT, text: TEXT, next: { type: "string", description: "the beat the choice goes to (made when missing)" }, sets: SETS,
+    index: { type: "integer", description: "change the choice with this index" }, remove: { type: "integer", description: "remove the choice with this index" }, prompt: TEXT,
+    new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", beat: "talk", text: "Hug her", next: "hug", new_beat: { scene: "OStim2PStandingHugMF", lines: [{ who: "player", text: "About this." }] } };
     const S = await D.scenes();
     return edit(a, ex, (scripts, pack) => {
-      const id = storyOf(pack, a, ex), s = scripts[id], beats = s.beats || {}, bid = str(a, "beat", ex), b = beats[bid], did = [];
+      const id = storyOf(pack, a, ex), s = scripts[id], beats = s.beats || {}, bid = str(a, "beat", ex), b = beats[bid], did = [], res = {};
       if (!isObj(b)) throw new UserError(`'${id}' has no beat '${bid}'`, `beats: ${Object.keys(beats).join(", ")}`, ex);
       const ch = Array.isArray(b.choices) ? b.choices : [];
       if (a.prompt != null) { b.prompt = a.prompt; did.push("set the prompt"); }
@@ -714,13 +731,14 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
         if (nb.next) { if (!beats[nb.next]) throw new UserError(`new_beat.next '${nb.next}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}`, ex); x.next = nb.next; } else x.end = true;
         beats[c.next] = x;
         did.push(`made the beat '${c.next}' (${x.end ? "ends the story" : "goes on to " + x.next})` + (x.say.length ? "" : `: add its lines with add_line {"beat": "${c.next}"}`));
+        if (x.end) res.next = `continue this branch: add_beat {"after": "${c.next}", ...}; or add another choice: set_choice {"beat": "${bid}", ...}`;
       } else if (a.new_beat) did.push(`'${c.next}' exists, so new_beat was not used`);
       if (b.next || b.end) did.push(`'${bid}' now ends in choices (it had ${b.next ? "next '" + b.next + "'" : "end"})`);
       delete b.next; delete b.end;
       if (cur) ch[a.index] = c; else ch.push(c);
       b.choices = ch;
       did.unshift(cur ? `changed choice ${a.index} of '${bid}'` : `added choice ${ch.length - 1} to '${bid}': "${short(txt(c.text), 40)}" -> ${c.next}`);
-      return { changed: { [id]: s }, did, focus: [id] };
+      return { changed: { [id]: s }, did, focus: [id], next: res.next };
     });
   });
 
@@ -743,7 +761,7 @@ tool("write_story", "Write whole scripts at once (a story and its versions as JS
     return edit(a, ex, () => ({ changed: clone(sc), file: a.file || Object.keys(sc)[0] + ".json", did: [`wrote ${Object.keys(sc).join(", ")}`], focus: Object.keys(sc) }), { create: true, whole: true });
   });
 
-tool("check", "Check a pack (or one story) with the same checker the Studio and tools/check-scripts.js use. Each item has what is wrong and a fix.\n" +
+tool("check", "Check a pack (or one story) with the same checker the Studio and tools/check-scripts.js use. Each item has what is wrong and a fix. Run it before you finish; when it passes, would_play tests the story for given actors.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk"}. Leave out "story" to check the whole pack. Errors keep a story from playing; warnings are worth a look.',
   { pack: P, story: STORY }, ["pack"],
   async (a) => {
@@ -755,22 +773,30 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     else its = its.concat(await quest.questItems(dir, pack));
     for (const [f, e] of Object.entries(pack.broken)) its.unshift({ level: "error", where: `${pack.rel}/${f}`, msg: "does not load: " + e + " (the game skips this file)", scriptId: "", beatId: "" });
     const errors = its.filter((x) => x.level === "error").length;
-    return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix) }, null, 1) };
+    const ref = a.story ? `"pack": "${pack.rel}", "story": "${a.story}"` : `"pack": "${pack.rel}", "story": "<story>"`;
+    const next_step = errors ? "fix each item with its FIX, then check again"
+      : `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Ideas for a last pass: guide {"topic": "checklist"}`;
+    return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), next_step }, null, 1) };
   });
 
-tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions and a short description, and the total count.\n" +
+tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions and a short description, and the total count. " +
+  "scene_words lists the real action, tag and position names; scene_info has a scene's whole description; next_scenes lists OStim's smooth moves from a scene.\n" +
   'Example: {"pairing": "MF", "furniture": "none", "intent": "romantic", "text": "kiss neck", "limit": 20}\n' +
   'text: every word must be in the description, id or pack ("embrace bed", "lifts her"). intent (mood, any of): platonic, romantic, lustful, transactional, dom, aggressive (OStimNet\'s; most scenes have none). ' +
   'positions (any of): missionary, cowgirl, doggystyle, standing, spooning, ... (scene_words lists them, with the real tag and action names). desc: "short" (default), "full" or "none".\n' +
   'Filters (all optional, combined): actors (count), pairing (fits in any order, as the game seats it; "in_order": true for exact slot order), types (["troll"]), furniture ("none", "bed", "chair", ...; subtypes count), ' +
   'actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack ("base" = base OStim), connects_from / connects_to (OStim moves), ' +
   'fits_story ({"pack", "story"}: fits that story\'s actors and furniture), previewed (has a 3D preview), include_transitions. Slots read "M + F"; a creature slot "troll" or "troll:F". Descriptions name the actors "the man", "the woman" in slot order.',
-  { actors: { type: "integer" }, pairing: PAIRING, in_order: { type: "boolean" }, types: { type: "array", items: { type: "string" } }, furniture: { type: "string" },
-    actions: { type: "array", items: { type: "string" } }, actions_any: { type: "array", items: { type: "string" } }, actions_within: { type: "array", items: { type: "string" } },
-    tags: { type: "array", items: { type: "string" } }, pack: { type: "string" }, text: { type: "string" }, connects_from: { type: "string" }, connects_to: { type: "string" },
-    fits_story: STORYREF, previewed: { type: "boolean" }, include_transitions: { type: "boolean" }, limit: { type: "integer" }, offset: { type: "integer" },
-    intent: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] }, positions: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
-    desc: { type: "string", enum: ["short", "full", "none"] } }, [],
+  { actors: { type: "integer", description: "number of actors" }, pairing: PAIRING, in_order: { type: "boolean", description: "true: the pairing in exact slot order" }, types: { type: "array", items: { type: "string" }, description: 'creature types the scene has, e.g. ["troll"] (list_actor_types)' },
+    furniture: { type: "string", description: '"none", "bed", "chair", "bench", "table", ... (subtypes count)' },
+    actions: { type: "array", items: { type: "string" }, description: 'the scene has all of these action types, e.g. ["kissing"] (scene_words lists them)' }, actions_any: { type: "array", items: { type: "string" }, description: "the scene has at least one of these action types" },
+    actions_within: { type: "array", items: { type: "string" }, description: "every action of the scene is in this list (idle scenes too)" },
+    tags: { type: "array", items: { type: "string" }, description: 'scene or actor tags it has, e.g. ["undressing"] (scene_words lists them)' }, pack: { type: "string", description: '"base" = base OStim, or part of an animation pack\'s name' },
+    text: { type: "string", description: 'words that must all be in the description, id or pack: "embrace bed"' }, connects_from: { type: "string", description: "scenes OStim moves to from this scene" }, connects_to: { type: "string", description: "scenes OStim moves from to this scene" },
+    fits_story: STORYREF, previewed: { type: "boolean", description: "has a 3D preview" }, include_transitions: { type: "boolean", description: "list transitions too (undressing scenes)" }, limit: { type: "integer", description: "default 50" }, offset: { type: "integer" },
+    intent: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "mood, any of: platonic, romantic, lustful, transactional, dom, aggressive (most scenes have none)" },
+    positions: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "any of: missionary, cowgirl, doggystyle, standing, spooning, ... (scene_words lists them)" },
+    desc: { type: "string", enum: ["short", "full", "none"], description: 'description length: "short" (default), "full", "none"' } }, [],
   async (a) => {
     const ex = { pairing: "MF", furniture: "none", actions_within: ["hug", "holdinghand"], limit: 20 };
     const cc = D.CheckCore(), S = await D.scenes();
@@ -819,6 +845,7 @@ tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing
     const dl = a.desc === "none" ? 0 : a.desc === "full" ? 100000 : 120;
     const out = { total: hits.length, shown: Math.max(0, Math.min(limit, hits.length - off)), offset: off, installed: S.list.length, by_pack: Object.fromEntries(top), scenes: hits.slice(off, off + limit).map((s) => sceneShort(S, s, dl)) };
     if (hits.length > off + limit) out.more = `${hits.length - off - limit} more: repeat with "offset": ${off + limit}`;
+    if (hits.length) out.tip = `scene_info {"scene": "<id>"} for the whole description; next_scenes {"scene": "<id>"} for OStim's smooth moves from it`;
     if (!hits.length) out.hint = "nothing fits: drop a filter (furniture, actions, intent, text) or check the pairing; connects_from only lists OStim's own moves, while the story may jump to any scene with the same actors and furniture";
     return { text: jl(out) };
   });
@@ -826,7 +853,7 @@ tool("find_scenes", "Find installed OStim scenes (every installed scene; nothing
 tool("scene_info", "Everything about one or more scenes: what it shows (description), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
   'Example: {"scenes": ["OStim2PStandingHugMF"]} (or "scene": "OStim2PStandingHugMF"). "names": ["Lydia", "the player"] names the actors in slot order in the description (default "the man", "the woman"). ' +
   'description_from: "ostimnet" (written for the scene), "inherited" (from a scene with the same animation) or "auto" (built from its actions and tags).',
-  { scene: { type: "string" }, scenes: { type: "array", items: { type: "string" } }, names: { type: "array", items: { type: "string" } } }, [],
+  { scene: { type: "string", description: "one scene id" }, scenes: { type: "array", items: { type: "string" }, description: "several scene ids (up to 20)" }, names: { type: "array", items: { type: "string" }, description: 'the actors\' names in slot order for the description, e.g. ["the player", "Lydia"]' } }, [],
   async (a) => {
     const ex = { scenes: ["OStim2PStandingHugMF"] };
     const S = await D.scenes(), cc = D.CheckCore();
@@ -843,9 +870,9 @@ tool("scene_info", "Everything about one or more scenes: what it shows (descript
     return { text: j(out.length === 1 ? out[0] : out, null, 1) };
   });
 
-tool("next_scenes", "Where OStim can move from a scene by itself, each with a short description (its own moves; a transition is followed to where it leads). A story may also jump to any other scene with the same actors and furniture: OStim moves are only the smooth way.\n" +
+tool("next_scenes", "Where OStim can move from a scene by itself, each with a short description (its own moves; a transition is followed to where it leads). Use it to pick the next beat's scene: following OStim's moves gives smooth transitions. A story may also jump to any other scene with the same actors and furniture.\n" +
   'Example: {"scene": "OStim2PStandingHoldingMF"} or {"scene": "OStim2PStandingHoldingMF", "fits_story": {"pack": "my-stories", "story": "mymod-evening-walk"}}',
-  { scene: { type: "string" }, fits_story: STORYREF }, ["scene"],
+  { scene: { type: "string", description: "the scene to move from (usually the previous beat's scene)" }, fits_story: STORYREF }, ["scene"],
   async (a) => {
     const ex = { scene: "OStim2PStandingHoldingMF" };
     const S = await D.scenes();
@@ -883,7 +910,7 @@ tool("scene_words", "The words the installed scenes use, with how many scenes us
 
 tool("list_characters", "Find characters and their ids for a story's cast (\"<plugin>|<6 hex>\"). Uses the running game when it is up, else the preview server's mock, else the mock's small fixture list.\n" +
   'Example: {"query": "lydia"}. The player is "player".',
-  { query: { type: "string" }, limit: { type: "integer" } }, [],
+  { query: { type: "string", description: 'part of a name, e.g. "lydia"' }, limit: { type: "integer", description: "default 30" } }, [],
   async (a) => {
     const r = await D.characters(a.query || "", Math.min(200, a.limit || 30));
     return { text: j({ source: r.source, characters: r.list.map((c) => ({ id: c.id, name: c.name, female: c.female, race: c.race })), note: "an id names the base NPC record; the player is \"player\"" }, null, 1) };
@@ -907,8 +934,8 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
   'The reply\'s plays / version / reason / detail are one route\'s verdict, named in "route" (the first route that plays, else the one that got furthest). "routes" has every route; with versions, each route lists every version and its first failing check.\n' +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "player_sex": "M", "actors": [{"name": "Lydia", "sex": "F"}]}\n' +
   'actors: the others in the scene (not the player): {"name"} or {"id"}, "sex" "M"/"F" (taken from the character list when left out), "type" for creatures ("troll"). Optional: "flags" {"mymod.trust": 2}, "hour" 0-23, "busy": true, "fail": ["quest|MyMod.esp|000D62"] (keys listed in the reply\'s toggles).',
-  { pack: P, story: STORY, actors: { type: "array", items: { type: "object" } }, player_sex: { type: "string", enum: ["M", "F"] }, player_type: { type: "string" },
-    flags: { type: "object" }, hour: { type: "number" }, busy: { type: "boolean" }, fail: { type: "array", items: { type: "string" } } },
+  { pack: P, story: STORY, actors: { type: "array", items: { type: "object" }, description: 'the others in the scene: [{"name": "Lydia", "sex": "F"}] or [{"type": "troll"}]' }, player_sex: { type: "string", enum: ["M", "F"] }, player_type: { type: "string", description: "the player's actor type (default npc, a human)" },
+    flags: { type: "object", description: 'flags as they would be, e.g. {"mymod.trust": 2}' }, hour: { type: "number", description: "game hour 0-23 (default 12)" }, busy: { type: "boolean" }, fail: { type: "array", items: { type: "string" }, description: "game checks to fail (keys from the reply's toggles)" } },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", player_sex: "M", actors: [{ name: "Lydia", sex: "F" }] };
@@ -934,6 +961,7 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
       actors: actors.map((x) => `${x.name || x.id || "someone"} (${x.type !== "npc" ? x.type + " " : ""}${x.sex || "any sex"})`),
       routes: r.routes.filter((x) => x.on).map((x) => ({ how: x.label, plays: x.ok, reason: x.reason || undefined, detail: x.detail || undefined, version: x.version || undefined, versions: vlist(x) })),
       toggles: r.toggles };
+    if (r.ok) out.next_step = `it plays. Other actors: would_play again with them, or a version (new_story {"version_of": "${id}", "pairing": ...}). Ideas for a last pass: guide {"topic": "checklist"}`;
     // the story's ends that lead on (beat.then): would the next story (and its fallback) play for the same people?
     const vs = pack.scripts[r.version || id], ends = vs && isObj(vs.beats) ? Object.entries(vs.beats).filter(([, b]) => isObj(b) && b.end && isObj(b.then) && b.then.story) : [];
     if (ends.length) {

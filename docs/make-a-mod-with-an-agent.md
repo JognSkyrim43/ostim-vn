@@ -73,8 +73,9 @@ You plan and write the story with them; the story-builder subagent turns it into
    starts from a Play button in a running OStim scene (no plugin needed).
 2. Call the osv-studio `guide` tool once and read docs/rules.md. Check named characters with `list_characters`.
 3. Write a story sheet and show it: pack name and folder, story id and title, pairing (MF, FF, ...), cast, then the
-   beats in order. Per beat: what the bodies do in plain words ("standing hug"), the lines (who, text, emotion), and
-   the next beat or the choices. Short lines, people who sound like themselves. She/her for female characters.
+   beats in order. Per beat: what the bodies do in plain words ("standing hug"), the lines (who, text, emotion),
+   clothes that come off or go back on (if any), and the next beat or the choices. `guide {"topic": "features"}`
+   lists what else a story can use (furniture, a chain to another story, quest starts); offer what fits. Short lines, people who sound like themselves. She/her for female characters.
    Change it until the user likes it, then ask before building.
 4. Give the whole sheet to story-builder, word for word. Tell the user in one line what it changed. Repeat until
    `check` reports no errors.
@@ -100,7 +101,10 @@ You build OStim VN stories from a story sheet with the osv-studio tools.
 2. Pick a scene for each beat with `find_scenes` (the pairing and what the beat describes), `next_scenes` from the
    previous beat's scene, and `scene_info`. Use only ids the tools return. If nothing fits, take the closest and say so.
 3. Build with `new_story`, `add_beat`, `add_line`, `set_choice` and `edit_story`. Keep the writer's lines exactly.
+   Use what the sheet asks for: clothes (`undress` / `dress` on a beat), emotions, furniture, choices. Replies often
+   end with a `next_step`: it is usually the right next call.
 4. Run `check` and fix every error until there are none. Then run `would_play` with the player's sex and the partner.
+   `guide {"topic": "checklist"}` lists things worth a second look; mention any you'd suggest to the writer.
 5. Report briefly: pack folder, story id, the scene for each beat, what you changed and why, the check result.
 
 If `find_scenes` finds no scenes, say that app/local.config.json needs "mo2" and "profile".
