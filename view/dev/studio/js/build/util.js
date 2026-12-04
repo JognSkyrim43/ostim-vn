@@ -91,6 +91,11 @@
       else if (b.next != null) walk(b.next, depth, null);
     }
     walk(s && s.start, 0, null);
+    // the scene steps a climax leads to (onClimax: the beats', then the story's) are reached too
+    const climaxTo = (v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : []);
+    const more = (t) => { if (!seen.has(t)) walk(t, 0, null); };
+    [...order].forEach((id) => climaxTo(beats[id] && beats[id].onClimax).forEach(more));
+    climaxTo(s && s.onClimax).forEach(more);
     const lost = Object.keys(beats).filter((id) => !seen.has(id));
     lost.forEach((id) => order.push(id));
     return { order, tree, lost };

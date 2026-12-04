@@ -134,8 +134,11 @@
         const emo = h("input", { class: "emo" + (line.emotion ? " set" : ""), placeholder: "Emotion", list: "bl-emotions", value: line.emotion || "", "aria-label": "Emotion of line " + (i + 1),
           title: "The speaker's portrait shows this emotion from this line on" });
         emo.oninput = () => { if (emo.value.trim()) line.emotion = emo.value.trim(); else delete line.emotion; emo.classList.toggle("set", !!emo.value); ctx.changed(); };
+        const face = h("input", { class: "emo face" + (line.expression ? " set" : ""), placeholder: "Face", list: "bl-faces", value: line.expression || "", "aria-label": "Face of line " + (i + 1),
+          title: "In game the speaker's face plays this OStim expression when the line shows (kiss, moan, spank, climax)" });
+        face.oninput = () => { if (face.value.trim()) line.expression = face.value.trim(); else delete line.expression; face.classList.toggle("set", !!face.value); ctx.changed(); };
         const grip = h("span", { class: "grip", draggable: true, title: "Drag to reorder (or Alt+Up / Alt+Down)", "aria-hidden": "true" });
-        const row = h("div", { class: "ln", "data-i": i }, grip, who, tf, emo,
+        const row = h("div", { class: "ln", "data-i": i }, grip, who, tf, h("span", { class: "emos" }, emo, face),
           h("button", { class: "x", text: "×", title: "Remove this line", "aria-label": "Remove line " + (i + 1), tabIndex: -1, onclick: () => { b.say.splice(i, 1); ctx.changed(); relayout(); } }));
         grip.addEventListener("dragstart", (e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/x-osv-line", bid + ":" + i); e.dataTransfer.setDragImage(row, 20, 16); row.classList.add("dragging"); });
         grip.addEventListener("dragend", () => row.classList.remove("dragging"));
@@ -325,6 +328,116 @@
       return h("details", { class: "bopts bclothes", open: b.undress != null || b.dress != null }, sum, body);
     }
 
+    // ------------------------------------------------------------ actors (faces, excitement, climax, objects, moans,
+    // onClimax, sequence: view/js/actions.js, docs/reference.md section 9d)
+    const ACTOR_KINDS = [
+      ["expression", "Face", "kiss"], ["excitement", "Excitement", 50], ["climax", "Climax", "hold"],
+      ["equip", "Puts on", ["strapon"]], ["unequip", "Takes off", ["strapon"]], ["mute", "Moans", true]];
+    function actorsBlock(s, bid, b) {
+      const A = window.OsvActions;
+      if (!A) return null;
+      const who = ["everyone", "player"].concat(Object.keys(s.cast || {}).filter((r) => r !== "player"), ["partner", "partner2"]);
+      const name = (w) => (w === "everyone" ? "Everyone" : whoLabel(w));
+      const label = (k) => ACTOR_KINDS.find((x) => x[0] === k)[1];
+      const isMap = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+      // all the fields as rows [field, who, value]
+      const rowsNow = () => {
+        const out = [];
+        ACTOR_KINDS.forEach(([k]) => { const v = b[k]; if (v == null) return; if (isMap(v)) Object.entries(v).forEach(([w, x]) => out.push([k, w, x])); else out.push([k, "everyone", v]); });
+        return out;
+      };
+      const writeAll = (rows) => {
+        ACTOR_KINDS.forEach(([k]) => {
+          const rs = rows.filter((r) => r[0] === k && r[1]);
+          if (!rs.length) delete b[k];
+          else if (rs.length === 1 && rs[0][1] === "everyone") b[k] = rs[0][2];
+          else { b[k] = {}; rs.forEach(([, w, v]) => { b[k][w] = v; }); }
+        });
+        ctx.changed();
+      };
+      const summary = () => {
+        const bits = ACTOR_KINDS.filter(([k]) => b[k] != null).map(([k]) => A.describe(k, b[k], name));
+        if (b.onClimax) bits.push("after a climax: " + Object.entries(b.onClimax).map(([w, t]) => (w === "everyone" ? "Anyone" : name(w)) + " → " + t).join(", "));
+        if (b.sequence) bits.push("plays the sequence " + b.sequence);
+        return bits.length ? "Actors: " + bits.join(" · ") : "Actors: as they are";
+      };
+      const sum = h("summary", { text: summary() });
+      const upd = () => { sum.textContent = summary(); };
+      const box = h("div", { class: "pp-field" });
+      function valueControl(r, rows) {
+        const [k, , v] = r;
+        const put = (x) => { r[2] = x; writeAll(rows); upd(); };
+        if (k === "excitement") {
+          const n = h("input", { type: "number", min: 0, max: 100, step: 5, class: "num", value: v, "aria-label": "Excitement (0-100)" });
+          n.oninput = () => { if (n.value !== "") put(Math.max(0, Math.min(100, Number(n.value)))); };
+          return h("span", {}, n, h("span", { class: "dim", text: " of 100" }));
+        }
+        if (k === "climax" || k === "mute") {
+          const opts = k === "climax" ? [["hold", "not yet (held off)"], ["allow", "allowed again"], ["now", "now"]] : [["true", "muted"], ["false", "back on"]];
+          const sel = h("select", { "aria-label": label(k) + ": how" }, opts.map(([x, t]) => h("option", { value: x, text: t, selected: String(v) === x })));
+          sel.onchange = () => put(k === "mute" ? sel.value === "true" : sel.value);
+          return sel;
+        }
+        const list = k === "expression" ? "bl-faces" : "bl-objects";
+        const inp = h("input", { class: "v", list, value: [].concat(v).join(", "), placeholder: k === "expression" ? "kiss, moan, spank, climax, none" : "strapon, light, book",
+          "aria-label": label(k) + ": what", title: k === "expression" ? "An OStim expression event; none = OStim's own face again" : "OStim equip object types, comma separated" });
+        inp.onchange = () => {
+          const l = inp.value.split(",").map((x) => x.trim()).filter(Boolean);
+          if (!l.length) return;
+          put(k === "expression" ? l[0] : l.length === 1 ? l[0] : l);
+        };
+        return inp;
+      }
+      function render() {
+        clear(box);
+        const rows = rowsNow();
+        rows.forEach((r, i) => {
+          const wsel = h("select", { "aria-label": "Actors: who", onchange: () => { r[1] = wsel.value; writeAll(rows); upd(); } },
+            who.concat(who.includes(r[1]) ? [] : [r[1]]).map((w) => h("option", { value: w, text: name(w), selected: w === r[1] })));
+          const ksel = h("select", { "aria-label": "Actors: what", onchange: () => { r[0] = ksel.value; r[2] = ACTOR_KINDS.find((x) => x[0] === ksel.value)[2]; writeAll(rows); upd(); render(); } },
+            ACTOR_KINDS.map(([k, t]) => h("option", { value: k, text: t, selected: k === r[0] })));
+          box.append(h("div", { class: "row pp-row" }, wsel, ksel, valueControl(r, rows),
+            h("button", { class: "x", text: "×", title: "Remove", "aria-label": "Remove", onclick: () => { rows.splice(i, 1); writeAll(rows); upd(); render(); } })));
+        });
+        box.append(h("button", { class: "add", text: "+ Face, excitement, climax, object or moans", onclick: () => {
+          // the first field and person not set yet (one value per person and field)
+          const rows2 = rowsNow();
+          let pick = null;
+          for (const [k, , v] of ACTOR_KINDS) { const w = who.find((x) => !rows2.some((r) => r[0] === k && r[1] === x)); if (w) { pick = [k, w, v]; break; } }
+          if (!pick) return;
+          rows2.push(pick); writeAll(rows2); upd(); render();
+        } }));
+        // onClimax
+        const oc = b.onClimax && isMap(b.onClimax) ? Object.entries(b.onClimax) : [];
+        const writeOc = () => { const live = oc.filter(([w]) => w); if (!live.length) delete b.onClimax; else { b.onClimax = {}; live.forEach(([w, t]) => { b.onClimax[w] = t; }); } ctx.changed(); upd(); };
+        box.append(h("div", { class: "set-lbl", text: "When someone climaxes", title: "The story goes to that scene step (also counts a climax \"now\")" }));
+        oc.forEach((e, i) => {
+          const wsel = h("select", { "aria-label": "Climax: who", onchange: () => { e[0] = wsel.value; writeOc(); } },
+            who.concat(who.includes(e[0]) ? [] : [e[0]]).map((w) => h("option", { value: w, text: w === "everyone" ? "Anyone" : name(w), selected: w === e[0] })));
+          box.append(h("div", { class: "row pp-row" }, wsel, h("span", { class: "dim", text: "→ go to" }),
+            beatSelect(s, e[1], (id) => { e[1] = id; writeOc(); }, bid),
+            h("button", { class: "x", text: "×", title: "Remove", "aria-label": "Remove", onclick: () => { oc.splice(i, 1); writeOc(); render(); } })));
+        });
+        box.append(h("button", { class: "add", text: oc.length ? "+ Someone else" : "+ When someone climaxes", onclick: () => {
+          const free = who.find((w) => !oc.some((e) => e[0] === w)) || "everyone";
+          oc.push([free, b.next || Object.keys(s.beats).find((x) => x !== bid) || bid]); writeOc(); render();
+        } }));
+        // sequence
+        const seq = h("input", { class: "v", value: b.sequence || "", placeholder: "OStim sequence id, e.g. OCR_FM_CaressHug", "aria-label": "Sequence",
+          title: "A file in SKSE/Plugins/OStim/sequences (from an animation pack), without .json" });
+        seq.onchange = () => { const v = seq.value.trim(); if (v) b.sequence = v; else delete b.sequence; ctx.changed(); upd(); render(); };
+        box.append(h("div", { class: "set-lbl", text: "Play an OStim sequence" }), h("div", { class: "row pp-row" }, seq),
+          b.sequence ? h("p", { class: "help" + (b.scene || b.choices ? " bad" : ""), text: b.scene || b.choices
+            ? "A step with a sequence has no scene and no choices: the sequence moves the scene, and when it ends the story goes on by itself."
+            : "OStim plays it; Next waits, and when it ends the story goes on by itself. The lines can be read meanwhile." }) : null);
+      }
+      render();
+      return h("details", { class: "bopts bactors", open: ACTOR_KINDS.some(([k]) => b[k] != null) || b.onClimax != null || b.sequence != null }, sum,
+        h("div", { class: "actors" },
+          h("p", { class: "help", text: "When this scene step shows, OStim changes the actors in it: a face, excitement (0-100), climax (not yet, allowed, now), an object such as a strap-on or a book, or the moans. Going Back restores excitement, not the rest." }),
+          box));
+    }
+
     // ------------------------------------------------------------ beat
     function beatSection(s, bid) {
       const b = s.beats[bid];
@@ -346,7 +459,7 @@
           h("span", { class: "grow" }),
           h("button", { class: "play", text: "Play from here", title: "Play mode, from this scene step (unsaved edits included)", onclick: () => Store.play(Store.state.scriptId, bid) }), menu),
         h("div", { class: "bprobs" }),
-        linesBlock(s, bid, b), endingBlock(s, bid, b), clothesBlock(s, bid, b), optionsBlock(b));
+        linesBlock(s, bid, b), endingBlock(s, bid, b), clothesBlock(s, bid, b), actorsBlock(s, bid, b), optionsBlock(b));
       sec.addEventListener("focusin", () => ctx.selectBeat(bid));
       sec.addEventListener("pointerdown", () => ctx.selectBeat(bid));
       return sec;
@@ -456,6 +569,9 @@
       doc.append(h("div", { class: "doc-end" }, h("button", { class: "addbtn", text: "Add a scene step at the end", title: "A new scene step after the last one; the scene step that ended the story goes on to it", onclick: () => { const id = ctx.addAtEnd(); ctx.structural(id); } })));
       el.append(doc);
       if (!document.getElementById("bl-emotions")) document.body.append(h("datalist", { id: "bl-emotions" }, EMOTIONS.map((e) => h("option", { value: e }))));
+      const A = window.OsvActions;
+      if (A && !document.getElementById("bl-faces")) document.body.append(h("datalist", { id: "bl-faces" }, A.EXPRESSIONS.map((e) => h("option", { value: e }))));
+      if (A && !document.getElementById("bl-objects")) document.body.append(h("datalist", { id: "bl-objects" }, A.EQUIP_TYPES.map((e) => h("option", { value: e }))));
       growAll(el);
       el.scrollTop = keep;
     }

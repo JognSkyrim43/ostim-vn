@@ -29,7 +29,7 @@ The game moves OStim to each beat's scene by itself, so beats don't need to be n
   character's name: the partner might be anyone.
 - Lines: one or two sentences. Choices: a few words, at most about six. emotion (optional): happy, sad, angry, shy,
   surprised, default. expression (optional, a line's face in game): kiss, moan, spank, climax.
-- What a beat does to the people, when it shows (each a bare value for everyone, or {"lydia": ..., "player": ...}):
+- What a beat does to the actors, when it shows (each a bare value for everyone, or {"lydia": ..., "player": ...}):
   undress / dress (clothes), expression (face), excitement (0-100; Back restores it), climax ("hold", "allow",
   "now"), equip / unequip (strapon, light, book...), mute (true / false). onClimax {"lydia": "after"} goes to that
   beat when she climaxes (also on the story). sequence: an OStim sequence id that plays as the beat and goes on by

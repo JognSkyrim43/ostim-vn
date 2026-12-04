@@ -294,6 +294,28 @@ async function clothesRow(B) {
   ok(await B.eval(`Store.script().beats[Store.script().start].undress === undefined`), "× removes it again");
 }
 
+/** a scene step's Actors row (docs/reference.md section 9d): a face, then the excitement, a climax target, removed again */
+async function actorsRow(B) {
+  const sec = `document.querySelector("section.beat .bactors")`;
+  ok(await B.eval(`(() => { const d = ${sec}; return !!d && /Actors: as they are/.test(d.querySelector("summary").textContent); })()`), "a scene step has an Actors row: as they are");
+  await B.eval(`(() => { const d = ${sec}; d.open = true; [...d.querySelectorAll("button.add")].find((x) => /Face, excitement/.test(x.textContent)).click(); return true; })()`);
+  ok(await B.eval(`Store.script().beats[Store.script().start].expression === "kiss"`), "+ adds a face for everyone (kiss)", await B.eval(`JSON.stringify(Store.script().beats[Store.script().start])`));
+  await B.eval(`(() => { const k = ${sec}.querySelector('select[aria-label="Actors: what"]'); k.value = "excitement"; k.dispatchEvent(new Event("change")); return true; })()`);
+  await B.eval(`(() => { const n = ${sec}.querySelector('input[aria-label="Excitement (0-100)"]'); n.value = "60"; n.dispatchEvent(new Event("input")); return true; })()`);
+  const st = await B.eval(`JSON.stringify(Store.script().beats[Store.script().start])`);
+  ok(/"excitement":60/.test(st) && !/"expression"/.test(st), "Face → Excitement 60 writes excitement: 60 (and drops the face)", st);
+  ok(await B.eval(`/everyone: excitement 60/.test(${sec}.querySelector("summary").textContent)`), "the summary says it in words", await B.eval(`${sec}.querySelector("summary").textContent`));
+  await B.eval(`(() => { [...${sec}.querySelectorAll("button.add")].find((x) => /When someone climaxes/.test(x.textContent)).click(); return true; })()`);
+  ok(await B.eval(`(() => { const o = Store.script().beats[Store.script().start].onClimax; return !!o && typeof o.everyone === "string"; })()`), "+ When someone climaxes adds onClimax for anyone");
+  await B.eval(`(() => { ${sec}.scrollIntoView({ block: "start" }); return true; })()`);
+  log("  shot " + path.relative(ROOT, await B.shot("06d-actors")));
+  ok(!(await B.eval(`/\\b(null|undefined)\\b/.test(${sec}.textContent)`)), "no stray text in the row", await B.eval(`${sec}.textContent`));
+  await B.eval(`(() => { [...${sec}.querySelectorAll(".pp-row button.x")].forEach((x) => x.click()); return true; })()`);
+  await B.eval(`(() => { [...${sec}.querySelectorAll(".pp-row button.x")].forEach((x) => x.click()); return true; })()`);
+  ok(await B.eval(`(() => { const b = Store.script().beats[Store.script().start]; return b.excitement === undefined && b.onClimax === undefined; })()`), "× removes them again");
+  ok(await B.eval(`!!document.querySelector('section.beat input[aria-label="Face of line 1"]')`), "each line has a Face field");
+}
+
 async function handPath(B, stamp) {
   log("Home page and the By hand guide");
   await B.go(base() + "/dev/studio/");
@@ -339,6 +361,7 @@ async function handPath(B, stamp) {
   // the scene, lines and choice are set the way the editor sets them (the same Store calls), the rest is clicked
   await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await clothesRow(B);
+  await actorsRow(B);
   await atStep(B, "Write two lines");
   await ringIs(B, `[data-key="start:line:0"]`, "step 5 rings the empty first line, not the whole box", /Type the first line/);
   await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);

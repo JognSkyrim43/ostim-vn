@@ -1,4 +1,4 @@
-/* What a scene step does to the people in it, beside clothes (view/js/clothes.js): faces, climax, excitement, objects
+/* What a scene step does to the actors in it, beside clothes (view/js/clothes.js): faces, climax, excitement, objects
    and moans (docs/reference.md section 9d). Shared by the overlay's Director (it sends the DLL's "actors" op), the
    checker (view/dev/studio/js/check-core.js), the Studio and the MCP tools.
 

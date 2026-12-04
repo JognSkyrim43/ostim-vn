@@ -145,6 +145,15 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
     const m2 = msgs(CC.check(story({}, "U"), { scenes: sc, isBase: () => true }));
     ok(/scene 'U' is a transition.*can't be the first scene/.test(m2) && !/blocks all undressing/.test(m2), "checker: not as the first scene", m2);
   }
+  // faces, climax, excitement, objects, moans, onClimax (docs/reference.md section 9d)
+  {
+    const Act = require("../view/js/actions.js"), bed = evs["evening-chain-bed"], acts = (b) => Act.ops(b, actors, (w) => w).map((o) => o.act + (o.value != null ? ":" + o.value : "")).join(",");
+    ok(acts(bed.beats.sit) === "equip:light" && Act.lineOps(bed.beats.sit.say[1], actors, (w) => w)[0].value === "kiss", "the bed: she wears a light, and her line plays a kiss face", acts(bed.beats.sit));
+    ok(acts(bed.beats.lie) === "excitement:40,excitement:30,stall" && acts(bed.beats.slow) === "permit,expression:moan", "the bed: excitement set, the player's climax held, then allowed with a moan", acts(bed.beats.lie) + " / " + acts(bed.beats.slow));
+    ok(Act.climaxTarget(bed.onClimax, 20, actors, (w) => w) === "after" && acts(bed.beats.after) === "mute,unequip:light", "the bed: a climax goes to 'after', where she is quiet and the light comes off");
+    const r = await tool("check", { pack: eve, story: "evening-chain-bed" });
+    ok(r.errors === 0 && !r.items.some((i) => /never reached/.test(i.msg)), "the checker: 'after' is reached through onClimax", JSON.stringify(r.items));
+  }
   ok(roleOps.length === 3 && roleOps[0].dress && roleOps[2].formId === 0x1234 && roleOps[2].mask === Clothes.PARTS.head, "a cast role finds its actor; dress runs before undress", JSON.stringify(roleOps));
   const wp = await tool("would_play", { pack: eve, story: "evening-chain", player_sex: "M", actors: [{ name: "Someone", sex: "F" }] });
   ok(wp.plays && wp.then && wp.then[0].plays && wp.then[0].fallback.plays, "a man and a woman: the talk plays, and so do the chair story and the fallback", JSON.stringify(wp.then));

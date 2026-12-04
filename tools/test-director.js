@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The overlay's Director (view/js/director.js) with what a beat does to the people (view/js/actions.js,
+// The overlay's Director (view/js/director.js) with what a beat does to the actors (view/js/actions.js,
 // docs/reference.md section 9d), run in a Node sandbox with a stub bridge: no browser, no game.
 //   - the ops a beat sends (faces, excitement, climax, objects, moans) and their order; a line's face;
 //   - Back restores each actor's excitement as it was when that beat was entered;
