@@ -1,5 +1,7 @@
 # The Studio MCP benchmark (`tools/mcp-bench/`)
 
+Model notes (what each model did well and badly): [mcp-models.md](mcp-models.md).
+
 How well does a model write OStim VN stories and quests through the Studio MCP? The benchmark runs a model through
 fixed, scripted chats, scores what it built automatically, and prepares the input for a judge model. Same scenarios,
 same scenes, same scoring for every model, so runs compare.
