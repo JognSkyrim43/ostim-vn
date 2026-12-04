@@ -9,7 +9,7 @@
   let Store, root, aiWords = "";
 
   const packsRoot = () => (Store.app && Store.app.packs) || "out/studio";
-  const slug = (v) => String(v).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  const slug = (v) => StudioNames.slug(v);
   const mine = () => (Store.state.packs || []).filter((p) => p.editable !== false && p.dir.startsWith(packsRoot() + "/"));
   const examples = () => (Store.state.packs || []).filter((p) => p.dir.startsWith("examples/"));
   // the built-in pack and the dev tests: never offered for editing, except to a developer (?dev=1)
@@ -37,6 +37,8 @@
   }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   async function okToLeave(what) {
+    // saved first (js/autosave.js); asked only when that didn't work
+    if (Store.state.dirty && window.Autosave) await Autosave.flush();
     if (!Store.state.dirty) return true;
     return U().confirmBox("Unsaved changes", `The open mod has unsaved changes. ${what} and lose them?`, "Lose them and continue", "Keep editing");
   }
@@ -88,7 +90,7 @@
         const sel = document.getElementById("packSel"); if (sel) sel.value = r.dir;
         begin(start);
         Store.emit("mod-created", { dir: r.dir, name: n, start });
-        say(`Made the mod "${n}" in ${r.dir}.`);
+        say(`Made "${n}".`);
       } catch (e) { make.disabled = false; err.textContent = "Could not make the mod: " + e.message; }
     };
     make.onclick = submit;
@@ -141,15 +143,16 @@
   async function copyExample(p) {
     if (!(await okToLeave("Copy the example"))) return;
     const to = freeDir(slug((p.name || p.id || "example") + " copy"));
+    const name = StudioNames.copyName(p.name || p.id || "Example", (Store.state.packs || []).map((x) => x.name || x.id || ""));
     try {
-      const r = await Store.api("/api/studio/copy", { dir: p.dir, to });
+      const r = await Store.api("/api/studio/copy", { dir: p.dir, to, name });
       await Store.loadPacks();
       await Store.loadPack(r.dir);
       const sel = document.getElementById("packSel"); if (sel) sel.value = r.dir;
       await loadStats();
       Store.setMode(firstStep(r.dir));
       Store.emit("mod-created", { dir: r.dir, name: p.name, example: p.dir });
-      say(`Copied "${p.name || p.id}" to ${r.dir}. The original stays as it is.`);
+      say(`Made "${name}", your own copy. The example stays as it is.`);
     } catch (e) { say("Could not copy the example: " + e.message); }
   }
 

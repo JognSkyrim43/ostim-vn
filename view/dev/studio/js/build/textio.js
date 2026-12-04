@@ -190,7 +190,7 @@
   function openExportMod() {
     const p = Store.state.pack; if (!p) return;
     const meta = p.meta || {}, packId = meta.id || String(p.dir).split("/").pop();
-    const guess = String(meta.name || packId).replace(/[^A-Za-z0-9 ._()&'+-]/g, "").replace(/^[^A-Za-z0-9]+/, "").replace(/[. ]+$/, "").slice(0, 80) || "My story";
+    const guess = StudioNames.modFolder(meta.name || packId) || StudioNames.modFolder(packId) || "My story";
     const name = h("input", { class: "md-name", value: guess, "aria-label": "Mod folder name", maxLength: 80 });
     const where = h("code"), out = h("div", { class: "md-report md-mod", "aria-live": "polite" });
     const modsRoot = (Store.app && Store.app.mods) || "out/studio-mods";

@@ -205,7 +205,7 @@ async function handPath(B, stamp) {
   await B.click("#packMenu summary");
   console.log("  shot " + path.relative(ROOT, await B.shot("10-mod-menu")));
   await B.click("#exportMod");
-  await B.click(".md .md-foot .primary, .md .primary", "Save and export");
+  await B.click(".md .md-foot .primary");   // "Export", or "Save and export" while an autosave is still on its way
   await atStep(B, "Your mod is made", 15000);
   console.log("  shot " + path.relative(ROOT, await B.shot("11-hand-done")));
   ok(await B.eval("!Store.state.dirty"), "export saved the mod");
@@ -256,7 +256,7 @@ async function aiPath(B, stamp) {
   let st = await B.eval(`({ open: Store.state.pack.dir, has: !!(Store.quests(false) || { quests: {} }).quests.evening, mode: Store.state.mode, dirty: Store.state.dirty, undo: BuildHistory.labels().undoLabel, feed: OsvMcpBridge.feed()[0] })`);
   ok(st.open === dir && st.has, "the quest is in the open mod at once");
   ok(st.mode === "quest", "Follow AI shows Quests", st.mode);
-  ok(st.dirty, "as an unsaved change");
+  ok(await waitFor(() => B.eval("!Store.state.dirty && document.getElementById(\"save\").dataset.state === \"saved\""), 8000, "the autosave").catch(() => false), "and saved on its own (autosave)");
   ok(/^AI: /.test(st.undo || ""), "one undo step named after the AI's change", st.undo);
   ok(st.feed && st.feed.undo && st.feed.ok, "an entry in the activity list", st.feed);
   console.log("  shot " + path.relative(ROOT, await B.shot("14-ai-first-change")));
@@ -284,7 +284,7 @@ async function aiPath(B, stamp) {
   console.log("  shot " + path.relative(ROOT, await B.shot("16-ai-play")));
   await B.click("#packMenu summary");
   await B.click("#exportMod");
-  await B.click(".md .md-foot .primary, .md .primary", "Save and export");
+  await B.click(".md .md-foot .primary");   // "Export", or "Save and export" while an autosave is still on its way
   await atStep(B, "Your mod is made", 15000);
   console.log("  shot " + path.relative(ROOT, await B.shot("17-ai-done")));
   await B.click(".tour-foot .primary", "Finish");

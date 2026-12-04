@@ -92,7 +92,7 @@
       if (Store.state.mode === "quest") Store.emit("change", { ai: true });
       for (const b of beats) if (b.story === Store.state.scriptId) flash(`section.beat[data-beat="${CSS.escape(b.beat)}"], .ol[data-beat="${CSS.escape(b.beat)}"]`);
       if (t.quests) flash(entry.target.start ? `#qm-start-${CSS.escape(entry.target.start)}` : ".qm-card");
-      const s = document.getElementById("status"); if (s) s.textContent = label + ". Unsaved changes.";
+      const s = document.getElementById("status"); if (s) s.textContent = label + ".";
     } else if (t && t.disk) {
       entry.text += ` (saved to '${t.disk}', which is not open: your open mod has unsaved changes)`;
     }

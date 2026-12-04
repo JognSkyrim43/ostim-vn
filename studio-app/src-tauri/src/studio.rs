@@ -228,7 +228,8 @@ pub fn new_pack(l: &Layout, j: &Value) -> Reply {
     (200, json!({ "ok": true, "dir": format!("{}/{name}", root.prefix) }))
 }
 
-/// POST /api/studio/copy { dir, to }: an editable copy of a pack (a bundled example) in the new-pack root.
+/// POST /api/studio/copy { dir, to, name }: an editable copy of a pack (a bundled example) in the new-pack root.
+/// `name` (optional) is the copy's display name in its pack.json, so it can't be mistaken for the original.
 pub fn copy_pack(l: &Layout, j: &Value) -> Reply {
     let dir = j.get("dir").and_then(Value::as_str).unwrap_or("");
     let Some((src, _)) = studio_dir(l, dir).filter(|(d, _)| d.is_dir()) else { return err(404, "no such pack", None) };
@@ -247,6 +248,14 @@ pub fn copy_pack(l: &Layout, j: &Value) -> Reply {
             if let Err(e) = std::fs::copy(src.join(&f), d.join(&f)) {
                 return err(500, "write failed", Some(e.to_string()));
             }
+        }
+    }
+    if let Some(name) = j.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        let mut meta = load_json_object(&d.join("pack.json")).unwrap_or_default();
+        meta.entry("id").or_insert_with(|| json!(to));
+        meta.insert("name".into(), json!(name.chars().take(120).collect::<String>()));
+        if let Err(e) = std::fs::write(d.join("pack.json"), pretty(&Value::Object(meta))) {
+            return err(500, "write failed", Some(e.to_string()));
         }
     }
     (200, json!({ "ok": true, "dir": format!("{}/{to}", root.prefix) }))

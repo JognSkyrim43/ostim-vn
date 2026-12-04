@@ -92,7 +92,7 @@
     e.preventDefault();
     const done = k === "y" || e.shiftKey ? redo() : undo();
     const st = document.getElementById("status");
-    if (st) st.textContent = done ? (k === "y" || e.shiftKey ? "Redone" : "Undone") + (done.label ? ": " + done.label + "." : ".") + (Store.state.dirty ? " Unsaved changes." : "") : k === "y" || e.shiftKey ? "Nothing to redo." : "Nothing to undo.";
+    if (st) st.textContent = done ? (k === "y" || e.shiftKey ? "Redone" : "Undone") + (done.label ? ": " + done.label + "." : ".") : k === "y" || e.shiftKey ? "Nothing to redo." : "Nothing to undo.";
   }
 
   window.BuildHistory = {

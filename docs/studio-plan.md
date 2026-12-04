@@ -59,11 +59,16 @@ studio-app/
 view/dev/studio/
   index.html        shell: top bar (Home, the open mod's name and its "Mod menu": mod settings / import / export text /
                     export as mod / copy to my mods / new mod / open another mod, the steps "1 Quests › 2 Stories ›
-                    3 Play" (quest / build / play), language, status, undo / redo, AI, Guide, Save: "Save" in the accent
-                    colour with unsaved changes, "✓ Saved" without), #home, #quest, #build and #play panes. No window.prompt / confirm / alert anywhere:
+                    3 Play" (quest / build / play), language, status, undo / redo, AI, Guide, Save: "✓ Saved" only when
+                    the disk has what is on screen, "Saving…" while a write is on its way, "Save" in the accent colour
+                    with unsaved changes, "Not saved" after a failed write), #home, #quest, #build and #play panes. No window.prompt / confirm / alert anywhere:
                     js/build/util.js has in-page dialogs (dialog, confirmBox, ask popover, fieldError)
   css/studio.css    shell styles (dark theme, tokens shared with view/dev/anim.html)
   js/store.js       shared state + events + server calls (contract below)
+  js/autosave.js    keeping the work (see "Saving" below): autosave, the Save button's state, other windows
+  js/merge.js       three-way merge of a pack file changed here and on disk (also a CommonJS module)
+  js/names.js       folder, plugin and export names from a mod's name (also a CommonJS module)
+  js/history-nav.js the browser's Back / Forward between the steps and mods (history entries, same address)
   js/main.js        loads packs/scenes, switches modes, calls Home / BuildMode / PlayMode / QuestMode .init; opens the
                     home page on launch (never the built-in pack)
   js/home.js        the home page: create a mod, start from an example, your mods, the first-launch choice
@@ -113,7 +118,34 @@ Store.writableFile(f)    // where new scripts go: f, else the first file that lo
 Store.confirmOverwrite   // async (file, detail) -> bool, asked when Save finds the file changed on disk
 Store.snapshot()         // the pack's files as JSON text (an undo snapshot)
 Store.restoreFiles(json) // puts a snapshot back; files that differ from the saved ones are dirty again; emits "change" { restore: true }
+Store.save({ auto })     // one save at a time; auto: a file that doesn't merge is left (reported in "disk") instead of asked
+Store.conflicts()        // files changed here and on disk that don't merge
+// events: "reload" { files } (files taken or merged from disk: the views draw again from the new objects),
+//         "disk" { taken, conflicts }, "saved" [results], "mod-created" { dir, ... }
 ```
+
+### Saving (js/autosave.js, js/merge.js, js/history-nav.js)
+
+- Every change is written a moment after the typing stops (at most a few seconds into a long run of typing). A new
+  mod is written as soon as it is made, with its first quest and story. Opening another mod, hiding or closing the
+  page, and Back / Forward to another mod save first; the browser asks before leaving only if something is still not
+  on disk. Read-only packs (bundled examples) are never written.
+- A save sends each file with the hash it was loaded with. When the file changed on disk since (another window, a
+  text editor, the MCP tools), the two versions are merged key by key against the last loaded one: edits to
+  different stories, or different fields of one story, both stay. Only the same value changed on both sides is a
+  conflict: autosave leaves it and a note under the top bar asks "Keep mine" or "Take theirs"; a save by hand asks
+  `Store.confirmOverwrite`.
+- Text typed while a save is on its way stays unsaved (the file is compared with what was sent), so it gets its own
+  save; "Saved" never shows over text the disk doesn't have.
+- Studio windows tell each other about a save (BroadcastChannel `osv-studio`), and a window checks the disk when it
+  gets the focus, besides every 2.5 s. Loaded files are drawn again ("reload"), keeping the field being typed in.
+- The status line belongs to the open mod: it is cleared when another mod opens.
+- Each step (Home, Quests, Stories, Play) and each mod opened is a history entry with the same address, so Back and
+  Forward move inside the Studio.
+- Names: the mod's display name is kept as typed and only ever shown as text. Folder names, quest plugin names and
+  the export folder come from it through `js/names.js`: accented letters become plain ones (ö -> o, ß -> ss), markup
+  such as `<b>` is dropped, anything else the servers refuse becomes a separator. A copy of an example is named
+  "<name> (copy)", "(copy 2)", … so it differs from every other mod.
 
 ## Build mode layout (UX review 3, docs/ux/review-3.md)
 
@@ -195,7 +227,7 @@ Both servers answer the same; the roots below are the dev ones (the app's portab
 | `GET /api/studio/scene-ids?ids=a,b` | for scene ids the Studio's list lacks: `{ id: { base, near, scene } }`. `base`: a base OStim scene (`scene` has its slots, as in `/api/scenes`); `near`: for an `OStim…` id base OStim doesn't have, the closest base ids (a likely typo); `null` otherwise. Only the asked ids and their near matches leave the server |
 | `POST /api/studio/export` `{ dir, name }` | the pack's **saved** files as an MO2 mod: `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` (pack.json, the script files and `quests.json`, copied as they are on disk), `README.txt` (scripts, install steps) and `meta.ini` (like `tools/install.ps1`'s). The pack folder is replaced whole. 409 `{ error: "broken", files }` when a file doesn't load; 400 for a name with slashes or `..`. Returns `{ path, rel, pack, files }`. Never writes outside `out/studio-mods/` |
 | `POST /api/studio/mod-file` `{ name, path, base64 }` | writes one binary file (the bytes as base64, at most 64 MB) into the exported mod folder `out/studio-mods/<name>/<path>`, for files the page makes itself (the quest editor's `.esp`, `SEQ/*.seq`, ...). `name` as for export (no slashes); `path` relative, `/` (or `\`) separated, no `..` or `.` parts, no absolute path, drive letter or `:`, none of `<>"\|?*`, no part ending in a dot or space, no reserved device name. Folders are made; a file there is replaced; the mod folder need not be exported first. Returns `{ ok, path (absolute), rel, bytes }`; 400 for a bad name, path or base64 |
-| `POST /api/studio/copy` `{ dir, to }` | (app) an editable copy of a pack (a bundled example) as `<new-pack root>/<to>`; 409 when it exists. Returns `{ dir }` |
+| `POST /api/studio/copy` `{ dir, to, name? }` | an editable copy of a pack (a bundled example) as `<new-pack root>/<to>`; 409 when it exists. `name`: the copy's display name, written into its `pack.json` (the Studio sends "<name> (copy)"). Returns `{ dir }` |
 | `GET /api/actor-types` | the OStim actor types the enabled MO2 mods define: the `type` of each JSON in `<mod>/SKSE/Plugins/OStim/actor properties/` (any case), plus `"npc"`; names only, read once (docs/versions.md section 3). Env `MO2_MODS`, `MO2_MODLIST` |
 | `GET /api/scenes` | mock: the scenes of `out/anim/index.json`, the base OStim scenes the Studio's packs name in a beat, and every installed scene of the enabled MO2 mods (metadata only: slots, furniture, moves, length), in the DLL's shape below. With the game, the DLL's list is used |
 

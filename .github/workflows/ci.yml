@@ -66,6 +66,8 @@ jobs:
       - name: Seating
         shell: pwsh
         run: if (Test-Path tools/test-seating.js) { node tools/test-seating.js } else { "no seating test" }
+      - name: Studio data safety (merge, file names)
+        run: node tools/test-studio-safety.js
       - name: Committed .pex files are scrubbed
         run: node tools/pex-scrub.js --check dll/papyrus/OStimVN.pex mcm/Scripts/OStimVN_MCM.pex
       - name: Privacy check (generic patterns; .privacy.local is never committed)

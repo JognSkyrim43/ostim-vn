@@ -23,7 +23,7 @@
   const mainStories = () => Object.entries(scripts()).filter(([, s]) => isObj(s) && !s.versionOf).map(([id, s]) => ({ id, title: U().textIn(s.title, "en") || id }));
   const changed = (structural) => { Store.questsChanged({ structural: !!structural }); if (structural) render(); else sideSoon(); };
   function slug(s, taken, fallback) {
-    let k = String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
+    let k = window.StudioNames ? StudioNames.slug(s, 24) : String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
     if (!/^[a-z]/.test(k)) k = (fallback || "q") + (k ? "-" + k : "");
     let out = k, n = 2;
     while (taken(out)) out = k + "-" + n++;
