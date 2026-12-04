@@ -16,9 +16,17 @@
         path without an AI app, and skipped to the end on an empty mod
      5. (--opencode) a real OpenCode session: `opencode run` with the Studio's link in opencode.json makes one tool
         call, and the page shows it
-   usage: node tools/studio-e2e.js [--app] [--opencode [provider/model]] [--port N] [--keep] [--chrome <path>]
-     --app   against the desktop app's server (studio-app build, --serve, its state in out/mock-game/e2e-state)
+   Four groups (1+3+5 the AI guide, 2 By hand, 3b Play, 4 the careless user) run side by side, each with its own
+   server (ports N to N+3) and its own headless browser; their lines are printed group by group. Only Play's browser
+   has software WebGL (it keeps a few cores busy); the others run as on a machine without a GPU. The waits are on the
+   page's real state (idle, a step reached), not fixed sleeps.
+   usage: node tools/studio-e2e.js [--app] [--opencode [provider/model]] [--port N] [--only ai,hand,play,careless]
+                                   [--gl] [--keep] [--chrome <path>]
+     --app   against the desktop app's server (studio-app build, --serve, its state in out/mock-game/e2e-state-<port>)
              instead of the dev server, so the Rust side of the link is tested too
+     --only  just these groups
+     --gl    software WebGL in every group (the scene preview in every screenshot; slower)
+   OSV_E2E_BASE=<url> runs the groups one after the other against that server.
    Needs Google Chrome (or Chromium / Edge) and python3. Exit code 1 when a check fails. */
 "use strict";
 const fs = require("fs");
@@ -32,13 +40,18 @@ const SHOTS = path.join(ROOT, "out", "studio-e2e");
 const argv = process.argv.slice(2);
 const opt = (f, d) => { const i = argv.indexOf(f); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 const PORT = Number(opt("--port", "8783"));
-const BASE = process.env.OSV_E2E_BASE || `http://127.0.0.1:${PORT}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// the groups of checks run side by side, each on its own server (port) and Chrome: the group's server and its output
+// lines come from here, and the lines are printed group by group at the end, in order
+const { AsyncLocalStorage } = require("async_hooks");
+const group = new AsyncLocalStorage();
+const base = () => (group.getStore() ? group.getStore().base : process.env.OSV_E2E_BASE || `http://127.0.0.1:${PORT}`);
+const log = (s) => { const g = group.getStore(); if (g) g.lines.push(s); else console.log(s); };
 
 let passed = 0, failed = 0;
 function ok(cond, what, detail) {
-  if (cond) { passed++; console.log("  ok   " + what); }
-  else { failed++; console.log("  FAIL " + what + (detail !== undefined ? ": " + (typeof detail === "string" ? detail : JSON.stringify(detail)) : "")); }
+  if (cond) { passed++; log("  ok   " + what); }
+  else { failed++; log("  FAIL " + what + (detail !== undefined ? ": " + (typeof detail === "string" ? detail : JSON.stringify(detail)) : "")); }
   return !!cond;
 }
 
@@ -46,7 +59,7 @@ function ok(cond, what, detail) {
 async function mcp(method, params, id) {
   const body = { jsonrpc: "2.0", method, params: params || {} };
   if (id !== null) body.id = id || Math.floor(Math.random() * 1e9);
-  const r = await fetch(BASE + "/mcp", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
+  const r = await fetch(base() + "/mcp", { signal: AbortSignal.timeout(200000), method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
   if (r.status === 202) return null;
   return r.json();
 }
@@ -61,7 +74,7 @@ async function waitFor(fn, ms, what) {
     let v; try { v = await fn(); } catch (e) { v = null; }
     if (v) return v;
     if (Date.now() - t0 > (ms || 8000)) throw new Error("timed out waiting for " + (what || "a condition"));
-    await sleep(150);
+    await sleep(40);
   }
 }
 
@@ -74,13 +87,17 @@ function chromePath() {
     "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"].filter(Boolean);
   return c.find((p) => fs.existsSync(p));
 }
-async function launchChrome() {
+/** opts.gl: software WebGL (SwiftShader), so the scene preview draws in a headless browser too. It keeps a few cores
+    busy for as long as a preview is on screen, so only the group that needs it (Play) has it; the others run without
+    WebGL, as on a machine without a GPU (the Studio shows no preview there).
+    opts.cache: a name for an HTTP cache kept between runs (three.js comes from a CDN; a fresh browser fetches it again) */
+async function launchChrome(opts) {
   const bin = chromePath();
   if (!bin) throw new Error("no Chrome found (pass --chrome <path>)");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "osv-e2e-"));
-  const proc = cp.spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
-    // software WebGL, so the scene preview draws in a headless browser too
-    "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--window-size=1440,900", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+  const cache = opts && opts.cache ? [`--disk-cache-dir=${path.join(os.tmpdir(), "osv-e2e-cache", opts.cache)}`] : [];
+  const proc = cp.spawn(bin, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, ...cache, "--no-first-run", "--no-default-browser-check",
+    ...(opts && opts.gl ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : ["--disable-gpu"]), "--window-size=1440,900", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
   const portFile = path.join(profile, "DevToolsActivePort");
   await waitFor(() => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").includes("\n"), 15000, "Chrome to start");
   const port = fs.readFileSync(portFile, "utf8").split("\n")[0];
@@ -94,29 +111,66 @@ async function launchChrome() {
     if (j.id && waiting.has(j.id)) { const w = waiting.get(j.id); waiting.delete(j.id); if (j.error) w.rej(new Error(j.error.message)); else w.res(j.result); }
     if (j.method === "Runtime.exceptionThrown") errors.push(j.params.exceptionDetails.exception ? j.params.exceptionDetails.exception.description : j.params.exceptionDetails.text);
     if (j.method === "Runtime.consoleAPICalled" && j.params.type === "error") errors.push(j.params.args.map((a) => a.value || a.description).join(" "));
+    // "Leave the page? Changes you made may not be saved": a navigation away while an autosave is still on its way
+    // waits on this dialog in a headless browser; leave, as the test asked
+    if (j.method === "Page.javascriptDialogOpening" && j.params.type === "beforeunload") send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
   };
-  const send = (method, params) => new Promise((res, rej) => { const id = ++n; waiting.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params: params || {} })); });
+  // a browser that went away (crashed, killed) fails what waits on it, instead of a run that never ends
+  let gone = null;
+  const fail = (why) => { gone = gone || why; for (const w of waiting.values()) w.rej(new Error(gone)); waiting.clear(); };
+  ws.onclose = () => fail("the browser closed");
+  proc.once("exit", () => fail("the browser exited"));
+  const send = (method, params) => new Promise((res, rej) => {
+    if (gone) return rej(new Error(gone));
+    const id = ++n;
+    const t = setTimeout(() => { if (waiting.delete(id)) rej(new Error(`no answer from the browser to ${method} in 60 s`)); }, 60000);
+    waiting.set(id, { res: (v) => { clearTimeout(t); res(v); }, rej: (e) => { clearTimeout(t); rej(e); } });
+    ws.send(JSON.stringify({ id, method, params: params || {} }));
+  });
   await send("Runtime.enable"); await send("Page.enable");
+  // the page's requests in flight (not the MCP bridge's long poll), so a wait can end when the page is idle
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => { const st = window.__e2e = { inflight: 0 }, f = window.fetch;
+    window.fetch = function (u) { if (/\\/api\\/mcp\\/poll/.test(String(u && u.url || u))) return f.apply(this, arguments);
+      st.inflight++; const done = () => { st.inflight--; }; const p = f.apply(this, arguments); p.then(done, done); return p; }; })()` });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   const B = {
     errors, send,
+    /** waits until the page is idle: its timers for this moment have run (the guide looks again 40 ms after a click),
+        two frames are drawn, no request is in flight and no animation or transition is running (the guide's ring
+        slides to its target) */
+    async settle(ms) {
+      await B.eval(`new Promise((res) => setTimeout(() => { const t = setTimeout(res, 150); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); res(true); })); }, 60))`).catch(() => {});
+      await waitFor(() => B.eval(`(!window.__e2e || __e2e.inflight <= 0) && document.getAnimations().every((a) => a.playState !== "running" || !isFinite(a.effect.getComputedTiming().endTime))`), ms || 3000).catch(() => {});
+    },
+    /** a click on the guide's card counts only 450 ms after the card appeared (the second click of a double click is
+        dropped): wait like a reader would */
+    async cardReady() {
+      await waitFor(() => B.eval(`(() => { const t = window.Tour && Tour.active(); return !t || performance.now() - t.entered >= 470; })()`), 3000).catch(() => {});
+    },
     /** a real key press (Escape, Enter...) through the page's input pipeline */
     async key(key) {
       const code = { Escape: 27, Enter: 13, Tab: 9 }[key] || 0;
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code });
-      await sleep(150);
+      await B.settle();
     },
     /** a real mouse click at the middle of the first element matching sel (so whatever covers it gets the click) */
     async mouse(sel, text) {
       const find = () => B.eval(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.getClientRects().length && (${JSON.stringify(text || "")} === "" || e.textContent.trim().startsWith(${JSON.stringify(text || "")})));
         if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      if (/tour/.test(sel)) await B.cardReady();
       const p = await waitFor(find, 3000, `${sel} ${text || ""} to click`).catch(() => null);
       if (!p) throw new Error(`nothing to click: ${sel} ${text || ""}`);
       for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, button: "left", clickCount: 1 });
-      await sleep(250);
+      await B.settle();
     },
-    async viewport(width, height) { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await sleep(300); },
-    async go(url) { await send("Page.navigate", { url }); await sleep(400); await waitFor(() => B.eval("document.readyState === 'complete' && !!window.StudioReady"), 15000, "the Studio to load"); await sleep(500); },
+    async viewport(width, height) { await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); await B.settle(); },
+    async go(url) {
+      // the page before is marked, so the wait is for the new one
+      await B.eval("(window.__e2eOld = true)").catch(() => {});
+      await send("Page.navigate", { url });
+      await waitFor(() => B.eval("!window.__e2eOld && document.readyState === 'complete' && !!window.StudioReady"), 15000, "the Studio to load");
+      await B.settle();
+    },
     async eval(expr) {
       const r = await send("Runtime.evaluate", { expression: `(async () => (${expr}))()`, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text);
@@ -124,7 +178,7 @@ async function launchChrome() {
     },
     async shot(name) {
       fs.mkdirSync(SHOTS, { recursive: true });
-      await sleep(450);   // the coach mark's ring slides to its target
+      await B.settle();   // the coach mark's ring slides to its target
       const r = await send("Page.captureScreenshot", { format: "png" });
       const f = path.join(SHOTS, name + ".png");
       fs.writeFileSync(f, Buffer.from(r.data, "base64"));
@@ -132,25 +186,40 @@ async function launchChrome() {
     },
     /** clicks the first element matching the CSS selector whose text starts with `text` (when given) */
     async click(sel, text) {
+      if (/tour/.test(sel)) await B.cardReady();
       const done = await B.eval(`(() => { const els = [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => e.getClientRects().length && (${JSON.stringify(text || "")} === "" || e.textContent.trim().startsWith(${JSON.stringify(text || "")})));
         if (!els.length) return false; els[0].scrollIntoView({ block: "center" }); els[0].click(); return true; })()`);
       if (!done) throw new Error(`nothing to click: ${sel} ${text || ""}`);
-      await sleep(250);
+      await B.settle();
     },
     async type(sel, value) {
       await B.eval(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.focus(); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
     },
     /** the viewport size (CSS px) */
-    async size(w, h) { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(300); },
+    async size(w, h) { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await B.settle(); },
     /** the guide's step: from its card, or from its pill when the card is shrunk */
     step: () => B.eval(`(() => { const t = window.Tour && Tour.active(); if (!t || t.hidden) return null;
       const st = OsvTourSteps[t.path][t.i], list = OsvTourSteps[t.path].filter((x) => !x.final);
       const c = document.querySelector(".tour-card:not([hidden])"), pill = document.querySelector(".tour-pill:not([hidden])");
       if (!c && !pill) return null;
       return { n: st.final ? "All done" : "Step " + (t.i + 1) + " of " + list.length, title: typeof st.title === "function" ? st.title(t.ctx) : st.title, pill: !c }; })()`),
-    close() { try { ws.close(); } catch (e) { /* closed */ } proc.kill(); setTimeout(() => fs.rmSync(profile, { recursive: true, force: true }), 800); },
+    /** closes Chrome and deletes its profile once it has let go of the files */
+    async close() {
+      try { ws.close(); } catch (e) { /* closed */ }
+      const exited = proc.exitCode !== null ? Promise.resolve() : new Promise((r) => proc.once("exit", r));
+      proc.kill();
+      await Promise.race([exited, sleep(3000)]);
+      try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { /* Windows still holds a file: left in the temp folder */ }
+    },
   };
   return B;
+}
+/** for a check that a change does NOT finish the step: the guide looks at once on a change and again every 700 ms,
+    and marks a finished step at once (it moves on 1.1 s later), so after one look of its clock this says whether the
+    step is still not done */
+async function notDone(B) {
+  await B.settle(); await sleep(750);
+  return B.eval("!!Tour.active() && !Tour.active().ctx.justDone");
 }
 /** waits until the guide shows the step with this title */
 async function atStep(B, title, ms) {
@@ -165,7 +234,7 @@ async function playToEnd(B) {
 
 // ---------------------------------------------------------------- the checks
 async function noPage() {
-  console.log("MCP with no Studio page open");
+  log("MCP with no Studio page open");
   const init = await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "studio-e2e", version: "1" } });
   ok(init && init.result && init.result.serverInfo, "initialize answers", init);
   await mcp("notifications/initialized", {}, null);
@@ -176,22 +245,22 @@ async function noPage() {
 }
 
 async function handPath(B, stamp) {
-  console.log("Home page and the By hand guide");
-  await B.go(BASE + "/dev/studio/");
+  log("Home page and the By hand guide");
+  await B.go(base() + "/dev/studio/");
   ok(await B.eval(`!document.getElementById("home").hidden`), "the home page shows on launch");
   ok(await B.eval(`!Store.state.pack && document.getElementById("steps").hidden`), "no mod is opened by default, so no steps bar");
   ok(await B.eval(`!document.querySelector("#packSel")`), "no pack dropdown");
   ok(await B.eval(`!!document.querySelector(".md-guide")`), "the first-launch choice is asked");
-  console.log("  shot " + path.relative(ROOT, await B.shot("01-first-launch")));
+  log("  shot " + path.relative(ROOT, await B.shot("01-first-launch")));
   await B.click('.md-guide [data-guide="hand"]');
   ok(await B.eval(`Prefs.get("guide") === "hand"`), "the choice is kept");
   let s = await atStep(B, "Create your mod");
   ok(s.n === "Step 1 of 9", "the hand path has 9 steps", s.n);
-  console.log("  shot " + path.relative(ROOT, await B.shot("02-hand-step1-home")));
+  log("  shot " + path.relative(ROOT, await B.shot("02-hand-step1-home")));
   await B.click("#homeCreate");
   await B.type('.md-create input[aria-label="Mod name"]', `E2E Hand ${stamp}`);
   await B.click('.md-create [data-start="empty"]');
-  console.log("  shot " + path.relative(ROOT, await B.shot("03-create-mod")));
+  log("  shot " + path.relative(ROOT, await B.shot("03-create-mod")));
   await B.click(".md-create .md-foot .primary");
   await atStep(B, "Quests: a line that starts it");
   const dir = await B.eval("Store.state.pack.dir");
@@ -199,7 +268,7 @@ async function handPath(B, stamp) {
   ok(await B.eval(`Store.state.pack.meta.name`) === `E2E Hand ${stamp}`, "its name");
   ok(await B.eval(`Store.state.mode === "quest" && !document.getElementById("steps").hidden && document.getElementById("modName").textContent === ${JSON.stringify(`E2E Hand ${stamp}`)}`), "an empty mod opens at step 1, Quests, with its name in the top bar");
   ok(await B.eval(`[...document.querySelectorAll("#steps [data-mode]")].map((b) => b.textContent.replace(/\\s+/g, "")).join("|")`) === "1Quests|2Stories|3Play", "the steps bar reads 1 Quests, 2 Stories, 3 Play");
-  console.log("  shot " + path.relative(ROOT, await B.shot("04-hand-quests-empty")));
+  log("  shot " + path.relative(ROOT, await B.shot("04-hand-quests-empty")));
 
   await B.click(".qm-empty .primary");
   await B.type('.md input[aria-label="Quest title"]', "An evening by the fire");
@@ -210,10 +279,10 @@ async function handPath(B, stamp) {
     m.quests[k].starts.push({ id: "talk", npc: "lydia", say: "Sit with me?", reply: "Gladly.", when: { stage: 10 }, onEnd: {} });
     Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
   await atStep(B, "Stories: who is in it");
-  console.log("  shot " + path.relative(ROOT, await B.shot("05-hand-quest-start")));
+  log("  shot " + path.relative(ROOT, await B.shot("05-hand-quest-start")));
   await B.click('#steps [data-mode="build"]');
   await B.click(".bl-sidehead .add");
-  console.log("  shot " + path.relative(ROOT, await B.shot("06-hand-story")));
+  log("  shot " + path.relative(ROOT, await B.shot("06-hand-story")));
   await B.click(".tour-foot .primary", "Keep Any pair");
   await atStep(B, "Pick the first scene");
   // the scene, lines and choice are set the way the editor sets them (the same Store calls), the rest is clicked
@@ -221,7 +290,7 @@ async function handPath(B, stamp) {
   await atStep(B, "Write two lines");
   await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Add a choice that branches");
-  console.log("  shot " + path.relative(ROOT, await B.shot("07-hand-choice")));
+  log("  shot " + path.relative(ROOT, await B.shot("07-hand-choice")));
   await B.eval(`(() => { const s = Store.script(); delete s.beats.start.end;
     s.beats.talk = { scene: "fx_sit", say: [{ who: "partner", text: "Tell me a story." }], end: true };
     s.beats.close = { scene: "mk_embrace", say: [{ who: "partner", text: "Come here." }], end: true };
@@ -233,21 +302,20 @@ async function handPath(B, stamp) {
     q.starts[0].story = st; if (!q.stages.some((x) => x.stage === 20)) q.stages.push({ stage: 20, journal: "", objectives: [], complete: true });
     q.starts[0].onEnd = { stage: 20 }; Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
   await atStep(B, "Play: try it as in game");
-  console.log("  shot " + path.relative(ROOT, await B.shot("08-hand-quest-linked")));
+  log("  shot " + path.relative(ROOT, await B.shot("08-hand-quest-linked")));
   ok(await B.eval(`/: "Sit with me\\?"/.test(document.querySelector("#quest svg") ? document.querySelector("#quest svg").textContent : "")`), "the flow shows the start's line");
   await B.click(".qm-start button", "Try it in Play");
   await B.click(".pl-qline button", "Talk");
-  await sleep(800);
-  ok((await B.step()).title === "Play: try it as in game", "Talk alone doesn't finish the Play step");
+  ok(await notDone(B) && (await B.step()).title === "Play: try it as in game", "Talk alone doesn't finish the Play step");
   await playToEnd(B);
   await atStep(B, "Export it as a mod");
-  console.log("  shot " + path.relative(ROOT, await B.shot("09-hand-play")));
+  log("  shot " + path.relative(ROOT, await B.shot("09-hand-play")));
   await B.click("#packMenu summary");
-  console.log("  shot " + path.relative(ROOT, await B.shot("10-mod-menu")));
+  log("  shot " + path.relative(ROOT, await B.shot("10-mod-menu")));
   await B.click("#exportMod");
   await B.click(".md .md-foot .primary");   // "Export", or "Save and export" while an autosave is still on its way
   await atStep(B, "Done! Your mod is exported.", 15000);
-  console.log("  shot " + path.relative(ROOT, await B.shot("11-hand-done")));
+  log("  shot " + path.relative(ROOT, await B.shot("11-hand-done")));
   ok(/talk to Lydia and pick "Sit with me\?"/.test(await B.eval(`document.querySelector(".tour-card .tour-text").textContent`)), "the last card says how to find it in game");
   ok(await B.eval("!Store.state.dirty"), "export saved the mod");
   ok(await B.eval(`!/\bnull\b/.test(document.querySelector(".md-mod").textContent)`), "the export report has no stray \"null\" line");
@@ -262,7 +330,7 @@ async function handPath(B, stamp) {
     q.starts.push({ id: "beast", npc: "farkas", interact: "Approach", refuse: "Farkas growls.", when: { stage: 10, pairing: "F" }, onEnd: {} });
     Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
   await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(); c.scrollIntoView({ block: "center" }); return true; })()`);
-  console.log("  shot " + path.relative(ROOT, await B.shot("11b-quest-creature")));
+  log("  shot " + path.relative(ROOT, await B.shot("11b-quest-creature")));
   ok(await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(), t = [...c.querySelectorAll(".qm-how button")].find((b) => b.textContent === "Talk to");
     return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest svg").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
 
@@ -306,7 +374,18 @@ const SANE = `(() => {
     ring: vis(ring), ringOn, ringAt, cover, avoid, overTop: shown ? over(R(shown), R(top)) : 0 };
 })()`;
 async function sane(B, what) {
-  const s = await B.eval(SANE);
+  // the guide places its card and ring on its own clock (a check every 700 ms, a frame after a resize): the state
+  // it settles in counts, so a bad one is looked at again for up to 2.5 s
+  let s, bad;
+  for (const t0 = Date.now(); ;) {
+    s = await B.eval(SANE); bad = saneBad(s);
+    if (!bad.length || Date.now() - t0 > 2500) break;
+    await sleep(100);
+  }
+  ok(!bad.length, what, bad.join("; ") + (bad.length ? ` [${s.title}]` : ""));
+  return s;
+}
+function saneBad(s) {
   const bad = [];
   if (s.topY < 0 || s.scroll) bad.push(`the page scrolled (top bar at ${s.topY}, scroll ${s.scroll})`);
   if (!s.shown) bad.push("no card and no pill");
@@ -314,15 +393,14 @@ async function sane(B, what) {
   if (s.cover) bad.push(`the card covers its target (${s.cover} px²)`);
   if (s.avoid) bad.push(`the card covers the fields the step asks for (${s.avoid} px²)`);
   if (s.overTop) bad.push("the card covers the top bar");
-  ok(!bad.length, what, bad.join("; ") + (bad.length ? ` [${s.title}]` : ""));
-  return s;
+  return bad;
 }
 const text = (B) => B.eval(`(() => { const c = document.querySelector(".tour-card:not([hidden]) .tour-text"); return c ? c.textContent : ""; })()`);
 
 async function carelessPath(B, stamp) {
-  console.log("The By hand guide with a careless user (1280x720)");
+  log("The By hand guide with a careless user (1280x720)");
   await B.viewport(1280, 720);
-  await B.go(BASE + "/dev/studio/?guide=hand");
+  await B.go(base() + "/dev/studio/?guide=hand");
   await atStep(B, "Create your mod");
   ok(!(await B.eval(`!!document.querySelector('.tour-card [data-tour="skip"]')`)), "the first step can't be skipped");
   await B.click("#homeCreate");
@@ -331,19 +409,17 @@ async function carelessPath(B, stamp) {
   await B.click(".md-create .md-foot .primary");
   await atStep(B, "Quests: a line that starts it");
   const dir = await B.eval("Store.state.pack.dir");
-  await sleep(400);
+  await B.settle();
   let t = await text(B);
   ok(!/\+ Start/.test(t) && /Add an actor/.test(t), "with a start already there it doesn't say + Start; with no actors it says how to add one", t);
   await sane(B, "step 2: the top bar is in place and the card leaves the start's fields free");
-  console.log("  shot " + path.relative(ROOT, await B.shot("21-careless-quest")));
+  log("  shot " + path.relative(ROOT, await B.shot("21-careless-quest")));
   await B.viewport(390, 844);
-  await sleep(900);
   await sane(B, "at 390 px wide: the card fits, covers nothing it must not, the page doesn't scroll");
-  console.log("  shot " + path.relative(ROOT, await B.shot("21b-careless-narrow")));
+  log("  shot " + path.relative(ROOT, await B.shot("21b-careless-narrow")));
   await B.viewport(1280, 720);
 
-  // Resume later, then the Guide window: its Continue says which guide and which step
-  await sleep(600);
+  // Resume later, then the Guide window: its Continue says which guide and which step (B.mouse waits like a reader)
   await B.mouse('.tour-foot button', "Resume later");
   await B.mouse("#guideBtn");
   const cont = await B.eval(`(() => { const b = document.querySelector('.md-guide [data-tour="continue"]'); return b ? b.textContent : ""; })()`);
@@ -353,60 +429,55 @@ async function carelessPath(B, stamp) {
 
   // wandering off mid-step: every section, the home page, the menus
   for (const [sel, name] of [['#steps [data-mode="build"]', "Stories"], ['#steps [data-mode="play"]', "Play"], ["#homeBtn", "Home"], ['#steps [data-mode="quest"]', "Quests"]]) {
-    await B.mouse(sel); await sleep(900);
+    await B.mouse(sel);
     const s = await sane(B, `on ${name} mid-step: same step, the ring on something real, nothing covered`);
     ok(s.title === "Quests: a line that starts it", `on ${name} the step stays`, s.title);
     if (name === "Home") ok(/Click Quests at the top/.test(await text(B)), "on Home it says where to go", await text(B));
   }
-  await B.mouse("#packMenu summary"); await sleep(500);
+  await B.mouse("#packMenu summary");
   await sane(B, "with the Mod menu open the card leaves it free");
-  await B.key("Escape"); await sleep(300);
+  await B.key("Escape");
   ok(await B.eval(`!document.getElementById("packMenu").open && !document.querySelector(".tour-card").hidden`), "Escape closes the open menu first, the card stays");
-  await B.key("Escape"); await sleep(300);
+  await B.key("Escape");
   ok(await B.eval(`document.querySelector(".tour-card").hidden && !document.querySelector(".tour-pill").hidden`), "Escape again shrinks the card to a pill");
-  console.log("  shot " + path.relative(ROOT, await B.shot("22-careless-pill")));
-  await B.mouse(".tour-pill"); await sleep(300);
+  log("  shot " + path.relative(ROOT, await B.shot("22-careless-pill")));
+  await B.mouse(".tour-pill");
   ok(await B.eval(`!document.querySelector(".tour-card").hidden`), "the pill opens the card again");
 
   // the start, filled in by hand; text in another language than the mod's doesn't count
   await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0];
     m.npcs.lydia = { id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true }; q.starts[0].npc = "lydia"; q.starts[0].say = { de: "Setz dich zu mir?" }; q.starts[0].reply = "Gladly.";
     Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
-  await sleep(1600);
-  ok((await B.step()).title === "Quests: a line that starts it", "a line only in German doesn't finish the step (the mod is in English)");
+  ok(await notDone(B) && (await B.step()).title === "Quests: a line that starts it", "a line only in German doesn't finish the step (the mod is in English)");
   await B.eval(`(() => { const q = Object.values(Store.quests(false).quests)[0]; q.starts[0].say = "Sit with me?"; Store.questsChanged({}); QuestMode.render(); return true; })()`);
   await atStep(B, "Stories: who is in it");
   await B.mouse('#steps [data-mode="build"]');
-  await sleep(800);
   await sane(B, "step 3: the ring is on the pairing under the title");
   const ringAt = await B.eval(`(() => { const s = document.querySelector(".tour-ring").style, r = { left: parseFloat(s.left), top: parseFloat(s.top) }, b = document.querySelector(".for-btn").getBoundingClientRect(); return [r.left + 6, r.top + 6, b.left, b.top]; })()`);
   ok(Math.abs(ringAt[0] - ringAt[2]) < 3 && Math.abs(ringAt[1] - ringAt[3]) < 3, "the ring is on the pairing button under the title", ringAt.concat(await B.eval("Store.state.mode")));
   await B.mouse(".tour-foot .primary", "Keep Any pair");
   await atStep(B, "Pick the first scene");
   // a double click on Skip step skips one step, not two
-  await sleep(500);
+  await B.cardReady();
   await B.eval(`(() => { const b = document.querySelector('.tour-card [data-tour="skip"]'); b.click(); const b2 = document.querySelector('.tour-card [data-tour="skip"]'); if (b2) b2.click(); return true; })()`);
-  await sleep(300);
+  await B.settle();
   ok((await B.step()).title === "Write two lines", "a double click on Skip step skips one step", (await B.step()).title);
   await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: { de: "Das Feuer ist warm." } }, { who: "player", text: { de: "Bleib noch." } }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
-  await sleep(1600);
-  ok((await B.step()).title === "Write two lines", "two lines only in German don't finish \"Write two lines\"");
+  ok(await notDone(B) && (await B.step()).title === "Write two lines", "two lines only in German don't finish \"Write two lines\"");
   await B.eval(`(() => { const s = Store.script(); s.beats.start.scene = "fx_stand"; s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Add a choice that branches");
   await sane(B, "step 6: the card leaves the lines and the ending free");
-  console.log("  shot " + path.relative(ROOT, await B.shot("23-careless-choice")));
+  log("  shot " + path.relative(ROOT, await B.shot("23-careless-choice")));
   // both choices to one new, empty scene step: not a branch, and it would get stuck in game
   await B.eval(`(() => { const s = Store.script(); delete s.beats.start.end; s.beats.beat1 = { end: true };
     s.beats.start.choices = [{ text: "Kiss her", next: "beat1" }, { text: "Talk", next: "beat1" }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
-  await sleep(1600);
-  ok((await B.step()).title === "Add a choice that branches" && /own scene step/.test(await text(B)), "two choices into one step don't finish it, and it says why", await text(B));
+  ok(await notDone(B) && (await B.step()).title === "Add a choice that branches" && /own scene step/.test(await text(B)), "two choices into one step don't finish it, and it says why", await text(B));
   await B.eval(`(() => { const s = Store.script(); s.beats.beat2 = { end: true }; s.beats.start.choices[1].next = "beat2"; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
-  await sleep(1600);
-  ok((await B.step()).title === "Add a choice that branches" && /Write a line in scene step/.test(await text(B)), "branches with no lines don't finish it (they get stuck in game)", await text(B));
+  ok(await notDone(B) && (await B.step()).title === "Add a choice that branches" && /Write a line in scene step/.test(await text(B)), "branches with no lines don't finish it (they get stuck in game)", await text(B));
   await B.click("#packMenu summary"); await B.click("#exportMod");
   ok(await B.eval(`!!document.querySelector(".md .osv-stuck")`), "Export as mod warns about a story that can get stuck");
   await sane(B, "with the Export window open the card leaves it free");
-  console.log("  shot " + path.relative(ROOT, await B.shot("24-careless-stuck-export")));
+  log("  shot " + path.relative(ROOT, await B.shot("24-careless-stuck-export")));
   await B.key("Escape");
   await B.eval(`(() => { const s = Store.script(); s.beats.beat1 = { scene: "fx_sit", say: [{ who: "partner", text: "Come here." }], end: true }; s.beats.beat2 = { say: [{ who: "partner", text: "Tell me a story." }], end: true };
     Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
@@ -414,20 +485,21 @@ async function carelessPath(B, stamp) {
   await atStep(B, "Play: try it as in game");
 
   // a reload (saved first), and Back out of the Studio and Forward again: the guide reopens its mod at the same step
-  await B.click("#save"); await sleep(600);
+  await B.click("#save"); await waitFor(() => B.eval("!Store.state.dirty"), 8000, "the save").catch(() => {});
   await B.eval(`(Store.setMode("home"), true)`);
-  await B.go(BASE + "/dev/studio/");
+  await B.go(base() + "/dev/studio/");
   await atStep(B, "Play: try it as in game");
   ok(await B.eval(`Store.state.pack && Store.state.pack.dir === ${JSON.stringify(dir)} && Store.state.mode === "quest"`), "after a reload the tutorial's mod is open again, at the step's place");
   await sane(B, "after a reload");
-  await B.send("Page.navigate", { url: "about:blank" }); await sleep(500);
+  await B.send("Page.navigate", { url: "about:blank" }); await waitFor(() => B.eval("location.href === 'about:blank' && document.readyState === 'complete'"), 8000, "about:blank");
   await B.send("Runtime.evaluate", { expression: "history.back()" });
   await waitFor(() => B.eval("location.pathname.startsWith('/dev/studio') && document.readyState === 'complete' && !!window.StudioReady"), 15000, "the Studio after Back");
   await atStep(B, "Play: try it as in game");
   ok(await B.eval(`Store.state.pack && Store.state.pack.dir === ${JSON.stringify(dir)}`), "after Back out of the Studio and in again, the same mod and step");
   // another mod open: the guide says so and offers the way back, and points at nothing in the other mod
   await B.eval(`(async () => { const p = Store.state.packs.find((x) => x.dir.startsWith("examples/")); await Store.loadPack(p.dir); return true; })()`);
-  await sleep(900);
+  await waitFor(async () => /another mod is open/.test(await text(B)), 3000).catch(() => {});
+  await B.settle();
   ok(/another mod is open/.test(await text(B)) && !(await B.eval(`!document.querySelector(".tour-ring").hidden`)), "in another mod: it says so and rings nothing", await text(B));
   await B.mouse(".tour-foot .primary", "Open");
   await waitFor(() => B.eval(`Store.state.pack.dir === ${JSON.stringify(dir)}`), 5000, "the tutorial's mod");
@@ -439,7 +511,7 @@ async function carelessPath(B, stamp) {
   await atStep(B, "Stories: who is in it", 6000);
   ok(/isn't there any more/.test(await B.eval(`document.querySelector(".tour-card .tour-note-back") ? document.querySelector(".tour-card .tour-note-back").textContent : ""`)), "it says why it went back");
   await sane(B, "back at the Stories step");
-  console.log("  shot " + path.relative(ROOT, await B.shot("25a-careless-back")));
+  log("  shot " + path.relative(ROOT, await B.shot("25a-careless-back")));
   await B.mouse("#undo");
   await atStep(B, "Play: try it as in game", 6000);
   ok(true, "after Undo it returns to where it was, past the steps that are done");
@@ -447,23 +519,22 @@ async function carelessPath(B, stamp) {
   await B.mouse('#steps [data-mode="quest"]');
   await sane(B, "step 8 on Quests");
   await B.mouse(".qm-start button", "Try it in Play");
-  await sleep(500);
   await B.mouse(".pl-qline button", "Talk");
-  await sleep(600);
+  await waitFor(() => B.eval(`!!document.querySelector(".pl-qwait")`), 8000).catch(() => {});
+  await B.settle();
   await sane(B, "step 8 while the story plays");
-  console.log("  shot " + path.relative(ROOT, await B.shot("25-careless-play")));
+  log("  shot " + path.relative(ROOT, await B.shot("25-careless-play")));
   await playToEnd(B);
   await atStep(B, "Export it as a mod");
   ok(!/Install into MO2/.test(await text(B)) || !!(await B.eval("Store.app && Store.app.mo2Mods")), "Install into MO2 is named only where it exists", await text(B));
-  await B.mouse("#packMenu summary"); await sleep(500);
+  await B.mouse("#packMenu summary");
   await sane(B, "step 9 with the Mod menu open: the menu is free");
-  console.log("  shot " + path.relative(ROOT, await B.shot("26-careless-modmenu")));
+  log("  shot " + path.relative(ROOT, await B.shot("26-careless-modmenu")));
   await B.click("#exportMod");
   ok(await B.eval(`!document.querySelector(".md .osv-stuck")`), "no stuck warning on a story that can't get stuck");
   await B.click(".md .md-foot .primary, .md .primary", "Export");
   await atStep(B, "Done! Your mod is exported.", 15000);
   await B.click(".md .md-foot button", "Close");
-  await sleep(500);
   await B.mouse('.tour-foot [data-tour="finish"]');
   ok(!(await B.step()), "Finish closes the guide");
   await B.mouse("#guideBtn");
@@ -472,17 +543,17 @@ async function carelessPath(B, stamp) {
   await B.key("Escape");
 
   // the AI path without an AI app: switch to By hand, keeping the mod; skipped to the end, it never says done
-  console.log("The AI guide without an AI app");
+  log("The AI guide without an AI app");
   await B.eval(`(Tour.start("ai"), true)`);
   await atStep(B, "Create your mod");
-  // a click right as a card appears is taken for the second click of a double click: wait like a reader would
-  await sleep(600);
+  // a click right as a card appears is taken for the second click of a double click: B.mouse waits like a reader would
   await B.mouse(".tour-foot .primary", "Use the open mod");
   await atStep(B, "Connect your AI app");
   await sane(B, "the Connect step");
-  console.log("  shot " + path.relative(ROOT, await B.shot("27-ai-connect")));
+  log("  shot " + path.relative(ROOT, await B.shot("27-ai-connect")));
   await B.mouse('.tour-card [data-tour="no-ai"]');
-  await sleep(500);
+  await waitFor(() => B.eval("Tour.active().path === 'hand'"), 3000).catch(() => {});
+  await B.settle();
   const s = await B.eval(`({ path: Tour.active().path, title: document.querySelector(".tour-card:not([hidden]) h3") ? document.querySelector(".tour-card h3").textContent : "" })`);
   ok(s.path === "hand" && s.title === "Play: try it as in game", "\"I don't have an AI app\" switches to By hand, at the first thing left to do", s);
   await B.eval(`(Tour.exit(), true)`);
@@ -496,9 +567,9 @@ async function carelessPath(B, stamp) {
   await atStep(B, "Connect your AI app");
   const empty = await B.eval("Store.state.pack.dir");
   // Connect is done already (this page has answered an AI's calls): Next; the rest skipped
-  for (let i = 0; i < 5; i++) { await sleep(600); await B.mouse('.tour-card [data-tour="skip"], .tour-card [data-tour="next"]'); }
+  for (let i = 0; i < 5; i++) { await B.mouse('.tour-card [data-tour="skip"], .tour-card [data-tour="next"]'); }
   await atStep(B, "Your mod is still empty");
-  console.log("  shot " + path.relative(ROOT, await B.shot("28-ai-empty-end")));
+  log("  shot " + path.relative(ROOT, await B.shot("28-ai-empty-end")));
   ok(true, "skipped to the end on an empty mod, it says the mod is still empty");
   await B.eval(`(Tour.exit(), true)`);
   await B.viewport(1440, 900);
@@ -506,18 +577,18 @@ async function carelessPath(B, stamp) {
 }
 
 async function aiPath(B, stamp) {
-  console.log("The With an AI assistant guide and the live MCP link");
-  await B.go(BASE + "/dev/studio/?guide=ai");
+  log("The With an AI assistant guide and the live MCP link");
+  await B.go(base() + "/dev/studio/?guide=ai");
   await atStep(B, "Create your mod");
   ok((await B.step()).n === "Step 1 of 6", "the AI path has 6 steps", (await B.step()).n);
-  console.log("  shot " + path.relative(ROOT, await B.shot("12-ai-create")));
+  log("  shot " + path.relative(ROOT, await B.shot("12-ai-create")));
   await B.click("#homeCreate");
   await B.type('.md-create input[aria-label="Mod name"]', `E2E AI ${stamp}`);
   await B.click('.md-create [data-start="empty"]');
   await B.click(".md-create .md-foot .primary");
   await atStep(B, "Connect your AI app");
   const dir = await B.eval("Store.state.pack.dir");
-  console.log("  shot " + path.relative(ROOT, await B.shot("13-ai-connect")));
+  log("  shot " + path.relative(ROOT, await B.shot("13-ai-connect")));
   ok(await B.eval(`document.querySelector(".tour-card .cn-code pre").textContent.includes('"type": "remote"')`), "the OpenCode config is offered");
   ok(await B.eval(`/Adult stories/.test(document.querySelector(".tour-card .cn-note").textContent) && !!document.querySelector(".tour-card .cn-get a[href^='https://opencode.ai']")`), "the content note and a link to get the app are on the Connect step");
   ok(await B.eval(`!!document.querySelector('.tour-card [data-tour="no-ai"]')`), "\"I don't have an AI app\" is offered");
@@ -531,7 +602,7 @@ async function aiPath(B, stamp) {
   const packs = await tool("list_packs");
   ok(!packs.error && packs.text.includes(dir.split("/").pop()), "list_packs runs in the page and sees the new mod", packs.text.slice(0, 160));
   // the AI app was connected already (this page answered calls before): the step says so and has a real Next
-  await sleep(900);
+  await waitFor(() => B.eval(`!!document.querySelector('.tour-card [data-tour="next"]') || (Tour.active() && OsvTourSteps[Tour.active().path][Tour.active().i].title === "Your first request")`), 3000).catch(() => {});
   if (await B.eval(`!!document.querySelector('.tour-card [data-tour="next"]')`)) await B.mouse('.tour-card [data-tour="next"]');
   await atStep(B, "Your first request");
   ok(await B.eval(`document.getElementById("aiBtn").classList.contains("on")`), "the AI button turns green");
@@ -545,7 +616,7 @@ async function aiPath(B, stamp) {
   ok(await waitFor(() => B.eval("!Store.state.dirty && document.getElementById(\"save\").dataset.state === \"saved\""), 8000, "the autosave").catch(() => false), "and saved on its own (autosave)");
   ok(/^AI: /.test(st.undo || ""), "one undo step named after the AI's change", st.undo);
   ok(st.feed && st.feed.undo && st.feed.ok, "an entry in the activity list", st.feed);
-  console.log("  shot " + path.relative(ROOT, await B.shot("14-ai-first-change")));
+  log("  shot " + path.relative(ROOT, await B.shot("14-ai-first-change")));
   const made = await tool("new_story", { pack, id: "campfire", title: "By the campfire", pairing: "MF", start_scene: "fx_stand",
     lines: [{ who: "partner", text: "You came." }, { who: "player", text: "I said I would." }] });
   ok(!made.error, "new_story", made.text.slice(0, 200));
@@ -563,17 +634,17 @@ async function aiPath(B, stamp) {
   await atStep(B, "Review it and play it");
   ok(await B.eval(`document.querySelectorAll("#aiPanel .ai-row").length >= 5`), "each change is listed");
   ok(await B.eval(`Store.state.mode === "quest" && !!document.getElementById("qm-start-talk")`), "Follow AI shows the start it made");
-  console.log("  shot " + path.relative(ROOT, await B.shot("15-ai-feed")));
+  log("  shot " + path.relative(ROOT, await B.shot("15-ai-feed")));
   await B.click(".qm-start button", "Try it in Play");
   await B.click(".pl-qline button", "Talk");
   await playToEnd(B);
   await atStep(B, "Export it as a mod");
-  console.log("  shot " + path.relative(ROOT, await B.shot("16-ai-play")));
+  log("  shot " + path.relative(ROOT, await B.shot("16-ai-play")));
   await B.click("#packMenu summary");
   await B.click("#exportMod");
   await B.click(".md .md-foot .primary");   // "Export", or "Save and export" while an autosave is still on its way
   await atStep(B, "Done! Your mod is exported.", 15000);
-  console.log("  shot " + path.relative(ROOT, await B.shot("17-ai-done")));
+  log("  shot " + path.relative(ROOT, await B.shot("17-ai-done")));
   await B.click(".tour-foot .primary", "Finish");
 
   // a file changed on disk while the Studio is open is taken over (nothing unsaved in it)
@@ -582,15 +653,15 @@ async function aiPath(B, stamp) {
   j.campfire.title = "By the campfire (edited on disk)";
   fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
   await waitFor(() => B.eval(`Store.scripts().campfire.title === "By the campfire (edited on disk)"`), 8000, "the disk change to load").then(() => ok(true, "a change on disk is reloaded"), () => ok(false, "a change on disk is reloaded"));
-  await B.go(BASE + "/dev/studio/");
+  await B.go(base() + "/dev/studio/");
   ok(await B.eval(`!document.querySelector(".md-guide")`), "the choice is asked once");
   ok(await B.eval(`Store.state.mode === "home"`), "the home page shows again on the next launch");
-  console.log("  shot " + path.relative(ROOT, await B.shot("18-home-mods")));
+  log("  shot " + path.relative(ROOT, await B.shot("18-home-mods")));
   await B.click("#homeExample");
   const ex = await B.eval(`({ cats: [...document.querySelectorAll(".md-examples .hm-excat h3")].map((x) => x.firstChild.textContent), names: [...document.querySelectorAll(".md-examples .hm-exwhat b")].map((x) => x.textContent) })`);
   ok(ex.cats.slice(0, 4).join(",") === "Showcase,Tutorials,Recipes,Examples", "the examples are grouped", ex.cats);
   ok(!ex.names.some((n) => /^OStim VN( dev tests)?$/.test(n)), "the built-in pack and the dev tests are not offered", ex.names);
-  console.log("  shot " + path.relative(ROOT, await B.shot("19-home-examples")));
+  log("  shot " + path.relative(ROOT, await B.shot("19-home-examples")));
   await B.click(".md-examples .md-foot button", "Close");
   return dir;
 }
@@ -598,7 +669,7 @@ async function aiPath(B, stamp) {
 /** Play's states and the layout at small sizes, on two mods written to disk here: one with no story, one with a
     quest whose start (Serana) plays a story with a choice that leads to a scene step with no lines */
 async function playAndLayout(B, stamp) {
-  console.log("Play: empty state, Talk, a scene step with no lines, More; the layout at 1280x720 and 390x844");
+  log("Play: empty state, Talk, a scene step with no lines, More; the layout at 1280x720 and 390x844");
   const mk = (name, meta, files) => {
     const d = path.join(ROOT, "out", "studio", name);
     fs.mkdirSync(d, { recursive: true });
@@ -619,14 +690,14 @@ async function playAndLayout(B, stamp) {
         starts: [{ id: "talk", npc: "serana", say: "Sit with me?", reply: "Gladly.", story: "e2e-fire", when: { stage: 10 }, onEnd: { stage: 20 } }] } } },
   });
   await B.size(1280, 720);
-  await B.go(BASE + "/dev/studio/");
-  const open = async (dir, mode) => { await B.eval(`Store.loadPacks().then(() => Store.loadPack(${JSON.stringify(dir)})).then(() => { Store.setMode(${JSON.stringify(mode)}); return true; })`); await sleep(600); };
+  await B.go(base() + "/dev/studio/");
+  const open = async (dir, mode) => { await B.eval(`Store.loadPacks().then(() => Store.loadPack(${JSON.stringify(dir)})).then(() => { Store.setMode(${JSON.stringify(mode)}); return true; })`); await B.settle(); };
 
   // a mod with no story: an empty state, no scene and no stray lines behind it
   await open(empty, "play");
-  await waitFor(() => B.eval(`!document.querySelector(".pl-empty").hidden`), 8000, "the empty state");
+  await waitFor(() => B.eval(`!document.querySelector(".pl-empty").hidden`), 30000, "the empty state");   // the first Play waits for the 3D stage (three.js from its CDN, software WebGL)
   ok(await B.eval(`!PlayMode.frame() && !PlayMode.host.st && /no stories yet/.test(document.querySelector(".pl-empty").textContent)`), "Play on a mod with no story shows an empty state, with no overlay page or scene");
-  console.log("  shot " + path.relative(ROOT, await B.shot("21-play-empty")));
+  log("  shot " + path.relative(ROOT, await B.shot("21-play-empty")));
 
   // the toolbar: Story, Restart and Talk in sight; the rest under More
   await open(full, "play");
@@ -636,14 +707,15 @@ async function playAndLayout(B, stamp) {
     return { main: ["script", "restart", "questbtn"].every((n) => vis(k(n))), more: ["flagsbtn", "cam", "logbtn", "check", "standins"].every((n) => !vis(k(n)) && k(n).closest(".pl-more")) }; })()`);
   ok(bar.main && bar.more, "the Play toolbar shows Story, Restart and Talk; Flags, Camera, Log, Would it play? and stand-ins are under More", bar);
   await B.eval(`(() => { document.querySelector(".pl-more").open = true; return true; })()`);
-  console.log("  shot " + path.relative(ROOT, await B.shot("22-play-more")));
+  log("  shot " + path.relative(ROOT, await B.shot("22-play-more")));
   await B.eval(`(() => { document.querySelector(".pl-more").open = false; return true; })()`);
 
   // a quest's start: the actor of the start is the partner, the dialogue box is beside the panel, nothing to grade
   await B.eval(`(() => { PlayQuest.open(); return true; })()`);
   await B.click(".pl-qline button", "Talk");
   await waitFor(() => B.eval(`(() => { const D = PlayMode.frame() && PlayMode.frame().contentWindow.Director; return !!D && D.active && D.name === "e2e-fire"; })()`), 15000, "the start's story to play");
-  await sleep(800);
+  await waitFor(() => B.eval(`/Serana/.test(PlayMode.frame().contentDocument.querySelector("#vnDlg").textContent)`), 5000).catch(() => {});
+  await B.settle();
   const lay = await B.eval(`(() => { const panel = document.querySelector(".pl-quest").getBoundingClientRect(), f = PlayMode.frame(), fr = f.getBoundingClientRect();
     const box = f.contentDocument.getElementById("vnDlg").getBoundingClientRect(), say = f.contentDocument.querySelector("#vnDlg .say, #vnDlg [class*=say]");
     const partner = document.querySelector('.pl-cast input[data-role="partner"]');
@@ -654,13 +726,13 @@ async function playAndLayout(B, stamp) {
   ok(lay.font >= 16, "the dialogue text reads at 1280x720 (16 px or more)", lay.font);
   ok(lay.partner === "Serana" && /Serana/.test(lay.who), "the start's actor (Serana) plays the partner, in the toolbar and the dialogue", { partner: lay.partner, who: lay.who });
   ok(!lay.grade, "Play doesn't ask whether the story reached its end");
-  console.log("  shot " + path.relative(ROOT, await B.shot("23-play-talk")));
+  log("  shot " + path.relative(ROOT, await B.shot("23-play-talk")));
 
   // a choice to a scene step with no lines: a note says so and goes on; the quest moves on by itself
   await B.eval(`(() => { const D = PlayMode.frame().contentWindow.Director; D.choose(1); return true; })()`);
   await waitFor(() => B.eval(`!document.querySelector(".pl-note").hidden`), 10000, "the no-lines note");
   ok(await B.eval(`/has no lines yet/.test(document.querySelector(".pl-note").textContent) && !document.querySelector('.pl-note [data-k="noteGo"]').hidden`), "a scene step with no lines shows a note with Go on");
-  console.log("  shot " + path.relative(ROOT, await B.shot("24-play-no-lines")));
+  log("  shot " + path.relative(ROOT, await B.shot("24-play-no-lines")));
   await B.click('.pl-note [data-k="noteGo"]');
   await waitFor(() => B.eval(`/stage 20, completed/.test(document.querySelector(".pl-quest-body").textContent)`), 8000, "the quest to move on").then(() => ok(true, "Go on ends the story and the quest moves on by itself"), () => ok(false, "Go on ends the story and the quest moves on by itself"));
   ok(await B.eval(`document.querySelector(".pl-note").hidden`), "the note goes when the story ends");
@@ -670,7 +742,7 @@ async function playAndLayout(B, stamp) {
     await B.size(w, hgt);
     for (const mode of ["quest", "build", "play"]) {
       await B.eval(`(() => { Store.setMode(${JSON.stringify(mode)}); return true; })()`);
-      await sleep(700);
+      await B.settle();
       const r = await B.eval(`(() => { const W = innerWidth, H = innerHeight, inView = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.left >= -1 && r.right <= W + 1 && r.top >= -1 && r.bottom <= H + 1; };
         const top = ["homeBtn", "save", "aiBtn", "guideBtn"].map((id) => document.getElementById(id)).concat([...document.querySelectorAll("#steps button")]);
         const pane = document.getElementById(${JSON.stringify(mode)}), side = pane.querySelector(".bl-side, .qm-side"), main = pane.querySelector(".bl-main, .qm-main");
@@ -679,24 +751,24 @@ async function playAndLayout(B, stamp) {
           mainW: main ? main.getBoundingClientRect().width : W, sideW: side ? side.getBoundingClientRect().width : 0 }; })()`);
       ok(!r.top.length && !r.scroll && r.paneTop >= r.barBottom - 1, `${w}x${hgt} ${mode}: Home, the steps, Save, AI and Guide are in view, under them the pane, no sideways scroll`, r);
       if (w < 600 && mode !== "play") ok(r.mainW >= w - 2 && r.sideW >= w - 2, `${w}x${hgt} ${mode}: the side column stacks above the editor at full width`, r);
-      console.log("  shot " + path.relative(ROOT, await B.shot(`25-layout-${w}-${mode}`)));
+      log("  shot " + path.relative(ROOT, await B.shot(`25-layout-${w}-${mode}`)));
     }
   }
   await B.size(390, 844);
   await B.eval(`(() => { Store.setMode("play"); PlayMode.restart(); PlayQuest.open(); return true; })()`);
   await waitFor(() => B.eval(`!!PlayMode.frame() && !PlayMode.frame().hidden && !!PlayMode.frame().contentWindow.Director && PlayMode.frame().contentWindow.Director.active`), 15000, "the story to play again");
-  await sleep(800);
+  await B.settle();
   const narrow = await B.eval(`(() => { const p = document.querySelector(".pl-quest").getBoundingClientRect(), f = PlayMode.frame(); if (!f) return { frame: false };
     const fr = f.getBoundingClientRect(); return { panelBottom: p.bottom, frameTop: fr.top, frameH: fr.height }; })()`);
   ok(narrow.frameTop >= narrow.panelBottom - 1 && narrow.frameH > 200, "390 px: the Talk panel is above the overlay page, not over it", narrow);
-  console.log("  shot " + path.relative(ROOT, await B.shot("26-play-390-talk")));
+  log("  shot " + path.relative(ROOT, await B.shot("26-play-390-talk")));
   await B.size(1440, 900);
   return [empty, full];
 }
 
 /** a real AI app: OpenCode, configured as the Connect window says, asked for one read-only tool call */
 async function openCode(B) {
-  console.log("A real OpenCode session");
+  log("A real OpenCode session");
   const i = argv.indexOf("--opencode"), m = argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : "opencode/deepseek-v4.1-flash-free";
   // outside the checkout, so OpenCode has only the MCP link to work with (in here it finds the CLI tools too)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "osv-opencode-"));
@@ -708,59 +780,94 @@ async function openCode(B) {
     { cwd: dir, env: Object.assign({}, process.env, { PWD: dir }), encoding: "utf8", timeout: 240000 });
   if (r.error) { ok(false, "opencode runs", r.error.message); return; }
   const said = ((r.stdout || "") + (r.stderr || "")).replace(/\x1b\[[0-9;]*m/g, "").trim();
-  console.log("  OpenCode said: " + said.slice(-1500).replace(/\n/g, "\n    "));
+  log("  OpenCode said: " + said.slice(-1500).replace(/\n/g, "\n    "));
   const feed = await B.eval("OsvMcpBridge.feed()");
   ok(feed.length > before && feed.some((e) => e.tool === "list_packs"), "its tool call ran in the page", feed.slice(0, 2));
   const st = await B.eval("OsvMcpBridge.status()");
   ok(st.client && /opencode/i.test(String(st.client.name)), "the page names the client", st.client);
-  console.log("  shot " + path.relative(ROOT, await B.shot("20-opencode")));
+  log("  shot " + path.relative(ROOT, await B.shot("20-opencode")));
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+/** a server for one group: the dev server, or the desktop app's (--app, its own state folder) */
+function startServer(cfg, port) {
+  if (argv.includes("--app")) {
+    const state = path.join(mock.OUT, "e2e-state-" + port);
+    fs.rmSync(state, { recursive: true, force: true });
+    return cp.spawn(mock.appBinary(), ["--serve", "--repo", ROOT, "--state", state, "--port", String(port)], { env: Object.assign({}, process.env, mock.env(cfg)), stdio: ["ignore", "ignore", "pipe"] });
+  }
+  return cp.spawn(process.platform === "win32" ? "python" : "python3", [path.join(ROOT, "tools", "ui-serve.py"), String(port)],
+    { env: Object.assign({}, process.env, mock.env(cfg)), stdio: ["ignore", "ignore", "pipe"] });
+}
+
+/** one group of checks: its own server, its own Chrome (so its own storage and its own MCP link), its lines kept */
+async function runGroup(g, cfg, stamp, made, allErrors) {
+  const port = g.port;
+  const server = process.env.OSV_E2E_BASE ? null : startServer(cfg, port);
+  let serr = ""; if (server) server.stderr.on("data", (d) => { serr += d; });
+  let B = null;
+  try {
+    await waitFor(async () => (await fetch(base() + "/dev/studio/")).ok, 15000, "the dev server");
+    if (g.before) await g.before();
+    B = await launchChrome({ gl: g.gl || argv.includes("--gl"), cache: g.name });
+    const tg = Date.now();
+    await g.run(B, stamp, made);
+    g.secs = (Date.now() - tg) / 1000;
+  } catch (e) {
+    failed++; log("  FAIL " + e.message);
+    if (B) { try { log("  shot " + path.relative(ROOT, await B.shot("zz-failure-" + g.name))); } catch (e2) { /* page gone */ } }
+    if (B && B.errors.length) log("  page errors: " + B.errors.slice(-5).join("\n    "));
+    if (serr.trim()) log(serr.trim().split("\n").slice(-12).join("\n"));
+  } finally {
+    if (B) { allErrors.push(...B.errors); await B.close(); }
+    if (server) server.kill();
+  }
 }
 
 async function main() {
   const cfg = mock.build();
-  let server;
   if (argv.includes("--app")) {
     const bin = mock.appBinary();
-    if (!bin) { console.log("No app build: cd studio-app/src-tauri && cargo build"); process.exit(1); }
-    const state = path.join(mock.OUT, "e2e-state");
-    fs.rmSync(state, { recursive: true, force: true });
-    console.log("Server: " + path.relative(ROOT, bin));
-    server = cp.spawn(bin, ["--serve", "--repo", ROOT, "--state", state, "--port", String(PORT)], { env: Object.assign({}, process.env, mock.env(cfg)), stdio: ["ignore", "ignore", "pipe"] });
-  } else {
-    server = cp.spawn(process.platform === "win32" ? "python" : "python3", [path.join(ROOT, "tools", "ui-serve.py"), String(PORT)],
-      { env: Object.assign({}, process.env, mock.env(cfg)), stdio: ["ignore", "ignore", "pipe"] });
+    if (!bin) { log("No app build: cd studio-app/src-tauri && cargo build"); process.exit(1); }
+    log("Server: " + path.relative(ROOT, bin));
   }
-  let serr = ""; server.stderr.on("data", (d) => { serr += d; });
-  const made = [];
-  let B = null;
+  const stamp = Date.now().toString(36);
+  const made = [], allErrors = [];
+  // four groups that share nothing but the mods folder (each mod has its own name), in the order of their lines.
+  // Against a server given in OSV_E2E_BASE they run one after the other.
+  /** on a fresh browser: the first-launch choice made, and (aiCalls) the server has answered an AI app's calls */
+  const asBefore = async (B, aiCalls) => {
+    await B.go(base() + "/dev/studio/"); await B.eval(`(Prefs.set({ guide: "ai" }), true)`);
+    if (aiCalls) { await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "studio-e2e", version: "1" } }); await tool("list_packs"); }
+  };
+  const groups = [
+    { name: "ai", before: noPage, run: async (B, st, m) => {
+      m.push(await aiPath(B, st));
+      if (argv.includes("--opencode")) { await B.eval("OsvMcpBridge.panel(true)"); await openCode(B); }
+    } },
+    { name: "hand", run: async (B, st, m) => { m.push(await handPath(B, st)); } },
+    { name: "play", gl: true, run: async (B, st, m) => { await asBefore(B); m.push(...await playAndLayout(B, st)); } },
+    // the careless user's AI path needs a server that has answered calls (Connect is done)
+    { name: "careless", run: async (B, st, m) => { await asBefore(B, true); m.push(...await carelessPath(B, st)); } },
+  ];
+  if (opt("--only")) groups.splice(0, groups.length, ...groups.filter((g) => opt("--only").split(",").includes(g.name)));
+  groups.forEach((g, i) => { g.port = PORT + i; g.lines = []; g.base = process.env.OSV_E2E_BASE || `http://127.0.0.1:${g.port}`; });
+  const t0 = Date.now();
   try {
-    await waitFor(async () => (await fetch(BASE + "/dev/studio/")).ok, 15000, "the dev server");
-    await noPage();
-    B = await launchChrome();
-    const stamp = Date.now().toString(36);
-    made.push(await handPath(B, stamp));
-    made.push(await aiPath(B, stamp));
-    made.push(...await playAndLayout(B, stamp));
-    made.push(...await carelessPath(B, stamp));
-    if (argv.includes("--opencode")) { await B.eval("OsvMcpBridge.panel(true)"); await openCode(B); }
-    const errs = B.errors.filter((e) => !/favicon|anim\/index\.json|Failed to load resource|WebGL context could not be created/i.test(String(e)));
+    const run = (g) => group.run(g, () => runGroup(g, cfg, stamp, made, allErrors));
+    if (process.env.OSV_E2E_BASE) { for (const g of groups) await run(g); } else await Promise.all(groups.map(run));
+    // the AI group's lines first, as before: MCP with no page open is its first check
+    for (const g of groups) for (const l of g.lines) console.log(l);
+    const errs = allErrors.filter((e) => !/favicon|anim\/index\.json|Failed to load resource|WebGL context could not be created/i.test(String(e)));
     ok(!errs.length, "no errors in the page", errs.slice(0, 5));
-  } catch (e) {
-    failed++; console.log("  FAIL " + e.message);
-    if (B) { try { console.log("  shot " + path.relative(ROOT, await B.shot("zz-failure"))); } catch (e2) { /* page gone */ } }
-    if (B && B.errors.length) console.log("  page errors: " + B.errors.slice(-5).join("\n    "));
-    if (serr.trim()) console.log(serr.trim().split("\n").slice(-12).join("\n"));
   } finally {
-    if (B) B.close();
-    server.kill();
     if (!argv.includes("--keep")) {
       for (const d of made) if (/^out\/studio\/e2e-/.test(d)) fs.rmSync(path.join(ROOT, ...d.split("/")), { recursive: true, force: true });
       for (const d of fs.existsSync(path.join(ROOT, "out", "studio")) ? fs.readdirSync(path.join(ROOT, "out", "studio")) : []) if (/^e2e-/.test(d)) fs.rmSync(path.join(ROOT, "out", "studio", d), { recursive: true, force: true });
       for (const d of fs.existsSync(path.join(ROOT, "out", "studio-mods")) ? fs.readdirSync(path.join(ROOT, "out", "studio-mods")) : []) if (/^E2E /i.test(d)) fs.rmSync(path.join(ROOT, "out", "studio-mods", d), { recursive: true, force: true });
     }
   }
-  console.log(`\n${passed} passed, ${failed} failed. Screenshots: ${path.relative(ROOT, SHOTS)}/`);
+  console.log(`\n${passed} passed, ${failed} failed in ${((Date.now() - t0) / 1000).toFixed(1)} s (${groups.map((g) => g.name + " " + (g.secs ? g.secs.toFixed(1) + " s" : "-")).join(", ")}). Screenshots: ${path.relative(ROOT, SHOTS)}/`);
   process.exit(failed ? 1 : 0);
 }
 if (require.main === module) main();
