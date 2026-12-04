@@ -340,6 +340,79 @@ const cModel = {
   ok(Esp.lint(noSpell).some((x) => /EPFD .* is a QUST, not a SPEL/.test(x.msg)), "and an entry whose spell is not a spell");
 }
 
+console.log("cooldowns and affection");
+{
+  const base = () => ({ plugin: "CdTest.esp", npcs: { lydia: { id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true, affection: { ranks: { friend: 2, lover: 5 } } },
+      dog: { name: "Any dog", type: "canine", match: { races: ["Skyrim.esm|0131EE"] } } },
+    quests: { q: { title: "Q", stages: [{ stage: 10, journal: "x", objectives: [] }], starts: [
+      { id: "daily", npc: "lydia", say: "Again?", reply: "Yes.", cooldown: 24, onEnd: { affection: { lydia: "+1" } } },
+      { id: "once", npc: "lydia", say: "Once?", reply: "Once.", cooldown: "once", when: { affection: ">=2" }, onEnd: { affection: { lydia: 0 } } },
+      { id: "low", npc: "lydia", say: "Low?", reply: "Low.", when: { affection: "<2" }, onEnd: { flags: { "t.x": 1 } } },
+      { id: "pet", npc: "dog", spell: "Pet", cooldown: 6, when: { affection: ">=1" }, onEnd: { affection: { dog: "+1" } } }] } } });
+  const m = base();
+  ok(QC.check(m, {}).errors === 0, "a model with cooldowns and affection checks clean", show(QC.check(m, {}).items));
+  // conditions: the cooldown compares its global with GameDaysPassed; affection reads the faction rank, 0 counts
+  const cd = QC.conditionsOf(m, "q", m.quests.q.starts[0]).find((c) => isObjC(c.param) && c.param.cooldown);
+  ok(cd && cd.op === "<=" && cd.valueGlobal === QC.GAME_DAYS, "a cooldown: GetGlobalValue(its global) <= GameDaysPassed");
+  const low = QC.conditionsOf(m, "q", m.quests.q.starts[2]).filter((c) => c.fn === "GetFactionRank");
+  ok(low.length === 2 && low[0].or && low[1].op === "<" && low[1].value === 0, "\"below 2\" passes an actor not yet in the faction (rank -1): OR rank < 0");
+  const b = Esp.build(m), p = Esp.parse(b.bytes), d = Esp.describe(p);
+  ok(!errs(Esp.lint(p)).length, "the plugin lints clean", show(errs(Esp.lint(p))));
+  ok(same(Esp.serialize(p), b.bytes), "and round-trips");
+  const facts = d.filter((x) => x.type === "FACT"), globs = p.records.filter((r) => r.type === "GLOB");
+  ok(facts.length === 2 && facts.every((x) => /Affection$/.test(x.edid)), "a faction per actor with affection (Lydia, any dog)", JSON.stringify(facts));
+  ok(globs.length === 3 && globs.every((r) => r.subs.find((s) => s.type === "FNAM").data[0] === 0x66), "a float global per start with a cooldown");
+  const fact = p.records.find((r) => r.type === "FACT");
+  ok(same(Esp.layout(fact), ["EDID", "FULL", "DATA", "CRVA"]) && fact.subs.find((s) => s.type === "DATA").data[0] === 1, "the faction: EDID FULL DATA (hidden) CRVA");
+  const daily = d.find((x) => x.type === "INFO" && /DailyTopic/.test(x.edid));
+  ok(daily && daily.conditions.some((c) => /^GetGlobalValue\(\w+\) <= global 00000039$/.test(c)), "the INFO's condition uses the global GameDaysPassed as its value", daily && daily.conditions.join("; "));
+  const raw = p.records.find((r) => r.type === "INFO" && r.subs.some((s) => s.type === "CTDA" && Esp.ctda(s.data).useGlobal)).subs.find((s) => s.type === "CTDA" && Esp.ctda(s.data).useGlobal).data;
+  ok((raw[0] & 0x04) && new DataView(raw.buffer, raw.byteOffset).getUint32(4, true) === 0x39 && (raw[0] & 0xe0) === Esp.OPS["<="], "CTDA bytes: flag 0x04 (use global), value = 00000039, <=");
+  const spel = Esp.describe(p).find((x) => x.type === "SPEL");
+  ok(p.records.find((r) => r.type === "SPEL").subs.filter((s) => s.type === "CTDA").length >= 4 && spel, "a spell start carries the cooldown and affection conditions on its effect");
+  const b2 = Esp.build(b.model);
+  ok(same(b2.bytes, b.bytes) && b2.model.npcs.lydia.fids.affection === b.model.npcs.lydia.fids.affection, "form ids (cooldown globals, factions) stay on a second export");
+  // the lint catches a use-global condition whose value is not a global
+  const bad = Esp.parse(b.bytes);
+  const info = bad.records.find((r) => r.type === "INFO" && r.subs.some((s) => s.type === "CTDA" && Esp.ctda(s.data).useGlobal));
+  const ct = info.subs.find((s) => s.type === "CTDA" && Esp.ctda(s.data).useGlobal);
+  new DataView(ct.data.buffer, ct.data.byteOffset).setUint32(4, p.records.find((r) => r.type === "QUST").fid, true);
+  ok(Esp.lint(bad).some((x) => /comparison value .* is a QUST, not a GLOB/.test(x.msg)), "the lint catches a use-global value that is not a global");
+  // checks
+  const c1 = base(); c1.quests.q.starts[0].cooldown = 0; c1.quests.q.starts[1].cooldown = "twice";
+  ok(QC.check(c1, {}).items.filter((i) => /cooldown .* is not "once"/.test(i.msg)).length === 2, "a cooldown of 0 or a word other than once is an error");
+  const c2 = base(); c2.quests.q.starts[0].onEnd = {}; c2.quests.q.starts[1].onEnd = {};
+  ok(QC.check(c2, {}).items.some((i) => /nothing in this mod changes Lydia's affection/.test(i.msg)), "\"affection at least 2\" with nothing raising it: a warning");
+  const c3 = base(); c3.quests.q.starts[0].onEnd.affection = { dog: "+1", nobody: 2, lydia: 300 };
+  const i3 = QC.check(c3, {}).items.map((i) => i.msg).join("\n");
+  ok(/'dog' is anyone of a kind/.test(i3) && /'nobody' is not one of the actors/.test(i3) && /300 is outside 0 to 100/.test(i3), "onEnd.affection: a group other than the start's actor, an unknown actor, out of range", i3);
+  const c4 = base(); c4.npcs.lydia.affection = { ranks: { friend: 5, lover: 3, bestie: 2 }, lower: "yes" };
+  const i4 = QC.check(c4, {}).items.map((i) => i.msg).join("\n");
+  ok(/'bestie' is not friend/.test(i4) && /lover \(3\) is not above friend \(5\)/.test(i4) && /affection.lower is not true or false/.test(i4), "npcs.affection: unknown rank, out of order, a bad flag", i4);
+  // the simulation: rests, comes back, affection and ranks
+  let s = QC.initial(m, { hour: 20 });
+  const shown = (st, id) => QC.available(m, st).find((x) => x.start === id).shown;
+  s = QC.talk(m, s, "q", "daily", "end");
+  ok(!shown(s, "daily") && s.affection.lydia === 1, "after its story the daily start rests; affection 1");
+  s = QC.wait(s, 23);
+  ok(!shown(s, "daily"), "still resting after 23 hours");
+  s = QC.wait(s, 1);
+  ok(shown(s, "daily") && s.day === 1 && s.hour === 20, "back after 24 hours (the next day, same hour)");
+  s = QC.talk(m, s, "q", "daily", "end");
+  ok(s.affection.lydia === 2 && s.ranks.lydia === 1 && shown(s, "once") && !shown(s, "low"), "affection 2: a friend; \"at least 2\" shows, \"below 2\" doesn't");
+  s = QC.talk(m, s, "q", "once", "end");
+  ok(s.affection.lydia === 0 && s.ranks.lydia === 1 && !shown(s, "once") && shown(s, "low"), "set to 0: the rank is not lowered (lower is off); the once start is gone");
+  const ml = base(); ml.npcs.lydia.affection.lower = true;
+  let sl = QC.talk(ml, QC.talk(ml, QC.initial(ml, {}), "q", "daily", "end"), "q", "daily", "end");
+  sl = QC.talk(ml, sl, "q", "once", "end");
+  ok(sl.ranks.lydia === 0, "with lower: true the rank falls back to acquaintance");
+  const ms = base(); ms.quests.q.starts[0].story = "some-story";
+  const stopped = QC.talk(ms, QC.initial(ms, {}), "q", "daily", "stopped");
+  ok(stopped.affection.lydia == null && !Object.keys(stopped.cooldowns).length, "a story that stops early changes no affection and starts no cooldown");
+  ok(/once a day/.test(QC.describe(m, "q", m.quests.q.starts[0])) && /affection at least 2, only once/.test(QC.describe(m, "q", m.quests.q.starts[1])), "in plain words: once a day, affection at least 2, only once", QC.describe(m, "q", m.quests.q.starts[1]));
+}
+function isObjC(v) { return v != null && typeof v === "object" && !Array.isArray(v); }
+
 console.log("example packs");
 
 for (const m of fs.readdirSync(path.join(ROOT, "examples")).sort()) {

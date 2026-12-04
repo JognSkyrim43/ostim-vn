@@ -33,7 +33,9 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 - **Then the story**: one story, or several: the first that can play now, or **Let the player choose**: a menu, "Which
   story do you want to play?", lists those that can play now, by title.
 - **After the story** (only when it reaches its end): the quest moves to another stage, completes, flags change,
-  and/or an actor turns into another form or back. A story that stops early (the scene ends first) changes nothing, so the line shows again.
+  an actor's affection goes up or down, and/or an actor turns into another form or back. A story that stops early
+  (the scene ends first) changes nothing, so the line shows again.
+- **Again**: a start can be only once, once a day, or again after some hours or days. Until then it doesn't show.
 
 ## Step by step in the Studio
 
@@ -60,10 +62,12 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
    04:00 wraps past midnight), only while the actor follows the player, who it is for, flags ("mymod.trust at least
    2"). **Who** with a human: Anyone, A man and a woman, Two women, Two men. With a creature: Anyone, A man, A woman
    (the player; the creature is itself). **<Actor>'s form**: In any form, Only in human form, Only as a werewolf.
+   **Only if Lydia's affection is** at least (or below) a number.
    **The base game or another mod**: a quest's stage or a global by form id ("Skyrim.esm|06E803" at 200 or more:
    Proving Honor is done).
 7. **When the story reaches its end.** Pick the next stage ("Moves to stage 20"), or tick Complete the quest. Flags can
-   be set too ("lydia.talks add 1"): a later start can check them. **Transform**: "Then Farkas turns into a
+   be set too ("lydia.talks add 1"): a later start can check them. **Affection**: "Lydia's affection goes up by 1"
+   (or down, or is set). **Again**: Any time, Only once, Once a day, After some hours, After some days. **Transform**: "Then Farkas turns into a
    werewolf", with **Turn back after the story** (he turns back when his next story ends) and **Only if** (a quest's
    stage, a global, a script's property); or "Then Farkas turns back".
 8. The **Flow** at the top shows it all: which stages show each line, the story it plays, and where the quest goes
@@ -117,6 +121,18 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
   when a story uses a scene from a pack it doesn't detect.
 - **The story's cast.** A story written for Lydia (its cast names her id) can't be started by talking to Jenassa; the
   checks say so.
+- **Again** (`cooldown`: `"once"` or game hours, 24 for once a day). The plugin has a float global per such start, the
+  day it is ready again; its line (or spell, or prompt) needs `GetGlobalValue(<it>) <= GameDaysPassed`, the way
+  Amorous Adventures times its partners. OStimVN.dll sets it when the story reaches its end (now + the hours; never
+  for Only once). Waiting, sleeping or fast travel all count. In the Play preview, **Wait** lets hours pass.
+- **Affection** is a number per actor, 0 to 100, starting at 0. A story's end changes it ("Lydia's affection goes up
+  by 1"); the player sees "Lydia liked that." (or "didn't like that."). A start can need it ("Only if Lydia's
+  affection is at least 3"). In the plugin it is the actor's rank in a hidden faction (`<Plugin>_<Actor>Affection`),
+  so the conditions read `GetFactionRank` and other mods and the console can read it too. With anyone of a kind it is
+  each one's own value (each dog). **Affection** next to the actor in Actors sets the game's relationship rank to
+  follow: friend, confidant, ally, lover at the values you pick (`Actor.SetRelationshipRank` with the player, so
+  vanilla dialogue and other mods see it). It is only raised, never below what the game or another mod set, unless
+  you tick "Lower it again"; "No notices" hides the notices.
 - **Flags** are OStim VN's flags (`api.md` section 7): stories set them with `sets`, Papyrus reads them with
   `GetFlag`. Prefix them with your mod (`mymod.trust`).
 - Quests need **OStim VN API 2**. Saving a pack with quests sets `"api": 2` in `pack.json`; an older OStim VN leaves
@@ -214,7 +230,10 @@ no marker. A start with `spell` is a Cast a spell start, one with `interact` an 
 `story` is one story; `stories` a list, with `pick` `"first"` (default) or `"menu"`. `when.form` is `"human"` or a
 form (`"werewolf"`); `when.quests` takes this pack's quest keys or any quest's form id; `when.globals` a global's form
 id and a comparison. `onEnd.transform` is `{ npc, into, back, requires: { quests, globals, property } }`,
-`onEnd.turnBack` an actor key. `fids`, `index` and `aliases` are written by the export and kept.
+`onEnd.turnBack` an actor key. `cooldown` is `"once"` or game hours. `when.affection` compares the start's actor's
+affection (`">=3"`); `onEnd.affection` is `{ "<actor key>": "+1" | "-1" | 3 }`; an actor's `affection` is `{ "ranks":
+{ "friend": 1, "confidant": 2, "lover": 4 }, "lower": false, "quiet": false }` (`examples/lydia-aela-campfire`).
+`fids`, `index`, `aliases` and an actor's `fids.affection` are written by the export and kept.
 
 ### The plugin (`js/esp.js`)
 
@@ -227,7 +246,8 @@ id points into. Per quest:
 | `DIAL` + `INFO` | per Talk to start: a top-level player topic (`say`) in its own branch (`DLBR`), and its reply (`INFO`, Goodbye when a story follows) with the conditions below |
 | `PERK` | per quest with Interact starts: a hidden perk, one Activate entry per start ("Add Activate Choice", the prompt's word, Run Immediately + Replace Default, `PerkConditionTabCount` 2: the conditions below on tab 1, the target), casting the start's spell. `OStimVN.dll` gives it to the player |
 | `SPEL` + `MGEF` | per Interact start: the spell the entry casts (no cost, fire and forget, target actor) and its effect (script archetype with no script, hidden), the layout of the hand-made `tests/fixtures/OSVEx_DogPetting.esp` without its script. Per Cast a spell start: a lesser power named by the start (`SPIT` type 3, no cost, fire and forget, target actor) and its effect (shown in the UI, named the same), with the start's conditions on the spell's effect item |
-| `GLOB` | per start with flag conditions: a gate the INFO (or the perk entry) checks (`GetGlobalValue == 1`) |
+| `GLOB` | per start with flag conditions: a gate the INFO (or the perk entry) checks (`GetGlobalValue == 1`); per start with a cooldown: the day it is ready again (a float) |
+| `FACT` | per actor with affection: a hidden faction; the affection is the actor's rank in it |
 | `DLVW` | a dialogue view per quest (only for the Creation Kit) |
 
 Plus `SEQ/<plugin>.seq`: the form ids of the start-game-enabled quests, which Skyrim needs to run their dialogue from a
@@ -238,7 +258,9 @@ The INFO's conditions (`QuestCore.conditionsOf`, run on the speaker): `GetIsID` 
 == 1 OR GetFactionRank CurrentFollowerFaction >= 0` (follower), `GetPCIsSex` / `GetIsSex` for the pairing (MF is
 `(player male OR actor male) AND (player female OR actor female)`; with a creature only `GetPCIsSex`), `GetGlobalValue`
 of the gate, `GetIsRace WerewolfBeastRace == 0` for "Only in human form" (`== 1` for a creature form), `GetStage` /
-`GetGlobalValue` on other plugins' forms. A perk entry or a spell has the same list on the target, after
+`GetGlobalValue` on other plugins' forms, `GetFactionRank` on the affection faction (for "below" or "at most" also
+`OR GetFactionRank < 0`: an actor not yet in it has affection 0), `GetGlobalValue(<cooldown>) <= GameDaysPassed` (the
+comparison value is the global `Skyrim.esm|000039`, the CTDA's "use global" flag). A perk entry or a spell has the same list on the target, after
 `GetQuestRunning` on the quest (a dialogue line needs its quest running; a perk doesn't), `GetDead == 0` and
 `IsInCombat == 0`. Anyone of a kind: `GetIsRace` / `HasKeyword` OR'd together, `GetIsID == 0` for each it leaves
 out, `GetPlayerTeammate == 0` unless followers count. Transforms need no record: the DLL does them.
@@ -269,3 +291,7 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
 - A quest's stage changes, it starts, or a game loads: its objectives follow the stage (shown from their stage on,
   completed once a later stage is reached or the quest completes).
 - Flags change: each gate global is set to 1 while its start's flag conditions pass.
+- The end of a start with a cooldown sets its global to `GameDaysPassed + hours / 24` (`1e9` for once). The end's
+  `affection` adds the actor to the faction (`AddToFaction`) or sets the rank (`Actor.SetFactionRank`), shows the
+  notice, and with ranks compares `Actor.GetRelationshipRank(player)` and raises it with `SetRelationshipRank` (lowers
+  it only with `lower`).

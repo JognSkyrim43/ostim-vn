@@ -18,7 +18,9 @@
            objective points at (forced to the placed reference when known, else the unique actor)
      DIAL  one top-level player topic per Talk to start (the line the player picks), in its own branch (DLBR)
      INFO  the reply, Goodbye when a story follows, with the conditions of QuestCore.conditionsOf
-     GLOB  a gate per start with flag conditions: OStimVN.dll sets it to 1 while the flags pass
+     GLOB  a gate per start with flag conditions: OStimVN.dll sets it to 1 while the flags pass; and per start with a
+           cooldown the day it is ready again (a float its conditions compare with GameDaysPassed, "use global")
+     FACT  per actor with an affection value: a hidden faction, the value is the actor's rank in it (GetFactionRank)
      DLVW  a dialogue view per quest (for the Creation Kit only)
      PERK  per quest with Interact starts: a hidden perk with one Activate entry per start (the prompt's word, Run
            Immediately + Replace Default, condition tab 1 = the actor with QuestCore.conditionsOf); OStimVN.dll gives
@@ -43,6 +45,10 @@
   const OPS = { "==": 0x00, "!=": 0x20, ">": 0x40, ">=": 0x60, "<": 0x80, "<=": 0xa0 };
   const OP_NAME = Object.fromEntries(Object.entries(OPS).map(([k, v]) => [v, k]));
   const RUN_ON = { subject: 0, target: 1, reference: 2 };
+  // CTDA flag: the comparison value is a global's form id
+  const CTDA_USE_GLOBAL = 0x04;
+  // FACT DATA flag: hidden from the player (an affection faction)
+  const FACT_HIDDEN = 0x1;
   // alias flags: Optional (the quest starts even when it can't fill) and Allow Reserved (another quest may hold the person)
   const ALIAS_FLAGS = 0x2 | 0x200;
   // perk entries (xEdit's PRKE / DATA): an entry point entry, the Activate entry point, "Add Activate Choice", and the
@@ -162,6 +168,12 @@
           globs.push(record("GLOB", mine(st.fids.gate), [sub("EDID", zstring(gateEd)), sub("FNAM", u8(0x73)), sub("FLTV", f32(0))]));
           note("GLOB", st.fids.gate, gateEd, `gate of start '${st.id}' (OStimVN.dll sets it from the flags)`);
         }
+        if (QC.cooldownOf(st) && st.fids.cooldown) {
+          // the day the start is ready again (a float): OStimVN.dll sets it when the story reaches its end
+          const cdEd = edid(base + "Cooldown");
+          globs.push(record("GLOB", mine(st.fids.cooldown), [sub("EDID", zstring(cdEd)), sub("FNAM", u8(0x66)), sub("FLTV", f32(0))]));
+          note("GLOB", st.fids.cooldown, cdEd, `cooldown of start '${st.id}' (${QC.cooldownWords(st)}; OStimVN.dll sets it at the story's end)`);
+        }
         // the conditions of the reply (Talk to) or of the perk entry's actor tab (Interact)
         const ctda = QC.conditionsOf(m, qk, st).map((c) => {
           const [fn, ptype] = FN[c.fn];
@@ -170,9 +182,13 @@
           else if (ptype === "form") {
             if (isObj(c.param) && c.param.quest) p1 = mine(m.quests[c.param.quest].fids.quest);
             else if (isObj(c.param) && c.param.gate) p1 = mine(st.fids.gate);
+            else if (isObj(c.param) && c.param.cooldown) p1 = mine(st.fids.cooldown);
+            else if (isObj(c.param) && c.param.affection) p1 = mine(m.npcs[c.param.affection].fids.affection);
             else p1 = formOf(c.param);
           }
-          return sub("CTDA", concat([u8(OPS[c.op] | (c.or ? 1 : 0)), new Uint8Array(3), f32(c.value), u16(fn), u16(0), u32(p1), u32(0), u32(RUN_ON[c.run] || 0), u32(0), i32(-1)]));
+          // "use global": the comparison value is a global's form id (a cooldown against GameDaysPassed)
+          const value = c.valueGlobal ? u32(formOf(c.valueGlobal)) : f32(c.value);
+          return sub("CTDA", concat([u8(OPS[c.op] | (c.or ? 1 : 0) | (c.valueGlobal ? CTDA_USE_GLOBAL : 0)), new Uint8Array(3), value, u16(fn), u16(0), u32(p1), u32(0), u32(RUN_ON[c.run] || 0), u32(0), i32(-1)]));
         });
         if (QC.isSpell(st)) {
           // Cast a spell: a lesser power the player casts at the actor; its effect carries the conditions
@@ -253,11 +269,21 @@
       note("DLVW", q.fids.view, viewEd, "dialogue view (Creation Kit)");
     }
 
+    // affection: a hidden faction per actor with a value; the value is the actor's rank in it (OStimVN.dll sets it)
+    const facts = [];
+    for (const k of QC.affectionActors(m)) {
+      const n = m.npcs[k], hex = n.fids && n.fids.affection;
+      if (!hex) continue;
+      const fed = edid(`${prefix}_${QC.camel(k)}Affection`);
+      facts.push(record("FACT", mine(hex), [sub("EDID", zstring(fed)), sub("FULL", zstring(`${QC.npcName(m, k)}: affection`)), sub("DATA", u32(FACT_HIDDEN)), sub("CRVA", new Uint8Array(20))]));
+      note("FACT", hex, fed, `${QC.npcName(m, k)}'s affection (the rank; OStimVN.dll sets it)`);
+    }
+
     const groups = [];
     let count = 0;
     const top = (label, recs) => { if (!recs.length) return; groups.push(group(label, 0, recs)); };
-    // the game's order of top groups (GLOB, MGEF, SPEL, DIAL, QUST, PERK, DLBR, DLVW)
-    top("GLOB", globs); top("MGEF", effects); top("SPEL", spells); top("DIAL", dials); top("QUST", qusts); top("PERK", perks); top("DLBR", branches); top("DLVW", views);
+    // the game's order of top groups (GLOB, FACT, MGEF, SPEL, DIAL, QUST, PERK, DLBR, DLVW)
+    top("GLOB", globs); top("FACT", facts); top("MGEF", effects); top("SPEL", spells); top("DIAL", dials); top("QUST", qusts); top("PERK", perks); top("DLBR", branches); top("DLVW", views);
     // HEDR's count: every record and group after the header
     count = summary.length + groups.length + dials.length / 2;
     const next = Math.max(parseInt(m.nextFormId, 16), maxId + 1);
@@ -345,7 +371,7 @@
 
   /** a CTDA in words: { fn, op, value, or, p1, run } */
   function ctda(d) {
-    return { op: OP_NAME[d[0] & 0xe0], or: !!(d[0] & 1), value: rdF32(d, 4), fn: FN_NAME[rdU16(d, 8)] || "function " + rdU16(d, 8), fnIndex: rdU16(d, 8), p1: rdU32(d, 12), p2: rdU32(d, 16), run: rdU32(d, 20), ref: rdU32(d, 24), p3: rdI32(d, 28) };
+    return { op: OP_NAME[d[0] & 0xe0], or: !!(d[0] & 1), useGlobal: !!(d[0] & CTDA_USE_GLOBAL), value: d[0] & CTDA_USE_GLOBAL ? rdU32(d, 4) : rdF32(d, 4), fn: FN_NAME[rdU16(d, 8)] || "function " + rdU16(d, 8), fnIndex: rdU16(d, 8), p1: rdU32(d, 12), p2: rdU32(d, 16), run: rdU32(d, 20), ref: rdU32(d, 24), p3: rdI32(d, 28) };
   }
 
   // ---------------------------------------------------------------- checks (xEdit-like)
@@ -353,6 +379,7 @@
   const ORDER = {
     TES4: ["HEDR", "CNAM", "SNAM", "(", "MAST", "DATA", ")", "ONAM", "INTV", "INCC"],
     GLOB: ["EDID", "FNAM", "FLTV"],
+    FACT: ["EDID", "FULL", "XNAM", "DATA", "JAIL", "WAIT", "STOL", "PLCN", "CRGR", "JOUT", "CRVA", "RNAM", "MNAM", "FNAM", "VEND", "VENC", "VENV", "PLVD", "CITC", "CTDA"],
     DIAL: ["EDID", "FULL", "PNAM", "BNAM", "QNAM", "DATA", "SNAM", "TIFC"],
     INFO: ["EDID", "VMAD", "DATA", "ENAM", "TPIC", "PNAM", "CNAM", "TCLT", "DNAM", "(", "TRDT", "NAM1", "NAM2", "NAM3", "SNAM", "LNAM", ")", "CTDA", "CIS1", "CIS2", "RNAM", "ANAM", "TWAT", "ONAM"],
     DLBR: ["EDID", "QNAM", "TNAM", "DNAM", "SNAM"],
@@ -522,8 +549,9 @@
         for (const s of efs) formRef(r, "EFID", rdU32(s.data), ["MGEF"]);
         if (r.subs.filter((x) => x.type === "EFIT").length !== efs.length) bad(where, "each EFID needs its EFIT");
       }
+      if (r.type === "FACT") { const dt = get("DATA"); if (!dt || dt.data.length !== 4) bad(where, "DATA is not 4 bytes"); const cr = get("CRVA"); if (cr && ![12, 16, 20].includes(cr.data.length)) bad(where, "CRVA is not 12, 16 or 20 bytes"); }
       if (r.type === "MGEF") { const dt = get("DATA"); if (!dt || dt.data.length !== 152) bad(where, "DATA is not 152 bytes"); }
-      if (r.type === "INFO" || r.type === "PERK") {
+      if (r.type === "INFO" || r.type === "PERK" || r.type === "SPEL") {
         for (const s of r.subs.filter((x) => x.type === "CTDA")) {
           if (s.data.length !== 32) { bad(where, `a CTDA is ${s.data.length} bytes, not 32`); continue; }
           const c = ctda(s.data);
@@ -532,6 +560,7 @@
           const def = FN[c.fn];
           if (def && def[1] === "form") formRef(r, `${c.fn}'s parameter`, c.p1, c.fn === "GetStage" || c.fn === "GetQuestRunning" ? ["QUST"] : c.fn === "GetGlobalValue" ? ["GLOB"] : null);
           if (c.p3 !== -1) warn(where, `a CTDA's third parameter is ${c.p3}, not -1`);
+          if (c.useGlobal) formRef(r, `${c.fn}'s comparison value (a global)`, c.value, ["GLOB"]);
         }
       }
       if (r.type === "DLBR") {
@@ -597,7 +626,7 @@
       const line = { type: r.type, formId: hex8(r.fid), edid: ed(r) };
       const get = (t) => r.subs.find((s) => s.type === t);
       if (r.type === "DIAL") line.text = zstr(get("FULL").data);
-      const cond = (s) => { const c = ctda(s.data); return `${c.fn}(${c.p1 ? hex8(c.p1) : ""}) ${c.op} ${c.value}${c.or ? " OR" : ""}`; };
+      const cond = (s) => { const c = ctda(s.data); return `${c.fn}(${c.p1 ? hex8(c.p1) : ""}) ${c.op} ${c.useGlobal ? "global " + hex8(c.value) : c.value}${c.or ? " OR" : ""}`; };
       if (r.type === "INFO") { line.reply = zstr(get("NAM1").data); line.goodbye = !!(rdU16(get("ENAM").data) & 1); line.conditions = r.subs.filter((s) => s.type === "CTDA").map(cond); }
       if (r.type === "PERK") {
         // each entry: its prompt word, its spell and its conditions per tab

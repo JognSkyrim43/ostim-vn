@@ -20,7 +20,7 @@ Keep each one small: a few stages, short stories, one idea more than the last.
 | Farkas: Blood of the Wolf (new) | a Transform effect, "Only in human form", a Cast a spell start whose version follows the form, a solo fallback, hours, gates on the base game | **OCreatures** | recipe-creature, quest-creatures' Farkas part |
 | Meeko: a good dog (rebuilt in the Studio) | Cast a spell "Pet" with no Papyrus, a menu start, "Pet a dog" on any dog (races, not Meeko, not followers), flags, a version per player sex, a solo fallback | **OCreatures** | dog-petting, quest-creatures' Meeko part |
 | Lydia: chapters (merged) | quest stages with gameplay in between, a story that needs a bed, Play-button stories with no plugin | | lydia-courtship, lydia-not-on-the-floor, lydia-dialogue-expansion, quest-editor-demo |
-| Lydia and Aela: campfire | three actors, "Aela must be near" (the start brings the rest of the cast) | (Open Animations 3P Plus, optional) | recipe-three-person |
+| Lydia and Aela: campfire | three actors, "Aela must be near" (the start brings the rest of the cast), a start once a day, affection and the relationship rank | (Open Animations 3P Plus, optional) | recipe-three-person |
 | Ingrid: a follower of her own | an NPC from the mod's own plugin, a portrait pack (not playable: `TODO.md`) | | recipe-portrait-pack |
 | An evening walk | another mod's animations, and what happens without them | Open Animations RE | |
 | Recipes (tiny, one feature each) | two-person, versions, branching, flags, translation | | |

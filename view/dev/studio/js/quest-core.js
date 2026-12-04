@@ -32,6 +32,14 @@
    last one is the fallback) or "menu" (the player picks from those that can play now; the overlay shows the list).
    when.form: the actor's current form ("human", or a creature type such as "werewolf": GetIsRace on the form's race).
    when.globals: { "<plugin>|<id>": ">=1" } (a global of the game or another mod).
+   cooldown (on a start): "once" or a number of hours: after the story reaches its end the start doesn't show again
+     (once) or not until that many game hours have passed. A float global per start ("ready at", in game days)
+     that OStimVN.dll sets at the end; the start's conditions compare it with GameDaysPassed (as Amorous Adventures).
+   Affection: a per-actor value the stories raise or lower (onEnd.affection: { "<actor key>": "+1" | "-1" | 3 }) and
+     a start tests (when.affection: ">=3", on the start's actor). The plugin has a hidden faction per such actor; the
+     value is the actor's rank in it (0 to 100, not in it = 0), so conditions read it with GetFactionRank and no
+     script. npcs[k].affection: { ranks: { friend: 3, confidant: 6, ally: 8, lover: 10 } (vanilla relationship ranks,
+     SetRelationshipRank, so other mods see it; only raised unless lower: true), quiet: true (no notices) }.
    onEnd.transform: { npc, into: "werewolf" | "<plugin>|<race id>", back: true (turn back after their next story),
      requires: { quests: {id: cmp}, globals: {id: cmp}, property: { quest, script, name, value } } }; onEnd.turnBack:
    an actor key. OStimVN.dll does the change (dll/src/Transform.cpp); the plugin needs no record for it.
@@ -65,6 +73,15 @@
   // the race of a form an actor can take (Transform, when.form); confirmed in Skyrim.esm (EDID WerewolfBeastRace)
   const FORM_RACES = { werewolf: "Skyrim.esm|0CDD84" };
   const FORM_WORDS = { human: "Human" };
+  // GameDaysPassed (Skyrim.esm, a float global): what a cooldown's "ready at" global is compared with
+  const GAME_DAYS = "Skyrim.esm|000039";
+  // a "once" cooldown's ready-at day: never
+  const NEVER = 1e9;
+  // affection is a faction rank: 0 to 100 (not in the faction reads -1 in the game, and counts as 0)
+  const AFFECTION_MAX = 100;
+  // the vanilla relationship ranks an affection value can raise the actor to (Actor.SetRelationshipRank)
+  const RELATIONSHIP_RANKS = { friend: 1, confidant: 2, ally: 3, lover: 4 };
+  const RANK_WORDS = { 0: "an acquaintance", 1: "a friend", 2: "a confidant", 3: "an ally", 4: "a lover" };
 
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
   const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
@@ -109,6 +126,40 @@
   const pickOf = (st) => (isObj(st) && st.pick === "menu" ? "menu" : "first");
   /** an actor that is anyone of a kind (races, keywords), not one character */
   const isGroup = (n) => isObj(n) && isObj(n.match);
+  /** a start's cooldown: { once: true } | { hours: n } | null */
+  function cooldownOf(st) {
+    const c = isObj(st) ? st.cooldown : null;
+    if (c === "once") return { once: true };
+    if (typeof c === "number" && c > 0) return { hours: c };
+    return null;
+  }
+  /** "only once", "once a day", "again after 3 days", "again after 6 hours" */
+  function cooldownWords(st) {
+    const c = cooldownOf(st);
+    if (!c) return "";
+    if (c.once) return "only once";
+    if (c.hours === 24) return "once a day";
+    if (c.hours % 24 === 0) return `again after ${c.hours / 24} days`;
+    return `again after ${c.hours} hour${c.hours === 1 ? "" : "s"}`;
+  }
+  /** the actors with an affection value (a faction in the plugin): those a start tests or changes, or set up */
+  function affectionActors(m) {
+    const out = new Set();
+    for (const [k, n] of Object.entries(m.npcs || {})) if (isObj(n) && isObj(n.affection)) out.add(k);
+    for (const q of Object.values(m.quests || {})) for (const st of (isObj(q) && q.starts) || []) {
+      if (!isObj(st)) continue;
+      if (isObj(st.when) && st.when.affection != null && st.npc) out.add(st.npc);
+      if (isObj(st.onEnd) && isObj(st.onEnd.affection)) for (const k of Object.keys(st.onEnd.affection)) out.add(k);
+    }
+    return [...out].filter((k) => m.npcs && m.npcs[k]);
+  }
+  /** the vanilla relationship rank an affection value gives with these thresholds (0: acquaintance) */
+  function rankFor(ranks, v) {
+    let r = 0;
+    for (const [name, n] of Object.entries(isObj(ranks) ? ranks : {})) if (RELATIONSHIP_RANKS[name] && Number.isInteger(n) && v >= n) r = Math.max(r, RELATIONSHIP_RANKS[name]);
+    return r;
+  }
+  const clampAffection = (v) => Math.max(0, Math.min(AFFECTION_MAX, v | 0));
   /** the race id of a form ("werewolf" or a race id), or "" */
   const formRace = (f) => (typeof f === "string" && CHAR.test(f) ? f : FORM_RACES[String(f || "").toLowerCase()] || "");
   /** the OStim type an actor counts as in a form: "human" -> "npc", a race id -> "npc" unless known */
@@ -220,14 +271,36 @@
       for (const c of cmpList(v)) { const x = parseCmp(c); add({ fn: "GetGlobalValue", param: g, op: x.op, value: x.value, label: `global ${g} is ${stageWords(c)}` }); }
     if (isObj(w.flags) && Object.keys(w.flags).length)
       add({ fn: "GetGlobalValue", param: { gate: true }, label: "the flags pass: " + Object.entries(w.flags).map(([k, v]) => `${k} ${String(v).match(/^[<>=!]/) ? v : "== " + v}`).join(", ") });
+    affectionConditions(m, st, add);
+    cooldownConditions(st, add);
     return out;
   }
+  /** when.affection: GetFactionRank on the actor's affection faction. The game reads -1 for an actor not in it yet
+      (affection 0): a comparison 0 passes gets "OR rank < 0", one -1 would pass but 0 doesn't gets "AND rank >= 0" */
+  function affectionConditions(m, st, add) {
+    const w = (st && st.when) || {};
+    if (w.affection == null || !st.npc) return;
+    const who = npcName(m, st.npc);
+    for (const c of cmpList(w.affection)) {
+      const x = parseCmp(c), zero = compare(0, x.op, x.value), minus = compare(-1, x.op, x.value);
+      add({ fn: "GetFactionRank", param: { affection: st.npc }, op: x.op, value: x.value, or: zero, label: `${who}'s affection is ${affectionWords(c)}` });
+      if (zero) add({ fn: "GetFactionRank", param: { affection: st.npc }, op: "<", value: 0, label: "(or still 0)" });
+      else if (minus) add({ fn: "GetFactionRank", param: { affection: st.npc }, op: ">=", value: 0, label: `${who} has an affection value` });
+    }
+  }
+  const affectionWords = (c) => { const { op, value } = parseCmp(c); return ({ ">=": "at least ", "<=": "at most ", "!=": "not ", ">": "above ", "<": "below " }[op] || "") + value; };
+  /** cooldown: the start's "ready at" global (game days) is at most GameDaysPassed (the comparison value is a global) */
+  function cooldownConditions(st, add) {
+    const c = cooldownOf(st);
+    if (!c) return;
+    add({ fn: "GetGlobalValue", param: { cooldown: true }, op: "<=", value: 0, valueGlobal: GAME_DAYS, label: c.once ? "it hasn't happened yet (only once)" : `the last time was long enough ago (${cooldownWords(st)})` });
+  }
   /** Skyrim's order of evaluation: OR-ed neighbours form a group, the groups are ANDed. -> { ok, failed: [labels] } */
-  function evalConditions(conds, value) {
+  function evalConditions(conds, value, rhs) {
     let ok = true, group = [], groupOk = false;
     const failed = [];
     for (const c of conds) {
-      const pass = compare(value(c), c.op, c.value);
+      const pass = compare(value(c), c.op, c.valueGlobal && rhs ? rhs(c) : c.value);
       group.push(c); groupOk = groupOk || pass;
       if (c.or) continue;
       if (!groupOk) { ok = false; failed.push(group.map((x) => x.label).join(" ")); }
@@ -345,6 +418,7 @@
       if (n.ref != null && !(typeof n.ref === "string" && CHAR.test(n.ref))) add("error", w, `ref '${n.ref}' is not a placed reference "<plugin>|<6 hex digits>"`);
       if (!isGroup(n) && n.ref == null && n.unique === false) add("warn", w, "is not a unique character and has no placed reference: the map marker can't find them. Pick a named, unique character");
       if (n.type != null && !(typeof n.type === "string" && /^[a-z0-9_ -]{1,64}$/i.test(n.type))) add("error", w, `type ${JSON.stringify(n.type)} is not an OStim actor type name (leave it out for a human, or e.g. "canine", "werewolf")`);
+      checkAffectionSetup(n, w, add);
     }
     const usedNpcs = new Set();
     const qkeys = Object.keys(m.quests);
@@ -393,7 +467,7 @@
       for (const [i, st] of q.starts.entries()) {
         const wst = `${wq} start '${isObj(st) && st.id ? st.id : "#" + i}'`;
         if (!isObj(st)) { add("error", wst, "is not an object", qk); continue; }
-        formCount += (isPrompt(st) ? 2 : 3) + (isObj(st.when) && isObj(st.when.flags) && Object.keys(st.when.flags).length ? 1 : 0);
+        formCount += (isPrompt(st) ? 2 : 3) + (isObj(st.when) && isObj(st.when.flags) && Object.keys(st.when.flags).length ? 1 : 0) + (cooldownOf(st) ? 1 : 0);
         if (typeof st.id !== "string" || !KEY.test(st.id)) add("error", wst, "has no id (a short key: lower-case letters, digits, - and _)", qk, st.id);
         else if (sids.has(st.id)) add("error", wst, "the id is used twice in this quest", qk, st.id);
         sids.add(st.id);
@@ -433,7 +507,7 @@
             for (const c of list(v)) if (!CMP.test(String(c))) add("error", wst, `when.globals '${k}': '${c}' is not a comparison`, qk, st.id);
           }
         }
-        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(w)) if (!["stage", "quests", "hour", "follower", "flags", "pairing", "form", "globals", "affection"].includes(k)) add("error", wst, `when: unknown field '${k}'`, qk, st.id);
         for (const c of list(w.stage)) {
           if (!CMP.test(String(c))) add("error", wst, `when.stage '${c}' is not a comparison like ">=20", "<40" or 10`, qk, st.id);
           else { const x = parseCmp(c); if (x.op === "==" && !seen.has(x.value)) add("warn", wst, `when.stage ${x.value}: the quest has no stage ${x.value}, so the line never shows`, qk, st.id); }
@@ -517,8 +591,9 @@
             }
           }
         }
+        checkCooldownAffection(m, st, wst, add, qk);
         const e = st.onEnd || {};
-        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack", "affection"].includes(k)) add("error", wst, `onEnd: unknown field '${k}'`, qk, st.id);
         if (e.transform != null) {
           const t = e.transform;
           if (!isObj(t)) add("error", wst, 'onEnd.transform is not { "npc": "<actor>", "into": "werewolf" }', qk, st.id);
@@ -563,9 +638,9 @@
           if (!isObj(e.flags)) add("error", wst, 'onEnd.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, st.id);
           else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `onEnd.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, st.id);
         }
-        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
+        if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection) add("warn", wst, interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "story", "stories", "pick", "refuse", "when", "onEnd", "fids"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "story", "stories", "pick", "refuse", "when", "onEnd", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st) && isObj(st.onEnd) && isObj(st.onEnd.quests) && st.onEnd.quests[qk] != null) setBy.add(st.onEnd.quests[qk]);
@@ -576,8 +651,52 @@
       if (!q.starts.length) add("warn", wq, "has no starts: nothing in game leads the player to it", qk);
     }
     for (const k of Object.keys(m.npcs)) if (!usedNpcs.has(k)) add("warn", `actor '${k}'`, "is not used by any start or objective", "", "");
+    formCount += affectionActors(m).length;
     if (formCount > LAST_ID - FIRST_ID + 1) add("error", "quests.json", `needs ${formCount} records; a light plugin holds ${LAST_ID - FIRST_ID + 1}`);
     return done(items);
+  }
+  /** a start's cooldown, when.affection and onEnd.affection */
+  function checkCooldownAffection(m, st, wst, add, qk) {
+    if (st.cooldown != null && !cooldownOf(st)) add("error", wst, `cooldown ${JSON.stringify(st.cooldown)} is not "once" or a number of hours above 0 (24: once a day)`, qk, st.id);
+    else if (typeof st.cooldown === "number" && st.cooldown > 24 * 365) add("warn", wst, `cooldown ${st.cooldown} hours is more than a game year: use "once"`, qk, st.id);
+    const w = st.when || {}, e = st.onEnd || {};
+    if (w.affection != null) {
+      const bad = cmpList(w.affection).filter((c) => !CMP.test(c));
+      if (bad.length) add("error", wst, `when.affection '${bad[0]}' is not a comparison like ">=3"`, qk, st.id);
+      else if (!st.npc || !m.npcs[st.npc]) { /* the actor check says it */ }
+      else {
+        const raised = Object.values(m.quests).some((q2) => isObj(q2) && (q2.starts || []).some((s2) => isObj(s2) && isObj(s2.onEnd) && isObj(s2.onEnd.affection) && s2.onEnd.affection[st.npc] != null));
+        const needs = cmpList(w.affection).some((c) => { const x = parseCmp(c); return !compare(0, x.op, x.value); });
+        if (needs && !raised) add("warn", wst, `nothing in this mod changes ${npcName(m, st.npc)}'s affection (a start's "When the story reaches its end": affection), so it stays 0 and the ${isPrompt(st) ? "start" : "line"} never shows`, qk, st.id);
+      }
+    }
+    if (e.affection != null) {
+      if (!isObj(e.affection)) add("error", wst, 'onEnd.affection is not { "<actor>": "+1" }', qk, st.id);
+      else for (const [k, v] of Object.entries(e.affection)) {
+        if (!m.npcs[k]) add("error", wst, `onEnd.affection: '${k}' is not one of the actors`, qk, st.id);
+        else if (isGroup(m.npcs[k]) && k !== st.npc) add("error", wst, `onEnd.affection: '${k}' is anyone of a kind: only the start's own actor (the one the player met) can be changed`, qk, st.id);
+        if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `onEnd.affection '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, st.id);
+        else if (Number.isInteger(v) && (v < 0 || v > AFFECTION_MAX)) add("error", wst, `onEnd.affection '${k}': ${v} is outside 0 to ${AFFECTION_MAX}`, qk, st.id);
+      }
+    }
+  }
+  /** npcs[k].affection: { ranks: { friend, confidant, ally, lover }, lower, quiet } */
+  function checkAffectionSetup(n, w, add) {
+    if (n.affection == null) return;
+    const a = n.affection;
+    if (!isObj(a)) { add("error", w, 'affection is not { "ranks": { "friend": 3 }, "lower": false, "quiet": false }'); return; }
+    for (const k of Object.keys(a)) if (!["ranks", "lower", "quiet"].includes(k)) add("warn", w, `affection: unknown field '${k}'`);
+    for (const k of ["lower", "quiet"]) if (a[k] != null && typeof a[k] !== "boolean") add("error", w, `affection.${k} is not true or false`);
+    if (a.ranks != null) {
+      if (!isObj(a.ranks)) { add("error", w, 'affection.ranks is not { "friend": 3, "confidant": 6, "lover": 10 }'); return; }
+      let last = 0, lastName = "";
+      for (const [name, v] of Object.entries(a.ranks).sort((x, y) => (RELATIONSHIP_RANKS[x[0]] || 9) - (RELATIONSHIP_RANKS[y[0]] || 9))) {
+        if (!RELATIONSHIP_RANKS[name]) { add("error", w, `affection.ranks: '${name}' is not friend, confidant, ally or lover`); continue; }
+        if (!Number.isInteger(v) || v < 1 || v > AFFECTION_MAX) { add("error", w, `affection.ranks.${name} is not a whole number from 1 to ${AFFECTION_MAX}`); continue; }
+        if (v <= last) add("warn", w, `affection.ranks: ${name} (${v}) is not above ${lastName} (${last}): ${name} comes at once with it`);
+        last = v; lastName = name;
+      }
+    }
   }
   function done(items) {
     const errors = items.filter((i) => i.level === "error").length;
@@ -596,6 +715,7 @@
       if (isObj(q.fids)) Object.values(q.fids).forEach(take);
       for (const st of q.starts) if (isObj(st) && isObj(st.fids)) Object.values(st.fids).forEach(take);
     }
+    for (const n of Object.values(m.npcs)) if (isObj(n) && isObj(n.fids)) Object.values(n.fids).forEach(take);
     let next = typeof m.nextFormId === "string" && FID.test(m.nextFormId) ? parseInt(m.nextFormId, 16) : FIRST_ID;
     if (next < FIRST_ID) next = FIRST_ID;
     let changed = false;
@@ -618,6 +738,7 @@
         for (const k of isPrompt(st) ? ["effect", "spell"] : ["topic", "info", "branch"]) if (!(typeof st.fids[k] === "string" && FID.test(st.fids[k]))) st.fids[k] = alloc();
         const gated = isObj(st.when.flags) && Object.keys(st.when.flags).length;
         if (gated && !(typeof st.fids.gate === "string" && FID.test(st.fids.gate))) st.fids.gate = alloc();
+        if (cooldownOf(st) && !(typeof st.fids.cooldown === "string" && FID.test(st.fids.cooldown))) st.fids.cooldown = alloc();
       }
       // objectives: the index is kept; a new one takes the first free number from its stage on
       const idx = new Set();
@@ -635,6 +756,12 @@
         q.aliases[o.target] = na; ids.add(na); changed = true;
       }
     }
+    // affection: a faction per actor that has a value (kept on the actor)
+    for (const k of affectionActors(m)) {
+      const n = m.npcs[k];
+      n.fids = isObj(n.fids) ? n.fids : {};
+      if (!(typeof n.fids.affection === "string" && FID.test(n.fids.affection))) n.fids.affection = alloc();
+    }
     const nf = hex6(Math.max(next, ...[...used].map((x) => x + 1), FIRST_ID));
     if (m.nextFormId !== nf) { m.nextFormId = nf; changed = true; }
     return { model: m, changed };
@@ -646,7 +773,7 @@
     const m = normalize(model);
     opts = opts || {};
     const state = { quests: {}, flags: clone(opts.flags || {}), hour: opts.hour == null ? 12 : opts.hour, playerSex: opts.playerSex || "M", followers: clone(opts.followers || {}),
-      external: clone(opts.external || {}), forms: {}, turnBack: {}, log: [] };
+      external: clone(opts.external || {}), forms: {}, turnBack: {}, log: [], day: opts.day || 0, cooldowns: {}, affection: clone(opts.affection || {}) };
     for (const [k, n] of Object.entries(m.npcs)) state.forms[k] = actorType(n);
     for (const [qk, q] of Object.entries(m.quests)) {
       state.quests[qk] = { running: false, stage: 0, done: [], completed: false };
@@ -705,10 +832,24 @@
       case "GetStage": { const k = isObj(c.param) ? c.param.quest : c.param; const qs = state.quests[k]; return qs ? qs.stage : isObj(state.external) && state.external[k] != null ? +state.external[k] : 0; }
       case "GetCurrentTime": return +state.hour || 0;
       case "GetPlayerTeammate": return state.followers && state.followers[st.npc] ? 1 : 0;
-      case "GetFactionRank": return state.followers && state.followers[st.npc] ? 0 : -1;
-      case "GetGlobalValue": return isObj(c.param) && c.param.gate ? gateValue(st, state.flags) : isObj(state.external) && state.external[c.param] != null ? +state.external[c.param] : 0;
+      case "GetFactionRank":
+        if (isObj(c.param) && c.param.affection) { const a = state.affection && state.affection[c.param.affection]; return a == null ? -1 : a; }
+        return state.followers && state.followers[st.npc] ? 0 : -1;
+      case "GetGlobalValue":
+        if (isObj(c.param) && c.param.cooldown) return (state.cooldowns && state.cooldowns[`${qk}|${st.id}`]) || 0;
+        return isObj(c.param) && c.param.gate ? gateValue(st, state.flags) : isObj(state.external) && state.external[c.param] != null ? +state.external[c.param] : 0;
       default: return 0;
     }
+  }
+  /** GameDaysPassed in the simulation: day 1 at a new game, plus the hour */
+  const gameDays = (state) => 1 + (+state.day || 0) + (+state.hour || 0) / 24;
+  /** time passes in the simulation: the hour moves on, past midnight the day too */
+  function wait(state0, hours) {
+    const state = clone(state0), t = (+state.hour || 0) + Math.max(0, +hours || 0);
+    state.day = (+state.day || 0) + Math.floor(t / 24);
+    state.hour = t % 24;
+    state.log.push(`${hours} hour${hours === 1 ? "" : "s"} pass: day ${state.day + 1}, ${hourWords(Math.floor(state.hour))}`);
+    return state;
   }
   /** every start of every quest: shown (its line is in the dialogue menu, or its prompt on the actor) or why not, and
       the version it would play. A quest that is not running shows neither. how: "talk" | "interact"; say: the line or
@@ -720,7 +861,7 @@
       for (const st of q.starts) {
         if (!isObj(st)) continue;
         const qs = state.quests[qk];
-        const r = qs && qs.running ? evalConditions(conditionsOf(m, qk, st), (c) => condValue(m, state, qk, st, c)) : { ok: false, failed: ["the quest is not running"] };
+        const r = qs && qs.running ? evalConditions(conditionsOf(m, qk, st), (c) => condValue(m, state, qk, st, c), () => gameDays(state)) : { ok: false, failed: ["the quest is not running"] };
         const npc = m.npcs[st.npc] || {};
         const type = formOf(state, st.npc, m);
         const npcSex = npc.female === true ? "F" : npc.female === false ? "M" : type === "npc" ? "F" : "*";
@@ -793,10 +934,41 @@
       state.flags[k] = mm ? (+state.flags[k] || 0) + (mm[1] === "-" ? -1 : 1) * +mm[2] : v;
       state.log.push(`flag ${k} = ${state.flags[k]}`);
     }
+    applyAffection(m, state, st);
+    const cd = cooldownOf(st);
+    if (cd) {
+      if (!isObj(state.cooldowns)) state.cooldowns = {};
+      state.cooldowns[`${qk}|${st.id}`] = cd.once ? NEVER : gameDays(state) + cd.hours / 24;
+      state.log.push(cd.once ? `'${st.id}' won't show again (only once)` : `'${st.id}' rests: ${cooldownWords(st)}`);
+    }
     if (e.stage != null) setStage(m, state, qk, e.stage, `after '${st.id}'`);
     if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) if (m.quests[k]) setStage(m, state, k, n, `after '${st.id}'`);
     if (e.complete) { const qs = state.quests[qk]; if (!qs.completed) { qs.completed = true; state.log.push(`${txt(m.quests[qk].title) || qk}: completed`); } }
   }
+  /** onEnd.affection: the value changes (0 to 100), the player gets a notice, a relationship rank may rise (as the DLL) */
+  function applyAffection(m, state, st) {
+    const e = st.onEnd || {};
+    if (!isObj(e.affection)) return;
+    if (!isObj(state.affection)) state.affection = {};
+    if (!isObj(state.ranks)) state.ranks = {};
+    for (const [k, v] of Object.entries(e.affection)) {
+      if (!m.npcs[k]) continue;
+      const n = m.npcs[k], cfg = isObj(n.affection) ? n.affection : {}, was = +state.affection[k] || 0;
+      const mm = typeof v === "string" && /^([+-])(\d+)$/.exec(v);
+      const now = clampAffection(mm ? was + (mm[1] === "-" ? -1 : 1) * +mm[2] : v);
+      state.affection[k] = now;
+      state.log.push(`${npcName(m, k)}'s affection: ${was} -> ${now}` + (cfg.quiet || now === was ? "" : ` (notice: "${affectionNotice(npcName(m, k), was, now)}")`));
+      if (isObj(cfg.ranks)) {
+        const want = rankFor(cfg.ranks, now), cur = state.ranks[k] || 0;
+        if (want > cur || (cfg.lower === true && want !== cur)) {
+          state.ranks[k] = want;
+          state.log.push(`${npcName(m, k)} is ${RANK_WORDS[want]} now (relationship rank ${want})`);
+        }
+      }
+    }
+  }
+  /** what the player reads when an actor's affection changes */
+  const affectionNotice = (name, was, now) => (now > was ? `${name} liked that.` : `${name} didn't like that.`);
   /** an objective's state at a quest stage, the rule the DLL follows: shown from its stage on, done once the quest
       moves to any later stage (or completes). -> "hidden" | "shown" | "done" */
   function objectiveState(q, stageNo, objStage, completed) {
@@ -843,6 +1015,9 @@
     for (const k of list(e.turnBack)) then.push(`${npcName(m, k)} turns back`);
     if (w.form) bits.push(formType(w.form) === "npc" ? "in human form" : `as a ${formWords(w.form).toLowerCase()}`);
     if (isObj(w.globals) && Object.keys(w.globals).length) bits.push("globals " + Object.entries(w.globals).map(([k, v]) => `${k} ${v}`).join(", "));
+    if (w.affection != null) bits.push("affection " + cmpList(w.affection).map(affectionWords).join(" and "));
+    if (cooldownOf(st)) bits.push(cooldownWords(st));
+    if (isObj(e.affection)) for (const [k, v] of Object.entries(e.affection)) then.push(`${npcName(m, k)}'s affection ${/^[+-]/.test(String(v)) ? String(v) : "= " + v}`);
     const head = isInteract(st) ? `Interact with ${actorLabel(m, st.npc)}: ${st.interact || "(no word yet)"}` : isSpell(st) ? `Cast ${st.spell || "(no name yet)"} at ${actorLabel(m, st.npc)}` : `Talk to ${npcName(m, st.npc)}`;
     const ss = storiesOf(st);
     const story = !ss.length ? "" : ss.length === 1 ? `: story ${ss[0]}` : pickOf(st) === "menu" ? `: the player picks ${ss.join(", ")}` : `: the first that can play of ${ss.join(", ")}`;
@@ -860,7 +1035,8 @@
   const camel = (k) => String(k).split(/[-_]+/).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("");
 
   return { PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, FORM_RACES, actorType, isCreature, isInteract, isSpell, isPrompt, kindOf, wordOf, storiesOf, pickOf, isGroup,
-    formRace, formType, formWords, formOf, transformWords, requiresFailed, propertyKey, storyFits, storiesNow, pairingsFor, actorLabel, guessType,
+    formRace, formType, formWords, formOf, transformWords, cooldownOf, cooldownWords, affectionActors, rankFor, affectionNotice, gameDays, wait,
+    GAME_DAYS, NEVER, AFFECTION_MAX, RELATIONSHIP_RANKS, RANK_WORDS, requiresFailed, propertyKey, storyFits, storiesNow, pairingsFor, actorLabel, guessType,
  KEY, CHAR, CMP, FID, PLUGIN, FOLLOWER_FACTION, FIRST_ID, LAST_ID,
     empty, normalize, stagesOf, firstStage, stageOf, parseCmp, compare, conditionsOf, evalConditions, gateValue, versionFor, pairSexes,
     check, assignIds, initial, available, talk, setStage, applyEnd, objectiveState, journal, describe, edidPrefix, camel, npcName, hex6 };

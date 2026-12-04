@@ -3,6 +3,14 @@
 ## Unreleased
 
 Added
+- Quests: **Again** on a start: only once, once a day, or after some hours or days (`cooldown`). After its story
+  reaches its end the start doesn't show until then (a float global in the plugin, compared with GameDaysPassed).
+- Quests: **affection**, a per-actor value (0 to 100) that a story's end raises or lowers (`onEnd.affection`, a notice
+  "Lydia liked that.") and a start can need ("affection at least 3"). It is the actor's rank in a hidden faction of
+  the plugin, so conditions need no script. Optionally the vanilla relationship rank follows (friend, confidant, ally,
+  lover at the values you pick; only raised unless you allow lowering), so other mods see it. The Play preview has a
+  Wait button and shows the values. Example: `examples/lydia-aela-campfire` (not tested in game yet).
+- Fixed: `examples/lydia-aela-campfire/TEST.md` named 20:00 for a line that shows from 18:00.
 - OStim VN Studio as a desktop app (`OStimVN-Studio-<version>.7z`): one portable `OStimVNStudio.exe` you install like
   a mod and start from MO2, like BodySlide. Run from MO2 it reads your game's Data folder with every enabled mod; on
   its own it finds your MO2 instance and profile. A first-run setup scans your scenes and makes the 3D previews (no
