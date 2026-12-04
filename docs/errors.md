@@ -148,7 +148,8 @@ tie it to one character, give a cast role an `id`.
 | `ERROR ... line <i>: emotion must be a string` | `emotion` is not text | `"emotion": "happy"` |
 | `ERROR ... line <i>: no text` (also `choice <i>` and `prompt`) | Empty text | Write the text |
 | `ERROR ...: text is a list; use a string or { en: ..., de: ... }` | Text is a list | A string, or a language map |
-| `warn  ...: no English (en) text: the fallback is then the first language` | A language map without `en` | Add `"en"` |
+| `ERROR ...: no text in the main language (de): it is what shows when a language has no translation` | A language map without the pack's main language (`pack.json` `"language"`, default `en`), or with it empty | Add the main-language text (in the Studio: write it in Stories) |
+| `ERROR <pack>/pack.json: "language" is not a two-letter lower-case code ("en", "de")` | `"language": "German"` or `"DE"` | Use the code: `"de"` |
 | `warn  ...: language code '<c>' is not two lower-case letters` | `"EN"`, `"en-US"`, `"english"` | `"en"`, `"de"`, `"ru"` |
 | `ERROR ...: unknown placeholder {<x>}` | A `{word}` that is not a placeholder or cast role (case counts) | Use `{player}`, `{partner}`, `{partner2}`, `{partners}` or `{<role>}` |
 | `warn  ...: {<x>}: the story is for the player alone, so it reads "them"` | `{partner}` in a solo story | Remove it |

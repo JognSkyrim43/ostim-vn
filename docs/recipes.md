@@ -707,10 +707,13 @@ OK (0 warning(s))
 
 ## 8. A translation
 
-Every text (title, line, choice, prompt) can be a map of languages. English (`en`) is required; a missing language
-shows English. Placeholders stay the same in every language.
+A mod is written in one main language, picked when the mod is made: `pack.json` `"language"` (English when it has
+none). Every text (title, line, choice, prompt) is written in it. Translating is a later, optional step: a text
+becomes a map with the main language and its translations. A text without the player's language shows the main
+language, so a half-done translation still plays. Placeholders stay the same in every language.
 
-`examples/recipe-translation/OStimVN/scripts/recipe-translation/translated.json`:
+`examples/recipe-translation/OStimVN/scripts/recipe-translation/pack.json` says `"language": "en"`, and
+`translated.json` has the German next to each English text:
 
 ```json
 {
@@ -751,8 +754,9 @@ shows English. Placeholders stay the same in every language.
 }
 ```
 
-The checker counts each language's texts. The total includes the 23 English trigger lines of `view/data/lines.js`,
-so `de 8/31` means all 8 German texts of this pack are there:
+A missing translation is no problem for the checker (a text without the main language is an error). It counts each
+language's texts. The total includes the 23 English trigger lines of `view/data/lines.js`, so `de 8/31` means all 8
+German texts of this pack are there:
 
 Checker:
 
@@ -762,7 +766,14 @@ node tools/check-scripts.js examples/recipe-translation/OStimVN/scripts/recipe-t
 OK (0 warning(s))
 ```
 
-To translate someone else's pack, or a long one, use script text (`docs/script-text.md`):
+In the Studio: write the stories in Stories (always in the main language), then **Mod menu > Translate…**. Pick the
+language to translate into: each text shows its English next to a field for the translation, marked "Not translated"
+or "Original changed" (the English changed after it was translated; **Still correct** keeps the translation). Only
+the words change there; scene steps, lines and choices stay as Stories has them. **Export for an AI** gives the whole
+mod as text with a prompt for an AI chat; **Import from an AI** takes the answer back. Play mode's **Preview
+language** plays the translation. To write a mod in German, pick German when you make it (or in Mod settings).
+
+On the command line, the same text (`docs/script-text.md`):
 
 ```
 node tools/script-text.js export examples/recipe-translation/OStimVN/scripts/recipe-translation --lang fr --out fr.txt
@@ -775,9 +786,8 @@ node tools/script-text.js import examples/recipe-translation/OStimVN/scripts/rec
 node tools/script-text.js import examples/recipe-translation/OStimVN/scripts/recipe-translation fr.txt
 ```
 
-`--dry` reports what would change without writing. In the Studio: **Language** → pick a language, then translate
-in place, or use **Export text…** / **Import text…**. How the overlay picks the language: `docs/schema.md`,
-"Languages".
+`--dry` reports what would change without writing. An AI assistant uses the MCP tools `list_translations` and
+`set_translations` (`docs/mcp.md`). How the overlay picks the language: `docs/schema.md`, "Languages".
 
 ## 9. A portrait pack
 

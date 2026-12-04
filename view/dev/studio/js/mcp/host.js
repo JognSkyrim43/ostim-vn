@@ -59,6 +59,30 @@
       ROOT: "",
       CheckCore: () => window.CheckCore,
       ScriptText: () => window.ScriptText,
+      TranslateCore: () => window.TranslateCore,
+      /** pack.json written whole (the main language, the translation record) */
+      async saveMeta(dir, meta) {
+        if (!(await D.writable(dir))) throw new UserError(`the pack '${dir}' is read-only (an example)`, "make a copy first");
+        if (isOpen(dir)) {
+          const p = open(), was = window.TranslateCore ? TranslateCore.mainOf(p.meta) : "en";
+          let r;
+          try { r = await Store.saveJson("pack.json", meta); }
+          catch (e) { throw new UserError(`could not write ${dir}/pack.json: ${e.message}`, "try again"); }
+          if (r && r.skipped) throw new UserError(`${dir}/pack.json changed on disk`, "repeat the call");
+          p.meta = JSON.parse(JSON.stringify(meta));
+          const now = window.TranslateCore ? TranslateCore.mainOf(p.meta) : "en";
+          if (now !== was && window.TranslateUI) TranslateUI.setMain(now);
+          Store.emit("change", { meta: true });
+          return;
+        }
+        const src = remote[dir] || (await fetchPack(dir));
+        const stamp = src.stamps && src.stamps["pack.json"];
+        try { await Store.api("/api/studio/save", { dir, file: "pack.json", content: meta, base: stamp ? stamp.hash : null }); }
+        catch (e) { throw new UserError(e.status === 409 ? `${dir}/pack.json changed on disk while this edit ran` : `could not write ${dir}/pack.json: ${e.message}`, "repeat the call"); }
+        delete remote[dir];
+        touched = touched || { scripts: new Set(), quests: false, files: new Set() };
+        touched.disk = dir;
+      },
       /** would_play sets its own game state; the Play toolbar's stays as it is */
       WouldPlay() {
         const W = window.WouldPlay;

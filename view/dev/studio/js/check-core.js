@@ -1,9 +1,12 @@
 /* The OStim VN script checker, shared by tools/check-scripts.js (node: require) and the Studio (browser: CheckCore).
-   CheckCore.check(scripts, { isBase(sceneId) -> bool, lines, scenes, packOf(scriptId) -> pack }) ->
+   CheckCore.check(scripts, { isBase(sceneId) -> bool, lines, scenes, packOf(scriptId) -> pack, mainOf(scriptId) -> code }) ->
+   `mainOf` (optional): the main language of the script's pack (pack.json "language"); default the script's own
+   `language` (the DLL adds it), else "en". A text with nothing in its main language is an error; missing translations
+   are not problems (the Studio's Translate screen lists them). texts[].main is the text's main language.
    `scenes` (optional): { sceneId: { actors: [{ intendedSex }], destination } } (Store.state.scenes, or base OStim's scene
    files in check-scripts.js). With it, the actor count and slot sexes of every beat's scene are checked against the
    script's `pairing` (docs/versions.md section 2), and transition scenes are refused as a beat's scene.
-     { items: [{ level: "error"|"warn", where, msg, scriptId, beatId }], errors, warnings, texts: [{ where, t }], langs: Set }
+     { items: [{ level: "error"|"warn", where, msg, scriptId, beatId }], errors, warnings, texts: [{ where, t, main }], langs: Set }
    `scripts` is { scriptId: script }; `lines` is the trigger lines object (window.OSV_LINES), optional.
    `typo(sceneId)` (optional): for an id that looks like base OStim's ("OStim...") but is not a base scene, the closest
    base ids (an array, maybe empty); null when the id is fine or unknown. Such a beat scene or fallback gets a "typo?"
@@ -15,7 +18,7 @@
   "use strict";
   const WHO = /^(player|partner\d*|narrator)$/;
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
-  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "pairing", "versionOf"];
+  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
   const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets"];
   const TRIGGERS = ["scene", "manual", "quest", "test"];
@@ -381,6 +384,9 @@
     const sceneData = opts.scenes || null;
     const packOf = opts.packOf || (() => "");
     const all = scripts;
+    const mainOf = opts.mainOf || ((id) => (all[id] && typeof all[id].language === "string" && all[id].language) || "en");
+    // the trigger lines (data/lines.js) are English
+    const mainHere = () => (cur.scriptId ? mainOf(cur.scriptId) || "en" : "en");
     const items = [], langs = new Set(["en"]), texts = [];
     let errors = 0, warnings = 0, roleNames = new Set(), cur = { scriptId: "", beatId: "" };
     // how many actors besides the player the script's scenes have (its pairing, else its start scene); null = unknown
@@ -405,13 +411,14 @@
     }
     function checkText(where, t, required) {
       if (t == null || t === "") { if (required) err(where, "no text"); return; }
+      const main = mainHere();
       if (typeof t === "object") {
         if (Array.isArray(t)) return err(where, "text is a list; use a string or { en: ..., de: ... }");
-        if (t.en == null) warn(where, "no English (en) text: the fallback is then the first language");
+        if (t[main] == null || t[main] === "") err(where, `no text in the main language (${main}): it is what shows when a language has no translation`);
         Object.keys(t).forEach((c) => { if (!/^[a-z]{2}$/.test(c)) warn(where, `language code '${c}' is not two lower-case letters`); langs.add(c); });
         Object.values(t).forEach((v) => checkPlaceholders(where, v));
       } else checkPlaceholders(where, t);
-      texts.push({ where, t });
+      texts.push({ where, t, main });
     }
     function checkLine(where, l) {
       if (!l || typeof l !== "object") return err(where, "a line must be { who, text }");

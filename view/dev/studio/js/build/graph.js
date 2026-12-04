@@ -126,10 +126,10 @@
             if (o.kind === "choice") lab = [(sx + lane) / 2, gapY];
           }
           const p = sv("path", { d, class: "edge " + o.kind + (hot ? " hot" : "") + (t.y > a.y ? "" : " back"), "marker-end": "url(#arr)" });
-          if (o.kind === "choice") p.append(sv("title", {}, BuildUtil.textIn(o.c.text, lang) || BuildUtil.textIn(o.c.text, "en") || "Choice " + o.n));
+          if (o.kind === "choice") p.append(sv("title", {}, BuildUtil.textIn(o.c.text, lang) || BuildUtil.textIn(o.c.text, BuildUtil.mainLang()) || "Choice " + o.n));
           svg.append(p);
           if (lab) {
-            const txt = BuildUtil.textIn(o.c.text, lang) || BuildUtil.textIn(o.c.text, "en");
+            const txt = BuildUtil.textIn(o.c.text, lang) || BuildUtil.textIn(o.c.text, BuildUtil.mainLang());
             const full = o.n + ". " + (txt || "(no text)");
             labels.push({ x: lab[0], y: lab[1], text: cut(full, Math.max(16, Math.floor(NW / Math.max(1, outs.length) / 6.2) + 8)), full, hot });
           }
@@ -144,7 +144,7 @@
         g.append(sv("text", { x: 10, y: 19, class: "nid" }, (id === script.start ? "Start: " : "") + cut(id, 22)));
         const sc = b.scene ? BuildUtil.sceneName(b.scene) : "stays in the scene";
         g.append(sv("text", { x: 10, y: 37, class: "nsc" }, cut(sc, 30)));
-        const first = (b.say || []).find((l) => l && l.text), line = first ? BuildUtil.textIn(first.text, lang) || BuildUtil.textIn(first.text, "en") : "";
+        const first = (b.say || []).find((l) => l && l.text), line = first ? BuildUtil.textIn(first.text, lang) || BuildUtil.textIn(first.text, BuildUtil.mainLang()) : "";
         g.append(sv("text", { x: 10, y: 54, class: "nln" }, line ? cut(line, 32) : "no lines"));
         if (b.end) g.append(sv("text", { x: NW - 8, y: 19, class: "ntag", "text-anchor": "end" }, "story ends"));
         g.append(sv("title", {}, [id, b.scene, line].filter(Boolean).join("\n")));

@@ -52,7 +52,8 @@
   }
 
   // ---------------------------------------------------------------- create a mod
-  /** asks the name only; the folder (the mod's id) comes from it, the author from Mod settings (kept for next time) */
+  /** asks the name and the main language; the folder (the mod's id) comes from the name, the author from Mod settings
+      (kept for next time) */
   async function createMod() {
     if (!(await okToLeave("Make a new mod"))) return;
     const name = h("input", { placeholder: "e.g. Lydia's Evening", "aria-label": "Mod name", maxLength: 120 });
@@ -69,10 +70,13 @@
       opt("quest", "A quest with a story", "Talking to someone gives a line that plays the story."),
       opt("empty", "Empty", "Nothing yet: add stories and quests yourself."));
     const make = h("button", { class: "primary", text: "Create mod" });
+    const lang = TranslateUI.languageSelect(Prefs.get("language", "en"));
     const d = U().dialog("Create a mod", h("div", { class: "md-col" },
       h("label", { class: "md-field" }, h("span", { text: "Name players see" }), name),
+      h("label", { class: "md-field" }, h("span", { text: "Main language: the language you write the stories in" }), lang,
+        h("span", { text: "Every text is written in it, and it shows when a player's language has no translation. Translations are optional and come later (Mod menu > Translate)." })),
       h("div", { class: "md-field" }, h("span", { text: "Start with" }), seg),
-      h("p", { class: "dim", text: "You can change the name and the author later in Mod menu > Mod settings." }), err),
+      h("p", { class: "dim", text: "You can change the name, the author and the main language later in Mod menu > Mod settings." }), err),
       [h("span", { class: "grow" }), make, h("button", { text: "Cancel", onclick: () => d.close() })]);
     d.box.classList.add("md-create");
     const submit = async () => {
@@ -87,6 +91,8 @@
         d.close();
         await Store.loadPacks();
         await Store.loadPack(r.dir);
+        await TranslateUI.writeLanguage(lang.value);
+        Prefs.set({ language: lang.value });
         const sel = document.getElementById("packSel"); if (sel) sel.value = r.dir;
         begin(start);
         Store.emit("mod-created", { dir: r.dir, name: n, start });
@@ -156,7 +162,7 @@
     } catch (e) { say("Could not copy the example: " + e.message); }
   }
 
-  // ---------------------------------------------------------------- mod settings (pack.json name, author)
+  // ---------------------------------------------------------------- mod settings (pack.json name, author, language)
   async function modSettings() {
     const p = Store.state.pack; if (!p) return;
     const ro = (Store.state.packs || []).some((x) => x.dir === p.dir && x.editable === false);
@@ -165,9 +171,12 @@
     const author = h("input", { value: meta.author || "", placeholder: "Your name or nickname", "aria-label": "Author", maxLength: 120, disabled: ro });
     const err = h("p", { class: "bad", role: "alert" });
     const ok = h("button", { class: "primary", text: "Save", disabled: ro });
+    // the main language: changing it asks how (js/translate/translate.js)
+    const lang = TranslateUI.languageField(ro);
     const d = U().dialog("Mod settings", h("div", { class: "md-col" },
       h("label", { class: "md-field" }, h("span", { text: "Name players see" }), name),
       h("label", { class: "md-field" }, h("span", { text: "Author" }), author, h("span", { text: "New mods get this author too." })),
+      lang.el,
       h("p", { class: "dim", text: `Folder: ${p.dir}. Mod id: ${meta.id || p.dir.split("/").pop()} (it names the mod's files, so it stays).` }), ro ? h("p", { class: "dim", text: "This mod is read-only. Copy it to your mods to change it." }) : null, err),
       [h("span", { class: "grow" }), ok, h("button", { text: "Cancel", onclick: () => d.close() })]);
     ok.onclick = async () => {
@@ -175,9 +184,11 @@
       const m2 = Object.assign({}, meta, { name: name.value.trim() });
       if (author.value.trim()) m2.author = author.value.trim(); else delete m2.author;
       try {
+        if (!(await lang.apply(m2))) return;
         const r = await Store.saveJson("pack.json", m2);
         if (r.skipped) return;
         p.meta = m2;
+        lang.done();
         if (m2.author) Prefs.set({ author: m2.author });
         d.close();
         await Store.loadPacks();

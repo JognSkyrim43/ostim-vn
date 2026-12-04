@@ -431,10 +431,17 @@ namespace OSV::Scripts
 		std::size_t files = 0;
 		for (const auto& p : packs) {
 			const auto pack = p.filename().string();
+			// pack.json "language": the main language the pack's texts are written in (a plain string text is in it); the
+			// page falls back to it for a language a text has no translation in. Missing: English
+			std::string language = "en";
 			// pack.json "api": the lowest API version the pack needs (missing = 1). A newer one: the pack is left out
 			try {
 				std::ifstream in(p / "pack.json", std::ios::binary);
 				const auto    meta = json::parse(in);
+				if (const auto l = StrOf(meta, "language"); l.size() == 2 && std::ranges::all_of(l, [](char c) { return c >= 'a' && c <= 'z'; }))
+					language = l;
+				else if (meta.is_object() && meta.contains("language"))
+					logger::warn("scripts: pack {}: pack.json \"language\" {} is not a two-letter code; English is used", pack, meta["language"].dump());
 				if (meta.is_object() && meta.contains("api")) {
 					const auto& api = meta["api"];
 					if (!api.is_number_integer() || api.get<std::int64_t>() < 1)
@@ -463,6 +470,7 @@ namespace OSV::Scripts
 						if (all.contains(id)) logger::warn("scripts: '{}' in pack {} replaces the one in pack {}", id, pack, all[id].value("pack", "?"));
 						auto copy = json::parse(sc.dump());
 						copy["pack"] = pack;
+						copy["language"] = language;
 						all[id] = std::move(copy);
 						order[id] = n++;
 						auto& beats = st->beatOrder[id];

@@ -74,7 +74,8 @@ SCRIPT_DIRS = [os.path.join(ROOT, "scripts")] + sorted(
 
 
 def all_scripts():
-    """every script by id, as the DLL's 'scripts' op returns them: { id: { ...script, pack } }; a later pack wins"""
+    """every script by id, as the DLL's 'scripts' op returns them: { id: { ...script, pack, language } } (language: the
+    pack's main language, pack.json "language", default "en"); a later pack wins"""
     out = {}
     for base in SCRIPT_DIRS:
         if not os.path.isdir(base):
@@ -83,13 +84,21 @@ def all_scripts():
             d = os.path.join(base, pack)
             if not os.path.isdir(d):
                 continue
+            language = "en"
+            try:
+                with open(os.path.join(d, "pack.json"), encoding="utf-8-sig") as fh:
+                    lang = json.load(fh).get("language")
+                if isinstance(lang, str) and re.fullmatch(r"[a-z]{2}", lang):
+                    language = lang
+            except Exception:
+                pass
             for f in sorted(os.listdir(d)):
                 if not f.endswith(".json") or f in NOT_SCRIPTS:
                     continue
                 try:
                     with open(os.path.join(d, f), encoding="utf-8-sig") as fh:
                         for sid, sc in json.load(fh).items():
-                            out[sid] = dict(sc, pack=pack)
+                            out[sid] = dict(sc, pack=pack, language=language)
                 except Exception as e:
                     print("script pack", pack, f, "does not load:", e)
     return out

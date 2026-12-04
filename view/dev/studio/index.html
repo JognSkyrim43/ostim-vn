@@ -15,9 +15,10 @@
   <details class="tmenu modmenu" id="packMenu">
     <summary title="The open mod: its settings, import and export"><span class="mlbl">Mod</span> <span id="modName">No mod open</span> <span class="caret" aria-hidden="true">▾</span></summary>
     <div class="tmenu-list" role="menu">
-      <button id="modSettings" role="menuitem" title="The mod's name and author">Mod settings…</button>
-      <button id="importText" role="menuitem" title="Paste story text back in">Import text…</button>
-      <button id="exportText" role="menuitem" title="The stories as plain text, for an AI chat or an editor">Export text…</button>
+      <button id="modSettings" role="menuitem" title="The mod's name, author and main language">Mod settings…</button>
+      <button id="translateMod" role="menuitem" title="Translate the stories into another language (optional)">Translate…</button>
+      <button id="importText" role="menuitem" title="Paste story text back in (in the main language)">Import text…</button>
+      <button id="exportText" role="menuitem" title="The stories as plain text in the main language, for an AI chat or an editor">Export text…</button>
       <button id="exportMod" role="menuitem" title="The saved mod as a Mod Organizer 2 mod folder in out/studio-mods/">Export as mod…</button>
       <button id="copyPack" role="menuitem" title="An editable copy of this mod in your mods" hidden>Copy to my mods…</button>
       <button id="newPack" role="menuitem" title="A new, empty mod">New mod…</button>
@@ -25,9 +26,8 @@
     </div>
   </details>
   <nav class="steps" id="steps" role="tablist" aria-label="Make the mod, step by step"><button data-mode="quest" role="tab" title="Quests: a journal, objectives, and lines to pick when talking to someone that start the stories"><span class="n">1</span>Quests</button><span class="sep" aria-hidden="true">›</span><button data-mode="build" role="tab" title="Write the stories: the scenes, the lines spoken in them, the choices"><span class="n">2</span>Stories</button><span class="sep" aria-hidden="true">›</span><button data-mode="play" role="tab" title="Play a story or the quests over the scene preview, as in game"><span class="n">3</span>Play</button></nav>
-  <label data-only="build play quest" title="The language you edit and play. Pick a new one to start translating.">Language <select id="lang"></select></label>
   <span id="status" role="status"></span>
-  <span class="undo" data-only="build quest"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button></span>
+  <span class="undo" data-only="build quest translate"><button id="undo" title="Undo (Ctrl+Z)">Undo</button><button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button></span>
   <button id="aiBtn" class="ai-btn off" aria-pressed="false" title="The AI assistant: connect it, see what it does"><span class="dot" aria-hidden="true"></span>AI</button>
   <button id="guideBtn" title="The step-by-step guide: start it, or continue where you left off">Guide</button>
   <button id="save" class="save" title="Save the mod (Ctrl+S)">Saved</button>
@@ -38,6 +38,7 @@
 <div id="quest" hidden></div>
 <script src="js/names.js"></script>
 <script src="js/merge.js"></script>
+<div id="translate" hidden></div>
 <script src="js/store.js"></script>
 <link rel="stylesheet" href="css/build.css">
 <script src="js/check-core.js"></script>
@@ -45,6 +46,9 @@
 <script src="js/quest-core.js"></script>
 <script src="js/esp.js"></script>
 <script src="js/script-text.js"></script>
+<script src="js/translate-core.js"></script>
+<link rel="stylesheet" href="css/translate.css">
+<script src="js/translate/translate.js"></script>
 <script src="js/build/util.js"></script>
 <script src="js/build/graph.js"></script>
 <script src="js/build/settings.js"></script>

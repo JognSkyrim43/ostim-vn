@@ -16,7 +16,10 @@ const STORY_ID = /^[a-z0-9][a-z0-9-]*$/, BEAT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 
 const clone = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
-const txt = (t) => (typeof t === "string" ? t : isObj(t) ? t.en || Object.values(t)[0] || "" : "");
+// a text's words: a plain string, else (a map) the main language, English, or the first language it has
+const txt = (t, main) => (typeof t === "string" ? t : isObj(t) ? (main && t[main]) || t.en || Object.values(t)[0] || "" : "");
+const LANG = /^[a-z]{2}$/;
+const mainOf = (pack) => D.TranslateCore().mainOf(pack && pack.meta);
 const short = (s, n) => { s = String(s).replace(/\s+/g, " "); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 const j = (v, r, n) => JSON.stringify(v, r, n);
 
@@ -44,7 +47,11 @@ async function packDir(args, example, create) {
   }
   const p = a.replace(/\\/g, "/").replace(/\/+$/, "");
   if (!p.includes("/") && !PACK_NAME.test(p)) throw new UserError(`'${a}' is not a pack name`, 'use lower-case letters, digits, . _ - (e.g. "my-stories")', example);
-  return D.createPack(D.newPackDir(p), args.pack_name || p.split("/").pop(), args.author);
+  if (args.language != null && !(typeof args.language === "string" && LANG.test(args.language))) throw new UserError(`language '${args.language}' is not a two-letter code`, '"en" (default), "de", "ru", ...', example);
+  const made = await D.createPack(D.newPackDir(p), args.pack_name || p.split("/").pop(), args.author);
+  // the new pack's main language: every text is written in it
+  if (args.language) { const pk = await D.loadPack(made); await D.saveMeta(made, Object.assign({}, pk.meta, { language: args.language })); }
+  return made;
 }
 
 function storyOf(pack, args, example) {
@@ -113,7 +120,7 @@ function sets(v, example) {
 
 function checkOpts(S, pack) {
   // the same scene options as tools/check-scripts.js (data.js checkOptions)
-  return Object.assign(D.checkOptions(S), { packOf: () => pack.id });
+  return Object.assign(D.checkOptions(S), { packOf: () => pack.id, mainOf: () => mainOf(pack) });
 }
 
 /** a fix for a checker message: the call or snippet that fixes it */
@@ -275,7 +282,8 @@ const P = { type: "string", description: 'the pack: a repo folder ("out/studio/m
 const STORY = { type: "string", description: 'the story (script) id, e.g. "mymod-evening-walk"' };
 const LINES = { type: "array", description: 'lines: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
 const ALLOW = { type: "boolean", description: "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused" };
-const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'English text, or { "en": "...", "de": "..." }' };
+const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'text in the pack\'s main language (list_packs shows it; English by default). Translations: list_translations / set_translations' };
+const LANGUAGE = { type: "string", description: 'main language of a new pack (two-letter code, default "en"): every text is written in it' };
 const PAIRING = { anyOf: [{ type: "string" }, { type: "array", items: { type: "object" } }], description: 'who the story is for, one letter per actor incl. the player, any order: "MF", "FF", "M" (alone), "MFF"; creatures: [{"sex":"F"},{"type":"troll"}]' };
 const STORYREF = { type: "object", description: 'a story the scenes must fit: { "pack": "...", "story": "...", "beat": "<beat being changed, optional>" }', properties: { pack: { type: "string" }, story: { type: "string" }, beat: { type: "string" } } };
 
@@ -300,9 +308,9 @@ tool("list_packs", "List the story packs and the stories in each (id, title, who
       const p = await D.loadPack(d);
       const stories = Object.entries(cc.groups(p.scripts)).map(([id, ids]) => {
         const s = p.scripts[id];
-        return { id, title: txt(s.title), for: cc.pairingName(s.pairing), trigger: s.trigger == null ? "manual" : s.trigger, file: p.owner[id], versions: ids.slice(1).map((v) => ({ id: v, for: cc.pairingName(cc.effective(p.scripts, p.scripts[v]).pairing) })) };
+        return { id, title: txt(s.title, mainOf(p)), for: cc.pairingName(s.pairing), trigger: s.trigger == null ? "manual" : s.trigger, file: p.owner[id], versions: ids.slice(1).map((v) => ({ id: v, for: cc.pairingName(cc.effective(p.scripts, p.scripts[v]).pairing) })) };
       });
-      out.push(Object.assign({ pack: p.rel, id: p.id, name: p.meta.name || p.id, writable: await D.writable(d), stories }, Object.keys(p.broken).length ? { broken_files: p.broken } : {}));
+      out.push(Object.assign({ pack: p.rel, id: p.id, name: p.meta.name || p.id, language: mainOf(p), translations: D.TranslateCore().languages(p.scripts, mainOf(p)), writable: await D.writable(d), stories }, Object.keys(p.broken).length ? { broken_files: p.broken } : {}));
     }
     return { text: j(out, null, 1) };
   });
@@ -315,7 +323,7 @@ tool("read_story", "Read one story: the main script, each version for other pair
     const S = await D.scenes(), cc = D.CheckCore();
     const pack = await D.loadPack(await packDir(a, ex)), id = storyOf(pack, a, ex);
     const ids = groupIds(pack.scripts, id);
-    if (a.format === "text") return { text: D.ScriptText().toText(pack.scripts, { lang: "en", ids }) };
+    if (a.format === "text") return { text: D.ScriptText().toText(pack.scripts, { main: mainOf(pack), ids }) };
     const main = pack.scripts[ids[0]];
     const versions = ids.slice(1).map((v) => {
       const s = pack.scripts[v], inherited = {};
@@ -364,7 +372,7 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
     start_scene: { type: "string" }, start_beat: { type: "string", description: 'default "start"' }, lines: LINES,
     trigger: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: 'manual (default), quest, scene, test' },
     version_of: { type: "string", description: "make a version of this story for another pairing" }, file: { type: "string", description: 'pack file, default "<id>.json" (a version goes into its main story\'s file)' },
-    pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string" }, allow_errors: ALLOW },
+    pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string" }, language: LANGUAGE, allow_errors: ALLOW },
   ["pack"],
   async (a) => {
     const ex = { pack: "my-stories", id: "mymod-evening-walk", title: "An evening walk", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", lines: [{ who: "lydia", text: "You're quiet tonight, {player}." }] };
@@ -627,7 +635,7 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
 tool("write_story", "Write whole scripts at once (a story and its versions as JSON). Checked first: refused with the errors and their fixes when any is invalid; nothing is half-written (each file is replaced in one step, other scripts in the file keep their text). Prefer the small edit tools; use this to paste a finished story.\n" +
   'Example: {"pack": "my-stories", "scripts": {"mymod-short": {"title": "A short talk", "pairing": "MF", "start": "a", "beats": {"a": {"scene": "OStim2PStandingApartMF", "say": [{"who": "partner", "text": "Hello, {player}."}], "end": true}}}}}\n' +
   "A script id that exists is replaced in its own file; a new one goes into \"file\" (default \"<first id>.json\"). guide {\"topic\": \"example\"} shows a full story.",
-  { pack: P, scripts: { type: "object", description: '{ "<story id>": script, ... }' }, file: { type: "string" }, dry_run: { type: "boolean" }, pack_name: { type: "string" }, author: { type: "string" } },
+  { pack: P, scripts: { type: "object", description: '{ "<story id>": script, ... }' }, file: { type: "string" }, dry_run: { type: "boolean" }, pack_name: { type: "string" }, author: { type: "string" }, language: LANGUAGE },
   ["pack", "scripts"],
   async (a) => {
     const ex = { pack: "my-stories", scripts: { "mymod-short": { title: "A short talk", pairing: "MF", start: "a", beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } } } };
@@ -794,34 +802,107 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
   });
 
 tool("export_text", "A pack's stories as plain text with markers (docs/script-text.md), for rewriting or translating. Import it back with import_text.\n" +
-  'Example: {"pack": "my-stories", "stories": ["mymod-evening-walk"]} or {"pack": "my-stories", "lang": "de"} (a translation export: each text shows its English source).',
+  'Example: {"pack": "my-stories", "stories": ["mymod-evening-walk"]} (the main language) or {"pack": "my-stories", "lang": "de"} (a translation export: each text shows its main-language source as a # comment; "# changed" marks a translation whose source changed since).',
   { pack: P, stories: { type: "array", items: { type: "string" } }, lang: { type: "string" }, source: { type: "string" } }, ["pack"],
   async (a) => {
     const ex = { pack: "my-stories", stories: ["mymod-evening-walk"] };
     const pack = await D.loadPack(await packDir(a, ex));
     let ids;
     if (a.stories) ids = [...new Set(a.stories.flatMap((s) => { storyOf(pack, { story: s }, ex); return groupIds(pack.scripts, s); }))];
-    if (a.lang && !/^[a-z]{2}$/.test(a.lang)) throw new UserError(`lang '${a.lang}' is not a two-letter code`, 'e.g. "de", "ru"', ex);
-    return { text: D.ScriptText().toText(pack.scripts, { lang: a.lang || "en", source: a.source, ids }) };
+    if (a.lang && !LANG.test(a.lang)) throw new UserError(`lang '${a.lang}' is not a two-letter code`, 'e.g. "de", "ru"', ex);
+    const M = mainOf(pack), L = a.lang || M;
+    const outdated = L !== M ? new Set(D.TranslateCore().entries(pack.scripts, { main: M, lang: L, meta: pack.meta }).filter((e) => e.status === "outdated").map((e) => e.key)) : null;
+    return { text: D.ScriptText().toText(pack.scripts, { lang: L, main: M, source: a.source, ids, outdated }) };
   });
 
 tool("import_text", "Merge a script text (from export_text, rewritten or translated) back into a pack. Refused with a report when the text is broken or the result has new check errors. \"dry_run\": true only reports.\n" +
   'Example: {"pack": "my-stories", "text": "# OStim VN script text v1 | language: en\\n== script mymod-evening-walk\\n...", "dry_run": true}\n' +
-  "In English the text is the whole structure (beats, lines, choices). In another language only that language's words change and the structure must match exactly.",
+  "In the pack's main language the text is the whole structure (beats, lines, choices). In another language it is a translation: only that language's words change and the structure must match exactly.",
   { pack: P, text: { type: "string" }, lang: { type: "string" }, file: { type: "string", description: "file for new scripts" }, dry_run: { type: "boolean" }, allow_errors: ALLOW }, ["pack", "text"],
   async (a) => {
     const ex = { pack: "my-stories", text: "# OStim VN script text v1 | language: en\n== script mymod-evening-walk\n...", dry_run: true };
     const text = str(a, "text", ex);
     const pack = await D.loadPack(await packDir(a, ex));
-    const r = D.ScriptText().fromText(text, pack.scripts, { lang: a.lang });
+    const M = mainOf(pack);
+    const r = D.ScriptText().fromText(text, pack.scripts, { lang: a.lang, main: M });
     const bad = r.report.filter((x) => x.level === "error");
     if (bad.length) throw new UserError(`the text has ${bad.length} error${bad.length > 1 ? "s" : ""} (nothing was written):\n` + bad.map((x) => `- ${x.where}: ${x.msg}`).join("\n"),
-      r.lang && r.lang !== "en" ? "a translation must keep the structure exactly: export again and change only the words" : "keep the markers (==, --, @, *) in shape and every -> target a beat that exists");
+      r.lang && r.lang !== M ? "a translation must keep the structure exactly: export again and change only the words" : "keep the markers (==, --, @, *) in shape and every -> target a beat that exists");
     const changed = {};
     for (const [id, s] of Object.entries(r.scripts)) if (j(s) !== j(pack.scripts[id])) changed[id] = s;
     if (!Object.keys(changed).length) return { text: j({ ok: true, did: ["nothing changed"], report: r.report }) };
-    const res = await edit(a, ex, () => ({ changed, file: a.file || Object.values(pack.owner)[0] || Object.keys(changed)[0] + ".json", did: [`imported ${Object.keys(changed).join(", ")} (language ${r.lang})`].concat(r.report.map((x) => `${x.level}: ${x.where}: ${x.msg}`)), focus: Object.keys(changed) }));
+    const res = await edit(a, ex, () => ({ changed, file: a.file || Object.values(pack.owner)[0] || Object.keys(changed)[0] + ".json", did: [`imported ${Object.keys(changed).join(", ")} (language ${r.lang}${r.lang !== M ? ", a translation" : ""})`].concat(r.report.map((x) => `${x.level}: ${x.where}: ${x.msg}`)), focus: Object.keys(changed) }));
+    if (r.lang !== M && !a.dry_run) await recordTranslations(pack.dir, r.lang, r.translated || []);
     return res;
+  });
+
+// ---------------------------------------------------------------- translations (docs/reference.md, "Text and translations")
+
+/** pack.json "translatedFrom": the keys just translated (or confirmed) count as made from today's main text */
+async function recordTranslations(dir, lang, keys) {
+  const pack = await D.loadPack(dir), TC = D.TranslateCore();
+  const meta = Object.assign({}, pack.meta, { translatedFrom: TC.record(pack.meta, pack.scripts, { main: mainOf(pack), lang, confirm: keys }) });
+  if (j(meta.translatedFrom) !== j(pack.meta.translatedFrom)) await D.saveMeta(dir, meta);
+}
+const whereOf = (e) => `${e.scriptId}${e.beatId ? " beat " + e.beatId : ""} ${e.kind}${e.index != null ? " " + e.index : ""}${e.who ? " (" + e.who + ")" : ""}`;
+
+tool("list_translations", "A pack's texts for translating into one language: each text's key, its main-language source, the translation and its status: \"missing\" (no translation; the game shows the main language), \"outdated\" (the source changed after it was translated), \"done\". Missing translations are not check problems.\n" +
+  'Example: {"pack": "my-stories", "lang": "de"} (what needs work) or {"pack": "my-stories", "lang": "de", "status": "all", "story": "mymod-evening-walk"}. Fill them with set_translations.',
+  { pack: P, lang: { type: "string", description: "the language to translate into (two-letter code)" }, status: { type: "string", enum: ["todo", "all"], description: 'todo (default): missing and outdated; all: every text' },
+    story: { type: "string", description: "only this story and its versions" } }, ["pack", "lang"],
+  async (a) => {
+    const ex = { pack: "my-stories", lang: "de" };
+    const pack = await D.loadPack(await packDir(a, ex)), M = mainOf(pack), TC = D.TranslateCore();
+    const L = str(a, "lang", ex, "a two-letter language code");
+    if (!LANG.test(L)) throw new UserError(`lang '${L}' is not a two-letter code`, 'e.g. "de", "ru"', ex);
+    if (L === M) throw new UserError(`'${L}' is the pack's main language: its texts are the stories themselves`, "edit them with edit_beat / add_line / import_text; translate into another language", ex);
+    let list = TC.entries(pack.scripts, { main: M, lang: L, meta: pack.meta });
+    if (a.story) { const id = storyOf(pack, { story: a.story }, ex), ids = groupIds(pack.scripts, id); list = list.filter((e) => ids.includes(e.scriptId)); }
+    const sum = TC.summary(list);
+    const show = list.filter((e) => e.status !== "nomain" && (a.status === "all" || e.status !== "done"));
+    const MAX = 300;
+    const out = { pack: pack.rel, main_language: M, lang: L, total: sum.total, done: sum.done, missing: sum.missing, outdated: sum.outdated, other_languages: TC.languages(pack.scripts, M).filter((x) => x !== L),
+      texts: show.slice(0, MAX).map((e) => ({ key: e.key, where: whereOf(e), source: e.source, text: e.text || undefined, status: e.status })) };
+    if (show.length > MAX) out.more = `${show.length - MAX} more: ask per story ("story") or fill these first`;
+    if (!show.length) out.note = a.status === "all" ? "no texts" : `everything is translated into ${L}`;
+    return { text: j(out, null, 1) };
+  });
+
+tool("set_translations", "Fill or change translations of a pack's texts in one language, by the keys list_translations gives. Only the words of that language change (never the main language or the story's structure). An empty text removes that translation. \"confirm\": keys of outdated translations that still fit the changed source.\n" +
+  'Example: {"pack": "my-stories", "lang": "de", "texts": {"mymod-walk/title": "Ein Abendspaziergang", "mymod-walk/start/line/0": "Du bist still heute, {player}."}}\n' +
+  "Keep {player}, {partner} and the other {names} as they are.",
+  { pack: P, lang: { type: "string" }, texts: { type: "object", description: '{ "<key>": "<translation>" }' }, confirm: { type: "array", items: { type: "string" } }, dry_run: { type: "boolean" } }, ["pack", "lang"],
+  async (a) => {
+    const ex = { pack: "my-stories", lang: "de", texts: { "mymod-walk/title": "Ein Abendspaziergang" } };
+    const dir = await packDir(a, ex), pack = await D.loadPack(dir), M = mainOf(pack), TC = D.TranslateCore();
+    const L = str(a, "lang", ex, "a two-letter language code");
+    if (!LANG.test(L)) throw new UserError(`lang '${L}' is not a two-letter code`, 'e.g. "de", "ru"', ex);
+    if (L === M) throw new UserError(`'${L}' is the pack's main language`, "the main text is the story: change it with edit_beat / add_line / set_choice / edit_story", ex);
+    const texts = a.texts == null ? {} : a.texts;
+    if (!isObj(texts)) throw new UserError('"texts" must be { "<key>": "<translation>" }', "list_translations gives the keys", ex);
+    const confirm = a.confirm == null ? [] : a.confirm;
+    if (!Array.isArray(confirm)) throw new UserError('"confirm" must be a list of keys', "list_translations gives the keys", ex);
+    if (!Object.keys(texts).length && !confirm.length) throw new UserError("nothing to change", 'give "texts" (and / or "confirm")', ex);
+    const known = new Map(TC.entries(pack.scripts, { main: M, lang: L, meta: pack.meta }).map((e) => [e.key, e]));
+    const unknown = Object.keys(texts).concat(confirm).filter((k) => !known.has(k));
+    if (unknown.length) throw new UserError(`no text with the key${unknown.length > 1 ? "s" : ""} ${unknown.slice(0, 6).join(", ")}`, `list_translations {"pack": "${pack.rel}", "lang": "${L}"} gives the keys`, ex);
+    for (const [k, v] of Object.entries(texts)) {
+      if (typeof v !== "string") throw new UserError(`'${k}': the translation must be a string`, "write it in quotes", ex);
+      if (known.get(k).status === "nomain" && v.trim()) throw new UserError(`'${k}' has no main-language text yet`, "write the main text first (add_line / edit_beat), then translate it", ex);
+      const src = known.get(k).source, ph = (s) => (String(s).match(/\{[^}]*\}/g) || []).sort().join(" ");
+      if (v.trim() && ph(v) !== ph(src)) throw new UserError(`'${k}': the placeholders differ from the source (${ph(src) || "none"} there, ${ph(v) || "none"} here)`, "keep {player}, {partner} and the other {names} exactly as in the source", ex);
+    }
+    const scripts = clone(pack.scripts), changedIds = new Set();
+    for (const [k, v] of Object.entries(texts)) { TC.put(scripts, k, L, v.trim() ? v.replace(/\r\n?/g, "\n") : "", M); changedIds.add(known.get(k).scriptId); }
+    const changed = {};
+    for (const id of changedIds) if (j(scripts[id]) !== j(pack.scripts[id])) changed[id] = scripts[id];
+    const filled = Object.keys(texts).filter((k) => texts[k].trim()).concat(confirm);
+    if (a.dry_run) return { text: j({ ok: true, dry_run: true, would_change: Object.keys(changed), texts: Object.keys(texts).length, confirmed: confirm.length }) };
+    if (Object.keys(changed).length) await D.savePack(pack, changed);
+    await recordTranslations(dir, L, filled);
+    const now = await D.loadPack(dir), after = TC.summary(TC.entries(now.scripts, { main: M, lang: L, meta: now.meta }));
+    return { text: j({ ok: true, did: [`${Object.keys(texts).length} ${L} text${Object.keys(texts).length === 1 ? "" : "s"} set` + (confirm.length ? `, ${confirm.length} confirmed` : "")],
+      files: [...new Set(Object.keys(changed).map((id) => pack.owner[id]))].map((f) => pack.rel + "/" + f), lang: L, total: after.total, done: after.done, missing: after.missing, outdated: after.outdated }, null, 1) };
   });
 
 // quests (docs/quests.md): list_quests, new_quest, edit_quest, add_start, preview_quest, export_esp

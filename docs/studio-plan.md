@@ -57,11 +57,13 @@ studio-app/
 
 ```
 view/dev/studio/
-  index.html        shell: top bar (Home, the open mod's name and its "Mod menu": mod settings / import / export text /
-                    export as mod / copy to my mods / new mod / open another mod, the steps "1 Quests › 2 Stories ›
-                    3 Play" (quest / build / play), language, status, undo / redo, AI, Guide, Save: "✓ Saved" only when
-                    the disk has what is on screen, "Saving…" while a write is on its way, "Save" in the accent colour
-                    with unsaved changes, "Not saved" after a failed write), #home, #quest, #build and #play panes. No window.prompt / confirm / alert anywhere:
+  index.html        shell: top bar (Home, the open mod's name and its "Mod menu": mod settings / translate / import /
+                    export text / export as mod / copy to my mods / new mod / open another mod, the steps "1 Quests ›
+                    2 Stories › 3 Play" (quest / build / play), status, undo / redo, AI, Guide, Save: "✓ Saved" only
+                    when the disk has what is on screen, "Saving…" while a write is on its way, "Save" in the accent
+                    colour with unsaved changes, "Not saved" after a failed write), #home, #quest, #build, #play and
+                    #translate panes. No language switcher: every editor edits in the mod's main language. No
+                    window.prompt / confirm / alert anywhere:
                     js/build/util.js has in-page dialogs (dialog, confirmBox, ask popover, fieldError)
   css/studio.css    shell styles (dark theme, tokens shared with view/dev/anim.html)
   js/store.js       shared state + events + server calls (contract below)
@@ -82,6 +84,10 @@ view/dev/studio/
                     (versions.js: the "Who is in this story" strip and the inline panel), scene picker, settings, text import/export and
                     export as an MO2 mod (textio.js), undo / redo (history.js)
   js/script-text.js script packs <-> plain text (docs/script-text.md), shared with tools/script-text.js
+  js/translate-core.js  the main language and the translations of a pack (texts with their status, the
+                    "translatedFrom" record), shared with the MCP tools and tools/script-text.js
+  js/translate/     the Translate screen (mode "translate", Mod menu > Translate…), the main language field of Create
+                    a mod and Mod settings
   js/play/*.js      play mode (owner: play agent); wouldplay.js: "would it play?", the DLL's checks in the Studio
   js/stage3d.js     the 3D scene player, from view/dev/anim.js (owner: play agent)
   js/check-core.js  the script checker, shared with tools/check-scripts.js (owner: build agent)
@@ -94,8 +100,8 @@ Store.state = {
   packs: [],            // [{ dir, id, name, editable }] from GET /api/studio/packs
   pack: null,           // { dir, meta (pack.json), files: { "x.json": { scriptId: script } } }
   scriptId: "", beatId: "",
-  lang: "en",           // the language shown and played
-  mode: "build",        // "build" | "play"
+  lang: "en",           // the open mod's main language (pack.json "language"): every editor edits in it
+  mode: "build",        // "home" | "quest" | "build" | "play" | "translate"
   dirty: false,
   scenes: {},           // sceneId -> { name, pack, actors:[{intendedSex, type?}], navigations:[id], destination, furniture, length, preview:bool }
   actorTypes: [],       // lower-case OStim actor types for version slots (GET /api/actor-types + scene slot types), without "npc"
@@ -150,8 +156,8 @@ Store.conflicts()        // files changed here and on disk that don't merge
 ## Build mode layout (UX review 3, docs/ux/review-3.md)
 
 - Left: the stories of the pack, then the beats of the open story in story order.
-- Toolbar over the document: Story | Map, the translation progress and a "Translating to <language>" note (not in
-  English), the problems button, "Play from the start".
+- Toolbar over the document: Story | Map, the problems button, "Play from the start". Every text field is in the
+  mod's main language; there is no language switch here (translations: the Translate screen below).
 - "Who is in this story": the versions strip; "+ Add a version for other actors" opens a panel with one
   row per actor: a "Human | Creature" switch, the creature dropdown when Creature (installed types, "Other type…"),
   and the sex switch. Remove leaves at least one row; the last row is always the player (a solo version: "Man alone",
@@ -188,6 +194,19 @@ Store.conflicts()        // files changed here and on disk that don't merge
   dialogue box to the bottom of the iframe.
 - Narrow windows (under 900 px): the top bar wraps (Home, the mod, Save; the steps; the rest); under 760 px each
   mode's side column stacks above its editor.
+
+## Translate screen (js/translate/translate.js, js/translate-core.js)
+
+- A mod has one main language (`pack.json` `"language"`, default `en`), picked in Create a mod and changed in Mod
+  settings. Changing it asks: the stories are already in the new language (only the label changes), or the old texts
+  become a translation (`TranslateCore.rebase`). `Store.state.lang` is always the main language.
+- Mod menu > Translate… opens mode "translate": Written in X, Translate into (the mod's languages with "n of m", then
+  the others), the progress, To do / All texts, Export for an AI… / Import from an AI… (`BuildText` with `{ lang }`),
+  Back to Stories. One row per text: where, the main text, the translation, a status chip (Not translated / Original
+  changed / Translated) and Still correct for a changed one. No structural edits; quests are not listed.
+- Outdated: `pack.json` `translatedFrom` = per language the FNV-1a hashes of the main texts the translations were made
+  from (`TranslateCore.record`, written on Save and on Still correct). A language without a record counts as done.
+- Checker: a text without the main language is an error (`CheckCore` `mainOf`); a missing translation is not.
 
 ## Undo / redo (js/build/history.js)
 
@@ -259,7 +278,8 @@ the parent with `postMessage({ osv: "call", id, op, args })` and takes `{ osv: "
 `{ osv: "event", type, data }` back. The studio is the "DLL": it owns the scene state (sceneId, speed, actors, auto),
 answers `ready/state/navigate/jump/speed/auto/stop/scripts/sets/event/log/play`, drives the 3D stage (navigate = play
 the route with transitions; jump = cross-fade), and posts `start/node/state/end` events like the DLL does. Scripts
-come from the Store (unsaved edits play at once). The language is set with `{ osv: "lang", lang }`.
+come from the Store (unsaved edits play at once), each with the mod's main language as `language`. The toolbar's
+Preview language (shown when the mod has a translation) sets the page's language with `{ osv: "lang", lang }`.
 
 Furniture: `CheckCore.furnitureChildOf` mirrors OStim's furniture type tree (`furniture types/*.json` `supertype`: bed → none, single/double bed and bedroll → bed, bench → chair, ...). The play host refuses a jump across furniture types like the DLL, and the checker warns about a beat whose scene doesn't fit the story's Place.
 

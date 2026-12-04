@@ -4,10 +4,14 @@ A script pack can be turned into plain text with markers and back. Use it to rew
 translate it: export, paste the text into the chat with an instruction, paste the answer back, import. The importer
 checks the text and refuses it with a list of errors when the structure is broken.
 
-- In the Studio: **Export text** / **Import text** in the top bar (a window with the text to copy or paste).
+- In the Studio: **Export text** / **Import text** in the Mod menu (the stories, in the main language), and **Export
+  for an AI** / **Import from an AI** on the Translate screen (Mod menu > Translate: a translation into the language
+  picked there).
 - On the command line: `node tools/script-text.js export <pack dir> [--lang ru] [--source en] [--script id,id] [--out f.txt]`
   and `node tools/script-text.js import <pack dir> f.txt [--lang ru] [--file new.json] [--dry]` (writes each script back
-  into the file that holds it; new scripts go to `--file`, default the pack's first file).
+  into the file that holds it; new scripts go to `--file`, default the pack's first file). Without `--lang` it is the
+  pack's main language (`pack.json` `"language"`, default `en`).
+- MCP: `export_text` / `import_text` (`docs/mcp.md`).
 - Code: `view/dev/studio/js/script-text.js` (`ScriptText.toText` / `ScriptText.fromText`), shared by both.
 
 ## The format
@@ -44,7 +48,7 @@ player (happy): It has waited this long.
 | `@title text` | the script's title |
 | `@<field> value` | any other field, as JSON or a bare word: `@scene`, `@fallback`, `@speed`, `@cast`, `@setup`, ... |
 | `@line {json}` | extra fields of the line above it (rare) |
-| `# ...` | a comment, ignored. In a translation export `# en: ...` shows the text to translate from |
+| `# ...` | a comment, ignored. In a translation export `# de: ...` shows the main-language text to translate from, and `# changed: ...` marks a translation whose main text changed after it was made |
 
 Inside a text, a newline is written `\n` and a backslash `\\`; import turns them back. `@scene`, `@fallback`, `@start`,
 `@pairing`, `@versionOf` and `@trigger` are words (a scene id stays a string even when it looks like a number or
@@ -53,20 +57,26 @@ Inside a text, a newline is written `\n` and a backslash `\\`; import turns them
 
 ## Languages
 
-The text holds one language (the header names it). Export English to rewrite; export another language to translate:
-each text then shows its English source as a `# en:` comment, and an empty text stays as it was on import.
+A pack has one main language (`pack.json` `"language"`, default English; `docs/reference.md` section 12). The text
+holds one language (the header names it). Export the main language to rewrite; export another language to translate:
+each text then shows its main-language source as a comment (`# de:` in a German pack), a translation whose source
+changed since is marked `# changed`, and an empty text stays as it was on import.
 
-**English** (the story): the text is the whole structure. A removed beat or `@field` is removed (removing `@scene`,
-`@cast`, `@requires`, `@setup` and the like is a warning in the report). Lines are matched to the other languages by
-position; when a beat's number of lines changes, the other languages of that beat's lines can't be matched and are
-dropped (the report says so); translate them again afterwards.
+**The main language** (the story): the text is the whole structure. A removed beat or `@field` is removed (removing
+`@scene`, `@cast`, `@requires`, `@setup` and the like is a warning in the report). Lines are matched to the other
+languages by position; when a beat's number of lines changes, the other languages of that beat's lines can't be
+matched and are dropped (the report says so); translate them again afterwards. A translation whose main text changed
+is kept and shows as outdated on the Translate screen.
 
-**Another language** (a translation): only that language's words change; English and every other language are kept.
-The structure must match the scripts exactly: the same scripts, beats, `@fields` and values, number of lines, speakers,
-emotions, choices and targets. Any difference is an error and nothing is applied: import English to change the story.
-An empty text keeps what was there.
+**Another language** (a translation): only that language's words change; the main language and every other language
+are kept. The structure must match the scripts exactly: the same scripts, beats, `@fields` and values, number of
+lines, speakers, emotions, choices and targets. Any difference is an error and nothing is applied: import the main
+language to change the story. An empty text keeps what was there. The texts it fills count as translated from today's
+main text (`pack.json` `translatedFrom`).
 
 ## Prompt for an AI
+
+The Studio's export window has the prompt to copy (rewrite in the main language, or translate). To rewrite:
 
 > Rewrite the dialogue in this OStim VN script text. Keep every line that starts with `==`, `--`, `@` or `*` in
 > the same shape, keep the beat ids and the `-> beat` targets, keep `speaker:` at the start of each line. You may

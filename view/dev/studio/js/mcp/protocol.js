@@ -13,6 +13,7 @@ const VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INFO = { name: "osv-studio", title: "OStim VN Studio", version: "1.0.0" };
 const INSTRUCTIONS = "Write OStim VN stories (visual-novel dialogue over OStim scenes). Start with the guide tool. " +
   "Build a story with new_story, add_beat, set_choice and add_line (never hand-write the whole JSON), find scenes with find_scenes, and finish with check. " +
+  "Write every text in the pack's main language (list_packs shows it); translate later with list_translations and set_translations. " +
   "Every error says how to fix it.";
 
 const RESOURCES = [

@@ -16,6 +16,8 @@ const STORY = "osvtest-walk";
 // the quest steps' pack (a story written as a file: they need no installed scenes) and the mod folder export_esp makes
 const QPACK_ID = `mcp-quest-${process.pid}`, QPACK = `out/${QPACK_ID}`;
 const QPACK_ABS = path.join(ROOT, QPACK), QMOD_ABS = path.join(ROOT, "out", "studio-mods", QPACK_ID);
+// the translation steps' pack: written in German (pack.json "language": "de"), translated into English and French
+const TPACK = `out/mcp-lang-${process.pid}`, TPACK_ABS = path.join(ROOT, TPACK);
 
 // characters always from the mock's fixture list: a running game (or a mod adding a second "Lydia") must not change the result
 const env = Object.assign({}, process.env, { OSV_GAME_URL: "http://127.0.0.1:9", OSV_SERVE_URL: "http://127.0.0.1:9" });
@@ -67,7 +69,7 @@ async function main() {
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name);
   const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "list_characters", "list_actor_types", "would_play", "export_text", "import_text",
-    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp"];
+    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp", "list_translations", "set_translations"];
   ok(want.every((n) => names.includes(n)), `tools/list has ${want.length} tools`, names.join(", "));
   ok(list.result.tools.every((t) => /Example:/.test(t.description) && t.inputSchema.type === "object"), "every tool has an example and a schema");
   ok((await rpc("ping", {})).result !== undefined, "ping");
@@ -77,6 +79,7 @@ async function main() {
   ok(good(g) && /exactly one of: next/.test(g.text), "guide");
 
   await quests();
+  await translations();
 
   // the story and scene steps need base OStim's scenes (local.config.json "mo2" / "ostimScenes", or OSTIM_SCENES);
   // without them (CI, a fresh clone) those steps are skipped, and the server-only steps still run
@@ -265,10 +268,65 @@ async function quests() {
   ok(good(r) && !JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")).quests.favor, "edit_quest delete", r.text);
 }
 
+// a pack whose main language is German: the texts are plain German strings; English and French are translations
+async function translations() {
+  fs.mkdirSync(TPACK_ABS, { recursive: true });
+  fs.writeFileSync(path.join(TPACK_ABS, "pack.json"), JSON.stringify({ id: path.basename(TPACK), name: "MCP language test", language: "de" }, null, 2) + "\n");
+  const story = { "osvtest-lang": { title: "Ein Spaziergang", pairing: "MF", start: "a", beats: {
+    a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hallo, {player}." }, { who: "player", text: "Hallo." }], prompt: "Was nun?",
+      choices: [{ text: "Gehen", next: "b" }, { text: "Bleiben", next: "b" }] },
+    b: { say: [{ who: "partner", text: "Gut." }], end: true } } } };
+  const file = path.join(TPACK_ABS, "walk.json");
+  fs.writeFileSync(file, JSON.stringify(story, null, 2) + "\n");
+  let r = await call("list_packs", { pack: TPACK });
+  ok(good(r) && r.json[0].language === "de" && r.json[0].stories[0].title === "Ein Spaziergang", "list_packs: the main language and the title in it", r.text);
+  r = await call("list_translations", { pack: TPACK, lang: "en" });
+  ok(good(r) && r.json.main_language === "de" && r.json.total === 7 && r.json.missing === 7 && r.json.texts[0].key === "osvtest-lang/title" && r.json.texts[0].source === "Ein Spaziergang",
+    "list_translations: every text is missing in English, with its German source", r.text);
+  r = await call("list_translations", { pack: TPACK, lang: "de" });
+  ok(r.isError && /main language/.test(r.text), "list_translations refuses the main language", r.text);
+  r = await call("set_translations", { pack: TPACK, lang: "en", texts: { "osvtest-lang/a/line/0": "Hello." } });
+  ok(r.isError && /placeholders differ/.test(r.text), "set_translations refuses a translation that drops a {placeholder}", r.text);
+  r = await call("set_translations", { pack: TPACK, lang: "en", texts: { "osvtest-lang/title": "A walk", "osvtest-lang/a/line/0": "Hello, {player}.", "osvtest-lang/a/prompt": "What now?" } });
+  const s1 = JSON.parse(fs.readFileSync(file, "utf8"))["osvtest-lang"], m1 = JSON.parse(fs.readFileSync(path.join(TPACK_ABS, "pack.json"), "utf8"));
+  ok(good(r) && r.json.done === 3 && r.json.missing === 4 && s1.title.de === "Ein Spaziergang" && s1.title.en === "A walk" && s1.beats.a.say[1].text === "Hallo." &&
+    Array.isArray(m1.translatedFrom.en) && m1.translatedFrom.en.length === 3 && m1.language === "de", "set_translations fills English next to the German and records it in pack.json", r.text + JSON.stringify(m1));
+  // the German line changes: its English translation is outdated
+  s1.beats.a.say[0].text.de = "Guten Abend, {player}.";
+  fs.writeFileSync(file, JSON.stringify({ "osvtest-lang": s1 }, null, 2) + "\n");
+  r = await call("list_translations", { pack: TPACK, lang: "en" });
+  const out = r.json && r.json.texts.find((t) => t.key === "osvtest-lang/a/line/0");
+  ok(good(r) && out && out.status === "outdated" && out.text === "Hello, {player}." && r.json.outdated === 1, "list_translations: a changed German line makes its translation outdated", r.text);
+  r = await call("export_text", { pack: TPACK, lang: "en" });
+  ok(good(r) && /^# de: Guten Abend, \{player\}\.$/m.test(r.text) && /# changed:/.test(r.text) && /^@title A walk$/m.test(r.text), "export_text for English: German sources as # de:, the changed one marked", r.text);
+  r = await call("set_translations", { pack: TPACK, lang: "en", confirm: ["osvtest-lang/a/line/0"] });
+  ok(good(r) && r.json.outdated === 0 && r.json.done === 3, "set_translations confirm: an outdated translation that still fits", r.text);
+  // the AI route: export French, fill one text, import it back
+  r = await call("export_text", { pack: TPACK, lang: "fr" });
+  const fr = r.text.replace(/^@title $/m, "@title Une promenade");
+  r = await call("import_text", { pack: TPACK, text: fr });
+  const s2 = JSON.parse(fs.readFileSync(file, "utf8"))["osvtest-lang"], m2 = JSON.parse(fs.readFileSync(path.join(TPACK_ABS, "pack.json"), "utf8"));
+  ok(good(r) && s2.title.fr === "Une promenade" && s2.title.de === "Ein Spaziergang" && s2.beats.b.say[0].text === "Gut." && Array.isArray(m2.translatedFrom.fr) && m2.translatedFrom.fr.length === 1,
+    "import_text of a French text: only French changes, and it is recorded", r.text + JSON.stringify(m2));
+  let cs = spawnSync(process.execPath, [path.join(ROOT, "tools", "check-scripts.js"), TPACK_ABS], { encoding: "utf8" });
+  ok(cs.status === 0 && /translated: en 3\/7, fr 1\/30/.test(cs.stdout), "check-scripts: missing translations are no problem", cs.stdout + cs.stderr);
+  // a text with no German (the main language) is an error
+  s2.beats.b.say[0].text = { en: "Good." };
+  fs.writeFileSync(file, JSON.stringify({ "osvtest-lang": s2 }, null, 2) + "\n");
+  cs = spawnSync(process.execPath, [path.join(ROOT, "tools", "check-scripts.js"), TPACK_ABS], { encoding: "utf8" });
+  ok(cs.status === 1 && /no text in the main language \(de\)/.test(cs.stdout), "check-scripts: a text without the main language is an error", cs.stdout);
+  // a new pack in another main language
+  const NPACK = `out/mcp-lang-new-${process.pid}`;
+  r = await call("write_story", { pack: NPACK, language: "fr", scripts: { "osvtest-fr": { title: "Bonjour", start: "a", beats: { a: { say: [{ who: "narrator", text: "Bonjour." }], end: true } } } }, file: "fr.json" });
+  const nm = fs.existsSync(path.join(ROOT, NPACK, "pack.json")) ? JSON.parse(fs.readFileSync(path.join(ROOT, NPACK, "pack.json"), "utf8")) : {};
+  ok(good(r) && nm.language === "fr", "write_story: a new pack takes \"language\"", r.text + JSON.stringify(nm));
+  try { fs.rmSync(path.join(ROOT, NPACK), { recursive: true, force: true }); } catch (e) { /* removed at the end */ }
+}
+
 main().catch((e) => { failed++; console.log("  FAIL " + e.stack); }).finally(() => {
   srv.stdin.end();
   srv.kill();
-  for (const d of [QPACK_ABS, QMOD_ABS]) try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + d + ": " + e.message); }
+  for (const d of [QPACK_ABS, QMOD_ABS, TPACK_ABS]) try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + d + ": " + e.message); }
   try { fs.rmSync(PACK_ABS, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + PACK_ABS + ": " + e.message); }
   console.log(`${passed} passed, ${failed} failed${fs.existsSync(PACK_ABS) ? "" : " (temp pack removed)"}`);
   if (failed && stderr.trim()) console.log("server stderr:\n" + stderr.slice(-3000));

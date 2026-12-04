@@ -1,6 +1,10 @@
 # Recipe: a translation
 
-`docs/recipes.md`, recipe 8: English and German in one file.
+`docs/recipes.md`, recipe 8: a mod written in English (`pack.json` `"language": "en"`), translated into German. Each
+text holds both: `{ "en": "...", "de": "..." }`. A text without the player's language shows the English.
+
+In the Studio the stories are edited in English (Stories); the German is on the Translate screen (Mod menu >
+Translate…), each text next to its English, with Export for an AI / Import from an AI for a whole translation at once.
 
 ```
 recipe-translation/

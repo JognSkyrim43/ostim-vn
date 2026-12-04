@@ -57,9 +57,10 @@ function warnLater(w, m) { later.push(() => warn(w, m)); }
 // a JSON file as the game reads it: a UTF-8 BOM is fine (nlohmann skips it), anything else that doesn't parse is an error
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8").replace(/^\uFEFF/, ""));
 const scripts = {}, origin = {}, packOf = {};
-const questPacks = [];   // [{ dir, data, api, own: { id: script } }]: checked once every pack is read
+const questPacks = [];
+const langOf = {};   // script id -> its pack's main language (pack.json "language", default "en")   // [{ dir, data, api, own: { id: script } }]: checked once every pack is read
 for (const d of packDirs) {
-  let packName = path.basename(d), packApi = 1;
+  let packName = path.basename(d), packApi = 1, packLang = "en";
   try {
     const m = readJson(path.join(d, "pack.json"));
     if (!m || typeof m !== "object" || Array.isArray(m)) errLater(rel(d) + "/pack.json", "is not a JSON object");
@@ -70,6 +71,9 @@ for (const d of packDirs) {
       if ("api" in m && !(Number.isInteger(m.api) && m.api >= 1)) errLater(rel(d) + "/pack.json", "\"api\" is not a whole number >= 1");
       else if (m.api > API_VERSION) warnLater(rel(d) + "/pack.json", `needs API ${m.api}; this OStim VN has API ${API_VERSION}, which leaves the pack out`);
       if (Number.isInteger(m.api)) packApi = m.api;
+      // "language": the main language every text is written in (docs/reference.md, "Text and translations")
+      if ("language" in m && !(typeof m.language === "string" && /^[a-z]{2}$/.test(m.language))) errLater(rel(d) + "/pack.json", "\"language\" is not a two-letter lower-case code (\"en\", \"de\")");
+      else if (m.language) packLang = m.language;
     }
   } catch (e) { errLater(rel(d) + "/pack.json", "does not load: " + e.message); }
   const inPack = {}, own = {};
@@ -87,7 +91,7 @@ for (const d of packDirs) {
       if (inPack[id]) errLater(`script '${id}'`, `defined twice in one pack: ${inPack[id]} and ${f} (the later file wins)`);
       else if (scripts[id]) warnLater(`script '${id}'`, `defined in ${origin[id]} and ${rel(d)}/${f}: the later pack wins`);
       inPack[id] = f; own[id] = sc;
-      scripts[id] = sc; origin[id] = `${rel(d)}/${f}`; packOf[id] = packName;
+      scripts[id] = sc; origin[id] = `${rel(d)}/${f}`; packOf[id] = packName; langOf[id] = packLang;
     }
   }
 }
@@ -105,7 +109,7 @@ const opts = D.checkOptions(S);
 
 // the checks themselves are in the Studio's shared checker
 let result;
-try { result = CheckCore.check(scripts, Object.assign(opts, { lines, packOf: (id) => packOf[id] || "" })); }
+try { result = CheckCore.check(scripts, Object.assign(opts, { lines, packOf: (id) => packOf[id] || "", mainOf: (id) => langOf[id] || "en" })); }
 catch (e) { err("checker", "stopped on an unexpected value: " + (e && e.stack || e)); result = { items: [], langs: new Set(["en"]), texts: [] }; }
 result.items.forEach((i) => (i.level === "error" ? err : warn)(i.where, i.msg));
 // a beat whose scenes are none of them installed in this load order (as the MCP's check says)
@@ -119,10 +123,11 @@ for (const qp of questPacks) {
   for (const i of r.items) (i.level === "error" ? err : warn)(`${rel(qp.dir)}/quests.json: ${i.where}`, i.msg);
   if (qp.api < 2) err(`${rel(qp.dir)}/pack.json`, 'the pack has quests (quests.json): set "api": 2 (older OStim VN versions don\'t know quests)');
 }
-// translation coverage
-const coverage = [...langs].filter((c) => c !== "en").map((c) => {
-  const missing = texts.filter((x) => typeof x.t !== "object" || x.t[c] == null).length;
-  return `${c} ${texts.length - missing}/${texts.length}`;
+// translation coverage: per language, the texts it has of those not written in it (only a count: a missing translation
+// shows the main language in game, so it is no problem)
+const coverage = [...langs].filter((c) => texts.some((x) => x.main !== c && typeof x.t === "object" && x.t[c] != null)).map((c) => {
+  const of = texts.filter((x) => x.main !== c), done = of.filter((x) => typeof x.t === "object" && x.t[c] != null).length;
+  return `${c} ${done}/${of.length}`;
 });
 console.log(`${Object.keys(scripts).length} scripts, ${texts.length} texts` + (coverage.length ? `; translated: ${coverage.join(", ")}` : ""));
 console.log(errors ? `${errors} error(s), ${warnings} warning(s)` : `OK (${warnings} warning(s))`);

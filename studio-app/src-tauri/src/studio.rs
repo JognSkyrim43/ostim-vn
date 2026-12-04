@@ -506,17 +506,29 @@ pub fn referenced_scene_ids(l: &Layout) -> HashSet<String> {
     ids
 }
 
-/// Every script by id, as the DLL's "scripts" op returns them: { id: { ...script, pack } }; a later pack wins.
+/// A pack's main language: pack.json "language" when it is a two-letter lower-case code, else "en".
+pub fn pack_language(d: &Path) -> String {
+    load_json_object(&d.join("pack.json"))
+        .ok()
+        .and_then(|m| m.get("language").and_then(Value::as_str).map(str::to_owned))
+        .filter(|l| l.len() == 2 && l.bytes().all(|c| c.is_ascii_lowercase()))
+        .unwrap_or_else(|| "en".to_owned())
+}
+
+/// Every script by id, as the DLL's "scripts" op returns them: { id: { ...script, pack, language } } (language: the
+/// pack's main language, pack.json "language", default "en"); a later pack wins.
 pub fn all_scripts(l: &Layout) -> Value {
     let mut out = Map::new();
     for base in l.script_dirs() {
         for pack in sorted_dirs(&base) {
             let d = base.join(&pack);
+            let language = pack_language(&d);
             for f in pack_files(&d) {
                 if let Ok(m) = load_json_object(&d.join(&f)) {
                     for (sid, sc) in m {
                         let mut sc = sc.as_object().cloned().unwrap_or_default();
                         sc.insert("pack".into(), json!(pack));
+                        sc.insert("language".into(), json!(language));
                         out.insert(sid, Value::Object(sc));
                     }
                 }

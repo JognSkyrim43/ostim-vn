@@ -64,7 +64,7 @@
     const offers = (!window.Director || !Director.active) && P.st && P.st.offers || [];
     if (!cs.length && offers.length) {
       html = `<div class="ask">Stories for this scene</div>` + offers.map((o) => `<button type="button" class="k play" dir="auto" data-play="${esc(o.id)}" title="Play this story">` +
-        `<svg class="i" aria-hidden="true"><use href="#i-next"/></svg> ${esc(I18n.text(o.title) || o.id)}</button>`).join("");
+        `<svg class="i" aria-hidden="true"><use href="#i-next"/></svg> ${esc(I18n.text(o.title, ((window.OSV_SCRIPTS || {})[o.id] || {}).language) || o.id)}</button>`).join("");
     }
     if (el.options.innerHTML !== html) el.options.innerHTML = html;
     el.options.classList.toggle("offers", !cs.length && offers.length > 0);
