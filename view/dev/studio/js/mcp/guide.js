@@ -11,8 +11,18 @@ const INTRO = `# Writing an OStim VN story (short guide)
 A story is a script: beats (steps) joined by next / choices / end. Each beat plays one OStim scene and shows a few
 lines. The game moves OStim to each beat's scene by itself, so beats don't need to be neighbours in OStim.
 
-Topics: guide {"topic": "workflow"} (the steps), "features" (everything you can use, with examples), "checklist"
-(ideas to go over before you finish), "rules" (the format), "session" (a worked session), "example" (a finished story).`;
+## Your first story (the short path)
+1. find_scenes {"pairing": "MF", "furniture": "none", "text": "embrace"}: pick a scene for each step.
+2. new_story {"pack": "my-stories", "id": "mymod-walk", "title": "A walk", "pairing": "MF", "start_scene": "<id>",
+   "lines": [{"who": "partner", "text": "Walk with me?"}]}
+3. add_beat {"pack": "my-stories", "story": "mymod-walk", "id": "talk", "after": "start", "scene": "<id>",
+   "lines": [...]} for each next step; set_choice for a choice; add_line for more lines.
+4. check {"pack": "my-stories", "story": "mymod-walk"}, fix what it lists, then would_play.
+That is a whole story. Everything else (clothes, faces, furniture, chains, versions, quests) is optional.
+
+Topics: guide {"topic": "workflow"} (the steps), "features" (everything you can use, with examples), "quests" (quest
+starts in detail), "checklist" (ideas to go over before you finish), "rules" (the format), "session" (a worked
+session), "example" (a finished story).`;
 
 const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 1. Plan. Who is in it (pairing; a named partner or anyone), where (standing, a chair, a bed), the mood, about how
@@ -26,19 +36,20 @@ const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 4. Build. new_story makes a valid one-beat story. add_beat {"after": "<beat>"} adds the next beat. add_line adds
    dialogue. Every reply shows the outline and the check result, and often a next_step.
 5. Choices. set_choice turns a beat into a branch; "new_beat" makes the beat a choice leads to.
-6. Extras. Go over guide {"topic": "features"} and use what fits the story: clothes, emotions and faces,
-   excitement and climax, objects, sequences, furniture, chains, versions, quests.
+6. Extras (optional: only if the story wants them). guide {"topic": "features"} lists what there is: emotions,
+   clothes, furniture, a chain into another story on other furniture ("then" on an end beat), versions for other
+   pairings, quest starts, and OStim's actor controls. A short story with good lines needs none of them.
 7. Check. check {"pack", "story"}; every item has a FIX. Then would_play for the actors you have in mind.
 8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has ideas for a last pass.
 9. Tell the user how the story starts in game (would_play names the route, e.g. the overlay's Play button). The
    replies already showed the outline, so there is no need to read the story back.`;
 
-const FEATURES = `## Features you can use (pick what fits; none is required)
+const FEATURES = `## Features you can use (optional: pick what fits the story; none is required)
 
 Scenes
 - Search: find_scenes filters by pairing, furniture, actions (all of them), actions_any, actions_within, tags,
   positions, intent (mood), text (words in the description), pack ("base" = base OStim) and fits_story.
-  {"pairing": "MF", "furniture": "bed", "positions": ["missionary"], "limit": 10}
+  {"pairing": "MF", "furniture": "bed", "text": "cuddle", "limit": 10}
   {"fits_story": {"pack": "my-stories", "story": "mymod-walk"}, "text": "hug"}  (only scenes that fit the story)
 - Descriptions: each find_scenes result has a short "desc"; scene_info {"scene": "<id>"} has the whole one. Lines
   that match what the bodies do read best.
@@ -46,23 +57,30 @@ Scenes
   transitions; a story may also jump to any scene with the same actors and furniture. A story often builds step by
   step (apart, holding, kissing, ...), but any order works.
 - Fallback: a scene from an animation pack (not base OStim) needs "fallback", a base OStim scene, so the story still
-  plays for players without that pack. find_scenes {"pack": "base", ...} finds one.
+  plays for players without that pack. find_scenes {"pack": "base", "fits_story": {...}} finds one. When base OStim
+  has none for that furniture, a base scene with the same actors on other furniture or standing still works as a
+  stand-in (check warns about the furniture), or keep the warning: players without the pack don't get the story.
 - Speed: "speed": 1 on a beat sets OStim's speed when the beat shows.
 
 Furniture and chains
 - One story plays on one kind of furniture: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}}. Every beat
   then uses scenes for it (standing scenes also play on a bed). find_scenes {"furniture": "chair"} finds them.
-- Chain stories across furniture with the same people, e.g. talk standing, then a chair, then a bed: end beat of the
-  first story -> edit_beat {"beat": "last", "set": {"end": true, "then": {"story": "mymod-on-the-chair",
-  "furniture": "chair", "fallback": "mymod-standing-end"}}}. "fallback" plays when no chair is near.
-  would_play shows under "then" whether the next story plays.
+- Chain stories ("then"): the same people go on in another story on other furniture, in one OStim scene, e.g. talk
+  standing, then sit on a chair, then a bed. Write each part as its own story (each with its own furniture), then
+  give the first story's end beat a "then":
+  edit_beat {"pack": "my-stories", "story": "mymod-walk", "beat": "last", "set": {"end": true,
+             "then": {"story": "mymod-on-the-chair", "furniture": "chair", "fallback": "mymod-standing-end"}}}
+  "furniture": the OStim furniture type to walk to (default: the next story's own). "fallback": a story that plays
+  where they are when none is near (else the scene ends). would_play shows under "then" whether the next story plays.
 
 Clothes
-- "undress" / "dress" on a beat (add_beat, or edit_beat "set"): "all", parts ["top", "bottom"] (head, top, bottom,
-  hands, feet), or per person {"lydia": "all", "player": ["top"]} (player, partner, a cast role, everyone).
-  add_beat {..., "id": "closer", "undress": {"lydia": ["top"]}}
+- "undress" (off when the beat shows) / "dress" (back on what OStim took off) on a beat (add_beat, or edit_beat
+  "set"): "all", parts ["top", "bottom"] (head, top, bottom, hands, feet, or a slot number 30-61), or per person
+  {"lydia": "all", "player": ["top"]} (player, partner, partner2, a cast role, everyone). Both go through OStim,
+  which puts everything back on at the scene's end anyway.
+  edit_beat {"pack": "my-stories", "story": "mymod-walk", "beat": "closer", "set": {"undress": {"lydia": ["top"]}}}
 - Undressing animations: find_scenes {"tags": ["undressing"], "include_transitions": true}. Use one as a later
-  beat's scene; it plays once and the lines show where it leads.
+  beat's scene (not the first beat's); it plays once and the lines show where it leads.
 - Start undressed: edit_story {"set": {"setup": {"undress": true}}}. Leave it out to start dressed. OStim puts the
   clothes back on when the scene ends.
 
@@ -79,7 +97,8 @@ Emotions and faces
 - "expression" on a line plays a face on the speaker in game when the line shows: kiss, moan, spank, climax (mods
   add more). {"who": "lydia", "text": "Come here.", "expression": "kiss"}
 
-What a beat does to the actors (each optional; a bare value for everyone, or per person {"lydia": ..., "player": ...})
+What a beat does to the actors (each optional, run when the beat shows; a bare value for everyone, or per person
+{"lydia": ..., "player": ...}; add_beat takes them, edit_beat "set" changes them; docs/reference.md section 9d)
 - expression: a face when the beat shows. edit_beat {"beat": "kiss", "set": {"expression": {"lydia": "kiss"}}}
 - excitement: OStim's excitement, 0-100; Back puts it back as it was. {"excitement": {"lydia": 60, "player": 20}}
 - climax: "hold" (not yet), "allow" (again), "now". {"climax": {"player": "hold"}} on one beat, "allow" on a later one.
@@ -104,16 +123,7 @@ How it starts
 - requires (edit_story "set"): the story is offered only when they pass, e.g. {"hour": [18, 4]},
   {"follower": "lydia"}, {"where": {"places": ["inn"]}}, {"flags": {"mymod.trust": ">=2"}}.
 - Quests: new_quest (journal and stages), add_actor, add_start, preview_quest (plays it without the game), export_esp.
-  - how: "talk" (a line to pick in dialogue), "spell" (a lesser power; good for creatures), "interact" (a prompt
-    instead of Talk), "event" (no click: "on": "arrive" at a place, "wake", or "hour").
-  - when: stage, hour, follower, flags, affection, "where" {"places": ["inn"], "indoors": true, "weather": "rain"}.
-  - on_end: the next stage, complete, flags, affection {"Lydia": "+1"}; "cooldown": "once" or game hours (24).
-  add_start {"pack": "my-stories", "quest": "coin", "id": "inn", "how": "event", "on": "arrive", "npc": "Jenassa",
-             "story": "mymod-inn", "when": {"where": {"places": ["inn"]}}, "cooldown": "24"}
-- Extend another mod: an add_start "when" can read that mod's state: {"quests": {"OtherMod.esp|000D62": ">=20"},
-  "globals": {"OtherMod.esp|000D63": ">=1"}}. docs/extend-a-mod.md has the rest.
-  When that mod already plays its own scene at that point, let the player pick, and say whose scene each option
-  plays, with the real mod names: "Play the original scene (Amorous Adventures)" and "Play the new scene (OStim VN)".
+  guide {"topic": "quests"} has every option of a start (how, when, on_end, creatures, extending another mod).
 
 Language
 - A pack has one main language (list_packs shows "language"; "en" when unset). Write every text in it. Translating
@@ -129,7 +139,7 @@ Suggestions only; skip what doesn't fit the story.
 - Excitement and climax: would a beat want excitement set, a climax held ("hold") or let go, or an onClimax beat?
 - Objects and sound: an equip object (a light, a book, a strap-on), or mute for a quiet moment?
 - Sequences: would an OStim sequence play a stretch of the story better than single scenes?
-- Furniture: would the story fit a chair or a bed, or a chain ("then") into another story?
+- Furniture: would the story fit a chair or a bed, or a chain ("then" on an end beat) into another story?
 - Fallbacks: does each animation-pack scene have a base OStim fallback?
 - People: would a version for another pairing, or a creature, be worth it?
 - Start: the Play button, a "scene" trigger, or a quest start (talk, event, Where, cooldown, affection)?
@@ -137,6 +147,46 @@ Suggestions only; skip what doesn't fit the story.
   (Amorous Adventures)" / "Play the new scene (OStim VN)")?
 - check: no errors, and the warnings read.
 - would_play with the actors you have in mind; preview_quest when the pack has quest starts.`;
+
+const QUESTS = `## Quest starts (add_start)
+A start is how the player begins a story with an actor, while a quest runs.
+- how: "talk" (default for a human): the player talks to the actor, picks the line "say", the actor answers "reply",
+  then the story plays. "spell" (best for creatures; can't clash with other mods' prompts): the player gets a lesser
+  power named "spell" (e.g. "Pet") while the quest runs and casts it at the actor. "interact": the activate prompt
+  shows "prompt" instead of Talk (other mods' prompts on the same actors can clash). "event": no click; OStimVN.dll
+  starts it when "on" happens: "arrive" (a new place; when.where.places says which), "wake" (after sleeping) or "hour"
+  (the clock reaches "at", 0-23); its "npc" is optional (they must be near; without one only a story for the player
+  alone plays).
+- Stories: "story" (one), or "stories" [ids] with "pick": "first" (default: the first that can play now; the last is
+  the fallback) or "menu" (the player picks from those that can play now).
+- Creatures: "actor_type" (list_actor_types) makes the actor a creature, or someone in a creature form ("Farkas" with
+  "werewolf"); "human" makes it a human again.
+  add_start {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell",
+             "spell": "Pet", "story": "mymod-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}
+- when (all optional): "stage" (10, ">=10" or [">=10", "<30"]), "quests" {"<other quest>" or "<plugin>|<6 hex>":
+  ">=10"}, "globals" {"<plugin>|<6 hex>": ">=1"}, "hour" [from, to] (wraps past midnight), "follower" true, "flags"
+  {"mymod.trust": ">=2"}, "form" "human" | "werewolf" (the actor's current form), "pairing": with a human actor
+  any|MF|FF|MM, with a creature (or a creature form) any|M|F (the player's sex), "affection" ">=3" (0 to 100),
+  "where" {"places": ["inn", "home", "city", "dungeon", ... or a location id], "indoors": true|false, "sneaking":
+  false, "riding": false, "fighting": false, "near": 500 (the actor within 500 units), "weather": "clear"|"cloudy"|
+  "rain"|"snow"}.
+  add_start {"pack": "my-stories", "quest": "coin", "id": "inn", "how": "event", "on": "arrive", "npc": "Jenassa",
+             "story": "mymod-inn", "when": {"stage": 20, "where": {"places": ["inn"], "near": 1500}}, "on_end": {"stage": 30}}
+- on_end (when the story reaches its end): "stage" (a stage of this quest), "complete" true, "quests" {"<other
+  quest>": 10}, "flags" {"mymod.trust": "+1"}, "affection" {"Lydia": "+1"} ("-1" lowers, a number sets; the player
+  sees "Lydia liked that."), "transform" {"npc": "Farkas", "into": "werewolf", "back": true (turn back after their
+  next story), "requires": {"quests": {"Skyrim.esm|06E803": ">=200"}, "globals": {...}, "property": {"quest":
+  "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true}}},
+  "turn_back" "Farkas". Without a story the end applies right away.
+- "cooldown": "once" or game hours (24, 72) after the story reaches its end. "refuse": what the actor says (a notice
+  for a prompt or a spell) when no story can play now.
+- Every pairing a start shows for needs a story version that plays: when check says a start has no version for a
+  female player (or two women), add one: new_story {"version_of": "<story>", "pairing": "FF"}; or narrow the
+  start's when.pairing.
+- Extending another mod: "quests" / "globals" with its plugin's ids ("OtherMod.esp|000D62") read its state
+  (docs/extend-a-mod.md). When that mod already plays its own scene at that point, let the player pick, and say
+  whose scene each option plays, with the real mod names: "Play the original scene (Amorous Adventures)" and "Play
+  the new scene (OStim VN)".`;
 
 const RULES = `## Format rules (check refuses or warns about these)
 - Story id: lower-case kebab-case, prefixed with your mod ("mymod-evening-walk"). Beat ids: short words ("meet", "talk").
@@ -197,16 +247,17 @@ set_choice {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk",
 check     {"pack": "my-stories", "story": "mymod-evening-walk"}
 would_play {"pack": "my-stories", "story": "mymod-evening-walk", "player_sex": "M", "actors": [{"name": "Lydia", "sex": "F"}]}`;
 
-const TOPICS = ["all", "workflow", "features", "checklist", "rules", "session", "example"];
+const TOPICS = ["all", "workflow", "features", "quests", "checklist", "rules", "session", "example"];
 function guideText(topic) {
   const ex = "## The finished story as JSON\n```json\n" + JSON.stringify(EXAMPLE, null, 2) + "\n```";
   if (topic === "example") return ex;
   if (topic === "session") return SESSION;
   if (topic === "workflow") return WORKFLOW;
   if (topic === "features") return FEATURES;
+  if (topic === "quests") return QUESTS;
   if (topic === "checklist") return CHECKLIST;
   if (topic === "rules") return RULES;
-  return [INTRO, WORKFLOW, FEATURES, CHECKLIST, RULES, SESSION, ex].join("\n\n");
+  return [INTRO, WORKFLOW, FEATURES, QUESTS, CHECKLIST, RULES, SESSION, ex].join("\n\n");
 }
 
 return { guideText, EXAMPLE, TOPICS };

@@ -10,7 +10,16 @@
 })(typeof self !== "undefined" ? self : this, function makeTools(D, deps) {
 "use strict";
 const { guideText, installQuestTools } = deps;
-const TOPICS = ["all", "workflow", "features", "checklist", "rules", "session", "example"];
+const TOPICS = ["all", "workflow", "features", "quests", "checklist", "rules", "session", "example"];
+/** the checklist in short, for a passing check's reply */
+const CHECKLIST_SHORT = [
+  "Do the lines match what each beat's scene shows (scene_info)?",
+  "Would a choice, a feeling (emotion) or a smoother scene order (next_scenes) help? Optional.",
+  "Does each animation-pack scene have a base OStim fallback, or is the warning accepted?",
+  "Who should it play for: would_play with those actors (a version for other pairings when needed)?",
+  "How does it start: the Play button, a scene trigger, or a quest start?",
+];
+
 const { UserError } = D;
 
 const STORY_ID = /^[a-z0-9][a-z0-9-]*$/, BEAT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/, PACK_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -136,6 +145,7 @@ function checkOpts(S, pack) {
 /** a fix for a checker message: the call or snippet that fixes it */
 function fixFor(it) {
   const m = it.msg, b = it.beatId, pk = it.pack || "<pack>", ref = `"pack": "${pk}", "story": "${it.scriptId}"`;
+  if (/^quests\.json/.test(it.where || "") && /version for/.test(m)) return `add a version of the story for them: new_story {"pack": "${pk}", "version_of": "<the start's story>", "pairing": "<e.g. FF>", "start_scene": "<a scene for them>"}; or narrow the start's Who: add_start {"quest": "${it.quest}", "id": "${it.start}", "when": {"pairing": "MF"}, ..., "replace": true}`;
   if (/^quests\.json/.test(it.where || "")) return it.start ? `change the start: add_start {"quest": "${it.quest}", "id": "${it.start}", ..., "replace": true}` : `change the quest: edit_quest {"quest": "${it.quest || "<quest>"}", ...} (list_quests shows it)`;
   if (/"api": 2/.test(m)) return `export_esp or any quest tool sets it; or add "api": 2 to pack.json`;
   if (/a cast role or everyone/.test(m) && !/\b(undress|dress)$/.test(it.where || "")) return `who: player, partner, partner2, a cast role (edit_story {${ref}, "set": {"cast": ...}}), or everyone`;
@@ -157,7 +167,8 @@ function fixFor(it) {
     [/has a sequence and choices|OStim sequence id/, () => `a sequence beat goes on by itself: edit_beat {${ref}, "beat": "${b}", "set": {"next": "<beat>"}}; the id is a file name in SKSE/Plugins/OStim/sequences without .json`],
     [/is not a part|a list of parts|names nobody|a cast role or everyone/, () => `edit_beat {${ref}, "beat": "${b}", "set": {"undress": "all"}} or {"undress": {"lydia": ["top", "bottom"]}}; parts: head, top, bottom, hands, feet, or a slot number 30-61; who: player, partner, partner2, a cast role, everyone`],
     [/puts the actors in other slots|is for .*; the pairing|has \d+ actors?; /, () => `pick a scene that fits: find_scenes {"fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then edit_beat {${ref}, "beat": "${b}", "set": {"scene": "<id>"}}`],
-    [/from an animation pack|no fallback is a base OStim scene/, () => `add a base OStim stand-in: find_scenes {"pack": "base", "fits_story": {...}}, then edit_beat {"beat": "${b}", "set": {"fallback": "<base scene id>"}}`],
+    [/from an animation pack|no fallback is a base OStim scene/, () => `add a base OStim stand-in: find_scenes {"pack": "base", "fits_story": {"pack": "${pk}", "story": "${it.scriptId}"}}, then edit_beat {${ref}, "beat": "${b}", "set": {"fallback": "<base scene id>"}}. When that finds none (base OStim has no scene for this furniture), a base scene with the same actors standing or on other furniture works too (find_scenes {"pack": "base", "fits_story": ..., "furniture": "none"}; check then warns about its furniture), or keep this warning: players without the pack don't get the story`],
+    [/wants a (male|female) actor in slot/, () => `fine when the actors fit; for other players add a version: new_story {"pack": "${pk}", "version_of": "${it.scriptId}", "pairing": "<e.g. FF>", "start_scene": "<a scene for them>"}`],
     [/looks like a base OStim id/, () => `use one of the closest ids it names: edit_beat {"beat": "${b}", "set": {"scene": "<id>"}}`],
     [/^no lines$/, () => `add_line {${ref}, "beat": "${b}", "who": "player", "text": "..."}`],
     [/is on a|has no furniture, but/, () => `use scenes for the story's furniture (find_scenes {"fits_story": ...}), or change it: edit_story {"set": {"setup": {"furniture": {"type": "bed"}}}} / {"furniture": false}`],
@@ -324,8 +335,8 @@ function tool(name, description, properties, required, handler) {
 }
 
 tool("guide", "The writing guide. Read it first. It has the workflow (plan, find scenes, build beats, choices, extras, check, fix), every feature with an example call (scene search, descriptions, natural scene order, furniture and chains, clothes, choices, emotions, versions, creatures, quests, extending another mod), a checklist to go over before you finish, the format rules, a worked session and a finished story.\n" +
-  'Example: {"topic": "all"}. Topics: "all" (default), "workflow", "features", "checklist", "rules", "session", "example".',
-  { topic: { type: "string", enum: TOPICS, description: '"all" (default) or one part: "workflow", "features", "checklist", "rules", "session", "example"' } }, [],
+  'Example: {"topic": "all"}. Topics: "all" (default), "workflow", "features", "quests", "checklist", "rules", "session", "example".',
+  { topic: { type: "string", enum: TOPICS, description: '"all" (default) or one part: "workflow", "features", "quests", "checklist", "rules", "session", "example"' } }, [],
   async (a) => ({ text: guideText(a.topic || "all") }));
 
 tool("list_packs", "List the story packs and the stories in each (id, title, who it is for, versions, file).\n" +
@@ -502,9 +513,12 @@ tool("edit_story", "Change a story's own fields: title, trigger, priority, cast,
 // a beat's undress / dress (view/js/clothes.js)
 const CLOTHES = { anyOf: [{ type: "string" }, { type: "array", items: { anyOf: [{ type: "string" }, { type: "integer" }] } }, { type: "object" }],
   description: '"all", a list of parts (head, top, bottom, hands, feet, or a slot number 30-61), or per person {"lydia": "all", "player": ["top"], "everyone": ["feet"]}' };
-const CLOTHES_HELP = 'Clothes: "undress" takes clothes off when the beat shows, "dress" puts back on what OStim took off (both through OStim, which puts everything back on at the scene\'s end anyway). ' +
-  'Value: "all", a list of parts ["top", "bottom"] (head, top, bottom, hands, feet, or a slot number 30-61), or per person {"lydia": "all", "player": ["top"]} (player, partner, partner2, a cast role, everyone). ' +
-  'Animated undressing: a beat\'s "scene" may be one of OStim\'s undressing scenes (find_scenes {"tags": ["undressing"], "include_transitions": true}); it plays once and the beat\'s lines show where it leads. Not for the first beat.';
+// the optional beat fields in one line each; guide {"topic": "features"} has the details and examples
+const BEAT_EXTRAS = 'Optional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {"lydia": ..., "player": ...}; guide {"topic": "features"} has examples):\n' +
+  '- undress / dress: clothes off / back on: "all", ["top", "bottom"], or {"lydia": ["top"]}\n' +
+  '- expression: a face (kiss, moan...); excitement: 0-100; climax: "hold", "allow" or "now"\n' +
+  '- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n' +
+  '- onClimax: {"<who>": "<beat>"} goes to that beat when they climax; sequence: an OStim sequence id instead of a scene';
 // faces, excitement, climax, equip objects, moans, onClimax, sequence (view/js/actions.js, docs/reference.md 9d)
 const ACT_EX = { expression: { lydia: "kiss" }, excitement: { lydia: 60 }, climax: { player: "hold" }, equip: { lydia: "strapon" }, unequip: { lydia: "strapon" }, mute: { lydia: true } };
 const PERSON = (what) => ({ description: what + '; a bare value for everyone, or per person {"lydia": ..., "player": ..., "everyone": ...}' });
@@ -518,9 +532,6 @@ const ACT_SCHEMA = {
   onClimax: { type: "object", description: '{"<who>": "<beat>"}: when that person climaxes, go to that beat (who: player, partner, a cast role, everyone = anyone)' },
   sequence: { type: "string", description: "an OStim sequence id (SKSE/Plugins/OStim/sequences): plays when the beat shows; when it ends the story goes on. Not with scene or choices" },
 };
-const ACT_HELP = 'Actors: "expression" (faces), "excitement" (0-100), "climax" ("hold", "allow", "now"), "equip" / "unequip" (strapon, light, book...), "mute" (true / false): each a bare value for everyone or per person {"lydia": ..., "player": ...}; they run when the beat shows. ' +
-  'A line may have "expression" too (the speaker\'s face when the line shows). "onClimax": {"lydia": "after"} goes to that beat when she climaxes (also a story field, for every beat). ' +
-  '"sequence": an OStim sequence id that plays as this beat; the story goes on when it ends (no scene, no choices). docs/reference.md section 9d.';
 function actions(v, field, ex) {
   const p = D.CheckCore().Actions.parse(field, v);
   if (p.errors.length) throw new UserError(`${field}: ${p.errors[0]}`, ACT_SCHEMA[field].description, Object.assign({}, ex, { set: { [field]: ACT_EX[field] } }));
@@ -547,7 +558,7 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
   "Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
   'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
-  CLOTHES_HELP + "\n" + ACT_HELP,
+  BEAT_EXTRAS,
   { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows (it takes over that beat's next or end)" }, scene: SCENE,
     fallback: FALLBACK, lines: LINES, next: { type: "string", description: "the beat after this one (must exist)" }, end: { type: "boolean", description: "true: this beat ends the story" },
     speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, allow_errors: ALLOW, dry_run: DRY },
@@ -599,8 +610,9 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
 tool("edit_beat", "Change, rename or delete one beat.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "set": {"scene": "OStim2PStandingHugMF", "speed": 1}}\n' +
   'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence. Setting next, end or choices drops the other two.\n' +
-  CLOTHES_HELP + '\n' + ACT_HELP + '\n' +
-  'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (furniture: an OStim type; default the next story\'s own; fallback plays where they are when none is near, else the scene ends). "remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).',
+  'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (guide {"topic": "features"}, Furniture and chains).\n' +
+  '"remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).\n' +
+  BEAT_EXTRAS,
   { pack: P, story: STORY, beat: BEAT, set: { type: "object", description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },
     remove: { type: "array", items: { type: "string" }, description: 'beat fields to remove, e.g. ["fallback"]' }, rename: { type: "string", description: "a new id for the beat (links follow)" }, delete: { type: "boolean", description: "delete the beat (only when no beat links to it)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
@@ -778,7 +790,9 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     const ref = a.story ? `"pack": "${pack.rel}", "story": "${a.story}"` : `"pack": "${pack.rel}", "story": "<story>"`;
     const next_step = errors ? "fix each item with its FIX, then check again"
       : `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Ideas for a last pass: guide {"topic": "checklist"}`;
-    return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), next_step }, null, 1) };
+    // a passing check: the checklist in short, in the reply (the whole one: guide {"topic": "checklist"})
+    const before_you_finish = errors ? undefined : CHECKLIST_SHORT;
+    return { text: j({ ok: !errors, pack: pack.rel, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), before_you_finish, next_step }, null, 1) };
   });
 
 tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions and a short description, and the total count. " +

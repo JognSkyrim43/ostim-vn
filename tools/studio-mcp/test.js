@@ -77,6 +77,8 @@ async function main() {
 
   const g = await call("guide", { topic: "rules" });
   ok(good(g) && /exactly one of: next/.test(g.text), "guide");
+  const gq = await call("guide", { topic: "quests" }), ga = await call("guide", { topic: "all" });
+  ok(good(gq) && /on_end/.test(gq.text) && /"then"/.test(ga.text) && /first story/i.test(ga.text.slice(0, 1500)), "guide: a quests topic, the then chain, and a first-story path at the top");
 
   await schemas(list.result.tools);
   await inOrder();
@@ -158,6 +160,7 @@ async function main() {
 
   r = await call("check", { pack: PACK, story: STORY });
   ok(good(r) && r.json.ok === true && r.json.errors === 0, `check: ok (${r.json && r.json.warnings} warnings)`, r.text);
+  ok(good(r) && Array.isArray(r.json.before_you_finish) && r.json.before_you_finish.length >= 3 && r.json.before_you_finish.length <= 5, "a passing check has the short checklist inline", r.text);
 
   // ---- errors say what and how
   r = await call("add_line", { pack: PACK, story: STORY, beat: "talk", who: "bob", text: "Hi." });
