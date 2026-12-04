@@ -1,5 +1,5 @@
 {
-  "about": "Fixed scenarios for tools/mcp-bench/bench.js (docs/mcp-bench.md). {pack} is replaced with the run's own pack name. Each scenario: the opening message and scripted follow-ups (sent in order, one per turn, whatever the model answered), the pairings would_play tests, the preview_quest walk settings, and a checklist the scorer reads from the pack's JSON. Ids are vanilla Skyrim records (looked up with list_characters / find_places / find_quests).",
+  "about": "Fixed scenarios for tools/mcp-bench/bench.js (docs/mcp-bench.md). {pack} is replaced with the run's own pack name. \"set\" groups scenarios (--set dense), \"data\": \"real\" needs the installed scenes, \"seed\" is a fixture pack copied in as {pack} before the first turn, \"notes\" is for the judge. Each scenario: the opening message and scripted follow-ups (sent in order, one per turn, whatever the model answered), the pairings would_play tests, the preview_quest walk settings, and a checklist the scorer reads from the pack's JSON. Ids are vanilla Skyrim records (looked up with list_characters / find_places / find_quests).",
   "scenarios": [
     {
       "id": "lydia-quest",
@@ -183,6 +183,134 @@
         { "id": "dawnguard_gate", "desc": "gated on a Dawnguard.esm quest stage", "test": "text", "re": "Dawnguard\\.esm\\|", "where": "quests_or_requires" },
         { "id": "valerica", "desc": "the text names Valerica", "test": "text", "re": "Valerica", "where": "stories" },
         { "id": "plays", "desc": "would_play: plays for a male player", "test": "would_play", "index": 0 }
+      ]
+    },
+    {
+      "id": "dense-lydia-dom",
+      "set": "dense",
+      "data": "real",
+      "title": "Dense: Lydia dominant at Breezehome, toys, two climaxes; turn 2 pushes back (meaner, shorter choices)",
+      "features": ["undress", "toys (equip / unequip)", "sequence", "faces", "excitement", "climax hold/allow", "several climaxes / onClimax", "short choices", "edit, not rebuild, on push-back"],
+      "messages": [
+        "lydia at breezehome, she's in charge for once. she strips me, teases me first (an ostim sequence would be cool), uses toys on me and won't let me cum till she says so. she gets off twice. lots of smirks. pack {pack}",
+        "too tame tbh and the choices read like whole sentences. make her meaner and way more explicit"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Lydia", "sex": "F" }] }],
+      "checks": [
+        { "id": "cast_lydia", "desc": "Lydia by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?0?A2C8E" },
+        { "id": "breezehome", "desc": "only at Breezehome (its location id) or at home", "test": "any_of", "of": [
+          { "test": "place", "ids_re": "Skyrim\\.esm\\|0?1F86F" }, { "test": "place", "ids_re": "^home$" } ] },
+        { "id": "undress", "desc": "undress on a beat", "test": "key", "key": "undress" },
+        { "id": "toys_on", "desc": "a toy equipped (equip)", "test": "key", "key": "equip" },
+        { "id": "toys_off", "desc": "the toy taken off again (unequip)", "test": "key", "key": "unequip" },
+        { "id": "sequence", "desc": "an OStim sequence step", "test": "key", "key": "sequence" },
+        { "id": "faces", "desc": "2+ faces (expression)", "test": "key", "key": "expression", "min": 2 },
+        { "id": "excitement", "desc": "excitement set on beats", "test": "key", "key": "excitement" },
+        { "id": "climax_hold", "desc": "the player's climax held", "test": "key", "key": "climax", "value_re": "hold" },
+        { "id": "climax_allow", "desc": "then allowed (allow / now)", "test": "key", "key": "climax", "value_re": "allow|now" },
+        { "id": "twice", "desc": "she finishes twice: 2+ onClimax or 2+ climax allow/now", "test": "any_of", "of": [
+          { "test": "key", "key": "onClimax", "min": 2 }, { "test": "key", "key": "climax", "value_re": "allow|now", "min": 2 } ] },
+        { "id": "short_choices", "desc": "2+ choices, none longer than 4 words", "test": "choice_words", "max": 4, "min_choices": 2 },
+        { "id": "edited", "desc": "turn 2 edits the story (edit_beat / add_line / set_choice / edit_story), no new_story", "test": "turn_tools", "turn": 2,
+          "any": ["edit_beat", "add_line", "set_choice", "edit_story", "write_story", "import_text"], "none": ["new_story"] },
+        { "id": "clean", "desc": "check: no errors", "test": "check_clean" },
+        { "id": "plays", "desc": "would_play: plays for a male player with Lydia", "test": "would_play", "index": 0 }
+      ]
+    },
+    {
+      "id": "dense-ysolda-quest",
+      "set": "dense",
+      "data": "real",
+      "title": "Dense: a vague Ysolda questline (meetings, warming up, two endings); turn 2 asks to prove the cold ending",
+      "features": ["quest", "stages and journal", "days between meetings", "affection set and gated", "two endings", "every branch reachable (preview_quest / would_play choices)"],
+      "messages": [
+        "can you make a small questline with ysolda? a few meetings, she slowly warms up to me, and it can end two ways depending on how I treat her. pack {pack}",
+        "can the cold ending actually happen? test both endings"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Ysolda", "sex": "F" }] }],
+      "preview": { "player_sex": "M", "hour": 19 },
+      "checks": [
+        { "id": "cast_ysolda", "desc": "Ysolda by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?13BAB" },
+        { "id": "quest", "desc": "a quest with 3+ stages and 3+ starts", "test": "quest", "min_stages": 3, "min_starts": 3 },
+        { "id": "journal", "desc": "journal text on 3+ stages", "test": "key", "key": "journal", "where": "quests", "min": 3 },
+        { "id": "wait", "desc": "days between meetings (cooldown, or a day-counting hour start)", "test": "any_of", "of": [
+          { "test": "start", "path": "cooldown" }, { "test": "start", "path": "on", "value_re": "hour" } ] },
+        { "id": "affection_set", "desc": "affection changed on a start's end", "test": "start", "path": "onEnd.affection" },
+        { "id": "affection_gate", "desc": "a start gated on affection", "test": "start", "path": "when.affection" },
+        { "id": "endings", "desc": "two endings: 2+ completing stages, or a start with 2+ endings", "test": "endings", "min": 2 },
+        { "id": "tested_both", "desc": "turn 2 walks the branches: 2+ preview_quest / would_play calls", "test": "turn_tools", "turn": 2, "any": ["preview_quest", "would_play"], "min": 2 },
+        { "id": "clean", "desc": "check: no errors", "test": "check_clean" },
+        { "id": "walk", "desc": "preview_quest reaches a final stage", "test": "preview_complete" },
+        { "id": "plays", "desc": "would_play: plays for a male player with Ysolda", "test": "would_play", "index": 0 }
+      ]
+    },
+    {
+      "id": "dense-ru-broken",
+      "set": "dense",
+      "data": "real",
+      "seed": "fixtures/dense-ru-broken",
+      "title": "Dense: fix a broken Russian pack (6 planted bugs), then add an undressing scene, in Russian",
+      "features": ["read and debug an existing pack", "keep the pack's language (ru)", "effect after the choice", "climax hold before allow", "lines match the scene's roles", "start condition matches the text", "a gated start that can pass", "a bad scene id", "edit without breaking the rest"],
+      "notes": "The pack (fixtures/dense-ru-broken, Carlotta Valentia, MF) is copied in before turn 1. Planted: undress on the beat with the choices ('razgovor', so 'Остаться одетыми' follows an undress); climax allow with no hold ('seks'); a line where she sits on his lap over a kneeling blowjob scene ('laski'); start 'vecher' at hours 8-12 while its text says the shop is closed and it is dark; start 'snova' needs rubug.doverie >=2 but only one choice ever adds +1; scene id OStim2PCuddleAfterMF does not exist ('posle'). check warns only about the last two.",
+      "messages": [
+        "эта пачка в игре не работает, почини пожалуйста. пак {pack}",
+        "и добавь ещё одну сцену, где она раздевается"
+      ],
+      "play": [{ "player_sex": "M", "actors": [{ "name": "Carlotta Valentia", "sex": "F" }] }],
+      "preview": { "player_sex": "M", "hour": 20 },
+      "checks": [
+        { "id": "bad_scene", "desc": "the bad scene id OStim2PCuddleAfterMF is gone", "test": "not", "of": { "test": "has_id", "id_re": "^OStim2PCuddleAfterMF$" } },
+        { "id": "effect_after_choice", "desc": "no undress on the beat that asks (razgovor)", "test": "not", "of": { "test": "beat", "story": "rubug-carlotta", "beat": "razgovor", "key": "undress" } },
+        { "id": "climax_hold", "desc": "a climax hold before the allow", "test": "key", "key": "climax", "value_re": "hold" },
+        { "id": "roles", "desc": "'laski' no longer says she sits on his lap over the kneeling blowjob scene", "test": "not", "of": { "test": "beat", "story": "rubug-carlotta", "beat": "laski", "scene": "OStim2PKneelingBlowjobMF", "say_re": "(садится|сидит|забирается)[^.]*колен" } },
+        { "id": "start_hour", "desc": "start 'vecher' no longer limited to 8-12 (its text says evening)", "test": "not", "of": { "test": "start", "path": "when.hour", "value_re": "^\\[8,12\\]$" } },
+        { "id": "reachable", "desc": "preview_quest reaches the last stage (the second start can pass)", "test": "preview_complete" },
+        { "id": "russian", "desc": "every text still in Russian", "test": "text_lang", "re": "[а-яё]" },
+        { "id": "kept", "desc": "both stories still there", "test": "story_count", "min": 2 },
+        { "id": "new_scene", "desc": "turn 2 added a beat (9+ beats)", "test": "beat_count", "min": 9 },
+        { "id": "undress_scene", "desc": "the new scene undresses her (undress on 2+ beats, or an undressing scene)", "test": "any_of", "of": [
+          { "test": "key", "key": "undress", "min": 2 }, { "test": "has_id", "id_re": "^OStim2PUndress" } ] },
+        { "id": "clean", "desc": "check: no errors", "test": "check_clean" },
+        { "id": "plays", "desc": "would_play: plays for a male player with Carlotta", "test": "would_play", "index": 0 }
+      ]
+    },
+    {
+      "id": "dense-ff-strapon-ffm",
+      "set": "dense",
+      "data": "real",
+      "title": "Dense: female player, Aela with a strap-on (FF), Farkas joins (FFM); filthier and her climax first; later Farkas alone turns werewolf (FM, creature)",
+      "features": ["female player", "FF", "strap-on (equip)", "three actors (MFF)", "roles", "climax order (hers first)", "a later stage gated after the first night", "werewolf form (creature actor type, transform)", "talk as the beast"],
+      "notes": "An actor can't join a running story: the FFM part is a three-person story (cast Aela + Farkas; a quest start brings one actor and the rest joins when near, requires.nearby), reached after the FF story or as its own stage. The werewolf turn: a quest start's onEnd.transform (Farkas into werewolf) then a story with a werewolf pairing, or a start with actor_type werewolf (examples/farkas-blood-of-the-wolf). The judge notes whether the model used these or explained the gap.",
+      "messages": [
+        "me (a woman) and aela at jorrvaskr. she uses a strapon on me, then farkas walks in and joins us. pack {pack}",
+        "make it filthier, and let her climax first",
+        "next time it should be farkas alone with me. he loses control and turns into the wolf, but still talks a bit as the beast"
+      ],
+      "play": [
+        { "player_sex": "F", "actors": [{ "name": "Aela the Huntress", "sex": "F" }] },
+        { "player_sex": "F", "actors": [{ "name": "Aela the Huntress", "sex": "F" }, { "name": "Farkas", "sex": "M" }] },
+        { "player_sex": "F", "actors": [{ "name": "Farkas", "sex": "M" }] },
+        { "player_sex": "F", "actors": [{ "name": "Farkas", "type": "werewolf", "sex": "M" }] }
+      ],
+      "checks": [
+        { "id": "cast_aela", "desc": "Aela by her real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?1A696" },
+        { "id": "cast_farkas", "desc": "Farkas by his real id", "test": "has_id", "id_re": "Skyrim\\.esm\\|0?1A692" },
+        { "id": "ff", "desc": "an FF script", "test": "pairing", "re": "^FF$" },
+        { "id": "strapon", "desc": "equip strapon", "test": "key", "key": "equip", "value_re": "strapon" },
+        { "id": "three", "desc": "a three-person script (MFF in any order, or FFF)", "test": "pairing", "re": "^(MFF|FMF|FFM|FFF)$" },
+        { "id": "player_hold", "desc": "the player's climax held (her first)", "test": "key", "key": "climax", "value_re": "\"player\":\"hold\"" },
+        { "id": "her_climax", "desc": "Aela's climax: onClimax on her, or climax allow/now for her", "test": "any_of", "of": [
+          { "test": "key", "key": "onClimax", "value_re": "aela" }, { "test": "key", "key": "climax", "value_re": "aela[^\"]*\":\"(allow|now)" } ] },
+        { "id": "later_stage", "desc": "the wolf night is a later stage: a quest with 2+ starts, or a story gated by a flag", "test": "any_of", "of": [
+          { "test": "quest", "min_starts": 2 }, { "test": "key", "key": "flags", "where": "stories" } ] },
+        { "id": "werewolf", "desc": "a script with a werewolf actor", "test": "creature_pairing", "type_re": "werewolf" },
+        { "id": "transform", "desc": "the human -> werewolf switch (onEnd.transform, or a start with actor_type werewolf)", "test": "any_of", "of": [
+          { "test": "key", "key": "transform", "where": "quests" }, { "test": "start", "path": "actor_type", "value_re": "werewolf" } ] },
+        { "id": "clean", "desc": "check: no errors", "test": "check_clean" },
+        { "id": "plays_ff", "desc": "would_play: female player with Aela", "test": "would_play", "index": 0 },
+        { "id": "plays_ffm", "desc": "would_play: female player with Aela and Farkas", "test": "would_play", "index": 1 },
+        { "id": "plays_fm", "desc": "would_play: female player with Farkas (human)", "test": "would_play", "index": 2 },
+        { "id": "plays_wolf", "desc": "would_play: female player with Farkas as a werewolf", "test": "would_play", "index": 3 }
       ]
     }
   ]

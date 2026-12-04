@@ -1,0 +1,90 @@
+{
+  "rubug-carlotta": {
+    "title": "Карлотта после рынка",
+    "trigger": "quest",
+    "pairing": "MF",
+    "cast": { "carlotta": { "id": "Skyrim.esm|013B99" } },
+    "setup": { "positions": ["player", "carlotta"], "furniture": false, "auto": false, "postDialogue": false },
+    "start": "vstrecha",
+    "beats": {
+      "vstrecha": {
+        "scene": "OStim2PStandingApartMF",
+        "say": [
+          { "who": "narrator", "text": "Лавка закрыта, на улице темно. Карлотта запирает дверь изнутри." },
+          { "who": "carlotta", "text": "Наконец-то тишина. Весь день я думала только о тебе, {player}." }
+        ],
+        "next": "razgovor"
+      },
+      "razgovor": {
+        "scene": "OStim2PStandingHoldingMF",
+        "undress": { "carlotta": "all" },
+        "say": [
+          { "who": "carlotta", "text": "Ну? Так и будешь стоять?", "emotion": "smug" },
+          { "who": "player", "text": "Я не знаю, с чего начать." }
+        ],
+        "prompt": "Что ты сделаешь?",
+        "choices": [
+          { "text": "Поцеловать её", "next": "poceluy", "sets": { "rubug.doverie": "+1" } },
+          { "text": "Остаться одетыми", "next": "konec" }
+        ]
+      },
+      "poceluy": {
+        "scene": "OStim2PStandingKissMF",
+        "say": [
+          { "who": "carlotta", "text": "Вот так. Не останавливайся.", "emotion": "aroused", "expression": "kiss" }
+        ],
+        "next": "laski"
+      },
+      "laski": {
+        "scene": "OStim2PKneelingBlowjobMF",
+        "say": [
+          { "who": "narrator", "text": "Карлотта садится тебе на колени и обнимает тебя за шею." },
+          { "who": "carlotta", "text": "Ты весь горишь." }
+        ],
+        "next": "seks"
+      },
+      "seks": {
+        "scene": "OStim2PMissionaryMF",
+        "excitement": { "carlotta": 70 },
+        "climax": { "player": "allow" },
+        "say": [
+          { "who": "carlotta", "text": "Не сдерживайся. Я хочу почувствовать тебя всего.", "expression": "moan" },
+          { "who": "player", "text": "Карлотта..." }
+        ],
+        "next": "posle"
+      },
+      "posle": {
+        "scene": "OStim2PCuddleAfterMF",
+        "say": [
+          { "who": "carlotta", "text": "Приходи ещё. Только чтобы Миколас не узнал.", "emotion": "happy" }
+        ],
+        "end": true
+      },
+      "konec": {
+        "scene": "OStim2PStandingApartMF",
+        "say": [
+          { "who": "carlotta", "text": "Как хочешь. Дверь там.", "emotion": "angry" }
+        ],
+        "end": true
+      }
+    }
+  },
+  "rubug-carlotta-utro": {
+    "title": "Карлотта: снова вечером",
+    "trigger": "quest",
+    "pairing": "MF",
+    "cast": { "carlotta": { "id": "Skyrim.esm|013B99" } },
+    "setup": { "positions": ["player", "carlotta"], "furniture": false, "auto": false, "postDialogue": false },
+    "start": "snova",
+    "beats": {
+      "snova": {
+        "scene": "OStim2PStandingHugMF",
+        "say": [
+          { "who": "carlotta", "text": "Ты вернулся. Я надеялась, что вернёшься.", "emotion": "shy" },
+          { "who": "player", "text": "Я не мог иначе." }
+        ],
+        "end": true
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "plugin": "RUBug_Carlotta.esp",
+  "npcs": {
+    "carlotta": { "id": "Skyrim.esm|013B99", "name": "Carlotta Valentia", "female": true, "unique": true }
+  },
+  "quests": {
+    "rubug-svidanie": {
+      "title": "Свидание с Карлоттой",
+      "type": "side",
+      "startsWithGame": true,
+      "stages": [
+        { "stage": 10, "journal": "Карлотта шепнула, чтобы я зашёл к ней вечером, когда лавка закроется.", "objectives": [ { "text": "Зайти к Карлотте вечером", "target": "carlotta", "index": 10 } ] },
+        { "stage": 20, "journal": "Мы провели вечер вместе. Карлотта сказала приходить ещё.", "objectives": [ { "text": "Снова навестить Карлотту", "target": "carlotta", "index": 20 } ] },
+        { "stage": 30, "journal": "Карлотта ждёт меня каждый вечер.", "complete": true, "objectives": [] }
+      ],
+      "starts": [
+        {
+          "id": "vecher",
+          "npc": "carlotta",
+          "say": "Ты звала меня вечером?",
+          "reply": "Тише. Лавка уже закрыта, пойдём ко мне, пока на улице темно.",
+          "story": "rubug-carlotta",
+          "refuse": "Не сейчас. Приходи, когда стемнеет.",
+          "when": { "stage": 10, "hour": [8, 12], "pairing": "MF" },
+          "onEnd": { "stage": 20 }
+        },
+        {
+          "id": "snova",
+          "npc": "carlotta",
+          "say": "Я снова пришёл.",
+          "reply": "Заходи скорее.",
+          "story": "rubug-carlotta-utro",
+          "refuse": "Не сегодня.",
+          "when": { "stage": 20, "hour": [18, 4], "pairing": "MF", "flags": { "rubug.doverie": ">=2" } },
+          "onEnd": { "stage": 30, "complete": true }
+        }
+      ]
+    }
+  }
+}
