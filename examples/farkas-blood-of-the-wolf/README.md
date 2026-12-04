@@ -45,7 +45,7 @@ What it shows:
 Besides OStim VN and its requirements:
 
 - [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/): the werewolf actor type: without it the werewolf story doesn't play
-- [OCreatures Reforged - Werewolf and Vampire Lord](https://www.loverslab.com/files/file/49059-ocreatures/): the werewolf scenes WVLFlufywwgoodboy-1 and WVLFlufywwvanhel-1 (an animation pack for OCreatures)
+- [OCreatures - FlufyFox Animation Pack](https://www.loverslab.com/files/file/49059-ocreatures/): the werewolf scenes FlufyWerewolfGoodBoy-1 and FlufyWerewolfVanhelsingHowl-1 (an animation pack for OCreatures)
 
 `pack.json` lists them under `requires`; the Studio shows each under Start from an example ("Needs OCreatures (not detected)") and warns when a story uses a scene of a pack it doesn't detect.
 
@@ -55,5 +55,5 @@ Besides OStim VN and its requirements:
 | `OStim1PStandingM` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | farkas-watch |
 | `OStim2PStandingApartMF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | farkas-meet, farkas-show, farkas-wolf-human |
 | `OStim2PStandingApartMM` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | farkas-meet-mm, farkas-show-mm, farkas-wolf-human-mm |
-| `WVLFlufywwgoodboy-1` | [OCreatures Reforged - Werewolf and Vampire Lord](https://www.loverslab.com/files/file/49059-ocreatures/) | farkas-wolf |
-| `WVLFlufywwvanhel-1` | [OCreatures Reforged - Werewolf and Vampire Lord](https://www.loverslab.com/files/file/49059-ocreatures/) | farkas-wolf |
+| `FlufyWerewolfGoodBoy-1` | [OCreatures - FlufyFox Animation Pack](https://www.loverslab.com/files/file/49059-ocreatures/) | farkas-wolf |
+| `FlufyWerewolfVanhelsingHowl-1` | [OCreatures - FlufyFox Animation Pack](https://www.loverslab.com/files/file/49059-ocreatures/) | farkas-wolf |

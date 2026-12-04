@@ -55,6 +55,10 @@ Added
   and `translations`.
 
 Changed
+- Creatures: OCreatures 2.1.12 or later (the LoversLab fork; OCreatures Reforged is gone). It is detected by
+  `OCreatures.esp`; Meeko's dog scene is `OCrCanineIdleFC`, Farkas' werewolf scenes are `FlufyWerewolfGoodBoy-1` and
+  `FlufyWerewolfVanhelsingHowl-1` (FlufyFox Animation Pack). OCreatures has no scene for a man and a dog, so Meeko's
+  `dog-meet-m` is gone and a man gets the solo story.
 - Quest plugins: each quest alias carries an empty voice-types subrecord (VTCK), as the Creation Kit writes it;
   the example plugins are exported again.
 - Studio: no language switch in the top bar; stories are always edited in the main language.

@@ -76,9 +76,9 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   }
 
   console.log("requirements: the same words everywhere");
-  const ocr = { name: "OCreatures", detect: { plugin: "OCreaturesReforged.esp", type: "canine", scene: "OCr" } };
+  const ocr = { name: "OCreatures", detect: { plugin: "OCreatures.esp", type: "canine", scene: "OCr" } };
   ok(Req.label({ scenes: { OStim2PStandingApartMF: { actors: [{}, {}] } } }, ocr) === "Needs OCreatures (not detected)", "a scan without creature scenes: Needs OCreatures (not detected)");
-  ok(Req.label({ scenes: { OCrCanineIdleFM: { actors: [{ type: "npc" }, { type: "Canine" }] } } }, ocr) === "Needs OCreatures (installed)", "with OCreatures' scenes: installed");
+  ok(Req.label({ scenes: { OCrCanineIdleFC: { actors: [{ type: "npc" }, { type: "Canine" }] } } }, ocr) === "Needs OCreatures (installed)", "with OCreatures' scenes: installed");
   ok(Req.label({}, ocr) === "Needs OCreatures", "no scan: no claim either way");
   ok(Req.creatureNote({ scenes: { OStim2PStandingApartMF: { actors: [{}, {}] } } }, "werewolf") === "OCreatures not detected: creature stories won't play", "a creature actor without the creature type: OCreatures not detected: creature stories won't play");
   const meekoMeta = json(packsOf("meeko-a-good-dog")[0] + "/pack.json");
@@ -97,7 +97,7 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   s = await walk(meeko, { player_sex: "M" }, [{ quest: "good-dog", start: "pet-meeko" }, { quest: "good-dog", start: "pet-dog" }]);
   ok(!line(s[0], "pet-meeko").menu && line(s[0], "pet-meeko").plays === "meeko-fetch", "a man: only fetch fits, so it plays without a menu", JSON.stringify(line(s[0], "pet-meeko")));
   ok(line(s[0], "pet-dog").how === "spell" && line(s[0], "pet-dog").spell === "Pet a dog" && line(s[0], "pet-dog").actor === "Any dog", "Pet a dog works on any dog (anyone of a kind)");
-  ok(s[2].plays === "dog-meet-m" && s[2].log.includes("flag meeko.dogs = 1"), "a man and a dog: the man's version, meeko.dogs = 1", JSON.stringify(s[2]));
+  ok(s[2].plays === "dog-alone" && s[2].log.includes("flag meeko.dogs = 1"), "a man and a dog: OCreatures has no scene for them, so the player alone, meeko.dogs = 1", JSON.stringify(s[2]));
   const mp = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/meeko-a-good-dog/OSVEx_Meeko.esp"))));
   const spells = mp.records.filter((r) => r.type === "SPEL");
   ok(spells.length === 2 && Esp.describe(mp).filter((x) => x.type === "SPEL").map((x) => x.name).join("|") === "Pet|Pet a dog", "the plugin has two spells: Pet, Pet a dog");

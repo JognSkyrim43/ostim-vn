@@ -43,9 +43,11 @@ Older versions are on the [releases page](https://github.com/JognSkyrim43/ostim-
 - [Cinematic OStim Camera (COC)](https://www.nexusmods.com/skyrimspecialedition/mods/198336), which needs SKSE Menu
   Framework. The overlay is built around its cinematic bars. Without it, the text box covers the actors.
 - Optional, for the in-game settings menu: SkyUI and MCM Helper
-- Optional: [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/), for creature support:
+- Optional: [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/) 2.1.12 or later, for creature support:
   without it creature animations aren't available and creature stories don't play.
-  OStim VN itself doesn't need it; only stories with creatures do (the examples Farkas and Meeko require it).
+  OStim VN itself doesn't need it; only stories with creatures do (the examples Farkas and Meeko require it, Farkas
+  also its FlufyFox Animation Pack). The older OCreatures Reforged (`OCreaturesReforged.esp`) is not supported: its
+  scene names differ.
 
 If OStim or Magelight UI is missing or too old, a message in the top-left corner says so when you load a game.
 

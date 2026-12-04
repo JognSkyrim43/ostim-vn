@@ -197,7 +197,7 @@ OK (0 warning(s))
 
 ## 3. A creature story
 
-A woman and a werewolf, with scenes from OCreatures Reforged - Werewolf and Vampire Lord. A creature pairing is a list
+A woman and a werewolf, with scenes from OCreatures - FlufyFox Animation Pack. A creature pairing is a list
 of slots with an actor `type`. This is the last story of `examples/farkas-blood-of-the-wolf` (**Requires OCreatures**),
 where it has versions for Farkas in human form too: a Transform effect turns him into a werewolf at the end of the
 story before, and the version follows his form (that example's README).
@@ -246,7 +246,7 @@ story before, and the version follows his form (that example's README).
     "start": "calm",
     "beats": {
       "calm": {
-        "scene": "WVLFlufywwgoodboy-1",
+        "scene": "FlufyWerewolfGoodBoy-1",
         "say": [
           {
             "who": "narrator",
@@ -260,7 +260,7 @@ story before, and the version follows his form (that example's README).
         "next": "rest"
       },
       "rest": {
-        "scene": "WVLFlufywwvanhel-1",
+        "scene": "FlufyWerewolfVanhelsingHowl-1",
         "say": [
           {
             "who": "narrator",
@@ -834,16 +834,15 @@ Made entirely in the Studio: two Cast a spell starts, **Pet** on Meeko (a menu: 
 **Pet a dog** on any dog (an actor of a kind: the dog races, not Meeko, not a follower). Its README has the details.
 
 - **The scenes.** No canine scene of OCreatures or its animation packs has a petting action, so the beats use
-  OCreatures' idle: the person stands and the dog stands in front of them. It comes as `OCrCanineIdleFM` (slot 1 a
-  male dog, slot 2 a woman) and `OCrCanineIdleFwM` (a man, then a female dog), with the same animation. The lines do
-  the petting.
-- **The dog's sex counts.** The DLL checks the scene's slot sexes for creatures too. So the story has a version per
-  pair: `dog-meet` for a woman and a male dog, `dog-meet-m` for a man and a female dog. The narrator says "he" or
-  "she" to match. A man with a male dog has no two-actor scene, so the start's second story, `dog-alone` (the player
-  alone, with an `"F"` version), plays instead.
+  OCreatures' idle: the person stands and the dog stands in front of them. `OCrCanineIdleFC` has slot 1 a male dog,
+  slot 2 a woman. The lines do the petting.
+- **The dog's sex counts.** The DLL checks the scene's slot sexes for creatures too, so `dog-meet` is for a woman and
+  a male dog. OCreatures has no two-actor scene for a man and a dog (every canine scene has a woman in it), so for a
+  man, or a female dog, the start's second story, `dog-alone` (the player alone, with an `"F"` version), plays
+  instead.
 - **A named dog.** `meeko-belly` names Meeko's base record, `Skyrim.esm|0D95E9`, so it plays only with him.
 
-`examples/meeko-a-good-dog/OStimVN/scripts/osvex-meeko/dogs.json`, the first story and its version (shortened: the other beats are like these):
+`examples/meeko-a-good-dog/OStimVN/scripts/osvex-meeko/dogs.json`, the first story (shortened: the other beats are like these):
 
 ```json
 {
@@ -870,7 +869,7 @@ Made entirely in the Studio: two Cast a spell starts, **Pet** on Meeko (a menu: 
     "start": "hello",
     "beats": {
       "hello": {
-        "scene": "OCrCanineIdleFM",
+        "scene": "OCrCanineIdleFC",
         "say": [
           {
             "who": "narrator",
@@ -906,57 +905,6 @@ Made entirely in the Studio: two Cast a spell starts, **Pet** on Meeko (a menu: 
         ]
       }
     }
-  },
-  "dog-meet-m": {
-    "versionOf": "dog-meet",
-    "pairing": [
-      {
-        "sex": "M"
-      },
-      {
-        "type": "canine",
-        "sex": "F"
-      }
-    ],
-    "start": "hello",
-    "beats": {
-      "hello": {
-        "scene": "OCrCanineIdleFwM",
-        "say": [
-          {
-            "who": "narrator",
-            "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting."
-          },
-          {
-            "who": "player",
-            "text": "Well, hello there. Where did you come from?",
-            "emotion": "surprised"
-          },
-          {
-            "who": "narrator",
-            "text": "{dog} sits, sweeps the dust with her tail and waits, as if you should know what comes next."
-          }
-        ],
-        "prompt": "What do you do?",
-        "choices": [
-          {
-            "text": "Scratch behind the ears",
-            "next": "ears"
-          },
-          {
-            "text": "Offer a treat",
-            "next": "treat",
-            "sets": {
-              "meeko.treat": 1
-            }
-          },
-          {
-            "text": "Try a belly rub",
-            "next": "belly"
-          }
-        ]
-      }
-    }
   }
 }
 ```
@@ -968,7 +916,7 @@ Checker:
 
 ```
 node tools/check-scripts.js examples/meeko-a-good-dog/OStimVN/scripts/osvex-meeko
-7 scripts, 111 texts
+6 scripts, 87 texts
 OK (0 warning(s))
 ```
 

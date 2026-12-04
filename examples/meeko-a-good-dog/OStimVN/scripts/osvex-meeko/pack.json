@@ -12,11 +12,11 @@
       "name": "OCreatures",
       "link": "https://www.loverslab.com/files/file/49059-ocreatures/",
       "detect": {
-        "plugin": "OCreaturesReforged.esp",
+        "plugin": "OCreatures.esp",
         "type": "canine",
         "scene": "OCr"
       },
-      "for": "the canine actor type and the scenes OCrCanineIdleFM and OCrCanineIdleFwM: without it only the solo stories play"
+      "for": "the canine actor type and the scene OCrCanineIdleFC: without it only the solo stories play"
     }
   ],
   "api": 2

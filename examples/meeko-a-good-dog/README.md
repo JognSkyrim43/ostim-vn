@@ -21,7 +21,7 @@ The quest "A Good Dog" (stage 10: "Pet Meeko", stage 20: done) gives the player 
   menu. Then stage 20 and the flag `meeko.pets` + 1.
 - **Pet a dog** (Cast a spell, at **any dog**): an actor of a kind (`match`): the vanilla and Dawnguard dog and husky
   races, not Meeko (he has his own), not a follower. The first story that can play: `dog-meet` (a woman and a male
-  dog; version `dog-meet-m`, a man and a female dog), else `dog-alone` (the player alone). Sets `meeko.dogs` + 1.
+  dog), else `dog-alone` (the player alone: OCreatures has no scene for a man and a dog). Sets `meeko.dogs` + 1.
 
 The spell's conditions sit on its magic effect: the quest runs, the target is one of the races (OR) and not Meeko,
 not a teammate, not dead, not in combat. Cast at anything else, the spell does nothing ("... doesn't react.").
@@ -32,13 +32,12 @@ plugin, so the example lists races only.
 
 Besides OStim VN and its requirements:
 
-- [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/): the canine actor type and the scenes OCrCanineIdleFM and OCrCanineIdleFwM: without it only the solo stories play
+- [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/): the canine actor type and the scene OCrCanineIdleFC: without it only the solo stories play
 
 `pack.json` lists them under `requires`; the Studio shows each under Start from an example ("Needs OCreatures (not detected)") and warns when a story uses a scene of a pack it doesn't detect.
 
 | Scene | Pack | Used by |
 |---|---|---|
-| `OCrCanineIdleFM` | [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/) | dog-meet, meeko-belly |
-| `OCrCanineIdleFwM` | [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/) | dog-meet-m |
+| `OCrCanineIdleFC` | [OCreatures](https://www.loverslab.com/files/file/49059-ocreatures/) | dog-meet, meeko-belly |
 | `OStim1PStandingF` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | dog-alone-f, meeko-fetch-f |
 | `OStim1PStandingM` | [OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98163) | dog-alone, meeko-fetch |

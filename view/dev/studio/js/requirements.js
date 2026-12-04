@@ -3,7 +3,7 @@
    use, and the plugins when the scan lists them. Shared by the Studio (window.Requirements: the home page's examples,
    the quest editor's creature actors, the story checker) and node (tools/test-examples.js).
 
-   requires: [{ name: "OCreatures", link: "https://...", detect: { plugin: "OCreaturesReforged.esp", type: "canine",
+   requires: [{ name: "OCreatures", link: "https://...", detect: { plugin: "OCreatures.esp", type: "canine",
                 scene: "OCr" }, for: "the dog scenes" }]
    detect: any one that is found counts (a plugin in the scan, an actor type of the installed scenes, an installed scene
    id starting with the prefix). The same words everywhere: "Needs OCreatures (not detected)". */

@@ -88,7 +88,7 @@ beats; the main script is the story's id, and the versions name it with `version
   an `npc` slot). `"MF"` is short for `[ { "sex": "M" }, { "sex": "F" } ]`. 1 to 8 slots; anything else is `"invalid"`.
 - **A creature slot's sex counts too.** The DLL checks the sex of a creature slot the same way as a person's: the
   scene file's `intendedSex` for that slot must fit the actor. Example: a man and a male dog fit no two-actor canine
-  idle (OCreatures Reforged's idles want a female in one of the slots), so `CheckScript` says `"sexes"`. Write a
+  idle (OCreatures' idles want a female in one of the slots), so `CheckScript` says `"sexes"`. Write a
   version per case (`docs/recipes.md` recipe 10), or a solo stand-in.
 - **Solo stories (the player alone).** A one-letter pairing (`"M"`, `"F"`, `"*"`) is a story for one actor, the
   player, in one-actor scenes (base OStim's `OStim1P...` ones, an animation pack's solo scenes, on furniture or not).
@@ -104,7 +104,7 @@ beats; the main script is the story's id, and the versions name it with `version
 - **Actor types, as OStim gives them.** OStim gives each actor a type from its "actor properties" files
   (`Data/SKSE/Plugins/OStim/actor properties/*.json`: a perk whose conditions OStim runs on the actor, and a `type`).
   Of the files whose perk conditions are true for the actor, the one whose perk has the highest level wins. Base
-  OStim's file gives people `npc`; creature packs (OCreatures Reforged) add theirs. An actor no file matches has no type
+  OStim's file gives people `npc`; creature packs (OCreatures) add theirs. An actor no file matches has no type
   and fits no slot. The DLL reads the same files the same way (if no file gives `npc`, people with the `ActorTypeNPC`
   keyword count as `npc`). A slot fits an actor when the types are equal and the sex fits (below). `GET /api/actor-types`
   (the local web server) lists the installed types, `"npc"` included, and `GET /api/scenes` gives each scene slot's

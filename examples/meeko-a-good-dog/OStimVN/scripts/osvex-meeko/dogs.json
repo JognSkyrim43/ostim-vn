@@ -7,7 +7,7 @@
     "start": "hello",
     "beats": {
       "hello": {
-        "scene": "OCrCanineIdleFM",
+        "scene": "OCrCanineIdleFC",
         "say": [
           {
             "who": "narrator",
@@ -72,107 +72,6 @@
           {
             "who": "narrator",
             "text": "{dog} agrees completely and leans his whole weight against your legs."
-          }
-        ],
-        "prompt": "What now?",
-        "choices": [
-          { "text": "One more pat", "next": "more", "sets": { "meeko.pats": "+1" } },
-          { "text": "Say goodbye", "next": "bye" }
-        ]
-      },
-      "more": {
-        "say": [
-          {
-            "who": "narrator",
-            "text": "One more pat turns into five. Nobody is counting. Well, the dog is, and the answer is \"not enough\"."
-          },
-          { "who": "player", "text": "All right, all right. You win.", "emotion": "happy" }
-        ],
-        "next": "bye"
-      },
-      "bye": {
-        "say": [
-          { "who": "player", "text": "I have to go, friend. Stay out of trouble.", "emotion": "default" },
-          {
-            "who": "narrator",
-            "text": "{dog} trots off, stops, looks back once and wags. You feel a little lighter."
-          }
-        ],
-        "end": true
-      }
-    }
-  },
-  "dog-meet-m": {
-    "versionOf": "dog-meet",
-    "pairing": [{ "sex": "M" }, { "type": "canine", "sex": "F" }],
-    "start": "hello",
-    "beats": {
-      "hello": {
-        "scene": "OCrCanineIdleFwM",
-        "say": [
-          {
-            "who": "narrator",
-            "text": "Paws on gravel, then a cold nose against your hand. A dog has decided you are interesting."
-          },
-          { "who": "player", "text": "Well, hello there. Where did you come from?", "emotion": "surprised" },
-          {
-            "who": "narrator",
-            "text": "{dog} sits, sweeps the dust with her tail and waits, as if you should know what comes next."
-          }
-        ],
-        "prompt": "What do you do?",
-        "choices": [
-          { "text": "Scratch behind the ears", "next": "ears" },
-          { "text": "Offer a treat", "next": "treat", "sets": { "meeko.treat": 1 } },
-          { "text": "Try a belly rub", "next": "belly" }
-        ]
-      },
-      "ears": {
-        "say": [
-          {
-            "who": "narrator",
-            "text": "Her ears fold back, her eyes half close, and a back leg starts to thump all by itself."
-          },
-          { "who": "player", "text": "Oh, right there? I've found the spot, haven't I?", "emotion": "happy" }
-        ],
-        "next": "gooddog"
-      },
-      "treat": {
-        "say": [
-          {
-            "who": "narrator",
-            "text": "The scrap of dried meat is gone before your fingers are clear. She checks your palm twice, just in case."
-          },
-          {
-            "who": "player",
-            "text": "That was a treat, not a promise. Don't look at me like that.",
-            "emotion": "happy"
-          },
-          { "who": "narrator", "text": "She looks at you exactly like that." }
-        ],
-        "next": "gooddog"
-      },
-      "belly": {
-        "say": [
-          {
-            "who": "narrator",
-            "text": "She flops over at once, paws in the air, belly up. Total trust, zero dignity."
-          },
-          {
-            "who": "player",
-            "text": "I have faced dragons with less commitment than this.",
-            "emotion": "shy"
-          },
-          { "who": "narrator", "text": "A long, happy groan. The tail keeps sweeping the road." }
-        ],
-        "next": "gooddog"
-      },
-      "gooddog": {
-        "say": [
-          { "who": "player", "text": "Who's a good dog? Is it you? I think it's you.", "emotion": "happy" },
-          {
-            "who": "narrator",
-            "text": "{dog} agrees completely and leans her whole weight against your legs."
           }
         ],
         "prompt": "What now?",
