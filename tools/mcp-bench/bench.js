@@ -15,6 +15,7 @@
      --index real|fixture  characters, places, quests and dialogue: the real load order (default, read-only; needs
                       local.config.json) or the fixture list
      --budget US$     openrouter: stop a scenario when its cost passes this (default 0.25)
+     --reasoning on|off openrouter: turn the model's thinking on or off (default: the provider's default)
      --max-calls N    openrouter: tool calls per turn (default 60)
      --timeout MIN    minutes per turn for the CLI adapters (default 30)
      --codex-exe PATH the Codex CLI (default: CODEX_EXE, else "codex" on PATH)
@@ -164,7 +165,7 @@ function openrouterAdapter(o) {
         if (spent > o.budget) { error = `budget US$${o.budget} reached`; break; }
         if (calls >= o.maxCalls) { error = `${o.maxCalls} tool calls in one turn`; break; }
         let res;
-        try { res = await T.chat(key, messages, tools, o.model, 8000); } catch (e) { error = e.message; break; }
+        try { res = await T.chat(key, messages, tools, o.model, 8000, o.reasoning ? { reasoning: { enabled: o.reasoning !== "off" } } : null); } catch (e) { error = e.message; break; }
         const us = res.usage || {};
         const c = Number(us.cost || 0); spent += c; u.cost_usd += c;
         u.tokens_in += us.prompt_tokens || 0; u.tokens_out += us.completion_tokens || 0;
@@ -426,7 +427,7 @@ async function main() {
   const ids = flag("--all") ? SCEN.map((s) => s.id) : (opt("--scenario", "") || "").split(",").filter(Boolean);
   const unknown = ids.filter((i) => !SCEN.some((s) => s.id === i));
   if (!ids.length || unknown.length) { console.error(unknown.length ? "unknown scenario: " + unknown.join(", ") : "name --scenario <id> or --all (--list shows them)"); process.exit(2); }
-  const o = { model, effort: opt("--effort"), budget: Number(opt("--budget", "0.25")), maxCalls: Number(opt("--max-calls", "60")),
+  const o = { model, effort: opt("--effort"), budget: Number(opt("--budget", "0.25")), reasoning: opt("--reasoning"), maxCalls: Number(opt("--max-calls", "60")),
     timeoutMs: Number(opt("--timeout", "30")) * 60000, codexExe: opt("--codex-exe"), claudeExe: opt("--claude-exe") };
   const date = new Date();
   const stamp = date.toISOString().slice(0, 16).replace(/[-:T]/g, "");
