@@ -215,6 +215,7 @@
       h("p", { class: "dim" }, "Goes to ", where),
       broken.length ? h("p", { class: "bad", text: `${broken.join(", ")} ${broken.length > 1 ? "don't" : "doesn't"} load. Fix ${broken.length > 1 ? "them" : "it"} in a text editor, reload the mod, then export.` }) : null,
       Store.state.dirty ? h("p", { class: "wn unsaved", text: "This mod has unsaved changes: Export saves them first." }) : null,
+      window.OsvStuck ? OsvStuck.warning() : null,
       chk.errors ? h("p", { class: "wn", text: `The checks find ${chk.errors} error${chk.errors > 1 ? "s" : ""}: in game the scripts with errors may not play. The export still works.` }) : null,
       hasQuests ? (qchk.errors ? h("p", { class: "wn", text: `The quests have ${qchk.errors} error${qchk.errors > 1 ? "s" : ""} (Quest mode lists them): the stories export, the quest plugin doesn't.` })
         : h("p", { text: `With the quests: ${qm.plugin} (a light plugin) and SEQ/${qm.plugin.replace(/\.[^.]+$/, ".seq")}. Enable the plugin in MO2's right pane.` })) : null,

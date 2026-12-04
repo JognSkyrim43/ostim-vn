@@ -82,39 +82,54 @@ The choice is kept in the app's settings (`/api/app/prefs`, "How you work" in Se
 `view/dev/studio/js/guide/tour.js` is the engine; the steps are data: `guide/steps-hand.js` and `guide/steps-ai.js`.
 
 - A coach mark rings the real control, with a card: "Step 3 of 9", the title, what to do, and **Skip step**,
-  **Resume later**, **Exit tutorial**. "Show me" appears only when the control is not on screen (it opens the step).
-- Each step finishes when the thing is really there (a quest start with a person and a line, a story with two lines,
-  a choice that branches, a quest preview and a played story, an export), however it was made: by hand, by the AI,
-  or by an import.
+  **Resume later**, **Exit tutorial**. "Show me" appears only when the control is not on screen and the step lives
+  somewhere else (it opens the step). A step that is done already has a real **Next**.
+- The card never covers its target, the fields the step asks you to fill, what you are typing in, an open window or
+  menu, or the top bar: it moves beside them, and with no room it shrinks to a small pill in a corner (click it to
+  open the card again). **Escape** shrinks it too, after any open window or menu has taken its Escape.
+- The page never scrolls: a target far down is brought into view by scrolling the panel it is in, so the top bar
+  (Save, the steps, Guide) is always there.
+- Each step finishes when the thing is really there and works, however it was made (by hand, by the AI, by an
+  import): text in the mod's main language (pack.json `language`, English when unset; a string, or that entry of a
+  `{ lang: text }` value), a quest start with a person, a line and a reply, two lines, a choice whose two branches
+  go to their own scene steps with a line in each, and a story that can't get stuck (`guide/stuck.js`: a scene step
+  the player can reach with nothing to click). The Play step finishes when the story plays to its end, not on Talk.
+  Export as mod warns about a story that can get stuck too.
+- It survives a careless user. After a reload or Back it reopens its mod and goes to the step's place. When what an
+  earlier step made is gone (not saved, undone, deleted), it goes back to that step and says why, then forward again
+  past what is still done. In another mod or another story it says so and offers the way back, and rings nothing.
+  The second click of a double click on its buttons is dropped. `node tools/studio-e2e.js` checks all of this.
 - The tutorial builds a real mod with you, so nothing is thrown away at the end. Progress is kept; **Resume later**
-  picks it up on the next launch.
+  picks it up on the next launch. The last card says how to find the mod in game, and never says "done" on a mod
+  with no quest start that plays a story.
 
 **By hand, 9 steps:**
 
 1. Create your mod.
-2. Quests: make the first quest, then a start: the person and what the player says.
-3. Stories: add a story and say who is in it (or keep Any pair).
-4. Pick the first scene (the 3D preview shows it).
+2. Quests: make the first quest, then a start: the person (Add an actor… when the list is empty), what the player
+   says and the reply.
+3. Stories: add a story and say who is in it (the pairing under the title, or keep Any pair).
+4. Pick the first scene.
 5. Write two lines.
-6. Add a choice that branches into two scene steps.
+6. Add a choice that branches into two scene steps, each with a line.
 7. Back to Quests: the start plays the story; say what happens when it reaches its end.
-8. Play: Try it in Play, then Talk; the journal shows where the quest went.
-9. Export as mod, and Install into MO2.
+8. Play: Try it in Play, then Talk, and play the story to its end; the journal shows where the quest went.
+9. Export as mod (and, in the desktop app when it knows MO2, Install into MO2).
 
-**With an AI assistant, 7 steps:**
+**With an AI assistant, 6 steps:**
 
-1. **Content note**: adult stories are outside what Claude and some other assistants will write, so they may refuse
-   or water them down. For this kind of mod we recommend **OpenCode with DeepSeek** (an OpenCode Go subscription).
-   Claude still works for the tool side: checking and fixing mods.
-2. Create your mod.
-3. **Connect your AI**: OpenCode, Claude Desktop, Claude Code, Cursor or Other, each with a ready-made config to
-   copy (`guide/connect.js`; docs/mcp.md has them too). The AI button's dot turns green on the first call.
-4. **Your first request**: a prompt to copy that asks for a quest with a story, in the steps' order.
-5. **Watch it work**: the activity list names each change, the change flashes, and **Follow AI** moves the view to
-   what the AI is editing (Quests, then Stories).
-6. **Review it and play it**: every AI change is one undo step ("Undo: AI: added the start 'talk'"); then Try it in
-   Play and Talk.
-7. Export as mod.
+1. Create your mod.
+2. **Connect your AI app**: OpenCode, Claude Desktop, Claude Code, Cursor or Other, each with a link to get it and a
+   ready-made config to copy (`guide/connect.js`; docs/mcp.md has them too). The **content note** is here: adult
+   stories are outside what Claude and some other assistants will write; OpenCode with a DeepSeek model writes them
+   (an OpenCode Go plan). **I don't have an AI app** switches to the By hand path, keeping the mod. The AI button's
+   dot turns green on the first call.
+3. **Your first request**: a prompt to copy that asks for a quest with a story, in the steps' order.
+4. **Watch it work**: the activity list names each change, the change flashes, and **Follow AI** moves the view to
+   what the AI is editing (Quests, then Stories). It is done when a quest start plays a story.
+5. **Review it and play it**: every AI change is one undo step ("Undo: AI: added the start 'talk'"); then Try it in
+   Play, Talk, and play it to its end.
+6. Export as mod.
 
 ## 5. AI actions show up live
 
@@ -137,8 +152,8 @@ The Studio page itself carries out the AI's MCP tool calls:
 **Testing on a Mac** (no game, no Windows): `node tools/studio-mock.js` makes a fake Data folder and MO2 instance in
 `out/mock-game/` (synthetic OStim scenes, furniture and creature types, a disabled mod) and starts the browser version
 on port 8781; `--app` starts the desktop app's server instead, `--previews` makes 3D previews from fixtures.
-`node tools/studio-e2e.js` drives both tutorials, the home page and the MCP link in headless Chrome and saves
-screenshots in `out/studio-e2e/`; `--app` runs it against the app's server, `--opencode` adds a real OpenCode session.
+`node tools/studio-e2e.js` drives both tutorials (and a careless user on them), the home page and the MCP link in
+headless Chrome and saves screenshots in `out/studio-e2e/`; `--app` runs it against the app's server, `--opencode` adds a real OpenCode session.
 
 ## 6. Every example can be made in the Studio
 

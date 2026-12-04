@@ -22,6 +22,10 @@
   const code = (text) => h("div", { class: "cn-code" }, h("pre", { text }), copyBtn(() => text));
   const p = (t) => h("p", {}, t);
   const dim = (t) => h("p", { class: "dim" }, t);
+  // the desktop app opens http(s) links in the system browser when the page navigates to them; a browser tab opens
+  // a new tab, so the Studio stays where it is
+  const link = (href, text) => h("a", Object.assign({ href, text, rel: "noopener" }, window.Store && Store.app ? {} : { target: "_blank" }));
+  const get = (href, text) => h("p", { class: "cn-get" }, "Don't have it? ", link(href, text));
 
   const CLIENTS = [
     { id: "opencode", name: "OpenCode", tag: "recommended", body() {
@@ -29,24 +33,27 @@
       const remote = { $schema: "https://opencode.ai/config.json", mcp: { ostimvn: { type: "remote", url: url(), enabled: true, oauth: false } } };
       const local = { $schema: "https://opencode.ai/config.json", mcp: { ostimvn: { type: "local", command: [e || "<folder>/OStimVNStudio.exe", "--mcp"], enabled: true } } };
       return [
+        get("https://opencode.ai/download", "Get OpenCode"),
         p("Put this in opencode.json in the folder you start OpenCode in (or in ~/.config/opencode/opencode.json for every folder), then start OpenCode there:"),
         code(json(remote)),
         e ? dim("Or let OpenCode start the link itself (it passes the calls on to this window):") : null,
         e ? code(json(local)) : null,
-        dim("For adult stories pick a DeepSeek model with an OpenCode Go subscription: in OpenCode type /models and choose one under OpenCode Go."),
+        dim("For adult stories pick a DeepSeek model (it needs an OpenCode Go plan): in OpenCode type /models and choose one under OpenCode Go."),
       ];
     } },
     { id: "claude-desktop", name: "Claude Desktop", body() {
       const e = exe();
       const cfg = { mcpServers: { ostimvn: e ? { command: e, args: ["--mcp"] } : { command: "npx", args: ["-y", "mcp-remote", url()] } } };
       return [
+        get("https://claude.ai/download", "Get Claude Desktop"),
         p("In Claude Desktop: Settings > Developer > Edit Config. Add this to claude_desktop_config.json, save, and restart Claude Desktop:"),
         code(json(cfg)),
-        e ? null : dim("This form needs Node.js (npx). The desktop app's OStimVNStudio.exe --mcp needs nothing else."),
+        e ? null : h("p", { class: "dim" }, "This needs Node.js: ", link("https://nodejs.org/en/download", "get Node.js"), ". The Studio app needs nothing else."),
       ];
     } },
     { id: "claude-code", name: "Claude Code", body() {
       return [
+        get("https://docs.claude.com/en/docs/claude-code/setup", "Install Claude Code"),
         p("Run this once in a terminal:"),
         code(`claude mcp add --transport http ostimvn ${url()}`),
         dim("Then start claude and ask for your story; /mcp shows the link."),
@@ -54,6 +61,7 @@
     } },
     { id: "cursor", name: "Cursor", body() {
       return [
+        get("https://cursor.com/downloads", "Get Cursor"),
         p("Cursor Settings > MCP > Add new MCP server, or put this in ~/.cursor/mcp.json:"),
         code(json({ mcpServers: { ostimvn: { url: url() } } })),
       ];
@@ -86,7 +94,9 @@
     show(); upd();
     // the guide redraws its card often: a status line no longer on the page stops listening
     if (window.OsvMcpBridge) { const off = OsvMcpBridge.onStatus(() => { if (status.isConnected) upd(); else off(); }); }
-    return h("div", { class: "cn" }, tabs, body, status);
+    // adult stories: said where the AI app is picked
+    const note = h("p", { class: "cn-note" }, "Adult stories: Claude and some other AI apps refuse them or tone them down. OpenCode with a DeepSeek model writes them. Claude is fine for checking and fixing a mod.");
+    return h("div", { class: "cn" }, note, tabs, body, status);
   }
 
   function open(opts) {

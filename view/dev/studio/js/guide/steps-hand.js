@@ -1,49 +1,112 @@
 /* The tutorial's "By hand" path, as data for js/guide/tour.js (the step format is described there). Each step's
-   done() looks at the real mod, so a step finishes when the thing is really there, however it was made.
+   done() looks at the real mod, so a step finishes when the thing is really there, however it was made, and only
+   when it works: text in the mod's main language, lines in each branch, a story that can't get stuck.
    OsvTourSteps.lib: the checks both paths share (js/guide/steps-ai.js uses them too). */
 (function () {
   "use strict";
   const T = (window.OsvTourSteps = window.OsvTourSteps || {});
-  const h = (...a) => BuildUtil.h(...a);
   const S = () => window.Store;
+  const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
+  const q = (s) => `"${s}"`;
 
   const lib = (T.lib = {
     /** the open mod, when it is one you can change */
     pack() { const p = S().state.pack; if (!p) return null; const e = (S().state.packs || []).find((x) => x.dir === p.dir); return e && e.editable === false ? null : p; },
     /** the tutorial's mod is open (the one made in its first step, or the one you picked to use) */
     onMod(ctx) { const p = lib.pack(); return !!p && (!ctx.data.pack || ctx.data.pack === p.dir); },
-    modName() { const p = S().state.pack; return (p && p.meta && p.meta.name) || (p ? String(p.dir).split("/").pop() : "my mod"); },
+    modName(dir) {
+      const p = S().state.pack;
+      if (!dir || (p && p.dir === dir)) return (p && p.meta && p.meta.name) || (p ? String(p.dir).split("/").pop() : "my mod");
+      const e = (S().state.packs || []).find((x) => x.dir === dir);
+      return (e && (e.name || e.id)) || String(dir).split("/").pop();
+    },
+    /** the mod's main language: pack.json "language", English when it has none */
+    lang() { const p = S().state.pack, l = p && p.meta && p.meta.language; return typeof l === "string" && l ? l : "en"; },
+    langName: (l) => (window.BuildUtil && BuildUtil.langName ? BuildUtil.langName(l) : l),
+    /** a text in the main language: a plain string is in it; a { lang: text } object only through its main entry */
+    txt(v) { const s = typeof v === "string" ? v : isObj(v) && typeof v[lib.lang()] === "string" ? v[lib.lang()] : ""; return s.trim(); },
     /** the mod's stories: { id: script } without the versions of a story */
     stories() { const all = S().scripts(), out = {}; for (const [k, s] of Object.entries(all)) if (s && typeof s === "object" && !s.versionOf) out[k] = s; return out; },
-    story() { const s = S().script(); return s || Object.values(lib.stories())[0] || null; },
+    /** the tutorial's story: the one its Stories step was done on, else the open one, else the first */
+    storyId(ctx) {
+      const all = lib.stories(), sel = S().state.scriptId;
+      if (ctx && ctx.data.story && all[ctx.data.story]) return ctx.data.story;
+      return all[sel] ? sel : Object.keys(all)[0] || "";
+    },
+    story(ctx) { return lib.stories()[lib.storyId(ctx)] || null; },
+    title(s, id) { return lib.txt(s && s.title) || id || "your story"; },
     beats(s) { return Object.values((s && s.beats) || {}).filter(Boolean); },
     /** beats with a scene the scene list knows */
     sceneBeats(s) { return lib.beats(s).filter((b) => typeof b.scene === "string" && b.scene && (S().state.scenes[b.scene] || BuildUtil.isBase(b.scene))); },
-    lines(s) { return lib.beats(s).reduce((n, b) => n + (Array.isArray(b.say) ? b.say.filter((l) => l && String(l.text || "").trim()).length : 0), 0); },
-    /** a beat with two or more choices that go to two different beats of the story */
-    branches(s) {
-      return lib.beats(s).some((b) => Array.isArray(b.choices) && new Set(b.choices.filter((c) => c && c.next && s.beats[c.next] && String(c.text || "").trim()).map((c) => c.next)).size >= 2);
+    beatLines: (b) => (b && Array.isArray(b.say) ? b.say.filter((l) => l && lib.txt(l.text)).length : 0),
+    lines(s) { return lib.beats(s).reduce((n, b) => n + lib.beatLines(b), 0); },
+    /** what the story's choice still needs, in words, or "" when a choice branches into two steps with lines in
+        each, and nothing in the story can get stuck */
+    choiceNeeds(s) {
+      if (!s) return "Open your story in Stories.";
+      const beats = s.beats || {};
+      const withChoices = Object.entries(beats).filter(([, b]) => b && Array.isArray(b.choices) && b.choices.length);
+      if (!withChoices.length) return "Under the lines, set After this scene step to Player chooses.";
+      let best = "";
+      for (const [bid, b] of withChoices) {
+        const named = b.choices.filter((c) => c && lib.txt(c.text));
+        if (named.length < 2) { best = best || `Type two choices${lib.lang() !== "en" ? ` in ${lib.langName(lib.lang())}` : ""} (Add choice adds the second).`; continue; }
+        const to = [...new Set(named.map((c) => c.next).filter((n) => n && n !== bid && beats[n]))];
+        if (to.length < 2) { best = best || "Send each choice to its own scene step: pick New scene step… in each choice's list."; continue; }
+        const empty = to.find((n) => !lib.beatLines(beats[n]));
+        if (empty) { best = best || `Write a line in scene step ${q(empty)}. A choice that leads to an empty step gets stuck in game.`; continue; }
+        const stuck = window.OsvStuck ? OsvStuck.story(s) : [];
+        if (stuck.length) return `Scene step ${q(stuck[0].beat)} ${stuck[0].why}: the story would get stuck there.`;
+        return "";
+      }
+      return best;
     },
     quests() { const m = S().quests(false); return m ? Object.entries(m.quests || {}) : []; },
-    /** the first start of the first quest (or {}) */
-    anyStart() { for (const [, q] of lib.quests()) for (const st of q.starts || []) return st; return {}; },
-    /** starts with an actor and the words the player picks (a line to say, or the prompt of an Interact start) */
-    lineStarts() { const out = []; for (const [k, q] of lib.quests()) for (const st of q.starts || []) if (st.npc && String(st.say || st.interact || "").trim()) out.push([k, st]); return out; },
+    npcName(st) { const m = S().quests(false); return (m && st && window.QuestCore && QuestCore.npcName(m, st.npc)) || "them"; },
+    starts() { const out = []; for (const [k, qq] of lib.quests()) for (const st of qq.starts || []) if (isObj(st)) out.push([k, st]); return out; },
+    /** what a start still needs before the player can pick it: "npc", "say", "reply", or "" */
+    startNeeds(st) {
+      if (!st.npc) return "npc";
+      if (st.interact != null) return lib.txt(st.interact) ? "" : "say";
+      if (st.spell != null) return lib.txt(st.spell) ? "" : "say";
+      return !lib.txt(st.say) ? "say" : !lib.txt(st.reply) ? "reply" : "";
+    },
+    /** starts with an actor and the words the player picks (a line and its reply, a prompt, or a spell) */
+    lineStarts() { return lib.starts().filter(([, st]) => !lib.startNeeds(st)); },
     /** quest starts that play one of the mod's stories: [[questKey, start]] */
-    storyStarts() { const out = [], all = S().scripts(); for (const [k, q] of lib.quests()) for (const st of q.starts || []) if (st.story && all[st.story]) out.push([k, st]); return out; },
-    endChanges(st) { const e = st.onEnd || {}; return e.stage != null || !!e.complete || (e.flags && Object.keys(e.flags).length > 0) || (e.quests && Object.keys(e.quests).length > 0); },
+    storyStarts() { const all = S().scripts(); return lib.starts().filter(([, st]) => (window.QuestCore ? QuestCore.storiesOf(st) : [st.story]).some((id) => id && all[id])); },
+    endChanges(st) { const e = st.onEnd || {}; return e.stage != null || !!e.complete || (e.flags && Object.keys(e.flags).length > 0) || (e.quests && Object.keys(e.quests).length > 0) || !!e.transform; },
+    /** the quest preview in Play ran a story to its end (the overlay's end, or "It reached its end") */
+    playedToEnd() { const st = window.PlayQuest && PlayQuest.state(); return !!(st && Array.isArray(st.log) && st.log.some((l) => /plays to its end/.test(l))); },
+    previewPending() { return !!document.querySelector(".pl-qwait"); },
+    /** in Play, what the card leaves free: the bar, the quest panel's "playing" box, and the lower part of the
+        preview, where the dialogue box and the choices are */
+    playAvoid() {
+      if (S().state.mode !== "play") return [];
+      const out = lib.all(".pl-bar", ".pl-qwait"), f = lib.pick(".pl-page");
+      if (f) { const r = f.getBoundingClientRect(); out.push({ left: r.left, top: r.top + r.height * 0.55, right: r.right, bottom: r.bottom }); }
+      return out;
+    },
     toBuild() { if (S().state.mode !== "build") S().setMode("build"); },
     toQuest() { if (S().state.mode !== "quest") S().setMode("quest"); },
     /** the first of these that is on screen */
     pick(...sels) { for (const s of sels) { const el = typeof s === "function" ? s() : document.querySelector(s); if (el && el.getClientRects().length) return el; } return null; },
+    all(...sels) { const out = []; for (const s of sels) for (const el of document.querySelectorAll(s)) if (el.getClientRects().length) out.push(el); return out; },
     byText(sel, text) { return [...document.querySelectorAll(sel)].find((el) => el.textContent.trim().startsWith(text) && el.getClientRects().length) || null; },
+    step: (m) => lib.pick(`#steps [data-mode="${m}"]`),
+    stepName: (m) => ({ quest: "1 Quests", build: "2 Stories", play: "3 Play" })[m],
+    /** the start card the tutorial works on: the first one that still needs something, else the first */
+    startCard() {
+      const all = lib.starts(), st = (all.find(([, s]) => lib.startNeeds(s)) || all[0] || [])[1];
+      return (st && document.getElementById("qm-start-" + st.id)) || document.querySelector(".qm-start");
+    },
     /** "Use this mod": a mod you can change is already open, the tutorial can build in it */
     useOpen: { label: "Use the open mod", run: (ctx) => { const p = lib.pack(); if (p) ctx.data.pack = p.dir; } },
     modStep(ai) {
       return {
-        id: "mod", title: "Create your mod",
-        text: (ctx) => "A mod holds your quests and stories, and ships as one Mod Organizer 2 mod. Click Create a mod on the home page and give it a name: that is all it needs." +
-          (lib.pack() && !ctx.data.pack ? ` Or keep working in "${lib.modName()}".` : "") + (ai ? " Your AI will write into it." : ""),
+        id: "mod", title: "Create your mod", required: true, noMod: true, mode: "home",
+        text: (ctx) => (S().state.mode !== "home" ? "Go to the home page and click Create a mod." : "Click Create a mod and give it a name.") +
+          (lib.pack() && !ctx.data.pack ? ` Or keep working in ${q(lib.modName())}.` : "") + (ai ? " Your AI app will write into it." : ""),
         go: () => window.Home && Home.show(),
         goLabel: "Go to the home page",
         target: () => lib.pick("#homeCreate"),
@@ -52,15 +115,40 @@
       };
     },
     exportStep() {
+      const mo2 = () => !!(S().app && S().app.mo2Mods);
       return {
-        id: "export", title: "Export it as a mod",
-        text: "Save, then open Mod menu > Export as mod…. In the window, Install into MO2 puts it straight into Mod Organizer 2" +
-          " (or copy the folder in by hand). In game, wait for the OStim scene the story's trigger names, or go to the quest's actor: the line you wrote shows in the dialogue (or the prompt, for an Interact start).",
+        id: "export", title: "Export it as a mod", once: true,
+        text: () => {
+          const menu = document.getElementById("packMenu"), dlg = document.querySelector(".md-mod");
+          if (dlg) return "Click Export (it saves first)." + (mo2() ? " Then Install into MO2 puts it in Mod Organizer 2." : " The window then says how to copy it into Mod Organizer 2.");
+          return (menu && menu.open ? "Click Export as mod…." : "Click the mod's name at the top to open its menu, then Export as mod….");
+        },
         go: () => { const m = document.getElementById("packMenu"); if (m) m.open = true; },
         goLabel: "Open the Mod menu",
         // a closed <details> still gives its items client rects in Chrome, so the menu's state decides
-        target: () => { const m = document.getElementById("packMenu"); return m && m.open ? lib.pick("#exportMod") : lib.pick("#packMenu summary"); },
+        target: () => {
+          if (document.querySelector(".md-mod")) return lib.pick(".md .md-foot .primary");
+          const m = document.getElementById("packMenu"); return m && m.open ? lib.pick("#exportMod") : lib.pick("#packMenu summary");
+        },
+        avoid: () => lib.all("#packMenu[open] .tmenu-list", ".md-back .md"),
         done: (ctx) => (ctx.events.exported || 0) + (ctx.events.installed || 0) > 0,
+      };
+    },
+    /** the last card: what was made, and how to find it in game; never "done" on a mod with nothing in it */
+    endStep(ai) {
+      const made = () => lib.storyStarts().length > 0;
+      return {
+        id: "end", final: true,
+        title: (ctx) => !made() ? (ai ? "Your mod is still empty" : "Your mod isn't finished")
+          : ctx.data.did.installed ? "Done! Your mod is in MO2." : ctx.data.did.export ? "Done! Your mod is exported." : "Your mod is made",
+        text: (ctx) => {
+          if (!made()) return ai ? "Your AI app hasn't made a quest with a story yet. Ask it again, or make it by hand." : "Some steps were skipped: the mod has no quest start that plays a story yet.";
+          const [, st] = lib.storyStarts()[0];
+          const how = st.interact != null ? `look at ${lib.npcName(st)} and press ${lib.txt(st.interact) || "the prompt"}` : st.spell != null ? `cast ${lib.txt(st.spell) || "your spell"} at ${lib.npcName(st)}` : `talk to ${lib.npcName(st)} and pick ${q(lib.txt(st.say))}`;
+          return `In game, ${how}.` + (!ctx.data.did.export ? " Export it from the Mod menu when you are ready." : ctx.data.did.installed || !(S().app && S().app.mo2Mods) ? "" : " Install into MO2 in the Export window puts it in Mod Organizer 2.") + " Guide at the top starts this again.";
+        },
+        get action() { return made() ? null : ai ? { label: "Make it by hand", run: () => window.Tour && Tour.switchTo("hand") } : { label: "Go to what's missing", run: () => window.Tour && Tour.recover(true) }; },
+        done: () => false,
       };
     },
   });
@@ -69,72 +157,127 @@
   T.hand = [
     lib.modStep(false),
     {
-      id: "quest", title: "Quests: a line that starts it",
-      text: () => !lib.quests().length
-        ? "A quest gives the player a line to pick when talking to an actor (or a prompt on them, like Pet), and that starts your story. In Quests, make the first quest and give it a title."
-        : "Click + Start, pick the actor (e.g. Lydia), and write what the player says and what they reply.",
+      id: "quest", title: "Quests: a line that starts it", mode: "quest",
+      text: () => {
+        if (S().state.mode !== "quest") return `Click ${lib.stepName("quest")} at the top.`;
+        if (!lib.quests().length) return "A quest gives the player a line to pick when talking to someone, and the line starts your story. Click New quest and give it a title.";
+        const all = lib.starts();
+        if (!all.length) return "Click + Start.";
+        const [, st] = all.find(([, s]) => lib.startNeeds(s)) || all[0];
+        const need = lib.startNeeds(st), m = S().quests(false);
+        if (need === "npc") return "Pick who the player talks to." + (m && Object.keys(m.npcs || {}).length ? "" : " The list is empty at first: Add an actor… finds them, e.g. Lydia.");
+        if (need === "say") return st.interact != null ? "Write the prompt's word, e.g. Pet." : st.spell != null ? "Name the spell." : `Write what the player says to ${lib.npcName(st)}.`;
+        return `Write what ${lib.npcName(st)} replies.`;
+      },
       go: () => lib.toQuest(),
       goLabel: "Open Quests",
-      target: () => S().state.mode !== "quest" ? lib.pick('#steps [data-mode="quest"]')
-        : !lib.quests().length ? lib.pick(".qm-empty .primary", ".qm-sidehead .add")
-        : lib.lineStarts().length ? null
-        : lib.pick(() => { const c = document.querySelector(".qm-start"); return c && (c.querySelector('select[aria-label="Actor"]') && !lib.anyStart().npc ? c.querySelector('select[aria-label="Actor"]') : c.querySelector(".qm-grid")); }, () => lib.byText(".qm-starts > .add", "+ Start")),
+      target: () => {
+        if (S().state.mode !== "quest") return lib.step("quest");
+        if (!lib.quests().length) return lib.pick(".qm-empty .primary", ".qm-sidehead .add");
+        if (!lib.starts().length) return lib.byText(".qm-starts > .add", "+ Start");
+        if (lib.lineStarts().length) return null;
+        const c = lib.startCard(); if (!c) return null;
+        const all = lib.starts(), [, st] = all.find(([, s]) => lib.startNeeds(s)) || all[0], need = lib.startNeeds(st);
+        const grid = [...c.querySelectorAll(".qm-grid > *")];
+        const field = need === "npc" ? null : need === "say" ? grid[0] : grid[1];
+        return need === "npc" ? c.querySelector('select[aria-label="Actor"]') : field ? field.querySelector("input, textarea") || field : null;
+      },
+      // the actor, the line and the reply stay in view while you fill them in
+      avoid: () => { const c = S().state.mode === "quest" && lib.startCard(); return c ? [c.querySelector(".qm-cardhead"), ...[...c.querySelectorAll(".qm-grid > *")].slice(0, 2)].filter(Boolean) : []; },
       done: (ctx) => lib.onMod(ctx) && lib.lineStarts().length > 0,
     },
     {
-      id: "story", title: "Stories: who is in it",
-      text: () => !Object.keys(lib.stories()).length
-        ? "Open Stories and click + New story. A story is what plays during an OStim scene: the lines, the choices and the scenes they move to."
-        : "Say who the story is for: click the pairing under the title (it says Any pair) and pick the actors, e.g. Man + Woman. Any pair is fine too.",
+      id: "story", title: "Stories: who is in it", mode: "build",
+      text: () => S().state.mode !== "build" ? `Click ${lib.stepName("build")} at the top.`
+        : !Object.keys(lib.stories()).length ? "Click + New story. A story is what plays during the OStim scene: the lines, the choices, the animations."
+        : "Click Any pair under the title and pick who is in it, e.g. Man + Woman. Any pair is fine too.",
       go: () => lib.toBuild(),
       goLabel: "Open Stories",
-      target: () => S().state.mode !== "build" ? lib.pick('#steps [data-mode="build"]')
-        : !Object.keys(lib.stories()).length ? lib.pick(".bl-sidehead .add") : lib.pick(".bl-who button", ".for-btn", ".bl-who"),
-      get action() { return Object.keys(lib.stories()).length ? { label: "Any pair is fine", run: (ctx) => { ctx.data.anyPair = true; } } : null; },
+      target: () => S().state.mode !== "build" ? lib.step("build")
+        : !Object.keys(lib.stories()).length ? lib.pick(".bl-sidehead .add") : lib.pick(".for-btn", ".bl-who .who-chip", ".bl-who"),
+      get action() { return S().state.mode === "build" && Object.keys(lib.stories()).length ? { label: "Keep Any pair", run: (ctx) => { ctx.data.anyPair = true; } } : null; },
       done: (ctx) => lib.onMod(ctx) && Object.values(lib.stories()).some((s) => s.pairing != null || ctx.data.anyPair),
+      // Any pair is a fine answer too: once a story is there, this step's result stays
+      kept: (ctx) => lib.onMod(ctx) && Object.keys(lib.stories()).length > 0,
+      // the next steps work on this story
+      onDone: (ctx) => { ctx.data.story = lib.storyId(); },
     },
     {
-      id: "scene", title: "Pick the first scene",
-      text: "Each scene step plays an OStim animation. Click Pick a scene on the first step and choose one from your scanned list; when its files were found, the 3D preview shows it.",
+      id: "scene", title: "Pick the first scene", story: true, mode: "build",
+      text: () => S().state.mode !== "build" ? `Click ${lib.stepName("build")} at the top.` : "Click Pick a scene on the first scene step and choose an animation.",
       go: () => lib.toBuild(),
-      target: () => lib.pick("section.beat .chip"),
-      done: (ctx) => lib.onMod(ctx) && lib.sceneBeats(lib.story()).length > 0,
+      goLabel: "Open Stories",
+      target: () => S().state.mode !== "build" ? lib.step("build") : lib.pick("section.beat .chip"),
+      avoid: () => S().state.mode === "build" ? lib.all("section.beat .lines").slice(0, 1) : [],
+      done: (ctx) => lib.onMod(ctx) && lib.sceneBeats(lib.story(ctx)).length > 0,
     },
     {
-      id: "lines", title: "Write two lines",
-      text: "Type what is said in the first line, press Enter, and type the second. The name at the start of a line says who speaks.",
+      id: "lines", title: "Write two lines", story: true, mode: "build",
+      text: () => {
+        if (S().state.mode !== "build") return `Click ${lib.stepName("build")} at the top.`;
+        const l = lib.lang(), ed = S().state.lang;
+        return "Type the first line, press Enter, type the second. The name in front says who speaks." +
+          (ed && ed !== l ? ` Switch Language to ${lib.langName(l)}: the mod is written in ${lib.langName(l)} first.` : l !== "en" ? ` Write them in ${lib.langName(l)}.` : "");
+      },
       go: () => lib.toBuild(),
-      target: () => lib.pick("section.beat .lines", "section.beat .add-line"),
-      done: (ctx) => lib.onMod(ctx) && lib.lines(lib.story()) >= 2,
+      goLabel: "Open Stories",
+      target: () => S().state.mode !== "build" ? lib.step("build") : lib.pick("section.beat .lines", "section.beat .add-line"),
+      avoid: () => S().state.mode === "build" ? lib.all("section.beat .lines").slice(0, 1) : [],
+      done: (ctx) => lib.onMod(ctx) && lib.lines(lib.story(ctx)) >= 2,
     },
     {
-      id: "choice", title: "Add a choice that branches",
-      text: "Under the lines, set After this scene step to Player chooses. Type two choices, click Add choice for the second, and send each one to its own scene step (New scene step… in its list makes one).",
+      id: "choice", title: "Add a choice that branches", story: true, mode: "build",
+      text: (ctx) => {
+        if (S().state.mode !== "build") return `Click ${lib.stepName("build")} at the top.`;
+        const need = lib.choiceNeeds(lib.story(ctx));
+        return need === "Under the lines, set After this scene step to Player chooses." ? need + " Type two choices and send each to its own scene step with a line in it." : need;
+      },
       go: () => lib.toBuild(),
-      target: () => lib.pick("section.beat .ending", "section.beat:last-of-type .ending", ".doc-end"),
-      done: (ctx) => lib.onMod(ctx) && lib.branches(lib.story()),
+      goLabel: "Open Stories",
+      target: () => S().state.mode !== "build" ? lib.step("build") : lib.pick("section.beat .ending", "section.beat:last-of-type .ending", ".doc-end"),
+      avoid: () => S().state.mode === "build" ? lib.all("section.beat .ending") : [],
+      done: (ctx) => lib.onMod(ctx) && lib.choiceNeeds(lib.story(ctx)) === "",
     },
     {
-      id: "link", title: "Back to Quests: play the story, then move on",
-      text: "On your start, under Then the story, pick the story. Under When the story reaches its end, move the quest to a stage or complete it.",
+      id: "link", title: "Back to Quests: play the story", mode: "quest",
+      text: () => {
+        if (S().state.mode !== "quest") return `Click ${lib.stepName("quest")} at the top.`;
+        if (!lib.storyStarts().length) return "On your start, under Then the story, pick your story.";
+        return "Under When the story reaches its end, pick what the quest does: move to a stage, or complete it.";
+      },
       go: () => lib.toQuest(),
       goLabel: "Open Quests",
-      target: () => S().state.mode !== "quest" ? lib.pick('#steps [data-mode="quest"]')
-        : lib.pick(() => { const c = document.querySelector(".qm-start"); if (!c) return null; return !lib.storyStarts().length ? c.querySelector('select[aria-label="Story"]') : c.querySelector('select[aria-label="After the story: stage"]') || c.querySelector(".qm-col:last-child"); }),
+      target: () => {
+        if (S().state.mode !== "quest") return lib.step("quest");
+        const c = document.querySelector(".qm-start"); if (!c) return null;
+        return !lib.storyStarts().length ? c.querySelector('select[aria-label="Story"]') : c.querySelector('select[aria-label="After the story: stage"]') || c.querySelector(".qm-col:last-child");
+      },
+      avoid: () => { const c = S().state.mode === "quest" && document.querySelector(".qm-start"); return c ? [c.querySelector(".qm-col:last-child")].filter(Boolean) : []; },
       done: (ctx) => lib.onMod(ctx) && lib.storyStarts().some(([, st]) => lib.endChanges(st)),
     },
     {
-      id: "play", title: "Play: try it as in game",
-      text: "Click Try it in Play on the start (or Quests in Play), then Talk: the line plays your story over the scene preview. Pick your choices; at the end, the journal shows where the quest went.",
+      id: "play", title: "Play: try it as in game", once: true, mode: "quest",
+      text: () => {
+        const m = S().state.mode;
+        if (m === "play" && lib.previewPending()) return "Play the story to its end: click through the lines and pick a choice. The journal then shows where the quest went.";
+        if (m === "play" && lib.byText(".pl-qline button", "Talk")) return "Click Talk, then play the story to its end.";
+        if (m === "quest") return "Click Try it in Play on your start.";
+        return `Click ${lib.stepName("quest")} at the top, then Try it in Play on your start.`;
+      },
       go: () => lib.toQuest(),
-      target: () => S().state.mode === "quest" ? lib.byText(".qm-start button", "Try it in Play") : S().state.mode === "play" ? lib.byText(".pl-qline button", "Talk") : lib.pick('#steps [data-mode="play"]'),
-      done: (ctx) => (ctx.events["quest-preview"] || 0) > 0 && (ctx.events.play || 0) > 0,
+      goLabel: "Open Quests",
+      target: () => {
+        const m = S().state.mode;
+        // while the story plays, the preview is the place: nothing to ring, and the card stays off it
+        if (m === "play" && lib.previewPending()) return null;
+        if (m === "play") return lib.byText(".pl-qline button", "Talk") || lib.step("quest");
+        return m === "quest" ? lib.byText(".qm-start button", "Try it in Play") : lib.step("quest");
+      },
+      avoid: () => lib.playAvoid(),
+      stay: () => S().state.mode === "play" && lib.previewPending(),
+      done: () => lib.playedToEnd(),
     },
     lib.exportStep(),
-    {
-      id: "end", final: true, title: "Your mod is made",
-      text: "That is the whole loop: a quest, a story, a play-test, an export. Everything you made is kept. The home page lists your mods; Guide in the top bar starts this tour again, or the AI one.",
-      done: () => false,
-    },
+    lib.endStep(false),
   ];
 })();
