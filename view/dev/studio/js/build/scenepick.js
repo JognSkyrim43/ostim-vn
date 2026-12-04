@@ -6,7 +6,12 @@
 (function () {
   "use strict";
   const { h, clear } = BuildUtil;
-  let open = null, query = "", fitOnly = true;
+  let open = null, query = "", fitOnly = true, mood = "";
+  // OStimNet's intents, as the picker names them (js/scene-desc.js)
+  const MOODS = { platonic: "Friendly", romantic: "Romantic", lustful: "Lustful", transactional: "Paid", dom: "Dominant", aggressive: "Rough" };
+  const SD = () => (window.OsvSceneDesc && Store.state.sceneNotes ? window.OsvSceneDesc : null);
+  /** the scene's description in one line, the actors as "the man", "the woman" */
+  const descLine = (s) => { const sd = SD(); try { return sd ? sd.short(s, Store.state.sceneNotes, null, 150) : ""; } catch (e) { return ""; } };
 
   function close() {
     if (!open) return;
@@ -50,7 +55,7 @@
     const prev = BuildUtil.prevScene(script, beatId);
     const st = { el: null, anchor, opts, dirty: false };
     const mark = () => { st.dirty = true; };
-    const search = h("input", { type: "search", placeholder: "Search by name, id or pack", value: query, "aria-label": "Search scenes" });
+    const search = h("input", { type: "search", placeholder: SD() ? "Search what happens, or a name or id" : "Search by name, id or pack", value: query, "aria-label": "Search scenes" });
     const pairing = BuildUtil.pairingOf(script);
     const startScene = script.beats && script.beats[script.start] && script.beats[script.start].scene;
     const fitLabel = pairing != null ? `Only scenes for ${BuildUtil.pairingName(pairing)}` : startScene && BuildUtil.slots(startScene).length && beatId !== script.start
@@ -64,9 +69,13 @@
       h("option", { value: "", text: "Any place" }), h("option", { value: "none", text: "No furniture" }),
       ftypes.map((t) => h("option", { value: t, text: "On a " + BuildUtil.furnitureName(t) })));
     furnSel.value = furnVal;
+    const moodSel = h("select", { "aria-label": "Mood", onchange: () => { mood = moodSel.value; fill(); } },
+      h("option", { value: "", text: "Any mood" }), Object.entries(MOODS).map(([v, t]) => h("option", { value: v, text: t })));
+    moodSel.value = mood;
     const filters = h("div", { class: "sp-filters" },
       fitLabel ? h("label", { class: "chk sp-fit", title: "Hide scenes whose actor slots don't fit" }, fitBox, fitLabel) : null,
-      h("label", { class: "sp-fit", title: "Defaults to the story's place (Place: in the story card)" }, "Place", furnSel));
+      h("label", { class: "sp-fit", title: "Defaults to the story's place (Place: in the story card)" }, "Place", furnSel),
+      SD() ? h("label", { class: "sp-fit", title: "The mood OStimNet gives the scene. Most scenes have none" }, "Mood", moodSel) : null);
     const list = h("div", { class: "sp-list", role: "listbox" });
     function pick(id) {
       if (id) beat.scene = id; else { delete beat.scene; }
@@ -77,8 +86,10 @@
       const q = query.trim().toLowerCase();
       const ds = prev ? BuildUtil.distances(prev.scene) : {};
       const rank = { same: 0, direct: 1, via: 2, jump: 3, none: 3, unknown: 3 };
-      let hidden = 0, hiddenF = 0;
-      const rows = Object.entries(Store.state.scenes).filter(([id, s]) => !q || (id + " " + (s.name || "") + " " + (s.pack || "")).toLowerCase().includes(q))
+      let hidden = 0, hiddenF = 0, hiddenM = 0;
+      const sd = SD(), N = Store.state.sceneNotes, md = sd ? mood : "";
+      const rows = Object.entries(Store.state.scenes).filter(([id, s]) => !q || (sd ? sd.matches(s, N, q) : (id + " " + (s.name || "") + " " + (s.pack || "")).toLowerCase().includes(q)))
+        .filter(([id, s]) => { if (!md || id === beat.scene) return true; const ok = !!s.intent && s.intent.split(",").some((x) => x.trim() === md || (md === "dom" && x.trim() === "femdom")); if (!ok) hiddenM++; return ok; })
         .filter(([id, s]) => !s.destination || id === beat.scene)
         .filter(([id]) => { if (!fitLabel || !fitOnly || id === beat.scene) return true; const f = BuildUtil.sceneFits(id, script, beatId); if (f === false) { hidden++; return false; } return true; })
         .filter(([id]) => { const want = furnSel.value; if (!want || id === beat.scene) return true; const df = BuildUtil.sceneFurniture(id);
@@ -93,9 +104,11 @@
         r.label ? h("span", { class: "tag r-" + r.kind, title: r.tip || "", text: r.label }) : null,
         BuildUtil.sceneFurniture(id) ? h("span", { class: "tag furn", title: "The scene is on furniture", text: "on a " + BuildUtil.furnitureName(BuildUtil.sceneFurniture(id)) }) : null,
         s.preview ? null : h("span", { class: "tag", text: "no preview" }),
+        descLine(s) ? h("span", { class: "ds", text: descLine(s) }) : null,
         h("span", { class: "id", text: id }), h("span", { class: "pk", text: s.pack || "" }))));
       if (rows.length > 120) list.append(h("div", { class: "dim pad", text: `${rows.length - 120} more. Narrow the search.` }));
       if (hiddenF) list.append(h("div", { class: "dim pad", text: `${hiddenF} scene${hiddenF > 1 ? "s" : ""} hidden by Place (${furnSel.selectedOptions[0].text}). Pick "Any place" to see them.` }));
+      if (hiddenM && !rows.length) list.append(h("div", { class: "dim pad", text: `No scene with the mood ${MOODS[md]} matches. Most scenes have no mood: pick "Any mood".` }));
       if (hidden) list.append(h("div", { class: "dim pad", text: `${hidden} scene${hidden > 1 ? "s" : ""} hidden: they don't fit. Untick "${fitLabel}" to see them.` }));
       // an id the list doesn't have (an animation pack's scene, with the game closed): use it as typed
       const typed = query.trim();

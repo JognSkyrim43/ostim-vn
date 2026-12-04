@@ -8,6 +8,7 @@ const fs = require("fs"), path = require("path"), vm = require("vm"), http = req
 const ROOT = path.resolve(__dirname, "..", "..");
 const STUDIO_JS = path.join(ROOT, "view", "dev", "studio", "js");
 const SC = require(path.join(STUDIO_JS, "mcp", "scenes.js"));
+const SD = require(path.join(STUDIO_JS, "scene-desc.js"));
 // machine-local paths: env vars, then local.config.json (tools/lib/config.js); "" when not set (those parts are skipped)
 const CONFIG = require(path.join(ROOT, "tools", "lib", "config.js")).load();
 const MO2_MODS = CONFIG.mods || "";
@@ -133,7 +134,44 @@ async function scenes(opt) {
     } catch (e) { source = "none"; }
   }
   SCENES = SC.index([...byLower.values()], base, source);
+  SCENES.notes = sceneNotes();
+  SD.annotate(SCENES.list, SCENES.notes);
   return SCENES;
+}
+
+// ---------------------------------------------------------------- OStimNet's scene descriptions, intents, positions
+
+/** an installed OStimNet's data as the game sees it (SKSE/Plugins/OStimNet: animationsDescriptions/*.json and
+    OStimNetMetaData.json; MO2's overwrite folder, where OStim Navigator saves the player's own descriptions, then
+    the enabled mods, top wins a file), or null. The same as GET /api/ostimnet (tools/ui-serve.py, the app) */
+function installedOStimNet() {
+  const roots = [];
+  if (MO2_MODS) { const ow = childCI(path.dirname(MO2_MODS), "overwrite"); if (ow) roots.push(ow); }
+  for (const m of enabledMods()) roots.push(path.join(MO2_MODS, m));
+  const files = new Map();
+  let metaFile = null;
+  for (const r of roots) {
+    let d = r; for (const p of ["SKSE", "Plugins", "OStimNet"]) d = d && childCI(d, p);
+    if (!d) continue;
+    if (!metaFile) { const m = fs.readdirSync(d).find((f) => f.toLowerCase() === "ostimnetmetadata.json"); if (m) metaFile = path.join(d, m); }
+    const dd = childCI(d, "animationsDescriptions");
+    if (dd) for (const f of fs.readdirSync(dd)) if (f.toLowerCase().endsWith(".json") && !files.has(f.toLowerCase())) files.set(f.toLowerCase(), path.join(dd, f));
+  }
+  if (!files.size && !metaFile) return null;
+  const descriptions = {}, meta = {};
+  for (const k of [...files.keys()].sort()) {
+    const j = readJson(files.get(k));
+    if (j && typeof j === "object") for (const [id, t] of Object.entries(j)) if (typeof t === "string") descriptions[id] = t;
+  }
+  const mj = metaFile ? readJson(metaFile) : null;
+  for (const [id, m] of Object.entries((mj && typeof mj === "object" && mj) || {}))
+    if (m && typeof m === "object") meta[id.toLowerCase()] = [typeof m.intent === "string" ? m.intent : "", Array.isArray(m.positions) ? m.positions.filter((x) => typeof x === "string") : []];
+  return { descriptions, meta, files: files.size };
+}
+/** the notes the scene records get (js/scene-desc.js): the bundled data, an installed OStimNet over it */
+function sceneNotes() {
+  const data = path.join(ROOT, "view", "dev", "studio", "data");
+  return SD.notes(readJson(path.join(data, "ostimnet-scenes.json")), installedOStimNet(), readJson(path.join(data, "ostim-actions.json")));
 }
 const sceneOf = SC.sceneOf;
 /** check-core's scene options for these scenes (js/mcp/scenes.js), shared by the MCP's check and tools/check-scripts.js */
@@ -427,6 +465,6 @@ function writeModFiles(dir, pack, files, example) {
   }
 }
 
-module.exports = { ROOT, SCENES_DIR, UserError, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters,
+module.exports = { ROOT, SCENES_DIR, UserError, SceneDesc: SD, installedOStimNet, CheckCore, ScriptText, TranslateCore, saveMeta, WouldPlay, scenes, sceneOf, checkOptions, notInstalled, actorTypes, characters, fixtureCharacters,
   listPacks, findPack, loadPack, createPack, savePack, writable, relOf, isPackDir, readJson, pretty, fileText, topEntries, writeAtomic,
   newPackDir, hasQuests, packMeta, loadQuests, saveQuests, modRoot, writeModFiles };

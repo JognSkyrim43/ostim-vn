@@ -33,6 +33,8 @@
       }
       sceneFor = Store.state.scenes;
       sceneCache = SC.index(recs, baseIds, "the Studio's scene list" + (recs.some((r) => r.actions.length) ? "" : " (no actions or tags)"));
+      // descriptions, intents, positions (js/scene-desc.js; the notes Store.describeScenes loaded)
+      if (window.OsvSceneDesc && Store.state.sceneNotes) { sceneCache.notes = Store.state.sceneNotes; window.OsvSceneDesc.annotate(sceneCache.list, sceneCache.notes); }
       return sceneCache;
     }
 
@@ -91,6 +93,7 @@
           check(o) { const keep = W.game; if (game) W.game = game; try { return W.check(o); } finally { W.game = keep; } } };
       },
       scenes,
+      SceneDesc: window.OsvSceneDesc,
       sceneOf: SC.sceneOf,
       checkOptions: (S) => SC.checkOptions(S, window.CheckCore),
       notInstalled: SC.notInstalled,

@@ -78,6 +78,19 @@ function writeGameFiles(root, what) {
   }
 }
 
+/** a made-up OStimNet: scene descriptions ({{scenedata.actors.N}} names the actors), intents and positions; the
+    player's own descriptions in MO2's overwrite folder (view/dev/studio/js/scene-desc.js reads both) */
+function writeOStimNet(root, own) {
+  const d = path.join(root, "SKSE", "Plugins", "OStimNet");
+  // OStim Navigator saves an edit into the pack's own file, so MO2's overwrite folder gets a whole new copy of it
+  write(path.join(d, "animationsDescriptions", "Mock.json"), {
+    fx_stand: "{{scenedata.actors.0}} and {{scenedata.actors.1}} stand close and kiss under the mock lanterns.",
+    fx_sit: own ? "{{scenedata.actors.0}} and {{scenedata.actors.1}} share a bench by the mock fire." : "{{scenedata.actors.0}} and {{scenedata.actors.1}} sit on a bench, holding hands.",
+  });
+  if (own) return;
+  write(path.join(d, "OStimNetMetaData.json"), { fx_stand: { intent: "romantic", positions: ["standing"] }, mk_kiss_deep: { intent: "lustful", positions: [] } });
+}
+
 function build() {
   if (flag("--clean")) fs.rmSync(OUT, { recursive: true, force: true });
   write(path.join(MO2, "ModOrganizer.ini"), "[General]\ngameName=Skyrim Special Edition\nselected_profile=@ByteArray(Default)\n\n[Settings]\n");
@@ -86,7 +99,11 @@ function build() {
   writeGameFiles(path.join(MODS, "Mock Creatures"), { types: true });
   fs.mkdirSync(path.join(MODS, "Disabled Mock Mod"), { recursive: true });
   for (const dir of [path.join(MODS, "Mock Romance"), DATA]) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, FAKE_PLUGIN), fakePlugin()); }
+  writeOStimNet(path.join(MODS, "Mock Creatures"));
+  writeOStimNet(path.join(MO2, "overwrite"), true);
   writeGameFiles(DATA, { scenes: true, types: true, furniture: true });
+  writeOStimNet(DATA, true);
+  write(path.join(DATA, "SKSE", "Plugins", "OStimNet", "OStimNetMetaData.json"), { fx_stand: { intent: "romantic", positions: ["standing"] }, mk_kiss_deep: { intent: "lustful", positions: [] } });
   write(path.join(OUT, "README.txt"), "Made by tools/studio-mock.js: a fake Skyrim Data folder and MO2 instance with synthetic OStim data.\nSafe to delete.\n");
   const cfg = { mo2: MO2, profile: "Default", mods: MODS, modlist: path.join(MO2, "profiles", "Default", "modlist.txt"),
     ostimScenes: path.join(MODS, "OStim Standalone", "SKSE", "Plugins", "OStim", "scenes") };

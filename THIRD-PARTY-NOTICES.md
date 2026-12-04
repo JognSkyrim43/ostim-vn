@@ -402,6 +402,13 @@ THE POSSIBILITY OF SUCH DAMAGE.
 
 ## OStim VN Studio download only
 
+- OStimNet and OStim Navigator by tetherball88, used with the author's permission (they are not covered by OStim VN's
+  licence, and the permission is for OStim VN only):
+  - the scene descriptions, intents and positions of OStimNet, https://github.com/tetherball88/OStimNet
+    (`view/dev/studio/data/ostimnet-scenes.json`, made by `tools/ostimnet-data.js`);
+  - the scene description builder and its phrase tables of OStim Navigator, https://github.com/tetherball88/OStimNavigator
+    (`SceneDescriptionBuilder.cpp`, `SceneDescriptionData.h`), ported to JavaScript in `view/dev/studio/js/scene-desc.js`.
+
 - osv-anim (`tools/osv-anim`, GPL-3.0-or-later) contains code from mudcrab, https://github.com/Mudcrab-Team/mudcrab
   (GPL-3.0-or-later), commit 9464e9f7ae7e3acf8bc2a0cd4bcdefcea20fea81. Its Rust dependencies are MIT / Apache-2.0
   (see `tools/osv-anim/Cargo.lock`).

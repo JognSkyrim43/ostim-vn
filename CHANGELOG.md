@@ -3,6 +3,12 @@
 ## Unreleased
 
 Added
+- Studio: the scene picker shows what each scene shows in one line, searches by it and has a Mood filter. The
+  descriptions, moods and positions are OStimNet's (the installed one, else a bundled copy); scenes without one get
+  a description built from their actions, as OStim Navigator does. Both by tetherball88, used with permission.
+- MCP: `find_scenes` searches descriptions (`text`) and filters by `intent` and `positions`; `scene_info` gives the
+  description, intent and positions; `next_scenes` a short description per move; new `scene_words` lists the real
+  action, tag and position names with counts.
 - Quests: **Again** on a start: only once, once a day, or after some hours or days (`cooldown`). After its story
   reaches its end the start doesn't show until then (a float global in the plugin, compared with GameDaysPassed).
 - Quests: **affection**, a per-actor value (0 to 100) that a story's end raises or lowers (`onEnd.affection`, a notice

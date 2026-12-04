@@ -220,6 +220,7 @@
 .sp-row .nm { font-weight: 600; }
 .sp-row .id, .sp-row .pk { color: var(--dim); font-size: 11.5px; }
 .sp-row .id { flex-basis: 100%; }
+.sp-row .ds { flex-basis: 100%; font-size: 12px; line-height: 1.35; color: color-mix(in srgb, var(--text) 80%, var(--dim)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sp-row .pk { display: none; }
 .sp-row:hover .pk, .sp-row:focus .pk { display: inline; }
 .sp .dim { color: var(--dim); } .sp .pad { padding: 8px 10px; }

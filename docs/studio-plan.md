@@ -177,7 +177,9 @@ Store.conflicts()        // files changed here and on disk that don't merge
 - Furniture: a beat's scene button shows "on a <furniture>" when the scene has one, in red with "doesn't fit the
   place" when it doesn't fit the story's Place (`CheckCore.furnitureMismatch`, the same rule as the checker's warning,
   docs/schema.md). The scene picker tags each scene's furniture and has a Place filter that starts at the story's Place
-  (no furniture, that type, or any). The play toolbar shows the story's Place; the 3D stage draws a scene's furniture
+  (no furniture, that type, or any). Each row has a one-line description (OStimNet's, or one built from the scene's
+  actions: `js/scene-desc.js`, docs/mcp.md "What a scene shows"); the search matches it word by word, and a Mood filter
+  keeps OStimNet's intents (most scenes have none). The play toolbar shows the story's Place; the 3D stage draws a scene's furniture
   as a box.
 - Map: top-down (start at the top, choices side by side under their beat, loops routed up the right-hand side around
   the beats), centred; rows wrap to the pane's width, so it only scrolls vertically.

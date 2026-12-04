@@ -100,7 +100,8 @@ What each part does:
 - `"end": true` ends the story after the last line. Next then stops the OStim scene.
 
 **In the Studio:** click **+ New story**, type the title, then set the beat's scene with the scene picker and add
-lines with **Add line**. Click **Saved** (Ctrl+S) to write the file.
+lines with **Add line**. The picker shows what each scene shows in one line; search by it ("kiss", "bench") or pick a
+mood. Click **Saved** (Ctrl+S) to write the file.
 
 **Check it:** `node tools/check-scripts.js out/studio/my-first-pack`
 

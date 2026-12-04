@@ -20,6 +20,13 @@ The modules are re-read when they change on disk, so a running server never disa
 `SKSE/Plugins/OStim/scenes` from the MO2 profile's `modlist.txt` (the top mod wins), then base OStim's folder and the
 animation export's `out/anim-all/index.json` (preview flags, and ids the list lacks). Scene files also give the action
 types and tags for `find_scenes`. Only when no scene files can be read does it ask `http://127.0.0.1:8777/api/scenes`.
+**What a scene shows** comes from tetherball88's OStimNet and OStim Navigator (used with the author's permission;
+`view/dev/studio/js/scene-desc.js`): OStimNet's description, intent (mood) and positions of a scene, read from the
+installed OStimNet (`SKSE/Plugins/OStimNet`: `animationsDescriptions/*.json` and `OStimNetMetaData.json`; MO2's
+overwrite folder first, where OStim Navigator saves the player's own descriptions) over the copy bundled in
+`view/dev/studio/data/ostimnet-scenes.json` (`node tools/ostimnet-data.js` remakes it). A scene with none takes the
+description of a scene that plays the same animation, or else one built from its actions, actor tags and furniture
+(a port of OStim Navigator's builder). The actors are "the man", "the woman" ("the first woman" ...) in slot order.
 Every installed scene is listed; nothing is filtered. **Characters** come from the game's web server
 (`127.0.0.1:8790`) when the game runs, else the preview server (`127.0.0.1:8777`), else the mock's fixture list in
 `tools/ui-serve.py`. **Actor types** come from the enabled mods' `actor properties` files.
@@ -301,20 +308,24 @@ scene that is not installed in this load order, and `TODO` text. Leave out `stor
 
 ### find_scenes
 ```json
-{"pairing": "MF", "furniture": "none", "actions_any": ["hug"],
- "actions_within": ["hug", "holdinghand", "kissing", "cuddling", "holdinghead", "pattinghead", "holdingbody"], "pack": "base", "limit": 3}
+{"pairing": "MF", "furniture": "none", "actions_any": ["hug"], "actions_within": ["hug", "holdinghand", "kissing"], "text": "arms", "pack": "base"}
 ```
 ```json
-{ "total": 3, "shown": 3, "offset": 0, "installed": 7672, "by_pack": { "OStim2P": 3 },
-  "scenes": [
-    { "id": "OStim2PStandingHugFromBehindMF", "pack": "OStim2P", "slots": "M + F", "furniture": "none", "actions": ["hug"], "moves": 5, "base": true },
-    { "id": "OStim2PStandingHugMF", "pack": "OStim2P", "slots": "M + F", "furniture": "none", "actions": ["hug"], "moves": 4, "base": true },
-    { "id": "OStim2PStandingKissEmbraceMF", "pack": "OStim2P", "slots": "M + F", "furniture": "none", "actions": ["kissing", "hug"], "moves": 9, "base": true } ] }
+{
+ "total": 2, "shown": 2, "offset": 0, "installed": 7638, "by_pack": {"OStim2P":2},
+ "scenes": [
+  {"id":"OStim2PStandingHugMF","pack":"OStim2P","slots":"M + F","furniture":"none","actions":["hug"],"moves":4,"base":true,"intent":"platonic","desc":"The man stands behind the woman, wrapping both arms around her torso with his hands pressed flat against her back."},
+  {"id":"OStim2PStandingKissEmbraceMF","pack":"OStim2P","slots":"M + F","furniture":"none","actions":["kissing","hug"],"moves":9,"base":true,"intent":"romantic","desc":"The man and the woman stand facing each other, kissing while his arms wrap around her body and her hands reach up…"}
+ ]
+}
 ```
+One line per scene. `desc` is cut at about 120 characters (`"desc": "full"` for all of it, `"none"` to leave it out).
 Filters (all optional): `actors`, `pairing` (any order, as the DLL seats it; `"in_order": true` for exact slots),
 `types`, `furniture` (`"none"` or a type; subtypes count: `"bed"` takes single and double beds), `actions` (all of
 them), `actions_any`, `actions_within` (no action outside the list; idle scenes pass), `tags` (scene or actor tags),
-`pack` (`"base"` = base OStim), `text` (in the id), `connects_from` / `connects_to` (OStim moves, transitions
+`pack` (`"base"` = base OStim), `text` (every word in the description, id or pack), `intent` (any of platonic,
+romantic, lustful, transactional, dom, aggressive; OStimNet's, most scenes have none), `positions` (any of: missionary,
+cowgirl, doggystyle, ...; aliases like "doggy style" work), `connects_from` / `connects_to` (OStim moves, transitions
 followed), `fits_story` (`{"pack", "story", "beat"}`: the story's seated pairing and furniture), `previewed`,
 `include_transitions`, `limit` (max 500), `offset`. With no filter it lists every installed scene.
 
@@ -324,6 +335,8 @@ followed), `fits_story` (`{"pack", "story", "beat"}`: the story's seated pairing
 ```
 ```json
 { "id": "OStim2PStandingHugMF", "pack": "OStim2P", "mod": "OStim Standalone", "base": true,
+  "description": "The man stands behind the woman, wrapping both arms around her torso with his hands pressed flat against her back.",
+  "description_from": "ostimnet", "intent": "platonic",
   "slots": [{ "slot": 1, "sex": "M", "type": "npc", "dominant": true }, { "slot": 2, "sex": "F", "type": "npc", "dominant": false }],
   "slots_in_words": "Man + Woman", "furniture": "none", "actions": [{ "type": "hug", "actor": 0, "target": 1 }],
   "tags": [], "actor_tags": [["standing"], ["standing"]],
@@ -331,14 +344,28 @@ followed), `fits_story` (`{"pack", "story", "beat"}`: the story's seated pairing
   "moves_from": ["OStim2PStandingCuddleHoldingHeadMF", "OStim2PStandingHoldingMF", "..."],
   "length": 2, "speeds": 1, "preview": true }
 ```
-`"scenes": [...]` takes up to 20.
+`"scenes": [...]` takes up to 20. `"names": ["Ralof", "Lydia"]` names the actors in slot order in the description.
+`description_from`: `ostimnet` (written for the scene), `inherited` (from a scene with the same animation) or `auto`
+(built from its actions and tags).
 
 ### next_scenes
 ```json
 {"scene": "OStim2PStandingHugMF", "fits_story": {"pack": "doc-session", "story": "mymod-lydia-walk"}}
 ```
-Reply: `{ scene, moves_to: [{ id, slots, furniture, actions, via? }], moves_from: [...] }` (`via`: the transition
-OStim plays on the way). A story can also jump to any scene with the same actors and furniture.
+Reply: `{ scene, moves_to: [{ id, slots, furniture, actions, intent?, positions?, desc, via? }], moves_from: [...] }`
+(`desc`: about 90 characters; `via`: the transition OStim plays on the way). A story can also jump to any scene with
+the same actors and furniture.
+
+### scene_words
+```json
+{"kind": "actions", "pairing": "MF", "min": 5}
+```
+```json
+{"scenes":5120,"actions":{"vaginalsex":2410,"holdinghip":1206,"blowjob":388,"...":0}}
+```
+The names the installed scenes use, with how many (non-transition) scenes use each: `actions`, `tags`, `actor_tags`,
+`positions`, `intents` (`kind`, default `all`). `pairing` and `furniture` count only the scenes that fit; `min` drops
+rare ones. Use these names in `find_scenes`.
 
 ### list_characters
 ```json
