@@ -207,6 +207,7 @@
             } }
           ]
         },
+        "soloFallback": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "solo human version to use at a new start when this human + creature version has no installed animations" },
         "versionOf": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "the id of the main script of the story (same pack, not itself a version). The version takes the main script's title, trigger, priority, cast, requires, setup and sets unless it sets them (docs/reference.md section 6)" },
         "start": { "type": "string" },
         "mute": { "$ref": "#/$defs/mute", "description": "moans when the story starts (docs/reference.md section 9d)" },

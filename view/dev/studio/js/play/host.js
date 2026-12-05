@@ -110,6 +110,12 @@
       if (!H.standIns) continue;
       OsvStandIns.resolve(s, meta, known);
     }
+    if (H.standIns) for (const [id, s] of Object.entries(src)) {
+      const solo = OsvStandIns.soloVersion(src, id, known, CheckCore.pairingSlots);
+      if (solo) all[solo].missingAnimationPacks = [...new Set([
+        ...(all[solo].missingAnimationPacks || []), ...(all[id].missingAnimationPacks || []),
+      ])].sort();
+    }
     const s = all[H.scriptId];
     if (previewBeat && s && H.startBeat && s.beats && s.beats[H.startBeat]) s.start = H.startBeat;   // play from the picked beat
     return all;
@@ -168,6 +174,7 @@
     const group = members.filter((id) => H.order(effOf(id)).length === n);
     if (!group.length) return { id: "", order: null, reason: "actors" };
     let why = "";
+    const solos = new Set();
     for (const id of group) {
       const s = effOf(id);
       if (s.pairing != null && !CC.pairingSlots(s.pairing)) { why = why || "invalid"; continue; }   // a broken pairing never fits
@@ -178,9 +185,21 @@
       const pairing = s.pairing == null ? null : CC.seatedSlots(all, all[id], scenes, undefined, available);
       const sd = CC.firstScene(s, scenes, undefined, available);
       const r = CC.seatOrder(s, actors, { pairing, start: sd ? CC.sceneSlots(sd[1]) : null });
-      if (r.order) return { id, base, order: r.order.map((i) => base.indexOf(given[i])), reason: "" };
+      if (r.order) {
+        const solo = H.standIns && OsvStandIns.soloVersion(all, id, known, CC.pairingSlots);
+        if (!solo) return { id, base, order: r.order.map((i) => base.indexOf(given[i])), reason: "" };
+        const player = actors.find((a) => a.player);
+        const scene = CC.startScene(effOf(solo), scenes, known);
+        if (player && scene && CC.seatOrder(effOf(solo), [player], {
+          pairing: CC.pairingSlots(all[solo].pairing), start: CC.sceneSlots(CC.findScene(scenes, scene)?.[1]),
+        }).order) solos.add(solo);
+        why ||= "scenes";
+        continue;
+      }
       if (!why || why === "actors" || why === "invalid") why = r.why;
     }
+    const [solo] = solos;
+    if (solo) return { id: solo, base: ["player"], order: [0], reason: "" };
     return { id: "", order: null, reason: why || "sexes" };
   };
   /** the actors the page sees, in slot order; their slots ({ type, sex }) go to stageSlots for the stage */

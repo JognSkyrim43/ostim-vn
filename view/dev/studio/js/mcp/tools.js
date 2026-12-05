@@ -560,8 +560,9 @@ tool("edit_story", "Change a story's own fields: title, trigger, priority, cast,
   'setup: {"furniture": {"type": "bed"}} (the story plays on a bed: every beat\'s scene must fit it), {"undress": true} (start undressed; leave out to start dressed), "auto": false (OStim\'s auto mode off). ' +
   'requires (the story is offered only when all pass): {"hour": [18, 4]}, {"follower": "lydia"}, {"flags": {"mymod.trust": ">=2"}}, {"where": {"places": ["inn"], "indoors": true}}, {"nearby": {"lydia": 2000}}, {"quest": {"<plugin>|<6 hex>": ">=20"}}. ' +
   'trigger: "manual" (default: the Play button), "scene" (starts by itself in its start scene), "quest" (a quest start begins it).\n' +
+  'soloFallback: on a human + creature version, the id of its solo human version for a new start when all creature scenes and stand-ins are missing.\n' +
   'Remove fields: {"remove": ["priority"]}. Delete: {"delete": true} (delete its versions first). On a version, a field it sets overrides the main story\'s; remove it to inherit again.',
-  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
+  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", set: { title: "An evening walk" } };
@@ -1340,14 +1341,14 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
     for (const k of a.fail || []) pass[k] = false;
     const game = { hour: a.hour == null ? 12 : a.hour, busy: !!a.busy, pass };
     W.game = game;
-    const r = W.check({ scripts: pack.scripts, storyId: id, actors, playerSex: a.player_sex || "M", playerType: (a.player_type || "npc").toLowerCase(), flags: a.flags || {},
+    const r = W.check({ scripts: pack.scripts, pack: pack.meta, storyId: id, actors, playerSex: a.player_sex || "M", playerType: (a.player_type || "npc").toLowerCase(), flags: a.flags || {},
       scenes: S.checkMap, spelled: D.actorTypes(), known: (x) => !!D.sceneOf(S, x), sceneNote: () => "is not installed" });
     const vlist = (x) => (x.versions && x.versions.length > 1 ? x.versions.map((v) => ({ version: v.id, plays: !v.why, reason: v.why || undefined, detail: v.detail || undefined })) : undefined);
     // the top-level verdict is one route's: "route" names it (the same text as that route's "how")
     const out = { plays: r.ok, version: r.version || undefined, route: r.routeLabel || r.route || undefined, reason: r.reason || undefined, detail: r.detail || undefined, fix: r.ok ? undefined : REASONS[r.reason] || (/^no-/.test(r.reason) ? `no ${r.reason.slice(3)} near: the story needs that furniture` : undefined),
       actors: actors.map((x) => `${x.name || x.id || "someone"} (${x.type !== "npc" ? x.type + " " : ""}${x.sex || "any sex"})`),
       routes: r.routes.filter((x) => x.on).map((x) => ({ how: x.label, plays: x.ok, reason: x.reason || undefined, detail: x.detail || undefined, version: x.version || undefined, versions: vlist(x) })),
-      toggles: r.toggles };
+      missing_animations: r.missingAnimations, toggles: r.toggles };
     if (r.ok) out.next_step = `it plays. Other actors: would_play again with them, or a version (new_story {"version_of": "${id}", "pairing": ...}). Ideas for a last pass: guide {"topic": "checklist"}`;
     // the story's ends that lead on (beat.then): would the next story (and its fallback) play for the same people?
     const vs = pack.scripts[r.version || id], ends = vs && isObj(vs.beats) ? Object.entries(vs.beats).filter(([, b]) => isObj(b) && b.end && isObj(b.then) && b.then.story) : [];

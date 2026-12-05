@@ -23,7 +23,7 @@
   const Actions = typeof module === "object" && module.exports ? require("../../../js/actions.js") : self.OsvActions;
   const WHO = /^(player|partner\d*|narrator)$/;
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
-  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "mute", "onClimax"];
+  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
   const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets"];
   const TRIGGERS = ["scene", "manual", "quest", "test"];
@@ -787,6 +787,14 @@
         if (pk ? !DEV_PACKS.includes(pk) : !testOnly) err(W, `ids that start with 'osvdev-' are reserved for OStim VN's dev tests: rename it with your mod's own prefix, e.g. 'mymod-${id.slice(7)}'`);
       }
       // versions (docs/versions.md section 2)
+      if (s0.soloFallback !== undefined) {
+        const target = typeof s0.soloFallback === "string" && all[s0.soloFallback];
+        const pair = pairingSlots(s0.pairing), solo = pairingSlots(target?.pairing);
+        if (pair?.length !== 2 || pair.filter((x) => x.type === "npc").length !== 1 ||
+            !target || target.versionOf !== (s0.versionOf || id) || packOf(s0.soloFallback) !== packOf(id) ||
+            solo?.length !== 1 || solo[0].type !== "npc")
+          err(W + " soloFallback", "needs a human and creature pairing and the id of a solo human version of this story");
+      }
       const isVersion = s0.versionOf != null;
       if (isVersion) {
         const m = all[s0.versionOf];

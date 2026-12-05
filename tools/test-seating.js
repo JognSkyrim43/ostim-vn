@@ -18,7 +18,8 @@ function eq(name, got, want) {
 
 // browser scripts (window.*) in a sandbox with CheckCore and a fake Store
 function loadBrowser(file, extra) {
-  const window = Object.assign({ CheckCore: CC, addEventListener() {} }, extra || {});
+  const standIns = require("../view/js/stand-ins.js");
+  const window = Object.assign({ CheckCore: CC, OsvStandIns: standIns, addEventListener() {} }, extra || {});
   const ctx = vm.createContext({ window, CheckCore: CC, BuildUtil: { mainLang: () => "en" }, OsvStandIns: require("../view/js/stand-ins.js"),
     location: { origin: "http://x", search: "" }, console, setTimeout, clearTimeout, setInterval, clearInterval });
   vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx);
@@ -258,6 +259,36 @@ const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", t
   const result = W.check({ scripts, storyId: "s", playerSex: "M", actors: [{ sex: "F" }], scenes, known: (id) => !!scenes[id] });
   eq("scene trigger: skip versions with a missing opening or a different trigger", [result.ok, result.route, result.version, result.routeLabel],
     [true, "scene", "alternate", "Starts by itself in Opening"]);
+}
+
+{
+  const scenes = { Solo: { actors: [slot("M")] }, CreatureOpen: { actors: [slot("M"), slot(null, { type: "troll" })] } };
+  const scripts = {
+    main: { title: "Creature story", trigger: "quest", pairing: [{ sex: "M" }, { type: "troll" }],
+      cast: { creature: { id: "Test.esp|000800" } }, start: "a", soloFallback: "solo",
+      requires: { hour: [20, 6] }, beats: { a: beat("CreatureOpen", { fallback: "BackupOpen" }) } },
+    solo: { versionOf: "main", pairing: "M", cast: {}, start: "a", beats: { a: beat("Solo") } },
+  };
+  const { H, W } = studio(scripts, scenes);
+  const player = { sex: "M", type: "npc" }, creature = { type: "troll", id: "Test.esp|000800" };
+  const args = { scripts, storyId: "main", scenes, playerSex: "M", actors: [creature],
+    game: { hour: 23, pass: {} }, known: (id) => !!scenes[id],
+    pack: { requires: [{ detect: { scene: "Creature" }, name: "Creature Animations" }] } };
+  eq("installed creature scenes keep both actors", W.check(args).version, "main");
+  scenes.BackupOpen = scenes.CreatureOpen;
+  delete scenes.CreatureOpen;
+  eq("an installed same-cast stand-in takes precedence", W.check(args).version, "main");
+  delete scenes.BackupOpen;
+  const result = W.check(args);
+  eq("missing creature scenes select solo and name the source", [result.ok, result.version, result.missingAnimations],
+    [true, "solo", ["Creature Animations"]]);
+  eq("the Studio player uses the solo order", rolesOfPick(H.pickVersion("main", [player, creature])), ["player"]);
+  eq("the fallback respects the source's hour gate", W.check({ ...args, game: { hour: 12, pass: {} } }).reason, "hour");
+  eq("the fallback cannot replace a running cast", W.choose(scripts, "main", { ...args, flags: {}, playerType: "npc" }, false).id, "main");
+  eq("the fallback respects the named cast", W.check({ ...args, actors: [{ ...creature, id: "Test.esp|000801" }] }).ok, false);
+  eq("a named creature can lose its installed actor type", W.check({ ...args, actors: [{ id: creature.id }] }).version, "solo");
+  delete scenes.Solo;
+  eq("the fallback must have an installed opening", W.check(args).ok, false);
 }
 
 async function testPreviewOpenings() {

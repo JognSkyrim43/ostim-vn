@@ -51,5 +51,16 @@
     }
   }
 
-  return { missing, resolve };
+  function soloVersion(scripts, id, known, slots) {
+    const s = scripts[id], target = scripts[s?.soloFallback];
+    if (!target || target.versionOf !== (s.versionOf || id)) return "";
+    const pair = slots(s.pairing), solo = slots(target.pairing);
+    if (pair?.length !== 2 || pair.filter((x) => x.type === "npc").length !== 1 ||
+        solo?.length !== 1 || solo[0].type !== "npc") return "";
+    const beats = Object.values(s.beats || {});
+    if (beats.some((b) => b?.sequence || b?.scene && (known(b.scene) || [].concat(b.fallback || []).some(known)))) return "";
+    return beats.some((b) => b?.scene) ? s.soloFallback : "";
+  }
+
+  return { missing, resolve, soloVersion };
 });
