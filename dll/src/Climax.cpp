@@ -3,6 +3,7 @@
 // at their source so we don't clear an existing duration timer or change the user's MCM.
 #include "PCH.h"
 #include "Climax.h"
+#include "StoryLifetime.h"
 
 #include <Windows.h>
 #include <xbyak/xbyak.h>
@@ -52,15 +53,14 @@ namespace OSV::Climax
 
 	std::uint64_t ThreadBoundary()
 	{
-		auto old = g_state.load();
-		while (!g_state.compare_exchange_weak(old, (old | 1u) + 1u)) {}
-		return (old | 1u) + 1u;
+		return AdvanceThreadBoundary(g_state);
 	}
 
-	void StoryPlaying(std::uint64_t a_thread, bool a_playing)
+	bool CurrentThread(std::uint64_t a_thread) { return (g_state.load() & ~std::uint64_t{1}) == a_thread; }
+
+	bool StoryPlaying(std::uint64_t a_thread, bool a_playing)
 	{
-		auto expected = a_thread | (a_playing ? 0u : 1u);
-		g_state.compare_exchange_strong(expected, a_thread | (a_playing ? 1u : 0u));
+		return SetThreadPlaying(g_state, a_thread, a_playing);
 	}
 
 	void Install(void* a_ostim)

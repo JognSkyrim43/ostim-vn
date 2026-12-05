@@ -26,6 +26,11 @@ ScriptName OStimVN Hidden
 ; "add actors?" (a list of nearby people), and a third actor breaks a two-person story (docs/api.md section 5).
 ; Returns the thread id, or -1 (OStim refused, or the script is unknown; the builder is then cancelled).
 int Function Start(int builderID, string scriptId, string extraMetadata = "") global
+	return StartManaged(builderID, scriptId, extraMetadata, "")
+EndFunction
+
+; The quest engine uses questRun to identify the launch even if another run has the same story.
+int Function StartManaged(int builderID, string scriptId, string extraMetadata, string questRun) global
 	if scriptId != "" && !HasScript(scriptId)
 		Log("OStimVN.Start: no script '" + scriptId + "'")
 		OThreadBuilder.Cancel(builderID)
@@ -39,13 +44,19 @@ int Function Start(int builderID, string scriptId, string extraMetadata = "") gl
 	if extraMetadata != ""
 		meta += "," + extraMetadata
 	endif
+	if questRun != ""
+		meta += ",osv:quest-run=" + questRun
+	endif
 	OThreadBuilder.SetMetadataCSV(builderID, meta)
-	SetPendingScript(scriptId)
+	if !SetPendingScript(scriptId, questRun)
+		OThreadBuilder.Cancel(builderID)
+		return -1
+	endif
 	int threadId = OThreadBuilder.Start(builderID)
 	if threadId >= 0
 		BindScript(threadId, scriptId)
 	else
-		ClearPendingScript()
+		ClearPendingScript(questRun)
 		Log("OStimVN.Start(" + scriptId + "): OStim refused the start")
 	endif
 	return threadId
@@ -61,12 +72,22 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 		Log("OStimVN.StartScript(" + scriptId + "): includePlayer = false is not supported (scenes without the player get no story)")
 		return -1
 	endif
+	return StartQuestScript(scriptId, actors, "")
+EndFunction
+
+; Internal entry point for the quest engine.
+int Function StartQuestScript(string scriptId, Actor[] actors, string questRun) global
 	string why = CheckScript(scriptId, actors)
 	if why != ""
 		Log("OStimVN.StartScript(" + scriptId + "): can't play: " + why)
 		return -1
 	endif
 	string version = FurnishedVersion(scriptId, actors)   ; the version that plays, its required furniture near
+	if questRun != "" && version != ""
+		if !RememberQuestVersion(questRun, version)
+			return -1
+		endif
+	endif
 	Actor[] ordered = OrderActors(version, actors, true)
 	if version == "" || ordered.Length == 0
 		Log("OStimVN.StartScript(" + scriptId + "): the actors don't fit the cast")
@@ -120,7 +141,7 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 	if !SetupFlag(version, "postDialogue", true)
 		OThreadBuilder.NoPostDialogue(b)
 	endif
-	return Start(b, version)
+	return StartManaged(b, version, "", questRun)
 EndFunction
 
 ; A start scene for a script whose beats name none: what OStim itself would pick (an "intro", else an "idle" scene for
@@ -301,6 +322,9 @@ bool Function FireQuestEvent(string packFolder, string eventName) global native
 ; Flags: saved with the game (SKSE co-save). Scripts change them with `sets`; requires.flags reads them.
 int Function GetFlag(string key) global native
 Function SetFlag(string key, int value) global native
+; Read the immutable payload delivered as strArg of OSV_ScriptResult.
+int Function GetRunResultFlag(string payload, string key, int fallback = 0) global native
+string Function GetRunResultInfo(string payload, string field) global native
 ; Flags are global: every story reads and sets the same flags (name them after your mod). Only the last choice is per
 ; story, shared by its versions.
 ; The last choice the player made in a story (any of its versions): "<beat>:<choice index>", or "".
@@ -321,8 +345,9 @@ string Function GetVersion() global native      ; OStimVN.dll's version, e.g. "0
 int Function GetApiVersion() global native      ; the API version for story packs and scripts (docs/api.md section 1), e.g. 1
 
 ; Used by the functions above
-Function SetPendingScript(string scriptId) global native
-Function ClearPendingScript() global native
+bool Function RememberQuestVersion(string questRun, string version) global native
+bool Function SetPendingScript(string scriptId, string questRun) global native
+Function ClearPendingScript(string questRun) global native
 Function BindScript(int threadId, string scriptId) global native
 string Function CheckScriptGame(string scriptId, Actor[] actors) global native
 Actor[] Function OrderActors(string scriptId, Actor[] actors, bool includePlayer) global native

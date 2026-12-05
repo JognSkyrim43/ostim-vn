@@ -404,6 +404,34 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 - Read them with `requires.flags`, `OStimVN.GetFlag("name")`, or `OSVCall flag <name>`.
 - A missing flag is 0. Loading an older save restores that save's flags.
 
+### Run results from quest endings
+
+Use `resultFlags` in a quest start's `onEnd` or in an entry under `endings` to send a completed run's
+values to Papyrus. Each value is a signed 32-bit integer. Write keys without ASCII uppercase
+letters. Papyrus lookups accept ASCII case differences for result keys and metadata. The reached
+ending adds its keys and replaces any matching keys from `onEnd`.
+
+```json
+{
+  "endings": {
+    "booked": {"resultFlags":{"osvg.col.command":300,"osvg.col.marker":3}}
+  }
+}
+```
+
+When the story completes with any result values, the DLL sends `OSV_ScriptResult` alongside
+`OSV_ScriptEnd`. The callback's `strArg` contains the run's snapshot. Use
+`OStimVN.GetRunResultFlag(strArg, "osvg.col.command", 0)` to read it, and
+`OStimVN.GetRunResultInfo(strArg, "pack")` to filter results by pack. Available metadata fields are
+`run` (an identifier unique within the current game process), `pack`, `quest`, `start`,
+`script` (the version that played) and `beat`. A missing value returns the supplied fallback
+or an empty string for metadata.
+
+The values stay with their callback even if another story plays before Papyrus handles it. A
+completion must reach the engine before OStim reports the thread ended. The engine skips result
+delivery for interrupted runs and leaves saved flags alone. In Studio Play,
+the payload values appear in the quest log. In MCP `preview_quest`, they appear as `result_flags`.
+
 ## 14. How a story plays
 
 1. The story starts at `start`. The Director moves OStim to the beat's `scene` (OStim's own move when one exists,

@@ -422,6 +422,21 @@ script.
 
 ## 7. State in the save, and talking back to quests
 
+For values that belong to a single completed quest story, add `resultFlags` to its `onEnd` or
+to the chosen beat in `endings`. Register for `OSV_ScriptResult` in the listening Papyrus script.
+
+```papyrus
+Event OnOSVScriptResult(string eventName, string payload, float completed, Form sender)
+    If OStimVN.GetRunResultInfo(payload, "pack") == "guild-college"
+        int command = OStimVN.GetRunResultFlag(payload, "osvg.col.command", 0)
+        ; Handle the command and its other arguments from the same payload.
+    EndIf
+EndEvent
+```
+
+Use `RegisterForModEvent("OSV_ScriptResult", "OnOSVScriptResult")` to bind the callback.
+[Result flags and metadata](reference.md#run-results-from-quest-endings).
+
 - **Progress belongs to the story mod:** its quest stages and globals.
 - **OStim VN flags:** integers in the SKSE co-save (`OStimVN.dll`'s records, cleared on a new game or another save).
   One set for the whole game: any script or mod reads any flag by its name, so prefix names with your mod
@@ -440,7 +455,9 @@ script.
 | `OSV_Back` | `script:beat` (the beat the player went back to) | 0 |
 | `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started (OStim didn't start that thread: another player thread started first, or the actors OStim started don't fit) |
 
-  The script id is the version that plays (section 3). `OSV_ScriptStart` fires once when the Director begins a
+  The script ID is the version that plays (section 3). A failed quest launch reports the selected version in
+  `OSV_ScriptEnd(-1)`, including failures while preparing the builder or opening scene. A failure before version
+  selection reports the requested ID, which may be a story group. `OSV_ScriptStart` fires once when the Director begins a
   story, before its first `OSV_Beat`. This includes stories started within a running thread by Play or a chain.
   Beat, choice and completion events follow their corresponding `sets`, so a handler reads the new flags.
 
