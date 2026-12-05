@@ -57,6 +57,7 @@ and modded NPCs work the same way (`"Interesting NPCs.esp|01A2B3"`). The main ch
 | `facing` | `"left"` (default) or `"right"` | the way the figures in this pack look. The overlay turns every portrait to face the middle. |
 | `scale` | default 1 | a size correction for this pack's art |
 | `characters` | | the characters in the pack, by id: `folder` (relative to the pack), `name` (for people browsing the pack), and per-character `facing` / `scale` |
+| `characters.<id>.sex` | optional, `"F"` or `"M"` | the sex this entry matches for automatic selection. Omit it to match either. |
 | `editable` | | `true` only for packs the player made on the Characters page; mod packs are read-only there |
 
 The formal schema: `docs/pack.schema.json`.
@@ -74,9 +75,10 @@ To make these images with an image model (one base, then each emotion as an edit
 
 ## Which image shows
 
-1. **Pack**: the pack the player picked for this character on the Characters page; else the first pack in the player's
-   pack order that has the character. Turned-off packs are skipped. One character uses one pack at a time, so emotions
-   never mix art from different packs.
+1. **Pack**. An enabled pack picked on the Characters page applies regardless of sex. Automatic selection skips
+   turned-off packs and entries whose `sex` differs from the character's known sex. If the sex is unknown, all enabled
+   entries are eligible. The first eligible pack with a default image in the player's pack order wins, or the first
+   eligible pack if none has a default. One character uses one pack at a time, so emotions never mix art from different packs.
 2. **Image**: the emotion of the character's latest line (`emotion` in a script line), else `default`. A pack with no
    `default` and no image for the emotion: no portrait.
 3. **Facing and size**: the player's setting for the character, else the pack's entry for the character, else the pack's.

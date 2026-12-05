@@ -129,6 +129,16 @@ PACK_ROOTS = [os.path.join(ROOT, "packs"), PORTRAITS]   # read-only built-ins (l
 PLACEHOLDER = "packs/ostimvn-placeholders"
 # MOCK fixture packs standing in for MO2 mods; their images reuse the placeholder files (dev only)
 MOCK_PACKS = {
+    "mock-player-female": {
+        "manifest": {"name": "Player portrait A (mock mod)",
+                     "characters": {"player": {"folder": "main-character", "sex": "F"}}},
+        "files": {"main-character/default.png": PLACEHOLDER + "/lydia/default.png"},
+    },
+    "mock-player-male": {
+        "manifest": {"name": "Player portrait B (mock mod)",
+                     "characters": {"player": {"folder": "main-character", "sex": "M"}}},
+        "files": {"main-character/default.png": PLACEHOLDER + "/main-character/default.png"},
+    },
     "mock-lydia-alt": {
         "manifest": {"name": "Lydia, another look (mock mod)", "author": "mock", "facing": "left",
                      "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia"}}},
@@ -1387,8 +1397,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     continue
                 i_ = info(pid, m)
                 c = (m.get("characters") or {}).get(cid) or {}
-                out.append({"pack": pid, "name": i_["name"], "editable": i_["editable"], "facing": c.get("facing", i_["facing"]),
-                            "scale": c.get("scale", i_["scale"]), "images": imgs})
+                portrait = {"pack": pid, "name": i_["name"], "editable": i_["editable"], "facing": c.get("facing", i_["facing"]),
+                            "scale": c.get("scale", i_["scale"]), "images": imgs}
+                if c.get("sex") in ("F", "M"):
+                    portrait["sex"] = c["sex"]
+                out.append(portrait)
             return self.send_json(out)
         if p == "/api/portrait-settings" and method == "GET":
             return self.send_json(read_settings())

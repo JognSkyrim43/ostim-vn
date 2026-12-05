@@ -151,6 +151,11 @@
         options: [{ sceneId: "OStim1PSittingM", label: "sit down" }] },
       lines: [{ who: "narrator", text: "A quiet moment on the road. Nobody else is around." }, { who: "player", text: "Time to check the map, {player}." }], pos: 1,
     },
+    "solo-female-portrait": {
+      title: "The female player uses her matching portrait pack",
+      state: { sceneId: "OStim1PStandingF", name: "Standing [F]", actors: [{ ...actors[0], female: true }], options: [] },
+      lines: [{ who: "player", text: "Time to check the map, {player}." }],
+    },
     "transition": {
       title: "Between two scenes",
       state: { sceneId: "OStim2PStandingApartToHoldingMF", name: "Standing Apart To Holding [MF]", transition: true, options: [] },

@@ -21,6 +21,7 @@
   const el = { vn: $("vn"), box: $("vnBox"), name: $("vnName"), text: $("vnText"), back: $("vnBack"), next: $("vnNext"), stage: $("stage") };
 
   const VN = window.VN = { history: [], pos: -1, auto: false, cast: { player: "", partners: [], ids: [], race: "" } };
+  let playerActor, partnerActors = [];
   let castKey = "";
   const lastBeat = {};
   let autoT = 0, shownAt = 0, shownKey = "";
@@ -97,10 +98,10 @@
   let stageKey = "";
   const emotion = {};   // who -> the emotion of their latest line (kept until a line changes it)
   function castList() {
-    return [{ who: "player", name: VN.cast.player, id: "player" }]
-      .concat(VN.cast.partners.map((n, i) => ({ who: i ? "partner" + (i + 1) : "partner", name: n, id: VN.cast.ids[i] || "" })));
+    return [{ who: "player", id: "player", female: playerActor && playerActor.female }]
+      .concat(partnerActors.map((a, i) => ({ who: i ? "partner" + (i + 1) : "partner", id: a.id, female: a.female })));
   }
-  function entryFor(a) { return a.id ? Portraits.entry(a.id) : null; }
+  function entryFor(a) { return a.id ? Portraits.entry(a.id, a.female) : null; }
   /** one cut-out per actor: the player on the left, the others on the right; each turned to face the middle */
   /** a figure: the portrait image, and over it the same image darkened, shown while someone else speaks (opacity would
       let the scene show through). In game the darkened copy comes from the DLL (/portraits-dim/...): Magelight draws
@@ -305,10 +306,11 @@
 
   VN.setCast = function (st) {
     const actors = (st && st.actors) || [];
-    const me = actors.find((a) => a.player);
-    VN.cast.player = (me && me.name) || (st && st.player && st.player.name) || "";
-    VN.cast.partners = actors.filter((a) => !a.player).map((a) => a.name || "");
-    VN.cast.ids = actors.filter((a) => !a.player).map((a) => a.id || "");
+    playerActor = actors.find((a) => a.player);
+    partnerActors = actors.filter((a) => !a.player);
+    VN.cast.player = (playerActor && playerActor.name) || (st && st.player && st.player.name) || "";
+    VN.cast.partners = partnerActors.map((a) => a.name || "");
+    VN.cast.ids = partnerActors.map((a) => a.id || "");
     VN.cast.race = (st && st.player && st.player.race) || "";
     if (st && st.lang) I18n.setGame(st.lang);
     // portraits come from the local web server, per character id (js/portraits.js)
