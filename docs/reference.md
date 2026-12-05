@@ -429,6 +429,24 @@ The engine resolves the key to the actor's base `id` and uses the usual live-act
 You can mix these keys with ordinary character IDs such as `"Skyrim.esm|01C194"` in the same array.
 Unknown keys and actors outside the radius are omitted.
 
+### Quest event dispatch
+
+By default the first passing start wins. A storyless start that only sets quest stages can
+opt in to running alongside that winner with `"parallelStages":true`.
+
+```json
+{"id":"open-journal","on":"arrive","parallelStages":true,"when":{"stage":0},"onEnd":{"stage":10}}
+```
+
+The engine checks conditions before applying effects. It dispatches the opted-in starts in
+effect form ID order, then the first passing start that did not opt in. A Papyrus stage fragment
+can finish after the winner starts. In Studio MCP, author the option as `parallel_stages` and
+simulate an arrival with `preview_quest` and `"talk":[{"event":"arrive"}]`.
+Play and MCP use the exporter's effect ID order even for drafts. Events require a free game,
+and a simulated player in combat blocks the whole event.
+An OStim player scene also blocks events when another mod owns the scene. Loading a save cancels
+queued events and any external quest-stage writes that are still waiting to run.
+
 ## 15. Where the checker, schema and DLL differ
 
 | Topic | Schema | Checker | DLL (what happens in game) |

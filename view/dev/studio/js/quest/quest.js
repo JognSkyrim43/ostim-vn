@@ -22,6 +22,10 @@
   const scripts = () => Store.scripts();
   const mainStories = () => Object.entries(scripts()).filter(([, s]) => isObj(s) && !s.versionOf).map(([id, s]) => ({ id, title: U().textIn(s.title, U().mainLang()) || id }));
   const changed = (structural) => { Store.questsChanged({ structural: !!structural }); if (structural) render(); else sideSoon(); };
+  function changedStart(st) {
+    if (Object.hasOwn(st, "parallelStages") && !QC.isStageOnlyEvent(st)) delete st.parallelStages;
+    changed(true);
+  }
   function slug(s, taken, fallback) {
     let k = window.StudioNames ? StudioNames.slug(s, 24) : String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24);
     if (!/^[a-z]/.test(k)) k = (fallback || "q") + (k ? "-" + k : "");
@@ -519,12 +523,12 @@
     const pick = select(opts, cur, (v) => {
       if (!v) delete e.transform;
       else { const [k, f] = v.split(">"); e.transform = Object.assign({}, t || { back: true }, { npc: k, into: f }); }
-      changed(true);
+      changedStart(st);
     }, "Transform");
     const back = h("input", { type: "checkbox", checked: !!(t && t.back), disabled: !t });
     back.onchange = () => { if (back.checked) t.back = true; else delete t.back; changed(true); };
     const backOpts = [["", "Nobody turns back"]].concat(people.map(([k, n]) => [k, `Then ${n.name || k} turns back`]));
-    const turnBack = select(backOpts, typeof e.turnBack === "string" ? e.turnBack : "", (v) => { if (v) e.turnBack = v; else delete e.turnBack; changed(true); }, "Turn back");
+    const turnBack = select(backOpts, typeof e.turnBack === "string" ? e.turnBack : "", (v) => { if (v) e.turnBack = v; else delete e.turnBack; changedStart(st); }, "Turn back");
     const out = [field("Transform", pick), h("label", { class: "qm-check" }, back, " Turn back after the story (their next story)"), field("Turn back", turnBack)];
     if (t) {
       const rq = isObj(t.requires) ? t.requires : {};
@@ -587,7 +591,7 @@
     const write = (ids) => {
       delete st.story; delete st.stories;
       if (ids.length === 1) { st.story = ids[0]; delete st.pick; } else if (ids.length > 1) st.stories = ids; else delete st.pick;
-      changed(true);
+      changedStart(st);
     };
     const rows = (list.length ? list : [""]).map((id, i) => {
       const s = select(opts, id, (v) => { const ids = list.slice(); if (v) ids[i] = v; else ids.splice(i, 1); write(ids.filter(Boolean)); }, "Story");
@@ -642,7 +646,7 @@
   function affectionEnd(m, st) {
     const e = st.onEnd, box = h("div", { class: "qm-flags" });
     const entries = Object.entries(isObj(e.affection) ? e.affection : {});
-    const write = (rows) => { const o = {}; for (const [k, v] of rows) if (k) o[k] = v; if (Object.keys(o).length) e.affection = o; else delete e.affection; changed(true); };
+    const write = (rows) => { const o = {}; for (const [k, v] of rows) if (k) o[k] = v; if (Object.keys(o).length) e.affection = o; else delete e.affection; changedStart(st); };
     entries.forEach(([k, v], i) => {
       const mm = /^([+-])(\d+)$/.exec(String(v));
       const who = select(Object.keys(m.npcs).map((x) => [x, QC.npcName(m, x)]), k, () => save(), "Actor");
@@ -712,10 +716,10 @@
     follower.onchange = () => { if (follower.checked) st.when.follower = true; else delete st.when.follower; changed(true); };
     const e = st.onEnd;
     const thenStage = select([["", "Stays at its stage"]].concat(QC.stagesOf(q).map((s) => [String(s.stage), `Moves to stage ${s.stage}` + (s.complete ? " (completes it)" : "")])),
-      e.stage == null ? "" : String(e.stage), (v) => { if (v) e.stage = +v; else delete e.stage; changed(true); }, "After the story: stage");
+      e.stage == null ? "" : String(e.stage), (v) => { if (v) e.stage = +v; else delete e.stage; changedStart(st); }, "After the story: stage");
     const complete = h("input", { type: "checkbox", checked: !!e.complete });
-    complete.onchange = () => { if (complete.checked) e.complete = true; else delete e.complete; changed(true); };
-    const setObj = (owner, key) => (v) => { if (v) owner[key] = v; else delete owner[key]; changed(true); };
+    complete.onchange = () => { if (complete.checked) e.complete = true; else delete e.complete; changedStart(st); };
+    const setObj = (owner, key) => (v) => { if (v) owner[key] = v; else delete owner[key]; changedStart(st); };
 
     // Talk to (a dialogue line), Cast a spell (a power the player casts at the actor) or Interact (a prompt on the
     // actor); a creature has no dialogue menu
@@ -726,7 +730,7 @@
       if (v === "talk" && creature) { b.disabled = true; b.title = "Creatures have no dialogue menu in Skyrim (nor does someone in beast form): use Cast a spell"; }
       if (v === "interact") b.title = "A prompt on the actor in place of Talk. Other mods that add prompts (petting mods, say) can clash with it: Cast a spell can't";
       if (v === "event") b.title = "No click: it starts when the player arrives somewhere, wakes up, or at an hour";
-      b.onclick = () => { if (on) return; if (v === "interact") toInteract(st); else if (v === "spell") toSpell(st); else if (v === "event") toEvent(st); else toTalk(st); changed(true); };
+      b.onclick = () => { if (on) return; if (v === "interact") toInteract(st); else if (v === "spell") toSpell(st); else if (v === "event") toEvent(st); else toTalk(st); changedStart(st); };
       how.append(b);
     }
     const who = QC.npcName(m, st.npc) || "the actor";

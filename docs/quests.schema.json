@@ -56,6 +56,7 @@
         "interact": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Interact: the word of the activate prompt on the actor, e.g. \"Pet\" (a perk entry in the plugin)" },
         "on": { "enum": ["arrive", "wake", "hour"], "description": "an event start (OStimVN.dll fires it): the player arrives somewhere (when.where.places says where), wakes up, or the clock reaches at" },
         "at": { "type": "integer", "minimum": 0, "maximum": 23, "description": "an \"hour\" event: the hour (0-23)" },
+        "parallelStages": { "type": "boolean", "description": "opt in to running this storyless stage-only event alongside the usual first passing start" },
         "spell": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Cast a spell: the lesser power's name, e.g. \"Pet\" (SPEL + MGEF in the plugin, the conditions on the effect); the player has it while the quest runs" },
         "story": { "type": "string", "description": "a story id of this pack (its version for the player and the actor plays)" },
         "stories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "several stories instead of story: the first that can play now, or a menu (pick)" },

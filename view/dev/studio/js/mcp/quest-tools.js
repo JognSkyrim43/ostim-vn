@@ -346,6 +346,7 @@ return function installQuestTools(tool, h, D) {
       how: { type: "string", enum: ["talk", "spell", "interact", "event"], description: '"talk" (a dialogue line; default for a human), "spell" (Cast a spell: a lesser power the player casts at the actor; default for a creature), "interact" (a prompt on the actor) or "event" (no click: "on" happens)' },
       on: { type: "string", enum: ["arrive", "wake", "hour"], description: 'event: "arrive" (the player comes to a new place), "wake" (wakes up) or "hour" (the clock reaches "at")' },
       at: { type: "integer", description: 'an "hour" event: the hour, 0-23' },
+      parallel_stages: { type: "boolean", description: "opt in to dispatching this stage-only event alongside the first other passing start" },
       say: { type: "string", description: "talk: the player's line in the dialogue menu (short)" }, reply: { type: "string", description: "talk: what the actor answers" },
       prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, spell: { type: "string", description: 'spell: the lesser power\'s name, e.g. "Pet"' },
       story: { type: "string", description: "a story id of this pack (optional)" }, stories: { type: "array", items: { type: "string" }, description: "several stories, tried in order or offered in a menu (pick)" },
@@ -477,6 +478,7 @@ return function installQuestTools(tool, h, D) {
     if (a.when != null && !isObj(a.when)) throw new UserError("when must be an object", '{"stage": 20, "where": {"places": ["inn"]}}', ex);
     if (a.on_end != null && !isObj(a.on_end)) throw new UserError("on_end must be an object", '{"stage": 30}', ex);
     const st = { id, on };
+    if (a.parallel_stages === true) st.parallelStages = true;
     if (a.npc) st.npc = await actor(model, String(a.npc), character, ex);
     if (on === "hour") st.at = a.at;
     if (a.story) st.story = a.story;
@@ -514,7 +516,7 @@ return function installQuestTools(tool, h, D) {
     { pack: P, player_sex: { type: "string", enum: ["M", "F"] }, hour: { type: "number" }, flags: { type: "object" }, followers: { type: "array", items: { type: "string" } },
       game: { type: "object", description: 'the game outside the mod: {"Skyrim.esm|06E803": 200} (another quest\'s stage, a global), {"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true} (a script property)' },
       where: { type: "object", description: 'where the player is: {"place": "inn", "indoors": true, "weather": "rain", "distance": 300}' },
-      talk: { type: "array", items: { type: "object", properties: { quest: { type: "string" }, start: { type: "string" }, result: { type: "string", enum: ["end", "stopped", "refused"] }, choose: { type: "string" }, choices: CHOICES, wait: { type: "number" } } } } },
+      talk: { type: "array", description: 'A quest/start pair, or {"event":"arrive"}, {"event":"wake"} or {"event":"hour","at":20} to dispatch the whole event.', items: { type: "object", properties: { quest: { type: "string" }, start: { type: "string" }, event: { type: "string", enum: QC.EVENTS }, at: { type: "integer", minimum: 0, maximum: 23 }, result: { type: "string", enum: ["end", "stopped", "refused"] }, choose: { type: "string" }, choices: CHOICES, wait: { type: "number" } } } } },
     ["pack"],
     async (a) => {
       const ex = { pack: "my-stories", player_sex: "M", hour: 20, talk: [{ quest: "coin", start: "evening" }] };
@@ -536,21 +538,32 @@ return function installQuestTools(tool, h, D) {
         plays: x.story ? (x.version && x.version.id ? x.version.id : `no story can play (${(x.version && x.version.why) || "unknown story"})`) : undefined,
         menu: x.pick === "menu" && x.choices.length > 1 ? x.choices.map((c) => `${c.title} (${c.id})`) : undefined }));
       const steps = [{ step: "new game", log: state.log.slice(), lines: lines(state), journal: QC.journal(model, state) }];
-      for (const [i, t] of (a.talk || []).entries()) {
+      for (const [i, item] of (a.talk || []).entries()) {
+        let t = item, av;
+        const n = state.log.length;
         if (isObj(t) && t.wait != null) {
-          // time passes (a cooldown runs out, the evening comes)
           const hrs = Number(t.wait);
           if (!(hrs > 0)) throw new UserError(`talk ${i}: wait ${JSON.stringify(t.wait)} is not a number of hours above 0`, '{"wait": 24}', ex);
-          const n0 = state.log.length;
           state = QC.wait(state, hrs);
-          if (!t.quest) { steps.push({ step: `talk ${i + 1}: wait ${hrs} hours`, log: state.log.slice(n0), lines: lines(state) }); continue; }
+          if (!t.quest && !t.event) { steps.push({ step: `talk ${i + 1}: wait ${hrs} hours`, log: state.log.slice(n), lines: lines(state) }); continue; }
+        }
+        if (t?.event) {
+          if (!QC.EVENTS.includes(t.event) || (t.event === "hour" && !(Number.isInteger(t.at) && t.at >= 0 && t.at <= 23)))
+            throw new UserError(`talk ${i}: invalid event or missing hour`, '{"event":"hour","at":20}', ex);
+          const { stages, next, why } = QC.eventStarts(model, state, t.event, t.at, { scripts: pack.scripts });
+          for (const s of stages) state = QC.talk(model, state, s.quest, s.start, "end");
+          if (!next) {
+            steps.push({ step: `talk ${i + 1}: ${t.event}`, note: why, log: state.log.slice(n), lines: lines(state), journal: QC.journal(model, state) });
+            continue;
+          }
+          av = next;
+          t = { ...t, quest: next.quest, start: next.start };
         }
         if (!isObj(t) || !t.quest || !t.start) throw new UserError(`talk ${i} needs "quest" and "start"`, '{"quest": "coin", "start": "evening"}', ex);
-        const av = QC.available(model, state, { scripts: pack.scripts }).find((x) => x.quest === t.quest && x.start === t.start);
+        av ??= QC.available(model, state, { scripts: pack.scripts }).find((x) => x.quest === t.quest && x.start === t.start);
         if (!av) throw new UserError(`talk ${i}: no start '${t.start}' in quest '${t.quest}'`, "list_quests shows the starts", ex);
         const result = t.result || "end";
         if (!["end", "stopped", "refused"].includes(result)) throw new UserError(`talk ${i}: result '${result}' is not end, stopped or refused`, '"end"', ex);
-        const n = state.log.length;
         if (!av.shown) { steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}`, shown: false, why_not: av.why, note: "the line doesn't show now, so the player can't pick it; nothing changes" }); continue; }
         let r = av.story && !(av.version && av.version.id) && result === "end" ? "refused" : result;
         if (t.choose && !av.choices.some((c) => c.story === t.choose)) throw new UserError(`talk ${i}: '${t.choose}' can't play now (the menu has: ${av.choices.map((c) => c.story).join(", ") || "nothing"})`, "pick one the menu lists", ex);

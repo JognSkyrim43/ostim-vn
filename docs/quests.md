@@ -95,7 +95,8 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 - **On its own** (event starts). "Arrives at a place" fires each time the player's location changes (a town, an
   inn, a house: the place the game names, not the hold around it); "wakes up" after sleeping; "the clock reaches
   20:00" once a game day (waiting and sleeping count). It starts about 3 seconds later, and only when the game is
-  free: no menu, no dialogue, no fight, no scene. The first event start of that kind whose conditions pass plays.
+  free: no menu, no dialogue, no fight, no scene. The first passing start wins. A stage-only start can
+  opt in to running alongside it. [Quest event dispatch](reference.md#quest-event-dispatch).
   Move the quest to another stage after it, or it happens again every time.
 - **Where** checks the place the game names: inside the Bannered Mare the place is the inn (it has the inn
   keyword); in Whiterun's streets it is the city. "At an inn" is the game's `LocTypeInn` keyword, so mod-added inns
@@ -375,8 +376,8 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   it only with `lower`).
 - An event comes (`TESActorLocationChangeEvent` for the player, `TESSleepStopEvent`, or the clock passing an event's
   hour, checked every 5 seconds): 3 seconds later, if the game is free (no OStim scene, story menu, menu, dialogue or
-  fight), the first event start of that kind whose effect's conditions pass (`TESCondition::IsTrue` with the actor
-  near the player, or the player, as the subject) starts as a talk would; nothing is said when no story can play.
+  fight), the DLL checks the effects' conditions with the nearby actor or player as the subject. It dispatches the
+  passing stage-only starts that opted in and then the first other passing start. An event plays no refusal line.
 
 A quest can start the same story at several meetings. Set a story flag on completion or through a quest hook,
 then use the flag in a line, choice or beat route. The [She remembers recipe](recipes.md#she-remembers) shows the

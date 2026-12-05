@@ -1649,6 +1649,10 @@
       "type": "integer",
       "description": "an \"hour\" event: the hour, 0-23"
      },
+     "parallel_stages": {
+      "type": "boolean",
+      "description": "opt in to dispatching this stage-only event alongside the first other passing start"
+     },
      "say": {
       "type": "string",
       "description": "talk: the player's line in the dialogue menu (short)"
@@ -1767,6 +1771,7 @@
      },
      "talk": {
       "type": "array",
+      "description": "A quest/start pair, or {\"event\":\"arrive\"}, {\"event\":\"wake\"} or {\"event\":\"hour\",\"at\":20} to dispatch the whole event.",
       "items": {
        "type": "object",
        "properties": {
@@ -1775,6 +1780,19 @@
         },
         "start": {
          "type": "string"
+        },
+        "event": {
+         "type": "string",
+         "enum": [
+          "arrive",
+          "wake",
+          "hour"
+         ]
+        },
+        "at": {
+         "type": "integer",
+         "minimum": 0,
+         "maximum": 23
         },
         "result": {
          "type": "string",
