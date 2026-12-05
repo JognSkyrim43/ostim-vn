@@ -216,6 +216,7 @@ namespace OSV::Scripts
 			std::map<std::string, Slots>                    firstSlots;   // script -> that scene's slots (type, sex, dom)
 			std::map<std::string, std::vector<bool>>        domSlots;     // script -> its first scene's dominant slots
 			std::vector<std::string>                        newerApi;     // packs left out: pack.json "api" > kApiVersion
+			std::set<std::string>                          newerApiScripts;   // ids in those packs, for ScriptStatus
 			std::map<std::string, json>                     animationRequirements;  // story pack folder -> its manifest's requires
 			json                                            portraitStories = json::object();  // portrait pack id -> first linking story pack's name
 		};
@@ -465,6 +466,7 @@ namespace OSV::Scripts
 			std::string language = "en";
 			std::string portraitStory = pack;
 			json portraitPacks = json::array();
+			bool newerApi = false;
 			// pack.json "api": the lowest API version the pack needs (missing = 1). A newer one: the pack is left out
 			try {
 				std::ifstream in(p / "pack.json", std::ios::binary);
@@ -481,18 +483,20 @@ namespace OSV::Scripts
 						logger::warn("scripts: pack {} needs API {}, this OStim VN has API {}: the pack is left out (update OStim VN)", pack,
 							api.get<std::int64_t>(), kApiVersion);
 						st->newerApi.push_back(pack);
-						continue;
+						newerApi = true;
 					}
 				}
-				if (const auto name = StrOf(meta, "name"); !name.empty()) portraitStory = name;
-				if (const auto r = meta.find("requires"); r != meta.end() && r->is_array()) st->animationRequirements[pack] = *r;
-				if (const auto ids = meta.find("portraits"); ids != meta.end() && ids->is_array()) {
-					for (const auto& id : *ids) {
-						if (!id.is_string()) continue;
-						const auto& name = id.get_ref<const std::string&>();
-						if (name.empty() || name.size() > 64 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) continue;
-						portraitPacks.push_back(name);
-						if (!st->portraitStories.contains(name)) st->portraitStories[name] = portraitStory;
+				if (!newerApi) {
+					if (const auto name = StrOf(meta, "name"); !name.empty()) portraitStory = name;
+					if (const auto r = meta.find("requires"); r != meta.end() && r->is_array()) st->animationRequirements[pack] = *r;
+					if (const auto ids = meta.find("portraits"); ids != meta.end() && ids->is_array()) {
+						for (const auto& id : *ids) {
+							if (!id.is_string()) continue;
+							const auto& name = id.get_ref<const std::string&>();
+							if (name.empty() || name.size() > 64 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) continue;
+							portraitPacks.push_back(name);
+							if (!st->portraitStories.contains(name)) st->portraitStories[name] = portraitStory;
+						}
 					}
 				}
 			} catch (const std::exception& e) {
@@ -509,6 +513,10 @@ namespace OSV::Scripts
 					const auto    data = nlohmann::ordered_json::parse(in);   // file order: a story's versions, beats and cast come in it
 					for (auto& [id, sc] : data.items()) {
 						if (!sc.is_object()) continue;
+						if (newerApi) {
+							st->newerApiScripts.insert(id);
+							continue;
+						}
 						if (all.contains(id)) logger::warn("scripts: '{}' in pack {} replaces the one in pack {}", id, pack, all[id].value("pack", "?"));
 						auto copy = json::parse(sc.dump());
 						copy["pack"] = pack;
@@ -526,7 +534,7 @@ namespace OSV::Scripts
 						if (sc.contains("cast") && sc["cast"].is_object())
 							for (auto& [r, v] : sc["cast"].items()) cast.push_back(r);
 					}
-					++files;
+					if (!newerApi) ++files;
 				} catch (const std::exception& e) {
 					logger::error("scripts: {} does not load: {}", f.string(), e.what());
 				}
@@ -917,6 +925,38 @@ namespace OSV::Scripts
 	json PortraitStories() { return State()->portraitStories; }
 
 	std::vector<std::string> NewerApiPacks() { return State()->newerApi; }
+
+	std::string Status(const std::string& a_id)
+	{
+		const auto st = State();
+		const auto sc = st->all.find(a_id);
+		if (sc == st->all.end()) return st->newerApiScripts.contains(a_id) ? "newer-api" : "unknown-script";
+		if (const auto off = st->off.find(a_id); off != st->off.end()) return off->second;
+		if (!st->pairsChecked) return "pending";
+
+		std::set<std::string> names;
+		if (StartSceneOf(*st, a_id).empty() || st->soloFallbacks.contains(a_id)) {
+			names = sc->value("missingAnimationPacks", std::set<std::string>{});
+			if (names.empty()) return "missing:opening-scene";
+		} else {
+			// A resolved stand-in still contributes to MissingAnimations, but only a beat with no stand-in fails this check.
+			const auto req = st->animationRequirements.find(StrOf(*sc, "pack"));
+			const json empty;
+			const auto& requirements = req == st->animationRequirements.end() ? empty : req->second;
+			for (const auto& beat : (*sc)["beats"]) {
+				if (const auto scene = StrOf(beat, "sceneMissing"); !scene.empty() && StrOf(beat, "scene").empty())
+					names.insert(AnimationPack(scene, requirements));
+			}
+			if (names.empty()) return {};
+		}
+
+		std::string out = "missing:";
+		for (auto it = names.begin(); it != names.end(); ++it) {
+			if (it != names.begin()) out += ", ";
+			out += *it;
+		}
+		return out;
+	}
 
 	json Get(const std::string& a_id)
 	{

@@ -277,9 +277,11 @@ EndFunction
 ; ---------------------------------------------------------------------------------------------------------------------
 
 bool Function HasScript(string scriptId) global native
+; Animation availability for this exact id without actors. "" is ready; see docs/api.md for the other results.
+string Function ScriptStatus(string scriptId) global native
 string Function GetPlayingScript() global native                      ; the player's running scene's script (the version that plays), or ""
-; The version of this story (its id or any of its versions' ids) that plays now, or "". The ModEvents (OSV_Beat,
-; OSV_Choice, OSV_Back, OSV_ScriptEnd) carry the version id; GetScriptStory gives its story.
+; The version of this story (its id or any of its versions' ids) that plays now, or "". The ModEvents (OSV_ScriptStart,
+; OSV_Beat, OSV_Choice, OSV_Back, OSV_ScriptEnd) carry the version id; GetScriptStory gives its story.
 string Function GetScriptVersion(string scriptId) global native
 string Function GetScriptStory(string scriptId) global native        ; a version's main script id; a main script's own id; "" if unknown
 ; The version of the story that would play with these actors (the player is added unless includePlayer is false), or "".

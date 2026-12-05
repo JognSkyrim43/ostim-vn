@@ -414,7 +414,7 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 3. Back shows the previous line. Before the first line it returns to the previous beat and its scene, as far back
    as the most recent `noBack` beat or `onClimax` destination. Later beats can still return to that beat. The
    start already has no earlier history unless the story loops back to it.
-4. Each step sends a ModEvent (`OSV_Beat`, `OSV_Choice`, `OSV_Back`, `OSV_ScriptEnd`; `docs/api.md` section 7).
+4. The Director sends ModEvents as the story plays (`OSV_ScriptStart`, `OSV_Beat`, `OSV_Choice`, `OSV_Back`, `OSV_ScriptEnd`; `docs/api.md` section 7).
 5. A beat's faces, excitement, climax, objects and moans run when it shows (section 9d); a climax follows `onClimax`;
    a beat's `sequence` plays and the story goes on when it ends.
 6. When a move does not arrive within 20 seconds, or OStim refuses a jump (wrong actor count, slot types or

@@ -29,6 +29,10 @@ namespace OSV::Papyrus
 		}
 
 		bool HasScript(Tag*, RE::BSFixedString a_id) { return Scripts::Get(a_id.c_str()).is_object(); }
+		RE::BSFixedString ScriptStatus(Tag*, RE::BSFixedString a_id)
+		{
+			return Safe("ScriptStatus", RE::BSFixedString("invalid"), [&]() { return Scripts::Status(a_id.c_str()); });
+		}
 
 		// OStimVN.Start is about to start a thread: only a fallback, the thread metadata (osv:script=<id>) is what counts (Scene.cpp)
 		void SetPendingScript(Tag*, RE::BSFixedString a_id) { Scene::SetPendingScript(a_id.c_str()); }
@@ -199,6 +203,7 @@ namespace OSV::Papyrus
 		{
 			constexpr auto c = "OStimVN";
 			a_vm->RegisterFunction("HasScript", c, HasScript);
+			a_vm->RegisterFunction("ScriptStatus", c, ScriptStatus);
 			a_vm->RegisterFunction("SetPendingScript", c, SetPendingScript);
 			a_vm->RegisterFunction("ClearPendingScript", c, ClearPendingScript);
 			a_vm->RegisterFunction("Log", c, Log);

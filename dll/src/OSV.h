@@ -127,6 +127,7 @@ namespace OSV
 		std::vector<std::string> NewerApiPacks();   // packs left out: their pack.json "api" is above kApiVersion
 		json        CheckRequirements(const std::string& a_script, const json& a_list, const std::map<std::string, RE::Actor*>& a_roles);
 		json        Get(const std::string& a_id);   // null when unknown
+		std::string Status(const std::string& a_id);   // exact script's actor-independent animation status
 		void        Reload();                       // Load again (the MCM's "Reload stories"), then fallbacks, pairings, the page. Game thread
 		bool        ResolveFallbacks();             // first game load: beats with a missing scene take their `fallback`; true when done now
 		bool        CheckPairings();                // the pairing slot check, once Scenes::Ready() and a game has loaded; true when done now
