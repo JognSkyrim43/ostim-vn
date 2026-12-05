@@ -81,7 +81,7 @@
     },
     "onClimax": {
       "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" },
-      "description": "{ who: beat }: when that person climaxes the story goes to that beat (who: player, partner, a cast role, or everyone for anyone)"
+      "description": "{ who: beat }: when that person climaxes the story goes to that beat and cuts Back history (who: player, partner, a cast role, or everyone for anyone)"
     },
     "clothes": {
       "description": "everyone (a bare value), or per person: player, partner, partner2..., a cast role, or everyone",
@@ -133,6 +133,7 @@
         "unequip": { "$ref": "#/$defs/equip", "description": "equip objects OStim takes off when the beat shows" },
         "mute": { "$ref": "#/$defs/mute" },
         "onClimax": { "$ref": "#/$defs/onClimax", "description": "while this beat shows (before the story's onClimax)" },
+        "noBack": { "type": "boolean", "default": false, "description": "true: when this beat shows, it becomes the earliest beat Back can reach" },
         "sequence": { "$ref": "#/$defs/name", "description": "an OStim sequence id: it plays when the beat shows; when it ends the story goes on (next or end). Not with scene or choices" }
       },
       "oneOf": [

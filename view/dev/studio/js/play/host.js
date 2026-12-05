@@ -303,12 +303,13 @@
     },
     sets(a) {
       const s = a.sets || {};
+      const before = Object.fromEntries(Object.keys(s).map((k) => [k, +H.flags[k] || 0]));
       for (const [k, v] of Object.entries(s)) {
         const m = typeof v === "string" && /^([+-])(\d+(?:\.\d+)?)$/.exec(v);
-        H.flags[k] = m ? (+H.flags[k] || 0) + (m[1] === "-" ? -1 : 1) * +m[2] : v;
+        H.flags[k] = m ? before[k] + (m[1] === "-" ? -1 : 1) * +m[2] : v;
       }
       log("sets: " + Object.entries(s).map(([k, v]) => `${k}=${JSON.stringify(v)} → ${JSON.stringify(H.flags[k])}`).join(", "), "event");
-      return {};
+      return { before };
     },
     log(a) { log("page: " + a.msg, a.level === "error" ? "error" : "page"); return {}; },
     navigate(a) {

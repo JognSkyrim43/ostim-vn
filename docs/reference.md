@@ -184,6 +184,7 @@ Named roles. Keys are role names; values are role entries.
 | `equip`, `unequip` | equip objects (section 9d) | none | `{ "lydia": "strapon" }` | OStim puts the objects on / takes them off |
 | `mute` | moans (section 9d) | none | `true` | `true`: no moans or talk; `false`: back on |
 | `onClimax` | `{ who: beat }` (section 9d) | none | `{ "lydia": "after" }` | While the beat shows, that person's climax goes to that beat (before the story's `onClimax`) |
+| `noBack` | boolean | `false` | `true` | Makes this the earliest beat Back can reach once it shows |
 | `sequence` | OStim sequence id | none | `"OCR_FM_CaressHug"` | Plays the sequence; when it ends the story goes on by itself (section 9d). Not with `scene` or `choices` |
 | `sets` | flags object | none | `{ "lydia.met": 1 }` | Applied when the beat shows going forward |
 | `test` | integer ≥ 0 | `0` | `1` | Dev tests (`OSVTest`, `?test=`): the choice index to take. Must be a valid index |
@@ -254,14 +255,16 @@ cast role, or `everyone`), like clothes (section 9c). They run when the beat sho
 | `climax` | `"hold"`: no climax until allowed (also none from OStim's auto climax animations); `"allow"`: again; `"now"`: a climax at once, also while held | `{ "player": "hold", "lydia": "now" }` | `StallClimax` / `PermitClimax` / `Climax` |
 | `equip`, `unequip` | an equip object type or a list: base OStim has `strapon`, `light`, `tongue`, `tail`, `book`; mods add more (`SKSE/Plugins/OStim/equip objects`). The player's choice in OStim's settings picks which strap-on etc. | `{ "lydia": ["strapon"] }` | `EquipObject` / `UnequipObject` |
 | `mute` | `true`: no moans or talk; `false`: back on. Also on the story: applies when it starts | `{ "lydia": true }` | `Mute` / `Unmute` |
-| `onClimax` | `{ who: beat }`: when that person climaxes (OStim's count goes up), the story goes to that beat, as a step forward (Back returns). `everyone`: anyone. The beat's own entries come first, then the story's. Ignored while the scene moves to a beat (handled on arrival) | `{ "lydia": "after", "everyone": "done" }` | the climax count in OStim's thread |
+| `onClimax` | `{ who: beat }`: when that person climaxes (OStim's count goes up), the destination becomes the earliest beat Back can reach. `everyone`: anyone. The beat's own entries come first, then the story's. A climax during a move to a beat is handled on arrival | `{ "lydia": "after", "everyone": "done" }` | the climax count in OStim's thread |
 | `sequence` | an OStim sequence id (a file in `SKSE/Plugins/OStim/sequences`, from an animation pack: Open Animations / AA Sequences, OStim Community Resource...) | `"OCR_FM_CaressHug"` | `OThread.PlaySequence` |
 
 - Back doesn't undo these, except excitement: a story that sets `excitement` on any beat restores every actor's
   excitement on Back to what it was when that beat was entered.
 - OStim takes equip objects off, unmutes and ends held climaxes when the scene ends.
 - `sequence`: OStim navigates to the sequence's first scene (or jumps there) and plays its scenes with their timings.
-  Next and Back wait while it runs; the lines can be read. When it ends, the story goes on (`next` or `end`) by itself.
+  Next and Back between beats wait while it runs. A matching `onClimax` jumps to its destination immediately and
+  takes priority if the same update also reports the sequence ending. Otherwise the sequence ending takes the
+  beat's normal route (`next` or `end`).
   When it doesn't start within 5 seconds (not installed, or it doesn't fit these actors), the log says so and Next
   goes on. A beat with `sequence` has no `scene` (the sequence moves the scene) and no `choices`.
 - A climax `"now"` with an `onClimax` for that person goes to that beat.
@@ -361,7 +364,8 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 | `"-N"` | subtracts N | `{ "lydia.trust": "-1" }` |
 
 - Where: on a choice (when picked), on a beat (when it shows going forward), on the script (at a completed end).
-- Back undoes the flags the step it leaves changed. Picking the same choice again changes the flag once, not twice.
+- Back undoes the flags the step it leaves changed. A `noBack` beat keeps its flags and the choice's flags on the
+  way in. An `onClimax` jump also keeps the flags from before and during the jump.
 - Read them with `requires.flags`, `OStimVN.GetFlag("name")`, or `OSVCall flag <name>`.
 - A missing flag is 0. Loading an older save restores that save's flags.
 
@@ -372,8 +376,9 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 2. Next shows the next line. Past the last line: `next` goes to that beat; `choices` shows the buttons; `end`
    ends the story and stops the OStim scene, unless the beat has `then`: the scene moves on to the next story
    (`docs/api.md` section 5, "Then").
-3. Back shows the previous line. Before the first line it returns to the previous beat, and OStim goes back to that
-   beat's scene.
+3. Back shows the previous line. Before the first line it returns to the previous beat and its scene, as far back
+   as the most recent `noBack` beat or `onClimax` destination. Later beats can still return to that beat. The
+   start already has no earlier history unless the story loops back to it.
 4. Each step sends a ModEvent (`OSV_Beat`, `OSV_Choice`, `OSV_Back`, `OSV_ScriptEnd`; `docs/api.md` section 7).
 5. A beat's faces, excitement, climax, objects and moans run when it shows (section 9d); a climax follows `onClimax`;
    a beat's `sequence` plays and the story goes on when it ends.

@@ -150,6 +150,9 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
   you tick "Lower it again"; "No notices" hides the notices.
 - **Flags** are OStim VN's flags (`api.md` section 7): stories set them with `sets`, Papyrus reads them with
   `GetFlag`. Prefix them with your mod (`mymod.trust`).
+- **A result that Back can't undo.** Put `"noBack": true` on the beat that shows the result. Its `sets` and the
+  choice that led there stay applied, and Back can return to that beat from later beats. An `onClimax` jump
+  already creates the same boundary, including during a sequence. See `reference.md` sections 9 and 9d.
 - **Trigger "quest".** A story a quest starts should have trigger `"quest"`; with `"manual"` it also shows as a Play
   button any time (the checks warn). The MCP's `add_start` sets an unset trigger.
 - **After the story** runs when the start's story ends. With a chain (`then` on its end beat) that is at the

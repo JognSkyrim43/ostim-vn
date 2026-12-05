@@ -259,7 +259,7 @@ function outline(scripts, id) {
     if (!isObj(b)) { out.push(`[${bid}] (not an object)`); continue; }
     out.push(`[${bid}] scene ${b.scene || "(stays as it is)"}${b.fallback ? " (fallback " + [].concat(b.fallback).join(", ") + ")" : ""}${b.speed != null ? ", speed " + b.speed : ""}` +
       (b.dress != null ? ", dress " + j(b.dress) : "") + (b.undress != null ? ", undress " + j(b.undress) : "") +
-      ["expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence"].map((k) => (b[k] != null ? `, ${k} ${j(b[k])}` : "")).join(""));
+      ["expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack"].map((k) => (b[k] != null ? `, ${k} ${j(b[k])}` : "")).join(""));
     (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}: ${short(txt(l && l.text), 90)}`));
     if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
@@ -586,7 +586,9 @@ const BEAT_EXTRAS = 'Optional extras, only if the story wants them (each runs wh
   '- undress / dress: clothes off / back on: "all", ["top", "bottom"], or {"lydia": ["top"]}\n' +
   '- expression: a face (kiss, moan...); excitement: 0-100; climax: "hold", "allow" or "now"\n' +
   '- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n' +
-  '- onClimax: {"<who>": "<beat>"} goes to that beat when they climax; sequence: an OStim sequence id instead of a scene';
+  '- onClimax: {"<who>": "<beat>"} goes to that beat when they climax and cuts Back history; sequence: an OStim sequence id instead of a scene\n' +
+  '- noBack: true makes this beat the earliest one Back can reach';
+const NO_BACK = { type: "boolean", description: "true: this beat becomes the earliest beat Back can reach" };
 // faces, excitement, climax, equip objects, moans, onClimax, sequence (view/js/actions.js, docs/reference.md 9d)
 const ACT_EX = { expression: { lydia: "kiss" }, excitement: { lydia: 60 }, climax: { player: "hold" }, equip: { lydia: "strapon" }, unequip: { lydia: "strapon" }, mute: { lydia: true } };
 const PERSON = (what) => ({ description: what + '; a bare value for everyone, or per person {"lydia": ..., "player": ..., "everyone": ...}' });
@@ -707,7 +709,7 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
   BEAT_EXTRAS,
   { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows (it takes over that beat's next or end)" }, scene: SCENE,
     fallback: FALLBACK, lines: LINES, next: { type: "string", description: "the beat after this one (must exist)" }, end: { type: "boolean", description: "true: this beat ends the story" },
-    speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
+    speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, noBack: NO_BACK, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "id"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", id: "talk", after: "meet", scene: "OStim2PStandingHoldingMF", lines: [{ who: "player", text: "Just thinking." }] };
@@ -725,6 +727,10 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       if (a.prompt != null) b.prompt = a.prompt;
       if (a.sets != null) b.sets = sets(a.sets, ex);
       if (a.hold != null) b.hold = a.hold;
+      if ("noBack" in a) {
+        if (typeof a.noBack !== "boolean") throw new UserError("noBack must be true or false", NO_BACK.description, Object.assign({}, ex, { noBack: true }));
+        b.noBack = a.noBack;
+      }
       if (a.undress != null) b.undress = clothes(a.undress, "undress", ex);
       if (a.dress != null) b.dress = clothes(a.dress, "dress", ex);
       for (const k of ["expression", "excitement", "climax", "equip", "unequip", "mute"]) if (a[k] != null) b[k] = actions(a[k], k, ex);
@@ -764,11 +770,11 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
 
 tool("edit_beat", "Change, rename or delete one beat.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "set": {"scene": "OStim2PStandingHugMF", "speed": 1}}\n' +
-  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence. Setting next, end or choices drops the other two.\n' +
+  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence, noBack. Setting next, end or choices drops the other two.\n' +
   'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (guide {"topic": "features"}, Furniture and chains).\n' +
   '"remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).\n' +
   BEAT_EXTRAS,
-  { pack: P, story: STORY, beat: BEAT, set: { type: "object", description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },
+  { pack: P, story: STORY, beat: BEAT, set: { type: "object", properties: { noBack: NO_BACK }, description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },
     remove: { type: "array", items: { type: "string" }, description: 'beat fields to remove, e.g. ["fallback"]' }, rename: { type: "string", description: "a new id for the beat (links follow)" }, delete: { type: "boolean", description: "delete the beat (only when no beat links to it)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
@@ -795,6 +801,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         if (k === "fallback") val = Array.isArray(v) ? v.map((x) => sceneId(S, x, "fallback", ex)) : sceneId(S, v, "fallback", ex);
         if (k === "say") val = lines(scripts, id, v, ex);
         if (k === "sets") sets(v, ex);
+        if (k === "noBack" && typeof v !== "boolean") throw new UserError("noBack must be true or false", NO_BACK.description, Object.assign({}, ex, { set: { noBack: true } }));
         if (["expression", "excitement", "climax", "equip", "unequip", "mute"].includes(k)) actions(v, k, ex);
         if (k === "onClimax") onClimax(v, beats, ex);
         if (k === "sequence") { sequenceId(v, ex); if (b.scene != null && !(a.remove || []).includes("scene")) did.push('note: the beat has a scene too; a sequence beat has none: "remove": ["scene"]'); }

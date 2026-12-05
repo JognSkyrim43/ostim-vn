@@ -79,10 +79,13 @@ async function main() {
   ok(good(g) && /exactly one of: next/.test(g.text), "guide");
   const gq = await call("guide", { topic: "quests" }), ga = await call("guide", { topic: "all" });
   ok(good(gq) && /on_end/.test(gq.text) && /"then"/.test(ga.text) && /first story/i.test(ga.text.slice(0, 1500)), "guide: a quests topic, the then chain, and a first-story path at the top");
+  const gf = await call("guide", { topic: "features" });
+  ok(good(gf) && /noBack: true.*onClimax/.test(gf.text), "guide: noBack and onClimax cut history");
 
   await schemas(list.result.tools);
   await inOrder();
   await quests();
+  await noBack();
   await gameIndex();
   await questOrder();
   await translations();
@@ -382,6 +385,25 @@ async function inOrder() {
   const P = makeProtocol({ TOOLS, UserError: class extends Error {} });
   const rs = await Promise.all([1, 2, 3].map((v) => P.callTool("push", { v })).concat([P.callTool("fail", {}), P.callTool("push", { v: 4 }), P.callTool("read", {})]));
   ok(JSON.stringify(state) === "[1,2,3,4]" && rs[3].isError && rs[5].content[0].text === "[1,2,3,4]", "calls at once run one after the other, in order (a failing one does not stop the rest)", JSON.stringify(state));
+}
+
+// ---- noBack edits and checker diagnostics, with no installed scenes needed
+async function noBack() {
+  const a = { pack: QPACK, story: "osvtest-talk" };
+  let r = await call("add_beat", { ...a, id: "result", after: "a", noBack: true, lines: [{ who: "narrator", text: "Done." }] });
+  ok(good(r) && r.json.story.some((l) => /\[result\].*noBack true/.test(l)), "add_beat saves noBack true", r.text);
+  r = await call("edit_beat", { ...a, beat: "result", set: { noBack: false } });
+  ok(good(r) && r.json.story.some((l) => /\[result\].*noBack false/.test(l)), "edit_beat saves noBack false", r.text);
+  r = await call("add_beat", { ...a, id: "bad", after: "result", noBack: null });
+  ok(r.isError && /noBack must be true or false/.test(r.text), "add_beat rejects explicit null for noBack", r.text);
+  r = await call("edit_beat", { ...a, beat: "result", set: { noBack: "true" }, allow_errors: true });
+  ok(r.isError && /noBack must be true or false/.test(r.text), "edit_beat rejects a string for noBack", r.text);
+  r = await call("edit_beat", { ...a, beat: "a", set: { noBack: true } });
+  ok(good(r) && r.json.check.items.some((i) => i.level === "warn" && /noBack has no effect on the start beat/.test(i.msg)), "checker warns when noBack on the start beat is redundant", r.text);
+  const cc = require(path.join(ROOT, "view/dev/studio/js/check-core.js"));
+  const story = { title: "History", start: "a", beats: { a: { noBack: true, next: "b" }, b: { choices: [{ text: "Again", next: "a" }, { text: "Finish", next: "end" }] }, end: { noBack: 1, end: true } } };
+  const issues = cc.check({ "history-test": story }, {}).items.filter((i) => /noBack/.test(i.msg));
+  ok(issues.length === 1 && /must be true or false/.test(issues[0].msg), "checker rejects non-boolean noBack and the start beat boundary can matter on a loop", issues);
 }
 
 // ---- quests (docs/quests.md): need no installed scenes, so they run everywhere. The story is written as a file

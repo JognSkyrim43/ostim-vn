@@ -888,8 +888,8 @@ async function playAndLayout(B, stamp) {
       "e2e-fx": { title: "Effects", pairing: "MF", start: "a", onClimax: { partner: "after" }, beats: {
         a: { scene: "fx_stand", undress: { partner: ["top", "hands"] }, expression: "kiss", excitement: { partner: 40, player: 30 }, climax: { player: "hold" },
           say: [{ who: "partner", text: "Closer.", expression: "moan" }], next: "b" },
-        b: { sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }], next: "c" },
-        c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true },
+        b: { noBack: true, sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }, { who: "player", text: "I see." }], next: "c", sets: { "e2e.result": 2 } },
+        c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true, sets: { "e2e.result": "+1" } },
         after: { scene: "fx_stand", say: [{ who: "partner", text: "That was something." }], end: true } } },
       // for the Who switch: two women on a bench, a woman and a creature
       "e2e-ff": { title: "Two on a bench", pairing: "FF", setup: { furniture: { type: "bench" } }, start: "a", beats: { a: { scene: "mk_ff_sit", say: [{ who: "partner", text: "Sit." }], end: true } } },
@@ -970,12 +970,27 @@ async function playAndLayout(B, stamp) {
   ok(/Plays the sequence e2e-seq \(continues by itself\)/.test(fx) && !(await B.eval(`${D}.canForward()`)), "a sequence step shows as playing, and Next waits for it", fx);
   await B.click('.pl-fx [data-fx="seq"]', "Sequence ends");
   await waitFor(() => B.eval(`${D}.beatId === "c"`), 8000, "the story to go on after the sequence").then(() => ok(true, "Sequence ends: the story goes on by itself"), () => ok(false, "Sequence ends: the story goes on by itself"));
+  await waitFor(() => B.eval(`PlayMode.host.flags["e2e.result"] === 3 && ${D}.canBack()`), 5000, "the last beat's flags");
+  await B.settle();
+  await B.eval(`(${D}.back(), true)`);
+  await waitFor(() => B.eval(`${D}.beatId === "b" && PlayMode.host.flags["e2e.result"] === 2 && /Back: excitement as it was/.test(${fxText})`), 5000, "Back to the boundary");
+  ok(await B.eval(`(() => { const f = PlayMode.frame(), back = f.contentDocument.getElementById("vnBack");
+    if (back.disabled) return false;
+    back.click();
+    return f.contentWindow.VN.pos === 0 && back.disabled && !${D}.canBack();
+  })()`), "Back restores flags and excitement, and rereads lines up to the noBack beat's first line");
+
+  await B.eval(`(PlayMode.restart("e2e-fx", "", true), true)`);
+  await waitFor(() => B.eval(`!!PlayMode.frame() && !!${D} && ${D}.active && ${D}.beatId === "a"`), 15000, "the effects story to restart");
+  await B.eval(`(${D}.forward(), true)`);
+  await waitFor(() => B.eval(`${D}.beatId === "b" && PlayMode.host.st.sequence`), 8000, "the sequence to start again");
   await B.click('.pl-fx [data-fx="climax"]:not([data-form="20"])');
-  await waitFor(() => B.eval(`${D}.beatId === "after"`), 8000, "onClimax").then(() => ok(true, "the partner's Climax follows onClimax to 'after'"), () => ok(false, "the partner's Climax follows onClimax to 'after'"));
+  await waitFor(() => B.eval(`${D}.beatId === "after"`), 8000, "onClimax during the sequence");
   fx = await B.eval(fxText);
   ok(/\w+ climaxes/.test(fx), "and says who climaxed", fx);
+  await B.click('.pl-fx [data-fx="seq"]', "Sequence ends");
   await B.eval(`(${D}.back(), true)`);
-  await waitFor(() => B.eval(`/Back: excitement as it was/.test(${fxText})`), 5000).then(() => ok(true, "Back puts the excitement back, and says so"), async () => ok(false, "Back puts the excitement back, and says so", await B.eval(fxText)));
+  ok(await B.eval(`${D}.beatId === "after" && !${D}.canBack()`), "the partner's Climax branches during the sequence, and Back cannot undo it");
 
   // the Who switch follows a story picked while another plays: the first pairing the story fits, a creature's too
   for (const [id, want] of [["e2e-ff", /^Woman \+ Woman$/], ["e2e-wolf", /wolf/i], ["e2e-fire", /^Man \+ Woman$/]]) {
