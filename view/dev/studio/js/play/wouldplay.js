@@ -229,13 +229,34 @@
     if (!scripts[id]) return { id: "", why: "unknown-script", detail: `no script '${id}'`, stage: 0, versions: [] };
     const cands = (scripts[id].versionOf != null ? [id] : [id].concat(Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id))).filter((c) => (!o.onlyVersion || c === o.onlyVersion) && !(except && except.has(c)));
     let best = { stage: -1 };
-    const versions = [];
+    const versions = [], solos = new Map();
     for (const c of cands) {
       if (!eligible(c)) continue;
-      const e = evaluate(scripts, c, o, newThread);
+      const solo = newThread && o.actors.length === 1 &&
+        window.OsvStandIns?.soloVersion(scripts, c, o.known, CC().pairingSlots);
+      let source = o;
+      if (solo && !o.actors[0].type) {
+        const s = effective(scripts, c), actor = o.actors[0];
+        if (actor.id && Object.values(s.cast || {}).some((x) => x?.id?.toLowerCase() === actor.id.toLowerCase())) {
+          const type = CC().pairingSlots(s.pairing).find((x) => x.type !== "npc").type;
+          source = { ...o, actors: [{ ...actor, type }] };
+        }
+      }
+      let e = evaluate(scripts, c, source, newThread);
+      if (solo && !e.why) {
+        if (!except?.has(solo) && CC().startScene(effective(scripts, solo), o.scenes, o.known)) {
+          const missing = window.OsvStandIns.missing(scripts[c], o.pack, o.known);
+          solos.set(solo, [...new Set([...(solos.get(solo) || []), ...missing.map((b) => b.source)])].sort());
+        }
+        e = { why: "scenes", stage: 3, detail: "all of this version's animations are missing" };
+      }
       versions.push({ id: c, why: e.why, detail: e.detail });
       if (!e.why) return { id: c, why: "", detail: "", stage: 4, order: e.order, roles: e.roles, versions };
       if (e.stage > best.stage) best = Object.assign({ id: c }, e);
+    }
+    for (const [solo, missingAnimations] of solos) {
+      const e = evaluate(scripts, solo, { ...o, actors: [] }, true);
+      if (!e.why) return { id: solo, ...e, versions, missingAnimations };
     }
     return { id: "", why: best.why || "unknown-script", detail: best.detail || "", stage: Math.max(0, best.stage), version: best.id, versions };
   }
@@ -269,7 +290,7 @@
       while (furniture && !c.why && (miss = furnitureCheck(c.id))) { except.add(c.id); const n = choose(scripts, main, o, newThread, except); if (n.why) break; c = n; miss = null; }
       // version: the one that plays, else the one the reason is about; versions: each version's first failing check
       const version = c.id || c.version || "";
-      let r = { key, label: typeof label === "function" ? label(version) : label, on, roles: c.roles, ok: !c.why, reason: c.why, detail: c.detail, version, stage: c.stage, versions: c.versions || [] };
+      let r = { key, label: typeof label === "function" ? label(version) : label, on, roles: c.roles, ok: !c.why, reason: c.why, detail: c.detail, version, missingAnimations: c.missingAnimations, stage: c.stage, versions: c.versions || [] };
       if (r.ok && extra) { const x = extra(c.id); if (x) r = Object.assign(r, { ok: false, reason: x.why, detail: x.detail, stage: 3 }); }
       if (r.ok && miss) r = Object.assign(r, { ok: false, reason: miss.why, detail: miss.detail, stage: 3 });
       return r;
@@ -292,7 +313,7 @@
     const mine = routes.filter((r) => r.on);
     const pick = mine.find((r) => r.ok) || mine.reduce((a, r) => (!a || r.stage > a.stage ? r : a), null) ||
       { key: "", label: "", ok: false, reason: "trigger", detail: `trigger ${JSON.stringify(s.trigger)}: no known trigger`, version: "" };
-    return { ok: pick.ok, reason: pick.reason, detail: pick.detail, route: pick.key, routeLabel: pick.label, version: pick.version, roles: pick.roles, routes, triggers: tr, toggles: togglesOf(scripts, main) };
+    return { ok: pick.ok, reason: pick.reason, detail: pick.detail, route: pick.key, routeLabel: pick.label, version: pick.version, missingAnimations: pick.missingAnimations, roles: pick.roles, routes, triggers: tr, toggles: togglesOf(scripts, main) };
   };
   // A direct jump should show at least one authored line and leave an available choice or next route.
   // Alternatives within each group are intentional. Normal playback keeps filtering them in the overlay.

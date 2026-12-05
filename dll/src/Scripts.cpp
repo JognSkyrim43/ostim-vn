@@ -210,6 +210,7 @@ namespace OSV::Scripts
 			std::map<std::string, std::string>              off;
 			std::map<std::string, std::vector<std::string>> beatOrder;   // script -> its beat ids in file order
 			std::map<std::string, std::vector<std::string>> castOrder;   // script -> its cast roles in file order (a version without a cast: its main's)
+			std::map<std::string, std::string>              soloFallbacks;   // unavailable creature version -> solo version
 			bool                                            pairsChecked = false;   // the scene-file pass ran (PairLocked)
 			std::map<std::string, std::string>              firstScene;   // script -> the resolved opening used for seating and starting
 			std::map<std::string, Slots>                    firstSlots;   // script -> that scene's slots (type, sex, dom)
@@ -711,6 +712,24 @@ namespace OSV::Scripts
 					}
 				}
 				if (!missing.empty()) sc["missingAnimationPacks"] = missing;
+			}
+			for (auto& [id, sc] : all.items()) {
+				const auto solo = StrOf(sc, "soloFallback");
+				const auto p = PairingOf(sc);
+				const auto v = st->versionOf.find(solo);
+				const auto main = st->versionOf.find(id);
+				if (solo.empty() || v == st->versionOf.end() || v->second != (main == st->versionOf.end() ? id : main->second) ||
+					p.size() != 2 || std::ranges::count_if(p, [](const Slot& x) { return x.type == "npc"; }) != 1 ||
+					!sc.contains("missingAnimationPacks") || st->off.contains(id) || st->off.contains(solo)) continue;
+				const auto target = PairingOf(all[solo]);
+				if (target.size() != 1 || target.front().type != "npc" ||
+					std::ranges::any_of(sc["beats"], [](const json& b) {
+						return !StrOf(b, "scene").empty() || !StrOf(b, "sequence").empty();
+					})) continue;
+				st->soloFallbacks[id] = solo;
+				auto names = all[solo].value("missingAnimationPacks", std::set<std::string>{});
+				for (const auto& name : sc["missingAnimationPacks"]) names.insert(name.get<std::string>());
+				all[solo]["missingAnimationPacks"] = names;
 			}
 			if (swapped || kept) logger::warn("scripts: {} beats use a fallback scene, {} keep the current scene", swapped, kept);
 			if (respelled) logger::warn("scripts: {} scene ids were written in another letter case than OStim's: now OStim's", respelled);
@@ -1325,6 +1344,29 @@ namespace OSV::Scripts
 			return { "", 4, std::move(ordered), std::move(roles) };
 		}
 
+		Eval EvaluateSoloSource(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors,
+			const WhoMap& a_who, bool a_loose)
+		{
+			// The creature's type can disappear with its animation pack. Only infer it for the named cast member.
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto& sc = a_st.all[a_id];
+			auto who = a_who;
+			if (a_actors.size() == 2 && who.contains(player)) {
+				auto* partner = a_actors[a_actors[0] == player ? 1 : 0];
+				if (auto it = who.find(partner); it != who.end() && it->second.type.empty()) {
+					RoleMap roles;
+					if (BindIn(CastIds(a_st, a_id, sc), sc, a_actors, roles) &&
+						std::ranges::any_of(roles, [&](const auto& r) {
+							return r.second == partner && !StrOf(sc["cast"][r.first], "id").empty();
+						})) {
+						const auto pairing = PairingOf(sc);
+						it->second.type = std::ranges::find_if(pairing, [](const Slot& x) { return x.type != "npc"; })->type;
+					}
+				}
+			}
+			return Evaluate(a_st, a_id, a_actors, who, true, a_loose, nullptr);
+		}
+
 		bool SameActors(const std::vector<RE::Actor*>& a_a, const std::vector<RE::Actor*>& a_b)
 		{
 			return a_a.size() == a_b.size() && std::ranges::all_of(a_a, [&](RE::Actor* x) { return std::ranges::find(a_b, x) != a_b.end(); });
@@ -1347,20 +1389,39 @@ namespace OSV::Scripts
 			// each version in file order, tried in full (every order of the actors, for a new thread) before the next. First
 			// with the game sexes; then, when an actor may take either sex's slot in OStim (futa), with that too.
 			const bool both = std::ranges::any_of(who, [](const auto& w) { return w.second.sex == 'B'; });
+			const auto remember = [&](const std::string& id, Eval e) {
+				Pick pick{ id, std::move(e.actors), "", std::move(e.roles) };
+				if (a_newThread) {
+					std::scoped_lock l(g_pickLock);
+					g_lastPicks[id] = pick;
+				}
+				return pick;
+			};
+			std::vector<std::string> solo;
 			for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
 				for (const auto& c : cands) {
 					auto e = Evaluate(*st, c, a_actors, who, a_newThread, loose == 1, a_roles);
-					if (e.why.empty()) {
-						Pick pick{ c, std::move(e.actors), "", std::move(e.roles) };
-						if (a_newThread) {
-							std::scoped_lock l(g_pickLock);
-							g_lastPicks[c] = pick;
+					const auto fallback = st->soloFallbacks.find(c);
+					if (a_newThread && !a_roles && fallback != st->soloFallbacks.end() && a_actors.size() == 2) {
+						e = EvaluateSoloSource(*st, c, a_actors, who, loose == 1);
+						if (e.why.empty()) {
+							if ((!a_except || !a_except->contains(fallback->second)) &&
+								!StartSceneOf(*st, fallback->second).empty() &&
+								std::ranges::find(solo, fallback->second) == solo.end())
+								solo.push_back(fallback->second);
+							e = { "scenes", 3, {}, {} };
 						}
-						return pick;
 					}
+					if (e.why.empty()) return remember(c, std::move(e));
 					if (e.stage > best.stage) best = std::move(e);
 				}
 			}
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (who.contains(player))
+				for (const auto& c : solo) {
+					auto e = Evaluate(*st, c, { player }, who, true, both, nullptr);
+					if (e.why.empty()) return remember(c, std::move(e));
+				}
 			return { "", {}, best.why.empty() ? std::string("unknown-script") : best.why, {} };
 		} catch (const std::exception& e) {
 			logger::error("script {}: {} (a field of an unexpected type?): it can't play", a_id, e.what());
@@ -1459,7 +1520,17 @@ namespace OSV::Scripts
 
 	std::vector<RE::Actor*> Order(const std::string& a_id, const std::vector<RE::Actor*>& a_actors)
 	{
-		return Choose(a_id, a_actors, true).actors;
+		auto pick = Choose(a_id, a_actors, true);
+		if (!pick.actors.empty() || a_actors.size() != 2) return pick.actors;
+		// Papyrus orders the chosen version by its own id, after checking its required furniture.
+		const auto st = State();
+		const auto who = WhoOf(a_actors);
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		if (!who.contains(player) || StartSceneOf(*st, a_id).empty()) return {};
+		for (const auto& [source, solo] : st->soloFallbacks)
+			if (solo == a_id && EvaluateSoloSource(*st, source, a_actors, who, true).why.empty())
+				return Choose(a_id, { player }, true).actors;
+		return {};
 	}
 
 	std::vector<RE::Actor*> Dominant(const std::string& a_id, const std::vector<RE::Actor*>& a_actors)

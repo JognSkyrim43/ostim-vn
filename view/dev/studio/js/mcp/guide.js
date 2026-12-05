@@ -74,6 +74,10 @@ Scenes
   find_scenes {"pack": "base", "fits_story": {...}}. If the main scene and all fallbacks are missing, the beat keeps
   the current scene, its lines and choices still play, and the player sees which animation sources are missing.
   Installed scenes and fallbacks still need to fit the version's actor slots.
+- Creature stories: on a human + creature version, set "soloFallback" to a solo human version's id with
+  "cast": {} and an opening from a required animation pack. If all the pair's scenes and stand-ins are unavailable
+  at a new start, the solo version plays with only the player and the overlay names the missing animation packs.
+  Declare them optional in pack.json with detect.scene prefixes. Use would_play with the pair on each load order.
 - Speed: "speed": 1 on a beat sets OStim's speed when the beat shows.
 - Steps between: next_scenes {"scene": "<from>", "to": "<to>"} gives OStim's own way between two scenes; each step
   can be a beat.

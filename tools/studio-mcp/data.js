@@ -54,6 +54,7 @@ function WouldPlay() {
     return sandbox.window;
   });
   w.CheckCore = cc;
+  w.OsvStandIns = requireFresh(path.join(ROOT, "view", "js", "stand-ins.js"));
   return w.WouldPlay;
 }
 

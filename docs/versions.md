@@ -68,6 +68,12 @@ nothing about pairings goes inside a beat. Authors write the versions they want;
   the scene ID itself. If the opening is missing, a later compatible intro or idle can become the opening. For a
   new thread with no resolved opening, OStim VN looks up an intro or idle for the ordered actors and their
   furniture. When that lookup is empty, the start is cancelled and the notice names the missing sources.
+- **Solo fallback for a creature version:** set `"soloFallback": "<solo version id>"` on the version with one human
+  and one creature. Give the target a solo human pairing, `"cast": {}` to override the creature cast, and an installed
+  opening. On a new story start with the pair, a version with both actors takes priority. If the source version fits
+  the cast and requirements but all its scenes and same-cast fallbacks are missing, OStim VN can start the solo version
+  with just the player. The overlay names the missing packs using the manifest's scene prefixes. A running thread
+  keeps its cast. Add the animation packs to the manifest as optional.
 - **Check reasons:** new `"actors"` (wrong number of actors for every version) and `"sexes"` (no version fits the
   sexes). `"busy"` and the rest stay. OStim's "intended sex only" setting is no longer what makes a mismatch fail:
   versions are checked against the scenes' slot sexes regardless.
