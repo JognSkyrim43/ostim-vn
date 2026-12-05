@@ -91,7 +91,8 @@
         const W = window.WouldPlay;
         let game = null;
         return { set game(g) { game = g; }, get game() { return game || W.game; },
-          check(o) { const keep = W.game; if (game) W.game = game; try { return W.check(o); } finally { W.game = keep; } } };
+          check(o) { const keep = W.game; if (game) W.game = game; try { return W.check(o); } finally { W.game = keep; } },
+          requirementsPass(...a) { const keep = W.game; if (game) W.game = game; try { return W.requirementsPass(...a); } finally { W.game = keep; } } };
       },
       scenes,
       SceneDesc: window.OsvSceneDesc,
