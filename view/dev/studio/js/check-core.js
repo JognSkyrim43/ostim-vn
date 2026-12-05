@@ -345,42 +345,57 @@
   /** a beat's scenes, as the DLL's beatScenes: the one it misses (`sceneMissing`, set where a stand-in plays) or its
       scene, then its fallbacks */
   const beatScenes = (b) => (b && typeof b === "object" ? [b.sceneMissing != null ? b.sceneMissing : b.scene].concat(b.fallback == null ? [] : [].concat(b.fallback)).filter((x) => typeof x === "string" && x) : []);
-  /** the story's first scene with known data, as the DLL picks it: the start beat's scene (or a fallback), else the
-      first beat's in file order. `skipBeat` leaves one beat out (the one being edited). -> [id, data, beat id] or null.
+  /** The resolved opening used for both seating and starting (Scripts.cpp PairLocked).
+      `skipBeat` leaves out the beat being edited. -> [id, data, beat id] or null.
       (File order: the Studio sees beats in object order, where whole-number ids come first; the checker warns.) */
-  function firstScene(s, sceneData, skipBeat) {
+  function firstScene(s, sceneData, skipBeat, known = (id) => !!findScene(sceneData, id)) {
     const beats = (s && s.beats) || {};
+    const pairing = pairingSlots(s && s.pairing);
+    const opening = beats[s && s.start];
+    const missing = opening && (opening.sceneMissing || (opening.scene && !known(opening.scene)));
+    const castSize = missing && !pairing ? 1 + castRoles(s).filter((role) => s.cast[role]?.optional !== true).length : 1;
     const look = (bid) => {
-      if (bid === skipBeat || !beats[bid]) return null;
-      for (const x of beatScenes(beats[bid])) { const f = findScene(sceneData, x); if (f && sceneSlots(f[1]).length) return [f[0], f[1], bid]; }
-      return null;
+      const b = beats[bid];
+      if (bid === skipBeat || !b || !b.scene) return null;
+      const id = known(b.scene) ? b.scene : [].concat(b.fallback || []).find((x) => typeof x === "string" && x && known(x));
+      const hit = findScene(sceneData, id);
+      if (!hit || !hit[1] || hit[1].destination) return null;
+      const d = hit[1], slots = sceneSlots(d);
+      if (missing && bid !== s.start && !openingTag(d, "intro") && !openingTag(d, "idle")) return null;
+      const furniture = s.setup?.furniture;
+      const type = typeof furniture === "string" ? furniture : furniture?.type;
+      if (!furnitureChildOf(type, d.furniture) && (!type || !furnitureChildOf(d.furniture, type))) return null;
+      if (slots.length < castSize || (pairing && !fitsAnyOrder(pairing, slots))) return null;
+      return [hit[0], d, bid];
     };
     return look(s && s.start) || Object.keys(beats).reduce((hit, bid) => hit || look(bid), null);
   }
-  /** the scene a story's thread starts in (the DLL's StartScene; Papyrus StartScript sets it): the start beat's scene;
-      when it has none, the scene of the beat that holds the first scene (firstScene), else the first beat's in file
-      order that has one. "" when no beat has a scene. */
-  function startScene(s, sceneData) {
-    const beats = (s && s.beats) || {}, sc = (b) => (b && typeof b === "object" && typeof b.scene === "string" ? b.scene : "");
-    if (sc(beats[s && s.start])) return sc(beats[s.start]);
-    const f = firstScene(s, sceneData);
-    if (f && sc(beats[f[2]])) return sc(beats[f[2]]);
-    for (const b of Object.values(beats)) if (sc(b)) return sc(b);
-    return "";
+  const startScene = (s, sceneData, known) => firstScene(s, sceneData, undefined, known)?.[0] || "";
+  const openingTag = (d, tag) => Array.isArray(d.tags) && d.tags.some((t) => typeof t === "string" && t.toLowerCase() === tag);
+  /** Preview equivalent of OLibrary's intro, then idle lookup, with the actors already in slot order. */
+  function fallbackOpening(sceneData, slots, furniture) {
+    if (!slots.length) return "";
+    const candidates = Object.entries(sceneData || {}).filter(([, d]) => d && !d.destination && !d.noRandomSelection &&
+      furnitureChildOf(furniture, d.furniture) && fitsSlots(slots, sceneSlots(d)));
+    return (candidates.find(([, d]) => openingTag(d, "intro")) || candidates.find(([, d]) => openingTag(d, "idle")))?.[0] || "";
   }
   /** every beat's scenes' slots (scenes with data), for seatSlots; `skipBeat` left out */
-  function beatSlots(s, sceneData, skipBeat) {
+  function beatSlots(s, sceneData, skipBeat, known = () => true) {
     return Object.keys((s && s.beats) || {}).filter((b) => b !== skipBeat)
-      .map((b) => beatScenes(s.beats[b]).map((x) => sceneSlots(dataOf(sceneData, x))).filter((h) => h.length));
+      .map((b) => {
+        const beat = s.beats[b];
+        return [beat?.scene].concat(beat?.fallback || []).filter((x) => typeof x === "string" && x && known(x))
+          .map((x) => sceneSlots(dataOf(sceneData, x))).filter((h) => h.length);
+      });
   }
   /** a script's pairing (its own or its main script's) seated in its first scene's slot order, as the DLL does at load
       (of the orders that fit the first scene, the one that fits every beat, else the most): slots, or the pairing as
       written when no scene is known or none fits; null without a pairing */
-  function seatedSlots(all, s0, sceneData, skipBeat) {
+  function seatedSlots(all, s0, sceneData, skipBeat, known) {
     const s = effective(all, s0), sl = pairingSlots(s && s.pairing);
     if (!sl) return null;
-    const f = firstScene(s, sceneData, skipBeat);
-    return (f && seatSlots(sl, sceneSlots(f[1]), beatSlots(s, sceneData, skipBeat))) || sl;
+    const f = firstScene(s, sceneData, skipBeat, known);
+    return (f && seatSlots(sl, sceneSlots(f[1]), beatSlots(s, sceneData, skipBeat, known))) || sl;
   }
   /** does pairing a take every actor set that b takes (so b never plays after a). a == null takes all */
   function coversP(a, b) {
@@ -952,7 +967,7 @@
         // an id that looks like base OStim's but is not one of its scenes: most likely a typo (C2)
         const typoOf = (sid) => (typeof sid === "string" && sid && opts.typo ? opts.typo(sid) : null);
         const typoMsg = (what, sid, near) => `${what} '${sid}' looks like a base OStim id but base OStim has no such scene: a typo?` +
-          (near.length ? ` Closest: ${near.join(", ")}.` : "") + " In game the script is off (\"scenes\") unless an animation pack has it";
+          (near.length ? ` Closest: ${near.join(", ")}.` : "");
         const sceneTypo = b.scene ? typoOf(b.scene) : null;
         if (sceneTypo) warn(B, typoMsg("scene", b.scene, sceneTypo));
         if (b.fallback != null) {
@@ -962,10 +977,10 @@
           else {
             const typos = fb.map((x) => [x, typoOf(x)]).filter(([, t]) => t);
             typos.forEach(([x, t]) => warn(B, typoMsg("fallback", x, t)));
-            if (!typos.length && !fb.some(isBase) && baseCanFit) warn(B, `no fallback is a base OStim scene (${fb.join(", ")}): without those packs the script is off`);
+            if (!typos.length && !fb.some(isBase) && baseCanFit) warn(B, `no fallback is a base OStim scene (${fb.join(", ")}): without those packs this beat keeps the current scene`);
           }
         } else if (b.scene && !sceneTypo && !isBase(b.scene) && baseCanFit) {
-          warn(B, `scene '${b.scene}' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack`);
+          warn(B, `scene '${b.scene}' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack`);
         }
         // a speed above the scene's top one plays as the top one (OStim's speeds count from 0; the DLL clamps)
         if (typeof b.speed === "number" && b.scene && sceneData) {
@@ -1209,6 +1224,6 @@
     shelf: "shelf", cookingpot: "cooking pot", alchemytable: "alchemy table", enchantingtable: "enchanting table", wardrobe: "wardrobe" };
 
   return { Clothes, Actions, WHERE_PLACES, WHERE_WEATHERS, sceneLevel, scenePath, moveBetween, nearRepeat, furnitureScene, chainStory, LEVEL_WORDS, CHOICE_MAX, LINE_MAX, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
-    findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
+    findScene, startScene, fallbackOpening, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
     typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, nextTargets, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
 });

@@ -157,6 +157,16 @@
           }
         },
         {
+          "id": "sMissingAnimations:Stories",
+          "text": "Unavailable animations",
+          "type": "text",
+          "help": "Story scenes were not found from these sources. Check that the packs and modules that supply them are installed. Stories use a stand-in or keep the current scene when possible.",
+          "valueOptions": {
+            "sourceType": "ModSettingString",
+            "defaultValue": ""
+          }
+        },
+        {
           "id": "sPlaying:Stories",
           "text": "Playing now",
           "type": "text",

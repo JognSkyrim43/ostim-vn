@@ -8,9 +8,9 @@
    detect: any one that is found counts (a plugin in the scan, an actor type of the installed scenes, an installed scene
    id starting with the prefix). The same words everywhere: "Needs OCreatures (not detected)". */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) module.exports = factory();
-  else root.Requirements = factory();
-})(typeof self !== "undefined" ? self : this, function () {
+  if (typeof module === "object" && module.exports) module.exports = factory(require("../../../js/stand-ins.js"));
+  else root.Requirements = factory(root.OsvStandIns);
+})(typeof self !== "undefined" ? self : this, function (StandIns) {
   "use strict";
   const isObj = (v) => v != null && typeof v === "object" && !Array.isArray(v);
   const OCREATURES = "OCreatures";
@@ -55,18 +55,18 @@
     const s = scanOf(state);
     return s.types.has(type) ? "" : `${OCREATURES} not detected: creature stories won't play`;
   }
-  /** checker warnings: a story's scene that matches a requirement's scene prefix while the requirement isn't detected */
+  /** Check individual scenes even when another scene or plugin from the same pack is installed. */
   function sceneWarnings(scripts, pack, state) {
     const out = [];
-    for (const req of list(pack)) {
-      if (detected(state, req) !== false) continue;
-      const pre = [].concat((isObj(req.detect) && req.detect.scene) || []).map((p) => String(p).toLowerCase());
-      if (!pre.length) continue;
-      for (const [id, sc] of Object.entries(scripts || {})) for (const [bid, b] of Object.entries((sc && sc.beats) || {})) {
-        if (!b || typeof b.scene !== "string") continue;
-        if (!pre.some((p) => b.scene.toLowerCase().startsWith(p))) continue;
-        out.push({ level: "warn", where: `script '${id}' beat '${bid}'`, msg: `uses scene '${b.scene}' from ${req.name}: Needs ${req.name} (not detected), so in this game the story won't play`, scriptId: id, beatId: bid });
-      }
+    const ids = new Set(Object.keys(state.scenes || {}).map((id) => id.toLowerCase()));
+    if (!ids.size) return out;
+    for (const [id, sc] of Object.entries(scripts || {})) {
+      if (!isObj(sc)) continue;
+      const missing = StandIns.missing(sc, pack, (scene) => ids.has(scene.toLowerCase()));
+      if (!missing.length) continue;
+      const names = [...new Set(missing.map((b) => b.source))].join(", ");
+      const detail = missing.map((b) => `'${b.scene}' → ${b.fallback ? `'${b.fallback}'` : "keeps the current scene"}`).join("; ");
+      out.push({ level: "warn", where: `script '${id}'`, msg: `unavailable animations from ${names} in this scene list. ${detail}.`, scriptId: id, beatId: "" });
     }
     return out;
   }

@@ -85,8 +85,14 @@ const line = (step, start) => step.lines.find((l) => l.start === start);
   ok(Req.label({}, ocr) === "Needs OCreatures", "no scan: no claim either way");
   ok(Req.creatureNote({ scenes: { OStim2PStandingApartMF: { actors: [{}, {}] } } }, "werewolf") === "OCreatures not detected: creature stories won't play", "a creature actor without the creature type: OCreatures not detected: creature stories won't play");
   const meekoMeta = json(packsOf("meeko-a-good-dog")[0] + "/pack.json");
-  const warn = Req.sceneWarnings(json(packsOf("meeko-a-good-dog")[0] + "/meeko.json"), meekoMeta, { scenes: { OStim1PStandingM: { actors: [{}] } } });
-  ok(warn.length && warn.every((w) => w.level === "warn" && /Needs OCreatures \(not detected\)/.test(w.msg)), "the checker warns about a scene from a pack that isn't detected", JSON.stringify(warn));
+  const warn = Req.sceneWarnings(json(packsOf("meeko-a-good-dog")[0] + "/meeko.json"), meekoMeta,
+    { scenes: { OStim1PStandingF: { actors: [{}] }, OStim1PStandingM: { actors: [{}] } } });
+  ok(warn.length && warn.every((w) => w.level === "warn" && /unavailable animations from OCreatures/.test(w.msg)), "the checker names the unavailable animation pack", JSON.stringify(warn));
+  const partial = Req.sceneWarnings({ t: { beats: { a: { scene: "custom_scene", fallback: "BASE" }, b: { scene: "Custom_other" } } } },
+    { requires: [{ name: "Custom Pack", detect: { scene: "Custom_" } }] }, { scenes: { Custom_installed: {}, base: {} } });
+  ok(partial.length === 1 && partial[0].scriptId === "t" && /Custom Pack/.test(partial[0].msg)
+    && /'BASE'/.test(partial[0].msg) && /keeps the current scene/.test(partial[0].msg),
+  "the checker groups missing scenes by story, even when another scene from the pack is installed", JSON.stringify(partial));
   for (const f of ["README.md", "docs/player-guide.md"]) ok(read(f).includes("OCreatures") && read(f).includes("https://www.loverslab.com/files/file/49059-ocreatures/"), `${f} lists OCreatures as optional, with its link`);
 
   console.log("Meeko: a good dog");

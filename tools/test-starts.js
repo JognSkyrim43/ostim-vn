@@ -27,9 +27,18 @@ ok("OStimVN.psc has StartScript", !!startScript);
 if (startScript) {
   ok("StartScript sets a starting animation", /OThreadBuilder\.SetStartingAnimation\(b, startScene\)/.test(startScript));
   ok("StartScript falls back to OStim's own pick when the story names no start scene",
-    /if startScene == ""\s*\n\s*startScene = FallbackStartScene\(/.test(startScript));
+    /if startScene == "" \|\| !StartSceneFitsFurniture\(startScene, actualType\)\s+startScene = FallbackStartScene\(ordered, furnitureRef\)/.test(startScript));
   ok("StartScript sets furniture or turns it off", /SetFurniture\(/.test(startScript) && /NoFurniture\(/.test(startScript));
-  ok("StartScript starts through Start", /return Start\(b, version\)/.test(startScript));
+  ok("StartScript starts through Start and returns its thread ID",
+    /return Start\(b, version\)/.test(startScript));
+  const noOpening = startScript.match(/if startScene == "" \|\| \(useType != "" && RequiredFurniture\(version\) != "" && !furnitureRef\)([\s\S]*?)return -1\s+endif/);
+  ok("StartScript cancels before starting if the ordered cast has no opening or its required furniture was lost",
+    !!noOpening && /OThreadBuilder\.Cancel\(b\)/.test(noOpening[1]) &&
+    noOpening.index < startScript.indexOf("OThreadBuilder.SetStartingAnimation") &&
+    noOpening.index < startScript.indexOf("return Start(b, version)"));
+  ok("StartScript names unavailable animations when the opening lookup is empty",
+    !!noOpening && /string missing = MissingAnimations\(version\)/.test(noOpening[1]) &&
+    /Debug\.Notification\("No starting animation\. Check " \+ missing/.test(noOpening[1]));
 }
 const fallback = papyrusFn(psc, "FallbackStartScene");
 ok("FallbackStartScene asks OStim's library for an intro, then an idle scene",

@@ -925,6 +925,10 @@ async function playAndLayout(B, stamp) {
         requires: { furniture: "bed", flags: { "e2e.blocked": 1 } },
         beats: { start: { scene: "fx_stand", say: [{ who: "partner", text: "Hello." }], end: true } },
       },
+      "e2e-no-opening": { title: "Missing opening", pairing: "MF", start: "start",
+        setup: { furniture: { type: "table", required: true } },
+        beats: { start: { scene: "OARE_MissingOpening", say: [{ who: "partner", text: "Hello." }], end: true } },
+      },
       // for the Who switch: two women on a bench, a woman and a creature
       "e2e-ff": { title: "Two on a bench", pairing: "FF", setup: { furniture: { type: "bench" } }, start: "a", beats: { a: { scene: "mk_ff_sit", say: [{ who: "partner", text: "Sit." }], end: true } } },
       "e2e-wolf": { title: "The wolf", pairing: [{ sex: "F" }, { type: "mockwolf", sex: "M" }], start: "a", beats: { a: { scene: "mk_wolf_greet", say: [{ who: "narrator", text: "It sniffs the air." }], end: true } } } },
@@ -953,6 +957,17 @@ async function playAndLayout(B, stamp) {
   await B.eval(`(() => { document.querySelector(".pl-more").open = true; return true; })()`);
   log("  shot " + path.relative(ROOT, await B.shot("22-play-more")));
   await B.eval(`(() => { document.querySelector(".pl-more").open = false; return true; })()`);
+
+  await B.eval(`(PlayMode.restart("e2e-no-opening"), true)`);
+  await waitFor(() => B.eval(`document.querySelector('[data-k="endedText"]').textContent === "Opening unavailable"`), 8000, "the unavailable opening");
+  ok(await B.eval(`!PlayMode.frame() && !PlayMode.host.st && document.querySelector(".pl-stage").hidden && !document.querySelector(".pl-ended").hidden &&
+    /Open Animations RE/.test(document.querySelector('[data-k="endedWhy"]').textContent)`),
+    "Play shows the missing source when no opening fits and creates no preview thread");
+  for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
+    await B.viewport(w, h);
+    log("  shot " + path.relative(ROOT, await B.shot(`22b-opening-unavailable-${w}x${h}`)));
+  }
+  await B.viewport(1280, 720);
 
   // a quest's start: the actor of the start is the partner, the dialogue box is beside the panel, nothing to grade
   await B.eval(`(() => { PlayQuest.open(); return true; })()`);

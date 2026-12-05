@@ -334,6 +334,7 @@
           if (Array.isArray(s.actors) && s.actors.length === have.actors.length)
             have.actors = have.actors.map((a, i) => Object.assign({}, a, s.actors[i]));
           for (const k of ["actions", "tags", "actorTags"]) if (Array.isArray(s[k])) have[k] = s[k];
+          have.noRandomSelection = s.noRandomSelection === true;
         }
       } catch (e) { console.warn("no scene list:", e.message); }
       await S.describeScenes(scenes);

@@ -19,7 +19,8 @@ function eq(name, got, want) {
 // browser scripts (window.*) in a sandbox with CheckCore and a fake Store
 function loadBrowser(file, extra) {
   const window = Object.assign({ CheckCore: CC, addEventListener() {} }, extra || {});
-  const ctx = vm.createContext({ window, CheckCore: CC, location: { origin: "http://x", search: "" }, console, setTimeout, clearTimeout, setInterval, clearInterval });
+  const ctx = vm.createContext({ window, CheckCore: CC, BuildUtil: { mainLang: () => "en" }, OsvStandIns: require("../view/js/stand-ins.js"),
+    location: { origin: "http://x", search: "" }, console, setTimeout, clearTimeout, setInterval, clearInterval });
   vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), ctx);
   return window;
 }
@@ -158,13 +159,12 @@ const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", t
   eq("indexPerms: 9 actors keep the given order", [...CC.indexPerms(9)].length, 1);
   eq("bindCast: id first, then the rest in cast order", CC.bindCast({ cast: { x: {}, l: { id: LYDIA }, p: { id: "player" } } }, [{ player: true }, { id: AELA }, { id: LYDIA }]).roles, { p: 0, l: 2, x: 1 });
   // startScene (B): a start beat without a scene starts in the first scene that has data
-  const scenes = { TestA: { actors: [slot("M"), slot("F")] } };
+  const scenes = { TestA: { actors: [slot("M"), slot("F")] }, X: { actors: [slot("M"), slot("F")] } };
   eq("startScene: start beat's", CC.startScene({ start: "a", beats: { a: beat("X"), b: beat("TestA") } }, scenes), "X");
   eq("startScene: no scene on the start beat", CC.startScene({ start: "a", beats: { a: { say: [], next: "b" }, b: beat("TestA") } }, scenes), "TestA");
   // findScene (F): any letter case, the data's own spelling
   eq("findScene: any case", CC.findScene(scenes, "testa")[0], "TestA");
-  // firstScene (O): a stand-in beat counts by the scene it misses first
-  eq("firstScene: sceneMissing first", CC.firstScene({ start: "a", beats: { a: { scene: "TestB", sceneMissing: "TestA", fallback: "TestB" } } }, Object.assign({ TestB: { actors: [slot("F")] } }, scenes))[0], "TestA");
+  eq("firstScene: use the effective stand-in", CC.firstScene({ start: "a", beats: { a: { scene: "TestB", sceneMissing: "TestA", fallback: "TestB" } } }, Object.assign({ TestB: { actors: [slot("F")] } }, scenes))[0], "TestB");
 }
 
 // ---------------------------------------------------------------- the checker: case, whole-number beat ids, dom drift (F, M, P)
@@ -246,5 +246,50 @@ const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", t
   eq("a missing actor cannot be set by preview", [W.preview(jump).reason, W.preview(jump).changes], ["not-follower", null]);
 }
 
-console.log(failed ? `${failed} failed, ${passed} passed` : `OK (${passed} passed)`);
-process.exit(failed ? 1 : 0);
+// ---------------------------------------------------------------- a scene trigger searches all eligible versions
+{
+  const scenes = { Opening: { actors: [slot("M"), slot("F")] } };
+  const scripts = {
+    s: { title: "t", trigger: "scene", pairing: "MF", start: "a", beats: { a: beat("Missing") } },
+    manual: { versionOf: "s", trigger: "manual", start: "a", beats: { a: beat("Opening") } },
+    alternate: { versionOf: "s", start: "a", beats: { a: beat("Opening") } },
+  };
+  const { W } = studio(scripts, scenes);
+  const result = W.check({ scripts, storyId: "s", playerSex: "M", actors: [{ sex: "F" }], scenes, known: (id) => !!scenes[id] });
+  eq("scene trigger: skip versions with a missing opening or a different trigger", [result.ok, result.route, result.version, result.routeLabel],
+    [true, "scene", "alternate", "Starts by itself in Opening"]);
+}
+
+async function testPreviewOpenings() {
+  const seats = [slot("F"), slot("M")];
+  const scenes = {
+    Undress: { actors: seats, destination: "Seated", furniture: "chair", tags: ["intro"] },
+    Seated: { actors: seats, furniture: "chair", tags: ["idle"] },
+    WrongSlots: { actors: [slot("M"), slot("F"), slot("F")], furniture: "chair", tags: ["intro"] },
+    OStim2PStandingApartMF: { actors: [slot("M"), slot("F")], tags: ["intro"] },
+  };
+  const scripts = { s: { title: "t", pairing: "MF", start: "a", setup: { furniture: { type: "chair", required: true } },
+    beats: { a: beat("OARE_Missing", { end: undefined, next: "b" }), b: beat("Undress", { end: undefined, next: "c" }), c: beat("Seated") } } };
+  const { H } = studio(scripts, scenes);
+  H.sexes = "MF";
+  try {
+    eq("missing opening: start uses the stable destination, never the transition", CC.startScene(scripts.s, scenes), "Seated");
+    eq("missing opening: seating uses the same opening", CC.seatedSlots(scripts, scripts.s, scenes).map((s) => s.sex), ["F", "M"]);
+    eq("missing opening: preview starts in the stable destination", (await H.start("s"))?.sceneId, "Seated");
+
+    scripts.s.beats = { a: beat("OARE_Missing") };
+    scenes.ChairIdle = { actors: [slot("M"), slot("F")], furniture: "chair", tags: ["idle"] };
+    eq("all story scenes missing: preview looks up an idle for the ordered actors and furniture", (await H.start("s"))?.sceneId, "ChairIdle");
+    delete scenes.ChairIdle;
+    eq("empty opening lookup for fixed cast and required chair stops preview", await H.start("s"), null);
+    eq("empty opening lookup names the missing source", [H.version.reason, H.version.detail.includes("Open Animations RE")],
+      ["opening-unavailable", true]);
+  } finally {
+    H.drop();
+  }
+}
+
+testPreviewOpenings().then(() => {
+  console.log(failed ? `${failed} failed, ${passed} passed` : `OK (${passed} passed)`);
+  process.exitCode = failed ? 1 : 0;
+}).catch((error) => { console.error(error); process.exitCode = 1; });

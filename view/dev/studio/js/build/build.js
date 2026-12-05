@@ -60,7 +60,7 @@
           i.level = "warn"; i.msg = / line \d+$/.test(i.where) ? "is empty: type what is said, or remove the line" : "is empty: type what the player picks";
           result.errors--; result.warnings++;
         }
-        // a scene from a pack this mod needs (pack.json "requires") that the scan didn't find
+        // Missing scene sources and the effective stand-ins appear in Check and the story header.
         if (window.Requirements && Store.state.pack) for (const w of Requirements.sceneWarnings(Store.scripts(), Store.state.pack.meta, Store.state)) { result.items.push(w); result.warnings++; }
         // the same id in two files of the pack: the later file wins (edits go there)
         for (const [id, files] of Object.entries(Store.duplicates())) {

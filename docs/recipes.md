@@ -207,9 +207,8 @@ story before, and the version follows his form (that example's README).
 - `"sex": "M"` on the werewolf slot matches the scenes' male werewolf slot. Without it the Studio warns that the
   scene wants a male actor there.
 - `{farkas}` shows the character's name.
-- No base OStim scene has a werewolf, so there is no fallback: without the creature pack the story is off (reason
-  `scenes`). Never use a person scene as a creature story's fallback: the DLL checks fallbacks against the pairing
-  and turns the story off.
+- A werewolf story needs an installed scene that can take a werewolf to start a new thread. Base OStim has none.
+  The DLL checks the actors in each installed scene and fallback against the pairing.
 - The command-line checker knows only base OStim's scenes, so it can't check these scenes' slots. Open the pack in
   the Studio, which knows every installed scene, to check them.
 
@@ -933,9 +932,8 @@ that fits: the same lines, standing (`FurnishedVersion` in `OStimVN.psc`, built 
   different pairing that still takes the player and Jenassa; it comes after the `"FF"` bench version, so the bench
   version wins when a bench is near.
 - The standing version sets its own `setup` with `"furniture": false`. Without it, it would inherit the bench.
-- A bench scene from an animation pack gets the base bench scene as `fallback`. No base scene takes "a woman and anyone",
-  so the `"F*"` version's Open Animations RE scenes have no fallback: the four warnings below are expected, and without
-  that pack the standing version is off (a player without a bench then gets `no-bench`).
+- A bench scene from an animation pack gets the base bench scene as `fallback`. The `"F*"` standing version has
+  no authored fallbacks. Without Open Animations RE, OStim picks the opening scene and those beats keep it.
 - `requires.flags` gates the chapter on chapter 1's flags; `requires.follower` needs Jenassa hired.
 
 `examples/jenassa-showcase/OStimVN/scripts/jenassa-showcase/2-by-the-hearth.json` (lines shortened):
@@ -978,10 +976,10 @@ Checker:
 
 ```
 node tools/check-scripts.js examples/jenassa-showcase/OStimVN/scripts/jenassa-showcase
-warn  script 'jenassa-showcase-hearth-standing' beat 'sit': scene 'OARE_Standing' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack
-warn  script 'jenassa-showcase-hearth-standing' beat 'talk': scene 'OARE_StandingTwoHandsHolding' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack
-warn  script 'jenassa-showcase-hearth-standing' beat 'close': scene 'OARE_StandingEmbraceKiss' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack
-warn  script 'jenassa-showcase-hearth-standing' beat 'embers': scene 'OARE_StandingHolding' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack
+warn  script 'jenassa-showcase-hearth-standing' beat 'sit': scene 'OARE_Standing' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack
+warn  script 'jenassa-showcase-hearth-standing' beat 'talk': scene 'OARE_StandingTwoHandsHolding' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack
+warn  script 'jenassa-showcase-hearth-standing' beat 'close': scene 'OARE_StandingEmbraceKiss' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack
+warn  script 'jenassa-showcase-hearth-standing' beat 'embers': scene 'OARE_StandingHolding' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack
 4 scripts, 126 texts
 OK (4 warning(s))
 ```

@@ -519,8 +519,8 @@ OK (0 warning(s))
 
 ## Step 8. A scene from an animation pack, with a fallback
 
-Scenes from animation packs work in any beat. Players without that pack need a **fallback**: a base OStim scene
-with the same people. The DLL swaps it in when the pack is missing, and the overlay says that stand-ins play.
+Scenes from animation packs work in any beat. Give the beat a **fallback** with the same people so it can still
+change scenes without the pack. The overlay names the unavailable source and says when stand-ins play.
 
 Change the `walk` beat of the main script to use Open Animations RE's hand-holding scene:
 
@@ -570,7 +570,7 @@ OK (0 warning(s))
 Without the `fallback` line in the main script, the checker warns:
 
 ```
-warn  script 'my-first-walk' beat 'walk': scene 'OARE_StandingHandHolding' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack
+warn  script 'my-first-walk' beat 'walk': scene 'OARE_StandingHandHolding' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack
 2 scripts, 44 texts
 OK (1 warning(s))
 ```

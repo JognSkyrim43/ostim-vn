@@ -129,12 +129,12 @@ async function scenes(opt) {
   if (!byLower.size && !(opt && opt.server === false)) {
     try {
       for (const s of await getJson(SERVE_URL + "/api/scenes", 5000)) {
-        const rec = sceneRecord(s.id, { actors: s.actors, navigations: (s.navigations || []).map((x) => ({ destination: x })), destination: s.destination, furniture: s.furniture, length: s.length }, s.pack || "", s.pack || "");
+        const rec = sceneRecord(s.id, s, s.pack || "", s.pack || "");
         rec.actors = (s.actors || []).map((a) => Object.assign({}, a));
         add(rec);
         if (s.pack === "OStim Standalone") base.add(s.id);
       }
-      source = SERVE_URL + "/api/scenes (no actions or tags)";
+      source = SERVE_URL + "/api/scenes";
     } catch (e) { source = "none"; }
   }
   SCENES = SC.index([...byLower.values()], base, source);

@@ -133,11 +133,14 @@
     t0 = Date.now();
     const my = ++token;
     log(D.name + ": " + beatCount() + " beats");
-    // beats whose animation pack is missing play a stand-in scene (the DLL swapped in the beat's `fallback`)
-    const missing = Object.keys(D.script.beats || {}).filter((k) => D.script.beats[k].sceneMissing);
+    const missing = Object.entries(D.script.beats || {}).filter(([, b]) => b.sceneMissing);
     if (missing.length) {
-      log(D.name + ": stand-in scenes for " + missing.map((k) => k + " (" + D.script.beats[k].sceneMissing + ")").join(", "), "error");
-      if (window.Panel) Panel.toast("Some scenes of this story are not installed. It plays stand-ins.", 6000);
+      log(D.name + ": unavailable scenes " + missing.map(([k, b]) => k + " (" + b.sceneMissing + ")").join(", "), "error");
+      const names = D.script.missingAnimationPacks || [];
+      const title = I18n.text(D.script.title) || D.name;
+      const plays = missing.every(([, b]) => b.scene) ? "Stand-in scenes will play."
+        : missing.some(([, b]) => b.scene) ? "The story uses stand-ins or keeps the current scene." : "The story keeps the current scene for those beats.";
+      if (window.Panel) Panel.toast(title + (names.length ? " has unavailable animations from " + names.join(", ") + "." : " has unavailable animations.") + " " + plays, 6000);
     }
     VN.setAuto(D.auto);
     if (D.auto) autoT = setInterval(() => autoTick(my), 200);

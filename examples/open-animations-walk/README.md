@@ -23,9 +23,8 @@ is installed, and base OStim scenes when it is not. List it as optional on your 
   same beats and lines with base OStim's FF scenes as stand-ins. It takes the title, cast, trigger, setup and flags of
   the main script. When the story starts, the version that fits the actors' sexes plays; with any other pairing (MM)
   the story is off (`CheckScript` says `"sexes"`). Another pairing is another version.
-- A beat with no installed scene and no installed fallback turns the script off: `CheckScript` returns `"scenes"`, the
-  overlay shows no Play button and the script never starts. `node tools/check-scripts.js` warns about pack scenes
-  without a base fallback.
+- A beat with no installed scene or fallback keeps the current scene. The overlay names Open Animations RE when its
+  scenes are unavailable. `node tools/check-scripts.js` warns about pack scenes without a base fallback.
 - The cast has one role without an id (`companion`), so the script fits any one partner. `trigger` is
   `["manual", "quest"]`: the panel offers it in a scene OStim VN runs with the player and one partner (a pairing of two
   letters needs exactly two actors), and a mod can start it with `OStimVN.StartScriptWith("oare-evening-walk", someActor)`.

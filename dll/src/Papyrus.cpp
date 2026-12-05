@@ -108,6 +108,14 @@ namespace OSV::Papyrus
 
 		RE::BSFixedString StartSceneOf(Tag*, RE::BSFixedString a_id) { return Scripts::StartScene(a_id.c_str()); }
 
+		bool StartSceneFitsFurniture(Tag*, RE::BSFixedString a_scene, RE::BSFixedString a_type)
+		{
+			return Safe("StartSceneFitsFurniture", false, [&] {
+				const auto on = Scenes::FurnitureOf(a_scene.c_str());
+				return on && Scenes::FurnitureChildOf(a_type.c_str(), *on);
+			});
+		}
+
 		// setup.furniture, the furniture the scene is placed on: "" = none (the default), else an OStim furniture type ("bed")
 		RE::BSFixedString FurnitureType(Tag*, RE::BSFixedString a_id)
 		{
@@ -203,6 +211,7 @@ namespace OSV::Papyrus
 			a_vm->RegisterFunction("OrderActors", c, OrderActors);
 			a_vm->RegisterFunction("DominantActors", c, DominantActors);
 			a_vm->RegisterFunction("StartSceneOf", c, StartSceneOf);
+			a_vm->RegisterFunction("StartSceneFitsFurniture", c, StartSceneFitsFurniture);
 			a_vm->RegisterFunction("FurnitureType", c, FurnitureType);
 			a_vm->RegisterFunction("FurnitureRadius", c, FurnitureRadius);
 			a_vm->RegisterFunction("RequiredFurniture", c, RequiredFurniture);

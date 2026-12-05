@@ -53,7 +53,7 @@
   const changed = () => ui && ui.changed();
 
   // ---------------------------------------------------------------- scenes
-  const info = (id) => (Store.state.scenes || {})[id] || null;
+  const info = (id) => CheckCore.findScene(Store.state.scenes, id)?.[1] || null;
   const known = (id) => !!info(id) || !!(stage && stage.has(id));
   function speedsOf(id) {
     const d = stage && stage.data && stage.data.scenes[id];
@@ -97,7 +97,7 @@
   }
   /** what the DLL's "scripts" op returns: every script of the open pack, versions with their main script's fields filled
       in (docs/versions.md), the fallbacks resolved */
-  function scripts() {
+  function scripts(previewBeat = true) {
     const src = Store.scripts(), all = clone(src) || {}, pid = packId(), language = BuildUtil.mainLang();
     const meta = (Store.state.pack && Store.state.pack.meta) || {};
     const portraitPacks = Array.isArray(meta.portraits) ? meta.portraits.filter((id) => typeof id === "string" && /^[a-z0-9_-]{1,64}$/.test(id)) : [];
@@ -108,15 +108,10 @@
       s.portraitPacks = portraitPacks;
       s.portraitStory = typeof meta.name === "string" && meta.name ? meta.name : pid;
       if (!H.standIns) continue;
-      for (const b of Object.values(s.beats || {})) {
-        if (!b || !b.scene || b.fallback == null || known(b.scene)) continue;
-        const alts = [].concat(b.fallback);
-        b.sceneMissing = b.scene;
-        b.scene = alts.find(known) || alts[0];
-      }
+      OsvStandIns.resolve(s, meta, known);
     }
     const s = all[H.scriptId];
-    if (s && H.startBeat && s.beats && s.beats[H.startBeat]) s.start = H.startBeat;   // play from the picked beat
+    if (previewBeat && s && H.startBeat && s.beats && s.beats[H.startBeat]) s.start = H.startBeat;   // play from the picked beat
     return all;
   }
   H.scripts = scripts;
@@ -161,6 +156,7 @@
       -> { id, base: H.order of that version, order: [index into base per slot], reason } */
   H.pickVersion = function (scriptId, slots) {
     const all = Store.scripts(), CC = window.CheckCore, scenes = Store.state.scenes || {};
+    const available = H.standIns ? known : () => true;
     const s0 = all[scriptId]; if (!s0) return { id: scriptId, order: null, reason: "" };
     const mainId = typeof s0.versionOf === "string" && all[s0.versionOf] ? s0.versionOf : scriptId;
     const sx = H.toSlots(slots);
@@ -179,8 +175,8 @@
       // the actors as a mod passes them (the player first, then the cast), each with its switch slot (by role)
       const given = CC.castRoles(s).length ? CC.givenRoles(s) : base;
       const actors = given.map((r) => { const x = sx[base.indexOf(r)] || { type: "npc", sex: "*" }; return { player: r === "player", id: (s.cast && s.cast[r] && s.cast[r].id) || "", type: x.type || "npc", sex: x.sex || "*" }; });
-      const pairing = s.pairing == null ? null : CC.seatedSlots(all, all[id], scenes);
-      const st = CC.startScene(s, scenes), sd = st ? CC.findScene(scenes, st) : null;
+      const pairing = s.pairing == null ? null : CC.seatedSlots(all, all[id], scenes, undefined, available);
+      const sd = CC.firstScene(s, scenes, undefined, available);
       const r = CC.seatOrder(s, actors, { pairing, start: sd ? CC.sceneSlots(sd[1]) : null });
       if (r.order) return { id, base, order: r.order.map((i) => base.indexOf(given[i])), reason: "" };
       if (!why || why === "actors" || why === "invalid") why = r.why;
@@ -196,7 +192,7 @@
     const ord = order && order.length === base.length ? order.map((i) => base[i]) : base;
     const given = H.toSlots(slots);
     const sx = given && given.length === base.length ? (order && order.length === base.length ? order.map((i) => given[i]) : given) : null;
-    const sl = sx || (CC ? CC.sceneSlots(info(sceneId)) : []);
+    const sl = sx || (CC && (sceneId ? CC.sceneSlots(info(sceneId)) : CC.pairingSlots(script?.pairing))) || [];
     stageSlots = ord.map((_, i) => sl[i] || { type: "npc", sex: "*" });
     return ord.map((r, i) => {
       const x = stageSlots[i], creature = x.type !== "npc";
@@ -513,16 +509,31 @@
     if (H.startBeat && !(Store.scripts()[pick.id] && Store.scripts()[pick.id].beats && Store.scripts()[pick.id].beats[H.startBeat])) {
       log(`'${pick.id}' has no beat '${H.startBeat}': it plays from its start`); H.startBeat = "";
     }
-    const all = scripts(), script = all[H.scriptId] || null;
-    // the scene the thread starts in, as the DLL's StartScene: the start beat's, else the story's first scene (B)
-    let scene = script && window.CheckCore ? CheckCore.startScene(script, Store.state.scenes || {}) : "";
-    if (!scene) scene = known("OStim2PStandingApartMF") ? "OStim2PStandingApartMF" : Object.keys(Store.state.scenes || {})[0] || "studio_none";
+    const script = scripts(false)[H.scriptId] || null, scenes = Store.state.scenes || {};
+    let scene = CheckCore.startScene(script, scenes, H.standIns ? known : () => true);
+    const actors = buildActors(script, scene, H.sexes, pick.order);
+    if (!scene) {
+      const slots = actors.map((a) => ({ type: a.type || "npc", sex: a.female ? "F" : "M" }));
+      const setup = script?.setup?.furniture;
+      const furniture = typeof setup === "string" ? setup : setup?.type;
+      scene = CheckCore.fallbackOpening(scenes, slots, furniture);
+      if (!scene) {
+        const missing = script?.missingAnimationPacks || [];
+        const detail = "No intro or idle fits the preview actors on " + (furniture ? "the " + furniture : "the floor") + "." +
+          (missing.length ? " Check " + missing.join(", ") + "." : "");
+        H.version = { ...H.version, reason: "opening-unavailable", detail };
+        H.st = null;
+        log(detail, "error");
+        changed();
+        return null;
+      }
+    }
     H.st = {
       active: true, cursor: true, ostim: true, canAuto: true, thread: 0,
       test: "", script: script ? H.scriptId : "", offers: [],
       player: { name: H.names.player || "Player", race: "Nord" },
       sceneId: "", name: "", speed: 0, maxSpeed: 0, auto: false, transition: false, sequence: false, locked: false,
-      actors: buildActors(script, scene, H.sexes, pick.order), options: [],
+      actors, options: [],
     };
     // the cast bound to the actors, as the DLL sends it (state.roles: role -> formId): bound once on the given order,
     // so each role keeps its actor whatever slot the seating gave it (the page's bindCast takes it as is)

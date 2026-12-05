@@ -8,8 +8,7 @@ ScriptName OStimVN Hidden
  "actors" (no version takes this many actors; without a pairing, the start scene has another count), "sexes" (the actors don't fit any version: their OStim actor types,
  npc or a creature type, or their sexes), "requirements" (OStim says no order of the actors fulfils the start scene's
  actor requirements, so it would drop that scene), "pending" (the version has a pairing and the load-time scene check hasn't
- run yet), "busy" (an actor is already in an OStim thread), "scenes" (a beat's scene is not installed, or doesn't fit
- the version's pairing), "quest",
+ run yet), "busy" (an actor is already in an OStim thread), "scenes" (a scene doesn't fit the version's pairing), "quest",
  "global", "not-follower", "rank", "item", "hour", "flags", "nearby", "condition", "no-bed" (or "no-<furniture type>"),
  "test" (a dev test script: only the OSVCall console command starts it). Failures are also logged to OStimVN.log.}
 
@@ -84,25 +83,32 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 	endif
 	ObjectReference furnitureRef = None
 	string useType = FurnitureType(version)
+	string actualType = ""
 	if useType != ""
 		furnitureRef = FindFurnitureNear(useType, ordered, FurnitureRadius(version))
 	endif
 	if furnitureRef
 		OThreadBuilder.SetFurniture(b, furnitureRef)
+		actualType = OFurniture.GetFurnitureType(furnitureRef)
 	else
 		OThreadBuilder.NoFurniture(b)   ; no "use bed?" question
 	endif
 	; Always a starting scene: without one OStim asks who the player plays and offers to add nearby actors (its "add
 	; actors at start" option), and a third actor breaks a two-person story. OStim's own setting is left alone.
 	string startScene = StartSceneOf(version)
-	if startScene == ""
+	if startScene == "" || !StartSceneFitsFurniture(startScene, actualType)
 		startScene = FallbackStartScene(ordered, furnitureRef)
 	endif
-	if startScene != ""
-		OThreadBuilder.SetStartingAnimation(b, startScene)
-	else
-		Log("OStimVN.StartScript(" + version + "): no start scene; OStim picks one and may ask its own questions")
+	if startScene == "" || (useType != "" && RequiredFurniture(version) != "" && !furnitureRef)
+		OThreadBuilder.Cancel(b)
+		Log("OStimVN.StartScript(" + version + "): no compatible opening for the ordered actors and furniture")
+		string missing = MissingAnimations(version)
+		if missing != ""
+			Debug.Notification("No starting animation. Check " + missing + ".")
+		endif
+		return -1
 	endif
+	OThreadBuilder.SetStartingAnimation(b, startScene)
 	if !SetupFlag(version, "undress", true)
 		OThreadBuilder.NoUndressing(b)
 	elseif SetupFlag(version, "undress", false)
@@ -302,6 +308,7 @@ Function MCMSet(string asId, string asValue) global native
 ; Read OStimVN.ini and the MCM's files again (the MCM calls it on start and on every load).
 Function SettingsChanged() global native
 string Function StoriesInfo() global native     ; "12 stories in 3 packs"
+string Function MissingAnimations(string scriptId = "") global native ; unavailable animation sources, or "" if none
 string Function PlayingStory() global native    ; the title of the story that plays now, or ""
 string Function CharactersUrl() global native   ; "http://127.0.0.1:8790/characters.html", or "" when the web server is off
 bool Function ReloadStories() global native     ; read Data\OStimVN\scripts again
@@ -316,6 +323,7 @@ string Function CheckScriptGame(string scriptId, Actor[] actors) global native
 Actor[] Function OrderActors(string scriptId, Actor[] actors, bool includePlayer) global native
 Actor[] Function DominantActors(string scriptId, Actor[] actors) global native
 string Function StartSceneOf(string scriptId) global native
+bool Function StartSceneFitsFurniture(string sceneId, string furnitureType) global native
 string Function FurnitureType(string scriptId) global native
 float Function FurnitureRadius(string scriptId) global native
 string Function RequiredFurniture(string scriptId) global native

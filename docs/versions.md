@@ -53,15 +53,21 @@ nothing about pairings goes inside a beat. Authors write the versions they want;
   first tries the game sexes, then counts such actors as either. In a running thread the DLL uses OStim's own actor
   data (`ActorData.hasSchlong`); for a new thread it mirrors OStim's rule from OStim.esp's MCM globals (0xE04, 0xECC,
   0xE48) and the SoS / TNG factions, without OStim's per-actor `actor properties` overrides.
-- **Slot check timing:** the scene files are read on a background thread after kDataLoaded (only when a script has a
-  `pairing`; else on the first `/api/scenes`). Until that and the first game load are done, versions with a `pairing`
-  answer `"pending"`; the check then runs on the game thread and the page reloads the scripts.
+- **Slot check timing:** the scene files are read on a background thread after kDataLoaded. Until that and the
+  first game load are done, starting a new story thread or checking a version with a `pairing` returns `"pending"`.
+  The slot check then runs on the game thread and the page reloads the scripts.
 - **Actor count:** a script with a `pairing` needs exactly that many actors (`"actors"` reason otherwise); one without
   needs as many as its start scene has, when its scene file is known (so a solo story is never offered with a partner).
   A story's versions may differ in count (a pair main script and a `"F"` version for the player alone). Every
   beat's `scene` (and each `fallback`) must have that many actors and, where the scene's `intendedSex` is male or
   female, the same sex in that slot: the DLL checks this with the scene data (`Scenes.cpp`) when packs load, logs
-  each mismatch, and turns the version off (`CheckScript`: `"scenes"`), like a missing scene.
+  each mismatch in installed scenes or fallbacks, and turns the version off (`CheckScript`: `"scenes"`).
+- **Missing animations:** if the scene is unavailable, the first installed fallback takes its place. If none is
+  installed, the beat keeps the current scene and still plays its lines and choices. The player sees which sources
+  are missing. The notice uses the story pack manifest's scene prefix rules first, then known scene ID prefixes or
+  the scene ID itself. If the opening is missing, a later compatible intro or idle can become the opening. For a
+  new thread with no resolved opening, OStim VN looks up an intro or idle for the ordered actors and their
+  furniture. When that lookup is empty, the start is cancelled and the notice names the missing sources.
 - **Check reasons:** new `"actors"` (wrong number of actors for every version) and `"sexes"` (no version fits the
   sexes). `"busy"` and the rest stay. OStim's "intended sex only" setting is no longer what makes a mismatch fail:
   versions are checked against the scenes' slot sexes regardless.

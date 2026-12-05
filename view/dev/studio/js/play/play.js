@@ -227,13 +227,7 @@
     const pi = order.indexOf("player");
     return { actors, playerSex: pi < 0 ? "" : sexAt(pi), playerType: pi < 0 ? "npc" : typeAt(pi) };
   }
-  function sceneKnown(id) { return !!(Store.state.scenes || {})[id] || !!(window.__playStage && window.__playStage.has && window.__playStage.has(id)); }
-  function sceneNote(id) {
-    const st = window.BuildUtil && BuildUtil.sceneState ? BuildUtil.sceneState(id) : "unknown";
-    const near = st === "missing" && BuildUtil.typo ? BuildUtil.typo(id) : null;
-    return st === "missing" ? "is not a base OStim scene" + (near && near.length ? ` (a typo of ${near.join(" or ")}?)` : "")
-      : "is not in the Studio's scene list (exported previews and base OStim; with the game running, the game's list), so in game it counts as not installed unless an animation pack has it";
-  }
+  function sceneKnown(id) { return !!CheckCore.findScene(Store.state.scenes, id) || !!(window.__playStage && window.__playStage.has && window.__playStage.has(id)); }
   function check(id, beatId) {
     id = id || blockedStart?.scriptId || $.script.value;
     beatId = beatId ?? (blockedStart?.scriptId === id ? blockedStart.beatId : $.beat.value);
@@ -243,14 +237,14 @@
     if (window.BuildUtil && BuildUtil.askScenes) BuildUtil.askScenes(ids);
     const ca = castActors(id);
     verdict = WouldPlay.preview({ scripts: Store.scripts(), storyId: id, beatId, actors: ca.actors, playerSex: ca.playerSex, playerType: ca.playerType, flags: H.flags || {}, spelled: spelled(),
-      scenes: Store.state.scenes || {}, known: sceneKnown, sceneNote });
+      scenes: Store.state.scenes || {}, known: sceneKnown });
     verdict.storyId = id;
     verdict.beatId = beatId;
     renderVerdict();
     return verdict;
   }
   const REASON_TEXT = { cast: "the cast doesn't fit the actors", actors: "wrong number of actors", sexes: "the actors don't fit any version", requirements: "OStim's actor requirements of the start scene", invalid: "the script is broken (versionOf or pairing)",
-    scenes: "a scene is missing or doesn't fit", busy: "an actor is busy", quest: "a quest stage", global: "a global", "not-follower": "not a follower", rank: "relationship rank",
+    scenes: "a scene doesn't fit or a scene trigger has no match", busy: "an actor is busy", quest: "a quest stage", global: "a global", "not-follower": "not a follower", rank: "relationship rank",
     item: "an item", hour: "the hour", flags: "a flag", nearby: "not near", condition: "perk conditions", test: "dev test only", trigger: "no trigger", "unknown-script": "no such script" };
   /** a version in words: "Woman + Troll" (its pairing), or its id when it has none */
   const versionWords = (vid) => { const p = pairingOf(vid); return p != null ? pairName(p) : vid; };
@@ -458,6 +452,13 @@
   }
   function renderBlocked(v) {
     const id = blockedStart.scriptId;
+    if (blockedStart.opening) {
+      $.endedText.textContent = "Opening unavailable";
+      $.endedWhy.textContent = blockedStart.opening;
+      $.endedWhy.hidden = false;
+      $.restart2.hidden = false;
+      return;
+    }
     $.endedText.textContent = v.ok ? `In game '${id}' would play now.` : `In game '${id}' would not play: "${v.reason}" (${reasonText(v.reason)}).`;
     $.endedWhy.textContent = v.detail || ""; $.endedWhy.hidden = v.ok || !v.detail;
     $.fitPlay.hidden = !v.changes;
@@ -465,7 +466,7 @@
     $.anyway.hidden = v.ok; $.whyBtn.hidden = v.ok; $.restart2.hidden = !v.ok;
   }
   function blocked(scriptId, beatId, v) {
-    blockedStart = { scriptId, beatId };
+    blockedStart = { scriptId, beatId, opening: v.reason === "opening-unavailable" ? v.detail : "" };
     $.ended.hidden = false;
     renderBlocked(v);
     renderStatus();
@@ -501,6 +502,7 @@
     $.ended.hidden = true; lastBeat = ""; editedHint = false; hideNote(); fxReset();
     $.fitPlay.hidden = true; $.fitNote.hidden = true;
     $.anyway.hidden = true; $.whyBtn.hidden = true; $.restart2.hidden = false; $.endedWhy.hidden = true;
+    $.stage.hidden = false;
     blockedStart = null;
     H.drop();
     if (frame) { frame.remove(); frame = null; }
@@ -537,7 +539,12 @@
       if (H.version && H.version.reason && H.version.asked === scriptId) {
         fillScripts();
         $.ended.hidden = false;
-        blocked(scriptId, beatId, { ok: false, reason: H.version.reason, detail: `No version of '${mainOf(scriptId)}' fits ${H.slotsName(H.sexes) || "these actors"}. Pick another pairing, or add a version.` });
+        if (H.version.reason === "opening-unavailable") {
+          $.stage.hidden = true;
+          stageReady.then((s) => s && s.setVisible(false));
+        }
+        blocked(scriptId, beatId, { ok: false, reason: H.version.reason, detail: H.version.detail ||
+          `No version of '${mainOf(scriptId)}' fits ${H.slotsName(H.sexes) || "these actors"}. Pick another pairing, or add a version.` });
       }
       return;   // or a newer start came in
     }

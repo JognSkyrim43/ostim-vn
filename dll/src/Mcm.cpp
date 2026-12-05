@@ -62,6 +62,26 @@ namespace OSV::Mcm
 			return s;
 		}
 
+		RE::BSFixedString MissingAnimations(Tag*, RE::BSFixedString a_id)
+		{
+			std::set<std::string> names;
+			const auto collect = [&](const json& a_script) {
+				if (!a_script.is_object() || Scripts::TestOnly(a_script)) return;
+				const auto it = a_script.find("missingAnimationPacks");
+				if (it == a_script.end() || !it->is_array()) return;
+				for (const auto& name : *it)
+					if (name.is_string()) names.insert(name.get<std::string>());
+			};
+			if (*a_id.c_str()) collect(Scripts::Get(a_id.c_str()));
+			else for (const auto& script : Scripts::All()) collect(script);
+			std::string out;
+			for (const auto& name : names) {
+				if (!out.empty()) out += ", ";
+				out += name;
+			}
+			return out;
+		}
+
 		// the title of the story that plays now (its English text), or ""
 		RE::BSFixedString PlayingStory(Tag*)
 		{
@@ -102,6 +122,7 @@ namespace OSV::Mcm
 			a_vm->RegisterFunction("MCMSet", c, MCMSet);
 			a_vm->RegisterFunction("SettingsChanged", c, SettingsChanged);
 			a_vm->RegisterFunction("StoriesInfo", c, StoriesInfo);
+			a_vm->RegisterFunction("MissingAnimations", c, MissingAnimations);
 			a_vm->RegisterFunction("PlayingStory", c, PlayingStory);
 			a_vm->RegisterFunction("CharactersUrl", c, CharactersUrl);
 			a_vm->RegisterFunction("ReloadStories", c, ReloadStories);
