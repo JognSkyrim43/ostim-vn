@@ -31,7 +31,7 @@ showcase (`examples/jenassa-showcase`, its README has the beat graph and flags).
 | Timed reading (dev test mode) | browser: `index.html?test=jenassa-showcase` | every choice beat has a `test` index |
 | Studio: the Stories and Play steps | the Studio, Home > Start from an example: the Jenassa example | Play mode has a pairing switch; flags carry over between plays until Reset |
 | Studio MCP / `osv-studio.js` | `would_play`, `find_scenes`, `check` | `docs/mcp.md` |
-| Translations | not in this story | `examples/recipe-translation`, `docs/script-text.md` |
+| Translations | all 13 overlay languages (gear → language) | `examples/recipe-translation`, `docs/script-text.md` |
 | Three people | not in this story | `examples/lydia-aela-campfire` |
 | A story that starts on its own, at a place | not in this story | `examples/lydia-inn-night` |
 | Creatures (Requires OCreatures) | not in this story | `examples/farkas-blood-of-the-wolf` (a transform), `examples/meeko-a-good-dog` (spells, a menu) |

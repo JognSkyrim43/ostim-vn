@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 (beta)
 
+Added
+- The Jenassa example story is translated into every language the overlay lists: Russian, Ukrainian, German,
+  French, Spanish, Italian, Polish, Portuguese, Czech, Turkish, Japanese, Chinese and Korean. Pick one under the
+  gear's language setting. Quick machine translations, made as an example of a translated pack.
+
+Changed
 - `NearbyCharacters` accepts pack-qualified quest actor keys alongside plugin and form IDs.
 
 ## 0.10.1 (beta)
