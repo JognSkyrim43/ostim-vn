@@ -13,7 +13,7 @@
  "tools": [
   {
    "name": "guide",
-   "description": "The writing guide. Read it first. It has the workflow (plan, find scenes, build beats, choices, extras, check, fix), every feature with an example call (scene search, descriptions, natural scene order, furniture and chains, clothes, choices, emotions, versions, creatures, quests, extending another mod), a checklist to go over before you finish, the format rules, a worked session and a finished story.\nExample: {\"topic\": \"all\"}. Topics: \"all\" (default), \"workflow\", \"features\", \"quests\", \"checklist\", \"rules\", \"session\", \"example\".",
+   "description": "The writing guide. Read it first. It has the workflow (plan, find scenes, build beats, choices, extras, check, fix), every feature with an example call (scene search, descriptions, natural scene order, furniture and chains, clothes, choices, emotions, versions, creatures, quests, extending another mod), a checklist to go over before you finish, the format rules, a worked session and a finished story.\nExample: {\"topic\": \"all\"}. Topics: \"all\" (default), \"workflow\", \"features\", \"quests\", \"checklist\", \"critic\", \"rules\", \"session\", \"example\".",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -25,11 +25,12 @@
        "features",
        "quests",
        "checklist",
+       "critic",
        "rules",
        "session",
        "example"
       ],
-      "description": "\"all\" (default) or one part: \"workflow\", \"features\", \"quests\", \"checklist\", \"rules\", \"session\", \"example\""
+      "description": "\"all\" (default) or one part: \"workflow\", \"features\", \"quests\", \"checklist\", \"critic\", \"rules\", \"session\", \"example\""
      }
     },
     "required": [],
@@ -820,6 +821,31 @@
      "story": {
       "type": "string",
       "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     }
+    },
+    "required": [
+     "pack"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "critic",
+   "description": "The last step: a review brief for the finished story, to run when check and would_play are clean. It has the critic rules (also guide {\"topic\": \"critic\"}), the story as a reader sees it (every line in full, each scene's description and roles) and the checker's items. Adult content is in scope and judged like any other feature. Review it, preferably with a fresh agent, and tell the user what you found. The user decides: what they asked for overrides the critic.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"request\": \"a slow romantic night with Lydia, two choices, explicit at the end\"}. Leave out \"story\" for every story of the pack (the first six). \"request\": what the user asked for, in their words (their latest messages too).",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "pack": {
+      "type": "string",
+      "description": "the pack: a repo folder (\"out/studio/my-stories\", \"scripts/ostimvn\") or a pack id (\"my-stories\"); list_packs shows them"
+     },
+     "story": {
+      "type": "string",
+      "description": "the story (script) id, e.g. \"mymod-evening-walk\""
+     },
+     "request": {
+      "type": "string",
+      "description": "what the user asked for, in their words, including follow-ups. The critic puts it first"
      }
     },
     "required": [

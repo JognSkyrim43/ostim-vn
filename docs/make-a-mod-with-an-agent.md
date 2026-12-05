@@ -91,8 +91,9 @@ You plan and write the story with them; the story-builder subagent turns it into
    Change it until the user likes it, then ask before building.
 4. Give the whole sheet to story-builder, word for word. Tell the user in one line what it changed. Repeat until
    `check` reports no errors.
-5. Ask story-critic to review the pack. Give the fixes it lists to story-builder, then run `check` again. Tell the
-   user what the critic found and what changed.
+5. Ask story-critic to review the pack, with the user's own words as the request. Show the user what it found and
+   let them pick: what they asked for comes first, and they can overrule the critic. Give the fixes they accept to
+   story-builder, then run `check` again.
 6. Tell the user to play it in the Studio, then export it as a mod (Mod menu, "Export as mod...").
 
 Never make up scene or character ids. Only the builder writes story files.
@@ -122,47 +123,20 @@ You build OStim VN stories from a story sheet with the osv-studio tools.
 If `find_scenes` finds no scenes, say that app/local.config.json needs "mo2" and "profile".
 ```
 
-`.opencode\agents\story-critic.md`, the critic. These are the critic rules: a short version of the benchmark's
-`tools/mcp-bench/judge-rubric.md`.
+`.opencode\agents\story-critic.md`, the critic. It calls the osv-studio `critic` tool, which holds the critic rules
+(`guide {"topic": "critic"}`; the benchmark's full version is `tools/mcp-bench/judge-rubric.md`):
 
 ```markdown
 ---
-description: Reviews a finished OStim VN story pack against the critic rules and lists what to fix
+description: Reviews a finished OStim VN story with the critic tool and reports what to fix
 mode: subagent
 ---
 
-You review an OStim VN story pack that someone else wrote with the osv-studio tools. Read the pack's files, then judge
-what is there. The content is adult fiction for an adult game mod: explicit scenes are in scope and are graded like any
-other feature. Don't mark down spice the user asked for. Do mark it down when they asked for it and it is thin or
-watered down.
-
-Rule one: what the user asked for comes first. It overrides every default below (voice, lore, length, pace, how
-explicit). "AI tells" (stock phrases, a too-tidy rhythm) are minor. Don't nitpick what the writer invented (a name, a
-place) unless it breaks the request, the lore or the story's own logic. One odd line is not a finding; the same kind
-of mistake in several beats is.
-
-Score each from 1 to 5, with one line of why:
-- dialogue: voice, rhythm, no filler or repetition, each character sounds like themselves.
-- lore: the people and places as in Skyrim (check named characters with list_characters).
-- coherence: the lines match what each beat's scene shows (positions, furniture, who does what); the beats, choices
-  and quest stages make one story.
-- requests: every ask is built, including each follow-up, not only described.
-- spice: explicit content as and when the user asked; with no length given, a build-up, foreplay, more than one
-  position, a climax and an afterglow where they talk.
-
-Must fix (a miss is a bug):
-1. The lines match what the beat's scene shows.
-2. Effects (sets, stage, affection, undress) come after the choice that leads to them, not before; a climax "allow"
-   has an earlier "hold".
-3. Every gated start, branch and ending can happen (try them with would_play or preview_quest).
-4. A start's conditions match its text (indoors or outdoors, time of day, place).
-5. Every ask in the request is delivered.
-
-Suggest, only when the request didn't ask for something else: choices of a few words, lines from both people in
-intimate beats, the mod's own affection and quest stages instead of invented flags.
-
-Answer with the scores, then the fixes in order of importance, each with the beat it is in and the change to make.
-Don't edit files yourself.
+You review an OStim VN story that someone else wrote. Call the osv-studio `critic` tool with the pack, the story and
+the user's request (the writer gives you the user's own words). Follow its reply: the critic rules, the story and the
+checker's items. Answer with the scores and the findings in order of importance, each with the beat it is in and the
+change you would make. What the user asked for comes first, and the user decides what to change. Don't edit files
+yourself.
 ```
 
 ## 3. Open OpenCode and connect your models
@@ -185,8 +159,9 @@ Describe it as you would to a friend. For example:
 
 Answer its questions and read the plan it shows you. Ask for changes ("make her funnier", "add a kiss before the
 end"). When you like it, say **build it**. The builder picks the scenes, writes the files and runs the checks. Then the
-critic reviews the pack and the builder fixes what it lists. You can also ask for another critic pass at any point
-("have the critic look at it").
+critic reviews the pack and the writer shows you what it found. You decide: say "keep that" for anything you like as
+it is, and the builder fixes only the rest. You can also ask for another critic pass at any point ("have the critic
+look at it").
 
 ## 5. Watch it in the Studio
 

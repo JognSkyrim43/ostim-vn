@@ -69,7 +69,7 @@ async function main() {
   const list = await rpc("tools/list", {});
   const names = list.result.tools.map((t) => t.name);
   const want = ["guide", "list_packs", "read_story", "new_story", "edit_story", "add_beat", "edit_beat", "add_line", "set_choice", "write_story", "check", "find_scenes", "scene_info", "next_scenes", "scene_words", "list_characters", "list_actor_types", "would_play", "export_text", "import_text",
-    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp", "list_translations", "set_translations", "find_places", "find_quests", "find_dialogue", "add_actor"];
+    "list_quests", "new_quest", "edit_quest", "add_start", "preview_quest", "export_esp", "list_translations", "set_translations", "find_places", "find_quests", "find_dialogue", "add_actor", "critic"];
   ok(want.every((n) => names.includes(n)), `tools/list has ${want.length} tools`, names.join(", "));
   ok(list.result.tools.every((t) => /Example:/.test(t.description) && t.inputSchema.type === "object"), "every tool has an example and a schema");
   ok((await rpc("ping", {})).result !== undefined, "ping");
@@ -480,6 +480,13 @@ async function quests() {
   r = await call("preview_quest", { pack: QPACK, player_sex: "M", hour: 20, flags: { "osvtest.ok": 1 }, talk: [{ quest: "favor", start: "evening" }] });
   const last = good(r) && r.json.steps[r.json.steps.length - 1];
   ok(good(r) && r.json.steps[0].lines[0].shown && last.journal[0].completed && r.json.flags["osvtest.done"] === 1, "preview_quest: the line shows, the story ends, the quest completes", r.text);
+  r = await call("critic", { pack: QPACK, story: "osvtest-talk", request: "a short hello, nothing else" });
+  ok(good(r) && /# Critic brief: /.test(r.text) && /The user decides/.test(r.text) && /Hello, \{player\}\./.test(r.text) && /a short hello, nothing else/.test(r.text) && /## What the checker says/.test(r.text),
+    "critic: the rules, the user's request, the story's lines in full and the checker's items", r.text);
+  r = await call("critic", { pack: QPACK, story: "no-such-story" });
+  ok(r.isError && /FIX:/.test(r.text), "critic: an unknown story is refused with a fix", r.text);
+  r = await call("guide", { topic: "critic" });
+  ok(good(r) && /The user decides/.test(r.text) && /Must fix/.test(r.text), "guide topic critic", r.text);
   r = await call("preview_quest", { pack: QPACK, player_sex: "F", hour: 12, talk: [{ quest: "favor", start: "evening" }] });
   ok(good(r) && r.json.steps[1].shown === false && r.json.steps[1].why_not.length >= 2, "preview_quest: a woman at noon without the flag gets no line", r.text);
   r = await call("edit_quest", { pack: QPACK, quest: "favor", set: { title: "A Small Favor" }, add_stage: { stage: 15, journal: "Lydia will think about it." } });
