@@ -985,3 +985,46 @@ warn  script 'jenassa-showcase-hearth-standing' beat 'embers': scene 'OARE_Stand
 4 scripts, 126 texts
 OK (4 warning(s))
 ```
+
+## She remembers
+
+A quest can record the player's previous visits with a flag. Here, the first two visits skip Lydia's remembered
+line and take the first-meeting route. Once the flag reaches 2, the same story can show a personal greeting
+and offer a different response.
+
+```json
+{
+  "mymod-she-remembers": {
+    "title": "She remembers",
+    "trigger": "quest",
+    "pairing": "MF",
+    "start": "greet",
+    "sets": { "mymod.visits": "+1" },
+    "beats": {
+      "greet": {
+        "scene": "OStim2PStandingApartMF",
+        "say": [
+          { "who": "partner", "text": "Come in." },
+          { "who": "partner", "text": "You made it back. I saved you a seat.", "requires": { "flags": { "mymod.visits": ">=2" } } }
+        ],
+        "next": [
+          { "requires": { "flags": { "mymod.visits": ">=2" } }, "beat": "remember" },
+          { "beat": "meet" }
+        ]
+      },
+      "remember": {
+        "say": [{ "who": "partner", "text": "How was the road this time?" }],
+        "choices": [
+          { "text": "Tell her about the pass", "next": "tale", "requires": { "flags": { "mymod.crossed-pass": 1 } } },
+          { "text": "Thank her for the seat", "next": "meet" }
+        ]
+      },
+      "tale": { "say": [{ "who": "player", "text": "There was snow all the way to the valley." }], "end": true },
+      "meet": { "say": [{ "who": "player", "text": "Thank you. It's good to get out of the wind." }], "end": true }
+    }
+  }
+}
+```
+
+The story increments `mymod.visits` when it reaches an end. Set `mymod.crossed-pass` through a quest or an earlier
+story choice. Try the routes with `would_play` using `"walk": true` and different initial `flags`.

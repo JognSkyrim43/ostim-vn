@@ -351,13 +351,29 @@ namespace OSV::Scripts
 			return SlotsText(a_slots);
 		}
 
+		std::string BadRequirements(const json& rq)
+		{
+			const auto strList = [](const json& j) { return j.is_array() && std::ranges::all_of(j, [](const json& x) { return x.is_string(); }); };
+			const auto cmp = [](const json& j) { return j.is_string() || j.is_number(); };
+			const auto objOf = [](const json& j, const auto& ok) { return j.is_object() && std::ranges::all_of(j.items(), [&](const auto& kv) { return ok(kv.value()); }); };
+			if (!rq.is_object()) return "requires is not an object";
+			for (const auto k : { "quest", "global", "rank", "flags" })
+				if (rq.contains(k) && !objOf(rq[k], cmp)) return std::string("requires.") + k + " is not an object of comparisons";
+			if (rq.contains("item") && !objOf(rq["item"], [](const json& j) { return j.is_number_integer(); })) return "requires.item is not an object of whole numbers";
+			if (rq.contains("nearby") && !objOf(rq["nearby"], [](const json& j) { return j.is_number() || j.is_null(); })) return "requires.nearby is not an object of distances";
+			if (rq.contains("follower") && !(rq["follower"].is_string() || strList(rq["follower"]))) return "requires.follower is not a role or a list of roles";
+			if (rq.contains("hour") && !(rq["hour"].is_array() && rq["hour"].size() == 2 && rq["hour"][0].is_number() && rq["hour"][1].is_number())) return "requires.hour is not [from, to]";
+			for (const auto k : { "condition", "furniture" })
+				if (rq.contains(k) && !rq[k].is_string()) return std::string("requires.") + k + " is not a string";
+			if (rq.contains("where") && !rq["where"].is_object()) return "requires.where is not an object";
+			return {};
+		}
+
 		// The types the DLL reads, checked once at load: a wrong type would throw (nlohmann) where the script is read. ""
 		// or what is wrong.
 		std::string BadType(const json& a_sc)
 		{
 			const auto strList = [](const json& j) { return j.is_array() && std::ranges::all_of(j, [](const json& x) { return x.is_string(); }); };
-			const auto cmp = [](const json& j) { return j.is_string() || j.is_number(); };
-			const auto objOf = [](const json& j, const auto& ok) { return j.is_object() && std::ranges::all_of(j.items(), [&](const auto& kv) { return ok(kv.value()); }); };
 			if (a_sc.contains("start") && !a_sc["start"].is_string()) return "start is not a beat id (a string)";
 			if (a_sc.contains("title") && !(a_sc["title"].is_string() || a_sc["title"].is_object())) return "title is not a text";
 			if (!a_sc.contains("beats") || !a_sc["beats"].is_object()) return "beats is not an object { beat id: beat }";
@@ -366,11 +382,25 @@ namespace OSV::Scripts
 				if (!beat.is_object()) return at + "is not an object";
 				if (beat.contains("scene") && !beat["scene"].is_string()) return at + "scene is not a scene id";
 				if (beat.contains("fallback") && !(beat["fallback"].is_string() || strList(beat["fallback"]))) return at + "fallback is not a scene id or a list of them";
-				if (beat.contains("next") && !beat["next"].is_string()) return at + "next is not a beat id";
+				if (beat.contains("next")) {
+					const auto& next = beat["next"];
+					if (!next.is_string() && !(next.is_array() && !next.empty() && std::ranges::all_of(next, [](const json& n) {
+						return n.is_object() && n.contains("beat") && n["beat"].is_string();
+					}))) return at + "next is not a beat id or a list of { beat, requires? }";
+				}
 				if (beat.contains("speed") && !beat["speed"].is_number()) return at + "speed is not a number";
 				if (beat.contains("choices") && !(beat["choices"].is_array() && std::ranges::all_of(beat["choices"], [](const json& c) { return c.is_object() && (!c.contains("next") || c["next"].is_string()); })))
 					return at + "choices is not a list of { text, next }";
 				if (beat.contains("say") && !beat["say"].is_array()) return at + "say is not a list of lines";
+				for (const auto key : { "say", "choices", "next" }) {
+					if (!beat.contains(key) || !beat[key].is_array()) continue;
+					for (const auto& entry : beat[key]) {
+						if (!entry.contains("requires")) continue;
+						const auto& rq = entry["requires"];
+						if (auto why = BadRequirements(rq); !why.empty()) return at + key + ": " + why;
+						if (rq.contains("furniture")) return at + key + ": requires.furniture only applies to story starts";
+					}
+				}
 				if (beat.contains("sets") && !beat["sets"].is_object()) return at + "sets is not an object";
 				if (beat.contains("then")) {
 					// a story's end that leads on (Scene.cpp Chain): { story, furniture?, ref?, radius?, fallback? }
@@ -392,19 +422,7 @@ namespace OSV::Scripts
 					if (c.contains("optional") && !c["optional"].is_boolean()) return "cast." + r + ".optional is not true / false";
 				}
 			}
-			if (a_sc.contains("requires")) {
-				const auto& rq = a_sc["requires"];
-				if (!rq.is_object()) return "requires is not an object";
-				for (const auto k : { "quest", "global", "rank", "flags" })
-					if (rq.contains(k) && !objOf(rq[k], cmp)) return std::string("requires.") + k + " is not an object of comparisons";
-				if (rq.contains("item") && !objOf(rq["item"], [](const json& j) { return j.is_number_integer(); })) return "requires.item is not an object of whole numbers";
-				if (rq.contains("nearby") && !objOf(rq["nearby"], [](const json& j) { return j.is_number() || j.is_null(); })) return "requires.nearby is not an object of distances";
-				if (rq.contains("follower") && !(rq["follower"].is_string() || strList(rq["follower"]))) return "requires.follower is not a role or a list of roles";
-				if (rq.contains("hour") && !(rq["hour"].is_array() && rq["hour"].size() == 2 && rq["hour"][0].is_number() && rq["hour"][1].is_number())) return "requires.hour is not [from, to]";
-				for (const auto k : { "condition", "furniture" })
-					if (rq.contains(k) && !rq[k].is_string()) return std::string("requires.") + k + " is not a string";
-				if (rq.contains("where") && !rq["where"].is_object()) return "requires.where is not an object";
-			}
+			if (a_sc.contains("requires")) if (auto why = BadRequirements(a_sc["requires"]); !why.empty()) return why;
 			if (a_sc.contains("setup")) {
 				const auto& su = a_sc["setup"];
 				if (!su.is_object()) return "setup is not an object";
@@ -969,12 +987,11 @@ namespace OSV::Scripts
 		}
 
 		// the script's `requires` (all but furniture, which OStimVN.CheckScript checks in Papyrus): "" or the key
-		std::string RequiresWhy(const json& sc, std::map<std::string, RE::Actor*>& roles)
+		std::string RequiresWhy(const json& rq, const json& cast, const std::map<std::string, RE::Actor*>& roles)
 		{
-			if (!sc.contains("requires") || !sc["requires"].is_object()) return {};
-			const auto& rq = sc["requires"];
+			if (!rq.is_object()) return {};
 			const auto  pc = RE::PlayerCharacter::GetSingleton();
-			auto role = [&](const std::string& r) -> RE::Actor* { return roles.contains(r) ? roles[r] : nullptr; };
+			auto role = [&](const std::string& r) -> RE::Actor* { return roles.contains(r) ? roles.at(r) : nullptr; };
 
 			if (rq.contains("quest")) {
 				for (auto& [ref, cond] : rq["quest"].items()) {
@@ -1016,7 +1033,6 @@ namespace OSV::Scripts
 					if (!Compare(GetFlag(k), cond)) return "flags";
 			}
 			if (rq.contains("nearby")) {
-				const auto cast = sc.contains("cast") && sc["cast"].is_object() ? sc["cast"] : json::object();
 				for (auto& [r, dist] : rq["nearby"].items()) {
 					const auto radius = dist.is_number() ? dist.get<float>() : 2000.0f;
 					if (const auto a = role(r)) {
@@ -1038,6 +1054,22 @@ namespace OSV::Scripts
 			}
 			return {};
 		}
+
+	}
+
+	json CheckRequirements(const std::string& a_script, const json& a_list, const std::map<std::string, RE::Actor*>& a_roles)
+	{
+		const auto st = State();
+		const auto& sc = st->all.at(a_script);
+		const auto cast = sc.value("cast", json::object());
+		auto passes = json::array();
+		for (const auto& rq : a_list)
+			passes.push_back(BadRequirements(rq).empty() && !rq.contains("furniture") && RequiresWhy(rq, cast, a_roles).empty());
+		return passes;
+	}
+
+	namespace
+	{
 
 		// an actor as OStim matches it to a slot: its type (Scenes::ActorType) and its sex (Scene::SlotSex: M, F or B)
 		struct Who
@@ -1226,7 +1258,7 @@ namespace OSV::Scripts
 				const auto scene = StrOf(beat, "scene");
 				if (!scene.empty() && !Scene::SceneExists(scene)) return { "scenes", 3, {}, {} };
 			}
-			if (auto why = RequiresWhy(sc, roles); !why.empty()) return { why, 3, {}, {} };
+			if (auto why = RequiresWhy(sc.value("requires", json()), sc.value("cast", json::object()), roles); !why.empty()) return { why, 3, {}, {} };
 			return { "", 4, std::move(ordered), std::move(roles) };
 		}
 

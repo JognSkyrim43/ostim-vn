@@ -37,6 +37,7 @@ function ok(cond, what, detail) {
 // ---------------------------------------------------------------- the Director in a sandbox
 function sandbox() {
   const calls = [], timers = [], flags = {};
+  let lines = [];
   let now = 1000, stopSequenceDone;
   const st = { sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
     actors: [{ formId: 20, player: true, excitement: 10, climaxes: 0 }, { formId: 0x1234, excitement: 25, climaxes: 0 }], options: [] };
@@ -47,7 +48,7 @@ function sandbox() {
     setTimeout: (fn, ms) => { timers.push({ at: now + (ms || 0), fn }); return timers.length; },
     clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     I18n: { text: (t) => t },
-    VN: { load() {}, setRoles() {}, setAuto() {}, refresh() {}, caughtUp: () => true },
+    VN: { load(say) { lines = say; }, setRoles() {}, setAuto() {}, refresh() {}, caughtUp: () => true },
     Panel: { canStep: () => false, progress() {}, render() {}, toast() {} },
     Bridge: {
       call(op, args) {
@@ -55,6 +56,8 @@ function sandbox() {
         if (op === "actors") (args.list || []).forEach((e) => { const a = st.actors.find((x) => x.formId === e.formId); if (a && e.act === "excitement") a.excitement = e.value; if (a && e.act === "climax") a.climaxes++; });
         if (op === "jump" || op === "navigate") st.sceneId = args.sceneId;
         if (op === "stopSequence") return new Promise((resolve) => { stopSequenceDone = resolve; });
+        if (op === "requirements") return Promise.resolve(args.list.map((rq) => Object.entries(rq.flags || {}).every(([key, want]) =>
+          want === ">=2" ? flags[key] >= 2 : (flags[key] || 0) === want)));
         if (op === "sets") {
           const before = {};
           for (const [k, v] of Object.entries(args.sets)) {
@@ -77,7 +80,7 @@ function sandbox() {
   const tick = (ms) => { now += ms; timers.filter((t) => t.at <= now).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); }); };
   const ops = (op) => calls.filter((c) => c.op === op);
   const finishStop = () => { st.sequence = false; push(); stopSequenceDone({}); };
-  return { ctx, D, st, flags, calls, push, tick, ops, finishStop, clear: () => { calls.length = 0; } };
+  return { ctx, D, st, flags, calls, push, tick, ops, finishStop, lines: () => lines.map((l) => l.text).join(", "), clear: () => { calls.length = 0; } };
 }
 
 const STORY = {
@@ -243,6 +246,44 @@ const STORY = {
     ok(moving && T.D.beatId === "b" && T.D.moving, "a climax while moving waits");
     T.st.sceneId = "S2"; T.push();
     ok(T.D.beatId === "c", "... and on arrival goes to onClimax's beat", T.D.beatId);
+  }
+  {
+    const T = sandbox(), settle = () => new Promise(setImmediate);
+    const memory = { flags: { visits: ">=2" } };
+    T.ctx.OSV_SCRIPTS = { t: { title: "Memory", start: "a", beats: {
+      a: { sets: { visits: 2 }, say: [
+        { text: "First meeting", requires: { flags: { visits: 0 } } },
+        { text: "Welcome back", requires: memory },
+      ], choices: [
+        { text: "Introduce yourself", next: "fallback", requires: { flags: { visits: 0 } } },
+        { text: "Ask about last time", next: "b", sets: { visits: "-1" }, requires: memory },
+      ] },
+      b: { say: [{ text: "Tell me", requires: memory }], next: [{ beat: "remember", requires: memory }, { beat: "fallback" }] },
+      remember: { say: [], end: true },
+      fallback: { say: [], end: true },
+    } } };
+    T.D.begin(T.st, { name: "t" });
+    await settle();
+    ok(T.lines() === "Welcome back" && T.D.choices()[0].text === "Ask about last time" && T.D.choices().length === 1,
+      "beat sets are visible to both line and choice requirements");
+    T.D.choose(0);
+    await settle();
+    ok(T.lines() === "" && T.D.canForward() && T.flags.visits === 1 && T.ops("event").some((c) => c.args.kind === "choice" && c.args.choice === 1),
+      "choice sets are immediate and a hidden earlier choice does not renumber OSV_Choice");
+    T.D.forward();
+    await settle();
+    ok(T.D.beatId === "fallback", "conditional next takes the fallback when the condition fails");
+    T.D.back();
+    await settle();
+    T.D.back();
+    await settle();
+    ok(T.D.beatId === "a" && T.flags.visits === 2 && T.lines() === "Welcome back", "Back restores flags before reevaluating the earlier beat");
+    T.D.choose(0);
+    await settle();
+    T.flags.visits = 2;
+    T.D.forward();
+    await settle();
+    ok(T.D.beatId === "remember", "conditional next evaluates live flags and takes the first passing route");
   }
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

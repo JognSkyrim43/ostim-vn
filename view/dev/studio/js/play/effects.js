@@ -114,9 +114,9 @@
   function covers(entryWho, who) { return entryWho === EVERYONE || entryWho === who; }
 
   /** walk a story as a player would: from its start (or opts.start), taking opts.choices in order at each beat with
-      choices. An item is a choice: its index (0 = the first), its text, or the beat it goes to; or a climax:
+      choices. An item is a choice: its authored index (starting at 0), its text, or the beat it goes to; or a climax:
       { "climax": "<who>" } (that person climaxes at the beat the walk is on: the beat's onClimax, then the story's,
-      unless the story holds their climax; "at": "<beat>" waits for that beat). With no item left at a choice, the walk takes the first choice and says so.
+      unless the story holds their climax; "at": "<beat>" waits for that beat). With no item left at a choice, the walk takes the first available choice and says so.
       -> { steps: [{ beat, scene, effects, faces, sets, choice, climax, note }], path, ended, then, flags, notes } */
   function walk(script, opts) {
     opts = opts || {};
@@ -142,15 +142,17 @@
       if (seen[id] > 3 && !b.choices) { notes.push(`'${id}' comes round again and again (a loop with no choice): the walk stops`); break; }
       path.push(id);
       const step = { beat: id };
+      const passes = (x) => x && (x.requires === undefined || (opts.requires && opts.requires(x.requires, { ...opts.flags, ...flags })));
       if (b.scene) step.scene = b.scene;
+      const set = {}; apply(b.sets, set);
+      const lines = (b.say || []).filter(passes);
       const eff = (steps.length ? [] : story).concat(words(b, opts));
       if (eff.length) step.effects = eff;
-      const faces = (b.say || []).map((l) => lineWords(l, opts)).filter(Boolean);
+      const faces = lines.map((l) => lineWords(l, opts)).filter(Boolean);
       if (faces.length) step.faces = faces;
       // the story holds or allows a climax
       if (Actions && b.climax != null) Actions.parse("climax", b.climax).entries.forEach((e) => { if (e.value === "hold") held[e.who] = true; else if (e.value === "allow") { if (e.who === EVERYONE) Object.keys(held).forEach((k) => delete held[k]); else delete held[e.who]; } });
-      const set = {};
-      apply(b.sets, set);
+      step.lines = lines.map((l) => ({ who: l.who, text: text(l.text) }));
       steps.push(step);
       // climaxes at this beat: the beat's climax "now" (forced, as OStim's Climax), then the items for it (items
       // first in the list, or naming this beat in "at")
@@ -175,24 +177,32 @@
       if (jumped) { id = jumped; continue; }
       if (b.sequence) step.note = `the sequence ${b.sequence} plays; the story goes on when it ends`;
       if (Array.isArray(b.choices) && b.choices.length) {
-        let pick = -1, how = "";
+        const authored = b.choices.map((choice, index) => ({ choice, index })).filter((c) => isObj(c.choice));
+        const available = authored.filter((c) => passes(c.choice));
+        let picked = available[0], how = "";
         const ci = items.findIndex((x) => !isObj(x));   // a climax waiting for a later beat ("at") stays in the list
         if (ci >= 0) {
           const want = items.splice(ci, 1)[0];
-          if (typeof want === "number") pick = want;
-          else {
-            const w = String(want).trim().toLowerCase();
-            pick = b.choices.findIndex((c) => isObj(c) && text(c.text).trim().toLowerCase() === w);
-            if (pick < 0) pick = b.choices.findIndex((c) => isObj(c) && c.next === want);
-            if (pick < 0) pick = b.choices.findIndex((c) => isObj(c) && text(c.text).toLowerCase().includes(w));
-          }
-          if (!b.choices[pick]) {
-            const err = new Error(`'${id}' has no choice ${JSON.stringify(want)}: its choices are ${b.choices.map((c, i) => `${i} "${text(c && c.text)}" (-> ${c && c.next})`).join(", ")}`);
+          const word = String(want).trim().toLowerCase();
+          const match = (choices) => typeof want === "number" ? choices.find((c) => c.index === want) :
+            choices.find((c) => text(c.choice.text).trim().toLowerCase() === word) ||
+            choices.find((c) => c.choice.next === want) ||
+            choices.find((c) => text(c.choice.text).toLowerCase().includes(word));
+          picked = match(available);
+          if (!picked) {
+            const hidden = match(authored);
+            const reason = hidden ? `choice ${hidden.index} "${text(hidden.choice.text)}" is hidden because its requirements fail` : `no choice ${JSON.stringify(want)}`;
+            const uses = available.map(({ choice, index }) => `${index} "${text(choice.text)}" (-> ${choice.next})`).join(", ");
+            const err = new Error(`'${id}': ${reason}. Available choices: ${uses || "none"}`);
             err.code = "choice"; throw err;
           }
-        } else { pick = 0; how = " (the first: no choice was given for this beat)"; notes.push(`took the first choice at '${id}': pass "choices" to pick another`); }
-        const c = b.choices[pick];
-        step.choice = `${pick} "${text(c.text)}" -> ${c.next}${how}`;
+        } else if (picked) {
+          how = " (the first available: no choice was given for this beat)";
+          notes.push(`took the first choice available at '${id}': pass "choices" to pick another`);
+        }
+        if (!picked) { notes.push(`'${id}': no choice requirements passed`); break; }
+        const { choice: c, index } = picked;
+        step.choice = `${index} "${text(c.text)}" -> ${c.next}${how}`;
         const cs = {}; apply(c.sets, cs);
         if (Object.keys(cs).length) step.sets = Object.assign(step.sets || {}, cs);
         id = c.next;
@@ -206,7 +216,11 @@
         break;
       }
       if (!b.next) { notes.push(`'${id}' has no next, no choices and no end: in game the story is stuck there`); break; }
-      id = b.next;
+      if (Array.isArray(b.next)) {
+        const route = b.next.find(passes);
+        if (!route) { notes.push(`'${id}': no next requirement passed`); break; }
+        id = route.beat;
+      } else id = b.next;
     }
     if (items.length) notes.push(`not used: ${JSON.stringify(items)} (the walk never reached a beat for them)`);
     return { steps, path, ended, then, flags, notes };

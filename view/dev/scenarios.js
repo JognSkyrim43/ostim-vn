@@ -61,6 +61,28 @@
       title: "A choice in the scripted scene",
       script: "osvdev-basic", beat: "apart",
     },
+    "story-conditions": {
+      title: "A remembered line and a choice that depends on the last meeting",
+      script: "scenario-memory",
+      story: {
+        title: "She remembers", start: "meet",
+        beats: {
+          meet: {
+            scene: "OStim2PStandingApartMF", sets: { "mock.visits": 2 },
+            say: [
+              { who: "partner", text: "I don't think we've met.", requires: { flags: { "mock.visits": 0 } } },
+              { who: "partner", text: "You made it back. I saved you a seat.", requires: { flags: { "mock.visits": ">=2" } } },
+            ],
+            choices: [
+              { text: "Introduce yourself", next: "end", requires: { flags: { "mock.visits": 0 } } },
+              { text: "Ask about last time", next: "end", requires: { flags: { "mock.visits": ">=2" } } },
+              { text: "Take the seat", next: "end" },
+            ],
+          },
+          end: { say: [{ who: "player", text: "Thanks." }], end: true },
+        },
+      },
+    },
     "narrator-line": {
       title: "Narration",
       state: { sceneId: "OStim2PStandingApartMF", name: "Standing Apart [MF]", options: holdingOptions.slice(2) },

@@ -16,7 +16,7 @@
   const NW = 210, NH = 64, GX = 36, GY = 46, PAD = 28, LOOP = 26;
   const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-  const edgesOf = (b) => { const o = []; if (!b) return o; if (b.next != null) o.push(b.next); (Array.isArray(b.choices) ? b.choices : []).forEach((c) => c && o.push(c.next)); return o; };
+  const edgesOf = BuildUtil.targets;
 
   // layers by breadth-first depth from the start; beats not reached go in the last layers. availW: the pane width
   function layout(script, availW) {
@@ -101,7 +101,7 @@
       for (const [id, b] of Object.entries(beats)) {
         const a = L.pos[id]; if (!a) continue;
         const outs = [];
-        if (b.next != null) outs.push({ to: b.next, kind: "next" });
+        for (const to of CheckCore.nextTargets(b.next)) outs.push({ to, kind: "next" });
         (Array.isArray(b.choices) ? b.choices : []).forEach((c, i) => c && outs.push({ to: c.next, kind: "choice", n: i + 1, c }));
         outs.forEach((o, k) => {
           const t = L.pos[o.to]; if (!t) return;

@@ -170,7 +170,7 @@ Named roles. Keys are role names; values are role entries.
 | `scene` | OStim scene id | none | `"OStim2PStandingHugMF"` | The Director moves OStim there before the lines show: OStim's own move when one lands there, else a jump. No `scene`: the OStim scene stays as it is. A transition scene (one of OStim's undressing scenes, section 9c) plays once; the lines show where it leads. Not for the start beat |
 | `fallback` | scene id, or a list | none | `"OStim2PStandingHandHoldingLowMF"` | Used when `scene` is not installed. The first installed one wins. Needs `scene`. Use base OStim scenes |
 | `say` | list of lines (section 9a) | required | `[ { "who": "player", "text": "Hello." } ]` | The lines, in order. An empty list is allowed (warning `no lines`) |
-| `next` | beat id | none | `"walk"` | After the last line, Next goes there |
+| `next` | beat id or ordered list of routes | none | `"walk"` | After the last line, Next goes there. For routes, the first passing entry wins (section 11) |
 | `choices` | list of choices (section 9b), at least 1 | none | see below | After the last line, the choices show |
 | `prompt` | text | `"What do you do?"` | `"What do you say?"` | The line over the choices |
 | `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops. A quest start's `endings` key on the end beat's id (`docs/extend-a-mod.md`, "Their scene or yours": an end beat `original` hands over to the extended mod's own scene) |
@@ -310,6 +310,27 @@ All listed requirements must pass. The first one that fails is the reason key `C
 - A form is `"<plugin>|<local form id>"`. Write 6 hex digits (`MyStory.esp|000D62`): the checker requires 6.
 - A comparison is a string `">=20"`, `"<=3"`, `">5"`, `"<5"`, `"==1"`, `"!=0"`, or a bare whole number (means
   `==`). Use whole numbers: the checker refuses decimals.
+
+### Conditions inside a story
+
+Put `requires` on a line to skip it when any requirement fails, or on a choice to hide it when any requirement
+fails. A beat's `next` can be a beat id or an ordered array of `{ "beat": "<beat id>", "requires": { ... } }`.
+Next uses the first passing entry. Put an entry with only `beat` last as the fallback. The checker warns if the
+fallback is missing or a route comes after an unconditional one. An empty `requires` object also always passes. Keep an unconditional choice where all the
+other choices could be hidden. If Next has no route or the beat has no available choices, trying to advance ends
+the story early.
+
+The Director checks lines and choices once per visit, after applying the beat's `sets`. It checks the exit when
+advancing. Choice `sets` take effect before the destination is checked. Back restores the flags changed by the
+step it leaves, then reevaluates the earlier beat without reapplying its `sets`. `noBack` still cuts the history.
+`OSV_Choice` and `GetLastChoice` use the original zero-based index in the authored array, even if earlier choices
+were hidden. MCP previews use those same indices.
+
+All requirements evaluated by the DLL in the table above work inside a story. The `furniture` search runs in
+Papyrus for story starts. Use `rank` for Skyrim relationship rank or a flag for story-specific memory. Studio Play
+and MCP previews use their simulated flags, hour and game state. In the Write tab, conditions are displayed
+beside the text or route. Edit them through MCP or Import text. See [She remembers](recipes.md#she-remembers)
+for an example.
 
 ## 12. Text and translations
 

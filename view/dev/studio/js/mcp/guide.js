@@ -142,6 +142,13 @@ Clothes
 - Start undressed: edit_story {"set": {"setup": {"undress": true}}}. Leave it out to start dressed. OStim puts the
   clothes back on when the scene ends.
 
+Conditions inside a story
+- add_line and set_choice take "requires": {"flags": {"mymod.visits": ">=2"}}. A failing line is skipped and a failing
+  choice is hidden. add_beat's "lines" and edit_beat's "say" also accept requires on each line.
+- add_beat "next" or edit_beat "set.next" can be [{"requires":{"flags":{"mymod.visits":">=2"}},"beat":"remember"},{"beat":"meet"}].
+  The first passing route wins. Keep the unconditional route last. Beat and choice sets are visible to later checks.
+- would_play with "walk": true shows the route and visible lines. Set "flags" to try different memories.
+
 Choices and branches
 - set_choice {"beat": "talk", "text": "Hug her", "next": "hug", "new_beat": {"scene": "...", "lines": [...]}};
   "prompt" sets the question over the choices. Two or three choices is common; at most about six.

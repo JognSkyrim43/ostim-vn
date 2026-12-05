@@ -75,14 +75,40 @@
   }
   D.bindCast = bindCast;
 
+  let visibleChoices = [], flagWrites = new Set();
+  // Back waits for the old values from the step it leaves. A condition check waits for every pending flag write.
+  const undoWrites = new WeakMap();
+  const hasRequirements = (entry) => entry && Object.prototype.hasOwnProperty.call(entry, "requires");
+  function eligible(entries, ready) {
+    const list = entries.filter(hasRequirements).map((x) => x.requires);
+    if (!list.length) { ready(entries); return; }
+    D.moving = true;
+    VN.refresh();
+    const my = token, id = D.beatId, script = D.name;
+    Promise.all(flagWrites).then(() => my === token && Bridge.call("requirements", { script, list })).then((passes) => {
+      if (my !== token || D.beatId !== id) return;
+      if (!Array.isArray(passes) || passes.length !== list.length) throw new Error("invalid requirements reply");
+      let i = 0;
+      D.moving = false;
+      ready(entries.filter((x) => x && (!hasRequirements(x) || passes[i++] === true)));
+    }).catch((e) => { if (my === token && D.beatId === id) fail(id, "requirements: " + e.message); });
+  }
+
   function event(args) { Bridge.call("event", Object.assign({ script: D.name }, args)).catch(() => {}); }
   /** apply sets; with a step, remember each flag's value before it (the first one wins) so Back can restore it */
   function sets(obj, step) {
     if (!obj || !Object.keys(obj).length) return;
-    Bridge.call("sets", { sets: obj, script: D.name }).then((r) => {
+    const writes = flagWrites;
+    const stepWrites = step && (undoWrites.get(step) || new Set());
+    if (stepWrites) undoWrites.set(step, stepWrites);
+    const done = () => { writes.delete(write); if (stepWrites) stepWrites.delete(write); };
+    const write = Bridge.call("sets", { sets: obj, script: D.name }).then((r) => {
       const before = r && r.before;
       if (step && before) Object.keys(before).forEach((k) => { if (!(k in step)) step[k] = before[k]; });
-    }).catch(() => {});
+      done();
+    }, (e) => { done(); log("sets: " + e.message, "error"); });
+    writes.add(write);
+    if (stepWrites) stepWrites.add(write);
   }
 
   /** start playing. opts: { name (a script; default: the one the DLL bound to the thread, state.script), auto } */
@@ -140,12 +166,19 @@
     D.moving = false; pending = null; D.visited++;
     if (!backwards && b.noBack === true) clearHistory();
     if (window.Panel) Panel.progress(D.auto, (I18n.text(D.script.title) || D.name) + ": " + id + " (" + D.path.length + " back)");
-    VN.load(b.say || [], !!backwards);
-    if (!backwards) { sets(b.sets, D.path.length ? undo[undo.length - 1] : null); event({ kind: "beat", beat: id }); }   // sets first: a quest that hears the event reads the new flags
-    if (!backwards) clothes(b);
-    if (!backwards) { actorOps(b); remember(b); startSequence(id, b); }
-    if (b.speed != null && D.st && (D.st.speed | 0) !== b.speed) Bridge.call("speed", { value: b.speed }).catch(() => {});
-    if (window.Panel && Panel.st) Panel.render(Panel.st);
+    if (!backwards) { sets(b.sets, D.path.length ? undo[undo.length - 1] : null); event({ kind: "beat", beat: id }); }
+    const lines = b.say || [];
+    const choices = b.choices || [];
+    visibleChoices = [];
+    eligible(lines.concat(choices), (visible) => {
+      const shown = new Set(visible);
+      visibleChoices = choices.filter((c) => shown.has(c));
+      VN.load(lines.filter((line) => shown.has(line)), !!backwards);
+      if (!backwards) clothes(b);
+      if (!backwards) { actorOps(b); remember(b); startSequence(id, b); }
+      if (b.speed != null && D.st && (D.st.speed | 0) !== b.speed) Bridge.call("speed", { value: b.speed }).catch(() => {});
+      if (window.Panel && Panel.st) Panel.render(Panel.st);
+    });
   }
 
   /** a beat's undress / dress (js/clothes.js): OStim's OActor functions through the DLL. Not undone by Back */
@@ -274,12 +307,12 @@
   };
 
   // ---------------------------------------------------------------- walking the DAG
-  D.choices = function () { const b = beat(); return D.active && !D.moving && b && b.choices && !(D.st && D.st.auto) ? b.choices : []; };
+  D.choices = function () { const b = beat(); return D.active && !D.moving && b && b.choices && !(D.st && D.st.auto) ? visibleChoices : []; };
   D.canForward = function () {
     if (!window.Panel) return false;
     if (!D.active) return Panel.canStep();
     const b = beat();
-    return !D.moving && !seq && !!b && !b.choices && (!!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
+    return !D.moving && !seq && !!b && (b.choices ? !visibleChoices.length : !!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
   };
   D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0; };
   D.busy = function () { return D.active && D.moving; };
@@ -288,6 +321,7 @@
     if (!D.active) { if (window.Panel && Panel.canStep()) Panel.directorStep(); return; }
     if (!D.canForward()) return;
     const b = beat();
+    if (b.choices) return fail(D.beatId, "no choice requirements passed");
     if (b.end) {
       log(D.name + ": PASS (" + D.visited + " beats, " + Math.round((Date.now() - t0) / 1000) + " s)");
       sets(D.script.sets); event({ kind: "end", beat: D.beatId, completed: true });
@@ -305,14 +339,18 @@
       Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
       return;
     }
-    advance(b.next);
+    if (!Array.isArray(b.next)) { advance(b.next); return; }
+    eligible(b.next, (routes) => {
+      if (routes.length) advance(routes[0].beat);
+      else fail(D.beatId, "no next requirement passed");
+    });
   };
   D.choose = function (i) {
     const c = D.choices()[i];
     if (!c) return;
     const step = {};
     undo.push(step);
-    sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: i });
+    sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: beat().choices.indexOf(c) });
     scenes.push(D.st && D.st.sceneId);
     excs.push(exc);
     D.path.push(D.beatId);
@@ -324,10 +362,18 @@
   D.back = function () {
     if (!D.canBack()) return;
     const id = D.path.pop(), step = undo.pop() || {}, sceneBack = scenes.pop(), saved = excs.pop();
-    if (Object.keys(step).length) Bridge.call("sets", { sets: step, script: D.name }).catch(() => {});   // old values, as numbers
-    event({ kind: "back", beat: id });
-    restoreExcitement(saved); exc = saved || null;   // after the event: the Studio's Play mode shows it for the beat it returns to
-    go(id, true, sceneBack);
+    const restore = () => {
+      sets(step);   // old values, as numbers
+      event({ kind: "back", beat: id });
+      restoreExcitement(saved); exc = saved || null;
+      go(id, true, sceneBack);
+    };
+    const writes = undoWrites.get(step);
+    if (!writes || !writes.size) { restore(); return; }
+    D.moving = true;
+    VN.refresh();
+    const my = token;
+    Promise.all(writes).then(() => { if (my === token) restore(); });
   };
 
   function autoTick(my) {
@@ -336,7 +382,10 @@
     if (!readAt) readAt = Date.now();
     const b = beat();
     if (Date.now() - readAt < ((b && b.hold != null ? b.hold : 3) * 1000)) return;
-    if (b.choices) D.choose(choiceOverride != null ? choiceOverride : b.test || 0); else D.forward();   // ?choice=<i>: take that choice
+    if (b.choices && visibleChoices.length) {
+      const authored = b.choices[choiceOverride != null ? choiceOverride : b.test || 0];
+      D.choose(Math.max(0, visibleChoices.indexOf(authored)));
+    } else D.forward();   // ?choice=<i>: take that choice
   }
 
   function fail(where, why) {
@@ -355,6 +404,7 @@
     clearTimeout(moveT); clearInterval(autoT); moveT = 0; autoT = 0;
     const was = D.active;
     D.active = false; D.moving = false; sawWant = false; roles = {}; D.script = null; D.beatId = ""; pending = null;
+    visibleChoices = []; flagWrites = new Set();
     clearHistory(); exc = null; climaxes = {}; seq = null;
     if (was && window.VN && VN.setRoles) VN.setRoles({});
     if (was && window.Panel) Panel.progress(false, "");

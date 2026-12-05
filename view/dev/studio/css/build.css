@@ -405,3 +405,9 @@ input.pairing { text-transform: uppercase; letter-spacing: .08em; width: 70px; }
   .vp-row { grid-template-columns: minmax(0, 1fr); }
   .vp-hint { grid-column: 1; }
 }
+
+/* Conditions are shown with the text or route they gate. */
+.beat-condition { display: block; font-size: .8rem; white-space: normal; overflow-wrap: anywhere; }
+.beat-routes { margin: 0; padding-inline-start: 1.5rem; min-width: 0; }
+.beat-routes li + li { margin-top: .35rem; }
+.beat-routes .dim { margin-inline-start: .5rem; }

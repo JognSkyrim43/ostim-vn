@@ -101,6 +101,12 @@
       return btn;
     }
 
+    function conditionNote(owner) {
+      return Object.hasOwn(owner, "requires")
+        ? h("code", { class: "beat-condition", text: "Requires " + JSON.stringify(owner.requires) })
+        : null;
+    }
+
     // ------------------------------------------------------------ dialogue rows
     function linesBlock(s, bid, b) {
       if (!Array.isArray(b.say)) b.say = b.say == null ? [] : b.say;
@@ -122,6 +128,8 @@
           speakers(s, b, line.who).map((w) => h("option", { value: w, text: whoLabel(w), selected: w === line.who })));
         who.onchange = () => { line.who = who.value; who.className = "who " + whoClass(s, line.who); ctx.changed(); };
         const tf = textField(line, "text", { key: bid + ":line:" + i, label: "Line " + (i + 1), ph: i === 0 && b.say.length === 1 ? "What is said" : "", cls: line.who === "narrator" ? "narr" : "" });
+        const condition = conditionNote(line);
+        if (condition) tf.append(condition);
         const ta = tf.input;
         ta.addEventListener("keydown", (e) => {
           const atStart = ta.selectionStart === 0 && ta.selectionEnd === 0, atEnd = ta.selectionStart === ta.value.length;
@@ -172,7 +180,7 @@
       const others = Object.keys(s.beats).filter((x) => x !== bid);
       function setMode(m) {
         if (m === mode) return;
-        const keepTarget = b.next || (Array.isArray(b.choices) && b.choices[0] && b.choices[0].next) || "";
+        const keepTarget = CheckCore.nextTargets(b.next)[0] || (Array.isArray(b.choices) && b.choices[0] && b.choices[0].next) || "";
         delete b.next; delete b.choices; delete b.end;
         if (m === "end") b.end = true;
         else {
@@ -186,7 +194,13 @@
           h("button", { role: "radio", "aria-checked": String(mode === m), class: mode === m ? "on" : "", text: t, onclick: () => setMode(m) })));
       const body = h("div", { class: "end-body" });
       if (mode === "none") body.append(h("span", { class: "bad", text: "Pick how this scene step ends, or the story stalls here." }));
-      if (mode === "next") body.append(beatSelect(s, b.next, (v) => { b.next = v; ctx.changed(); }, bid));
+      if (mode === "next" && Array.isArray(b.next)) {
+        body.append(h("ol", { class: "beat-routes", "aria-label": "Next beat routes in order" }, b.next.map((n) => {
+          if (!BuildUtil.isObj(n)) return h("li", { class: "bad", text: "Invalid route" });
+          return h("li", {}, beatSelect(s, n.beat, (v) => { n.beat = v; ctx.changed(); }, bid),
+            conditionNote(n) || h("span", { class: "dim", text: "Always" }));
+        })));
+      } else if (mode === "next") body.append(beatSelect(s, b.next, (v) => { b.next = v; ctx.changed(); }, bid));
       if (mode === "end") body.append(h("button", { class: "addbtn", text: "Add the next scene step", title: "A new scene step after this one; the story goes on to it",
         onclick: () => { const id = ctx.addAfter(bid); ctx.structural(id); } }));
       const wrap = h("div", { class: "ending" }, h("div", { class: "end-head" }, h("span", { class: "end-lbl", text: "After this scene step" }), seg, body));
@@ -198,6 +212,8 @@
         b.choices.forEach((c, i) => {
           if (!c || typeof c !== "object") return;
           const tf = textField(c, "text", { key: bid + ":choice:" + i, label: "Choice " + (i + 1), ph: "What the player picks", multi: false });
+          const condition = conditionNote(c);
+          if (condition) tf.append(condition);
           tf.input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addChoice(i + 1); } });
           const nSets = c.sets ? Object.keys(c.sets).length : 0;
           const setsBox = h("details", { class: "ch-sets", open: false },
@@ -441,7 +457,7 @@
         });
         box.append(h("button", { class: "add", text: oc.length ? "+ Someone else" : "+ When someone climaxes", onclick: () => {
           const free = who.find((w) => !oc.some((e) => e[0] === w)) || "everyone";
-          oc.push([free, b.next || Object.keys(s.beats).find((x) => x !== bid) || bid]); writeOc(); render();
+          oc.push([free, CheckCore.nextTargets(b.next)[0] || Object.keys(s.beats).find((x) => x !== bid) || bid]); writeOc(); render();
         } }));
         // sequence
         const seq = h("input", { class: "v", value: b.sequence || "", placeholder: "OStim sequence id, e.g. OCR_FM_CaressHug", "aria-label": "Sequence",

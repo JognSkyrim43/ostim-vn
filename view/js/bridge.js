@@ -96,6 +96,7 @@
     const scenario = (window.OSV_SCENARIOS || {})[q.get("scenario") || ""];
     const testName = q.get("test") || "";
     const scriptName = testName || q.get("script") || (scenario && scenario.script) || "";
+    if (scenario && scenario.story) window.OSV_SCRIPTS[scriptName] = scenario.story;
     const testDef = (window.OSV_SCRIPTS || {})[scriptName];
     // a navigation to a script step's `go` lands in its `until`, as OStim's transitions do
     const landing = {};
@@ -147,6 +148,16 @@
             return Promise.resolve({});
           }
           case "event": case "menu": console.log("mock " + op, a); return Promise.resolve({});
+          case "requirements":
+            // The overlay harness has flags and a fixed noon hour. Use Studio Play to simulate other game state.
+            return Promise.resolve(a.list.map((rq) => {
+              if (rq.hour && !(rq.hour[0] <= rq.hour[1] ? 12 >= rq.hour[0] && 12 < rq.hour[1] : 12 >= rq.hour[0] || 12 < rq.hour[1])) return false;
+              return Object.entries(rq.flags || {}).every(([key, value]) => {
+                const [, op, raw] = /^(>=|<=|==|!=|>|<)?(-?\d+)$/.exec(String(value).replace(/\s/g, "")) || [];
+                const old = (mockFlags && mockFlags[key]) | 0, n = Number(raw);
+                return op === ">=" ? old >= n : op === "<=" ? old <= n : op === ">" ? old > n : op === "<" ? old < n : op === "!=" ? old !== n : old === n;
+              });
+            }));
           case "sets": {   // the DLL returns each flag's value before the change (the Director's Back restores them)
             mockFlags = mockFlags || {};
             const before = {};

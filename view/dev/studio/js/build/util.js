@@ -78,7 +78,7 @@
 
   // Story order: the start beat, then depth first along next and the choices; beats not reached from the start last.
   // -> { order: [id], tree: [{ id, depth, via: "next"|"choice", choice: n, ref: bool }], lost: [id] }
-  U.targets = (b) => { const o = []; if (!b) return o; if (b.next != null) o.push(b.next); (Array.isArray(b.choices) ? b.choices : []).forEach((c) => c && o.push(c.next)); return o; };
+  U.targets = (b) => { if (!b) return []; const o = CheckCore.nextTargets(b.next); (Array.isArray(b.choices) ? b.choices : []).forEach((c) => c && o.push(c.next)); return o; };
   U.storyOrder = function (s) {
     const beats = (s && s.beats) || {}, seen = new Set(), order = [], tree = [];
     function walk(id, depth, via) {
@@ -88,7 +88,7 @@
       const b = beats[id];
       const ch = Array.isArray(b.choices) ? b.choices.filter(Boolean) : [];
       if (ch.length) ch.forEach((c, i) => walk(c.next, depth + 1, { choice: i, text: c.text }));
-      else if (b.next != null) walk(b.next, depth, null);
+      else CheckCore.nextTargets(b.next).forEach((target) => walk(target, depth, null));
     }
     walk(s && s.start, 0, null);
     // the scene steps a climax leads to (onClimax: the beats', then the story's) are reached too
@@ -273,7 +273,7 @@
   U.preds = function (script, id) {
     const out = [];
     for (const [bid, b] of Object.entries(script.beats || {})) {
-      if (b.next === id || (Array.isArray(b.choices) && b.choices.some((c) => c && c.next === id))) out.push(bid);
+      if (CheckCore.nextTargets(b.next).includes(id) || (Array.isArray(b.choices) && b.choices.some((c) => c && c.next === id))) out.push(bid);
     }
     return out;
   };

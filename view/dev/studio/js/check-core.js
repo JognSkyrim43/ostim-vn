@@ -30,6 +30,7 @@
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
+  const nextTargets = (next) => Array.isArray(next) ? next.map((n) => n && n.beat).filter((n) => typeof n === "string") : typeof next === "string" ? [next] : [];
   const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold", "undress", "dress",
     "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack"];
   const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback"];
@@ -702,6 +703,42 @@
         else if (/(^|[._-])(stage|quest_?stage)$/i.test(k) && !stageSaid.has(cur.scriptId + "|" + k) && stageSaid.add(cur.scriptId + "|" + k)) warn(where, `flag '${k}' is named like a quest stage, but a flag moves no quest and shows no journal: a quest start's "endings" (a stage per end beat) or "on_end" set stages`);
       }
     }
+    function checkRequirements(W, rq, st) {
+      if (rq === undefined) return;
+      if (!rq || typeof rq !== "object" || Array.isArray(rq)) return err(W + " requires", "requires must be an object");
+      for (const k of ["quest", "global", "rank", "item", "nearby", "flags"])
+        if (Object.hasOwn(rq, k) && (!rq[k] || typeof rq[k] !== "object" || Array.isArray(rq[k]))) {
+          err(W + " requires." + k, "must be an object");
+          rq = { ...rq, [k]: {} };
+        }
+      for (const k of Object.keys(rq)) if (!REQUIRE_KEYS.includes(k)) err(W + " requires", `unknown requirement '${k}' (${REQUIRE_KEYS.join(", ")})`);
+      for (const k of ["quest", "global"]) for (const [f, c] of Object.entries(rq[k] || {})) {
+        if (!FORM.test(f)) err(W + " requires." + k, `'${f}' is not "<plugin>|<6 hex>"`);
+        if (!((typeof c === "string" || typeof c === "number") && CMP.test(String(c)))) err(W + " requires." + k, `'${c}' is not a comparison like ">=20"`);
+      }
+      for (const [r, c] of Object.entries(rq.rank || {})) { if (!roleNames.has(r)) err(W + " requires.rank", `'${r}' is not a cast role`); if (!((typeof c === "string" || typeof c === "number") && CMP.test(String(c)))) err(W + " requires.rank", `'${c}' is not a comparison`); }
+      for (const [f, n] of Object.entries(rq.item || {})) { if (!FORM.test(f)) err(W + " requires.item", `'${f}' is not "<plugin>|<6 hex>"`); if (!Number.isInteger(n) || n < 1) err(W + " requires.item", "the count must be a positive whole number"); }
+      for (const [r, d] of Object.entries(rq.nearby || {})) { if (!roleNames.has(r)) err(W + " requires.nearby", `'${r}' is not a cast role`); if (typeof d !== "number" || d <= 0) err(W + " requires.nearby", "the radius must be positive"); }
+      if (Object.hasOwn(rq, "follower") && ![].concat(rq.follower).every((r) => roleNames.has(r))) err(W + " requires.follower", "names a role that is not in the cast");
+      if (Object.hasOwn(rq, "hour") && !(Array.isArray(rq.hour) && rq.hour.length === 2 && rq.hour.every((x) => typeof x === "number" && x >= 0 && x <= 24))) err(W + " requires.hour", "use two numbers 0-24 [from, to], e.g. [18, 4]");
+      for (const [k, c] of Object.entries(rq.flags || {})) if (!((typeof c === "string" || typeof c === "number") && CMP.test(String(c)))) err(W + " requires.flags", `'${k}': '${c}' is not a comparison`);
+      if (Object.hasOwn(rq, "condition") && (typeof rq.condition !== "string" || !FORM.test(rq.condition))) err(W + " requires.condition", "use \"<plugin>|<6 hex>\" of a perk with conditions");
+      if (Object.hasOwn(rq, "furniture")) {
+        if (!st) err(W + " requires.furniture", "furniture only applies to story starts");
+        else if (typeof rq.furniture !== "string") err(W + " requires.furniture", "must be a furniture type");
+        else if (!(st.furniture && st.furniture.type === rq.furniture)) warn(W + " requires.furniture", "also set setup.furniture to that type");
+      }
+      if (Object.hasOwn(rq, "where")) {
+        const w = rq.where;
+        if (w === null || typeof w !== "object" || Array.isArray(w)) err(W + " requires.where", 'use { "places": ["inn"], "indoors": true, "sneaking": false, "weather": "rain" }');
+        else {
+          for (const k of Object.keys(w)) if (!["places", "indoors", "sneaking", "riding", "fighting", "weather"].includes(k)) err(W + " requires.where", `unknown field '${k}' (places, indoors, sneaking, riding, fighting, weather; for a distance use requires.nearby)`);
+          if (w.places != null && !(Array.isArray(w.places) && w.places.every((p) => WHERE_PLACES.includes(p) || FORM.test(p)))) err(W + " requires.where", `places is a list of kinds of place (${WHERE_PLACES.join(", ")}) or location ids "<plugin>|<6 hex>"`);
+          for (const k of ["indoors", "sneaking", "riding", "fighting"]) if (w[k] != null && typeof w[k] !== "boolean") err(W + " requires.where", `${k} is not true or false`);
+          if (w.weather != null && !WHERE_WEATHERS.includes(w.weather)) err(W + " requires.where", `weather '${w.weather}' is not one of ${WHERE_WEATHERS.join(", ")}`);
+        }
+      }
+    }
     function checkScriptFields(W, s) {
       roleNames = new Set(Object.keys(s.cast || {}));
       for (const [r, c] of Object.entries(s.cast || {})) {
@@ -713,30 +750,7 @@
       (st.dominant || []).forEach((r) => { if (!roleNames.has(r) && !WHO.test(r)) err(W + " setup", `dominant: '${r}' is not a cast role`); });
       if (st.furniture != null && st.furniture !== false && !(typeof st.furniture === "object" && typeof st.furniture.type === "string"))
         err(W + " setup", `furniture must be false or { type: "bed", radius, required }`);
-      const rq = s.requires || {};
-      for (const k of Object.keys(rq)) if (!REQUIRE_KEYS.includes(k)) err(W + " requires", `unknown requirement '${k}' (${REQUIRE_KEYS.join(", ")})`);
-      for (const k of ["quest", "global"]) for (const [f, c] of Object.entries(rq[k] || {})) {
-        if (!FORM.test(f)) err(W + " requires." + k, `'${f}' is not "<plugin>|<6 hex>"`);
-        if (!CMP.test(String(c))) err(W + " requires." + k, `'${c}' is not a comparison like ">=20"`);
-      }
-      for (const [r, c] of Object.entries(rq.rank || {})) { if (!roleNames.has(r)) err(W + " requires.rank", `'${r}' is not a cast role`); if (!CMP.test(String(c))) err(W + " requires.rank", `'${c}' is not a comparison`); }
-      for (const [f, n] of Object.entries(rq.item || {})) { if (!FORM.test(f)) err(W + " requires.item", `'${f}' is not "<plugin>|<6 hex>"`); if (!Number.isInteger(n)) err(W + " requires.item", "the count must be a whole number"); }
-      for (const [r, d] of Object.entries(rq.nearby || {})) { if (!roleNames.has(r)) err(W + " requires.nearby", `'${r}' is not a cast role`); if (typeof d !== "number") err(W + " requires.nearby", "the radius must be a number"); }
-      if (rq.follower != null && ![].concat(rq.follower).every((r) => roleNames.has(r))) err(W + " requires.follower", "names a role that is not in the cast");
-      if (rq.hour != null && !(Array.isArray(rq.hour) && rq.hour.length === 2 && rq.hour.every((x) => typeof x === "number" && x >= 0 && x <= 24))) err(W + " requires.hour", "use two numbers 0-24 [from, to], e.g. [18, 4]");
-      for (const [k, c] of Object.entries(rq.flags || {})) if (!CMP.test(String(c))) err(W + " requires.flags", `'${k}': '${c}' is not a comparison`);
-      if (rq.condition != null && !FORM.test(rq.condition)) err(W + " requires.condition", "use \"<plugin>|<6 hex>\" of a perk with conditions");
-      if (rq.furniture != null && !(st.furniture && st.furniture.type === rq.furniture)) warn(W + " requires.furniture", "also set setup.furniture to that type");
-      if (rq.where != null) {
-        const w = rq.where;
-        if (w === null || typeof w !== "object" || Array.isArray(w)) err(W + " requires.where", 'use { "places": ["inn"], "indoors": true, "sneaking": false, "weather": "rain" }');
-        else {
-          for (const k of Object.keys(w)) if (!["places", "indoors", "sneaking", "riding", "fighting", "weather"].includes(k)) err(W + " requires.where", `unknown field '${k}' (places, indoors, sneaking, riding, fighting, weather; for a distance use requires.nearby)`);
-          if (w.places != null && !(Array.isArray(w.places) && w.places.every((p) => WHERE_PLACES.includes(p) || FORM.test(p)))) err(W + " requires.where", `places is a list of kinds of place (${WHERE_PLACES.join(", ")}) or location ids "<plugin>|<6 hex>"`);
-          for (const k of ["indoors", "sneaking", "riding", "fighting"]) if (w[k] != null && typeof w[k] !== "boolean") err(W + " requires.where", `${k} is not true or false`);
-          if (w.weather != null && !WHERE_WEATHERS.includes(w.weather)) err(W + " requires.where", `weather '${w.weather}' is not one of ${WHERE_WEATHERS.join(", ")}`);
-        }
-      }
+      checkRequirements(W, s.requires, st);
       const tr = [].concat(s.trigger == null ? ["manual"] : s.trigger);
       tr.forEach((t) => { if (!TRIGGERS.includes(t)) err(W + " trigger", `'${t}' is not ${TRIGGERS.join(", ")}`); });
       if (s.priority != null && typeof s.priority !== "number") err(W, "priority must be a number");
@@ -958,18 +972,49 @@
           const sp = (dataOf(sceneData, b.scene) || {}).speeds, n = Array.isArray(sp) ? sp.length : sp;   // a count, or the scene file's list
           if (typeof n === "number" && n > 0 && b.speed > n - 1) warn(B, `speed ${b.speed}: scene '${b.scene}' has ${n === 1 ? "one speed (0)" : `${n} speeds (0 to ${n - 1})`}, so it plays at ${n - 1}${n === 1 ? " and the speed does nothing" : ""}. Use ${n - 1 ? `0 to ${n - 1}` : "0"}, or drop the speed`);
         }
-        if (b.next != null) { if (!beats[b.next]) err(B, `next '${b.next}' does not exist`); else edges[bid].push(b.next); }
+        const edge = (where, target) => {
+          if (typeof target !== "string" || !Object.hasOwn(beats, target)) err(where, `next '${target}' does not exist`);
+          else return target;
+        };
+        if (Array.isArray(b.next)) {
+          const unconditional = (n) => n && (n.requires === undefined ||
+            (n.requires && typeof n.requires === "object" && !Array.isArray(n.requires) && !Object.keys(n.requires).length));
+          if (!b.next.length) err(B, "next must be a non-empty list");
+          else if (!b.next.some(unconditional)) warn(B, "conditional next needs a fallback entry without requires");
+          let covered = false;
+          b.next.forEach((n, i) => {
+            const where = `${B} next ${i}`;
+            if (!n || typeof n !== "object" || Array.isArray(n)) return err(where, "use { beat, requires? }");
+            for (const k of Object.keys(n)) if (k !== "beat" && k !== "requires") err(where, `unknown field '${k}'`);
+            checkRequirements(where, n.requires);
+            const target = edge(where, n.beat);
+            if (covered) warn(where, "never selected after an unconditional entry");
+            else if (target !== undefined) edges[bid].push(target);
+            covered ||= unconditional(n);
+          });
+        } else if (Object.hasOwn(b, "next")) {
+          const target = edge(B, b.next);
+          if (target !== undefined) edges[bid].push(target);
+        }
         if (b.choices != null) {
           if (!Array.isArray(b.choices) || !b.choices.length) err(B, "choices must be a non-empty list");
           else b.choices.forEach((c, i) => {
+            if (!c || typeof c !== "object" || Array.isArray(c)) return err(`${B} choice ${i}`, "use { text, next, requires? }");
+            checkRequirements(`${B} choice ${i}`, c.requires);
             checkText(`${B} choice ${i}`, c.text, true);
             checkSets(`${B} choice ${i} sets`, c.sets);
             if (!beats[c.next]) err(`${B} choice ${i}`, `next '${c.next}' does not exist`); else edges[bid].push(c.next);
           });
+          if (Array.isArray(b.choices) && b.choices.length && b.choices.every((c) => c && c.requires && Object.keys(c.requires).length))
+            warn(B, "every choice has requirements: give the player an unconditional choice if none can pass");
           if (b.choices.length > 6) warn(B, `${b.choices.length} choices; more than about six is hard to read`);
           if (b.test != null && !(b.test >= 0 && b.test < b.choices.length)) err(B, `test ${b.test} is not a choice index`);
         }
-        (b.say || []).forEach((l, i) => checkLine(`${B} line ${i}`, l));
+        (b.say || []).forEach((l, i) => {
+          const where = `${B} line ${i}`;
+          checkLine(where, l);
+          if (l) checkRequirements(where, l.requires);
+        });
         // every line by an optional role: with nobody in that role the beat shows no line (the page leaves them out)
         const opt = (w) => !!(w && s.cast && s.cast[w] && typeof s.cast[w] === "object" && s.cast[w].optional);
         if (Array.isArray(b.say) && b.say.length && b.say.every((l) => l && opt(l.who)))
@@ -1165,5 +1210,5 @@
 
   return { Clothes, Actions, WHERE_PLACES, WHERE_WEATHERS, sceneLevel, scenePath, moveBetween, nearRepeat, furnitureScene, chainStory, LEVEL_WORDS, CHOICE_MAX, LINE_MAX, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
     findScene, startScene, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
-    typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
+    typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, nextTargets, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
 });

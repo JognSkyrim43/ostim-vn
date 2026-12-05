@@ -265,6 +265,47 @@ async function main() {
   r = await call("import_text", { pack: PACK, text: txt2.replace("-> hug", "-> nowhere") });
   ok(r.isError, "import_text with a broken target is refused", r.text);
 
+  // ---- in-story conditions
+  const story = "osvtest-memory", base = { pack: PACK, story }, actors = [{ name: "Lydia", sex: "F" }];
+  const memory = { flags: { "osvtest.visits": ">=2" } };
+  r = await call("new_story", { pack: PACK, id: story, title: "She remembers", pairing: "MF", start_scene: "OStim2PStandingApartMF", lines: ["partner: Come and sit."] });
+  ok(good(r), "memory story starts", r.text);
+  r = await call("add_line", { ...base, beat: "start", who: "partner", text: "Welcome back.", requires: memory });
+  ok(good(r), "add_line accepts requires", r.text);
+  r = await call("set_choice", { ...base, beat: "start", text: "Remember last time", next: "old", requires: memory, new_beat: { lines: ["partner: I remember."] } });
+  ok(good(r), "set_choice accepts requires", r.text);
+  r = await call("set_choice", { ...base, beat: "start", text: "Sit down", next: "new", sets: { "osvtest.visits": "+2" }, new_beat: { lines: ["player: Thank you."] } });
+  ok(good(r), "memory story has an unconditional choice", r.text);
+  const next = [{ requires: memory, beat: "old" }, { beat: "last", requires: {} }];
+  r = await call("add_beat", { ...base, id: "last", lines: ["partner: Stay warm."] });
+  ok(good(r), "memory story has an end", r.text);
+  r = await call("add_beat", { ...base, id: "after", after: "new", next, lines: [{ who: "partner", text: "I knew you'd come back.", requires: memory }] });
+  ok(good(r), "add_beat accepts conditional next and conditional lines", r.text);
+  r = await call("edit_beat", { ...base, beat: "after", set: { next: [{ requires: memory, beat: "old" }] } });
+  ok(good(r) && /fallback entry without requires/.test(r.text), "missing fallback is a checker warning", r.text);
+  r = await call("edit_beat", { ...base, beat: "after", set: { next } });
+  ok(good(r) && !/fallback entry without requires/.test(r.text), "edit_beat accepts an empty requires as the unconditional fallback", r.text);
+  r = await call("add_line", { ...base, beat: "start", who: "partner", text: "Invalid.", requires: { flags: [] } });
+  ok(r.isError && /requires.flags/.test(r.text), "invalid nested requirements are refused", r.text);
+  r = await call("would_play", { ...base, actors, walk: true });
+  ok(good(r) && r.json.walk.path === "start -> new -> after -> old" &&
+    /^1 "Sit down"/.test(r.json.walk.steps[0].choice) &&
+    !r.json.walk.steps[0].lines.some((l) => /Welcome back/.test(l.text)) &&
+    r.json.walk.steps[2].lines.some((l) => /knew you'd come back/.test(l.text)),
+    "would_play skips locked choices and lines, then routes using choice sets", r.text);
+  r = await call("would_play", { ...base, actors, flags: { "osvtest.visits": 2 }, walk: true });
+  ok(good(r) && r.json.walk.path === "start -> old" && r.json.walk.steps[0].lines.some((l) => /Welcome back/.test(l.text)), "would_play uses initial memory flags", r.text);
+  r = await call("would_play", { ...base, actors, choices: [1] });
+  ok(good(r) && r.json.walk.path === "start -> new -> after -> old" && /^1 "Sit down"/.test(r.json.walk.steps[0].choice),
+    "would_play accepts the authored index after an earlier choice is hidden", r.text);
+  r = await call("would_play", { ...base, actors, choices: [0] });
+  ok(r.isError && /choice 0.*is hidden because its requirements fail/.test(r.text) && /Available choices: 1 "Sit down"/.test(r.text),
+    "would_play explains a hidden choice and lists available choices by authored index", r.text);
+  r = await call("export_text", { pack: PACK, stories: [story] });
+  ok(good(r) && /@next \[/.test(r.text) && /@line .*"requires"/.test(r.text), "text export represents inline conditions", r.text);
+  r = await call("import_text", { pack: PACK, text: r.text, dry_run: true });
+  ok(good(r), "text round-trip accepts conditional next", r.text);
+
   // ---- whole-story writes
   r = await call("write_story", { pack: PACK, scripts: { "osvtest-short": { title: "Short", start: "a", beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello." }], next: "missing" } } } } });
   ok(r.isError && /next 'missing' does not exist/.test(r.text) && !fs.existsSync(path.join(PACK_ABS, "osvtest-short.json")), "write_story refuses an invalid story and writes nothing", r.text);
@@ -418,7 +459,7 @@ async function quests() {
     "osvtest-choose": { title: "A choice", trigger: ["manual", "quest"], pairing: "MF", start: "a", onClimax: { partner: "after" },
       beats: {
         a: { scene: "OStim2PStandingApartMF", undress: { partner: ["top", "hands"] }, expression: "kiss", excitement: { partner: 40, player: 30 }, climax: { player: "hold" },
-          say: [{ who: "partner", text: "Well?", expression: "moan" }], choices: [{ text: "Kiss her", next: "kiss", sets: { "osvtest.kissed": 1 } }, { text: "Just talk", next: "talk" }] },
+          say: [{ who: "partner", text: "Well?", expression: "moan" }], choices: [{ text: "Kiss her", next: "kiss", sets: { "osvtest.kissed": 1 }, requires: { flags: { "osvtest.skip-kiss": 0 } } }, { text: "Just talk", next: "talk" }] },
         kiss: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Mm." }], next: "after" },
         talk: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Fine." }], sets: { "osvtest.talked": 1 }, end: true },
         after: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Again soon." }], end: true } } } }, null, 2) + "\n");
@@ -488,6 +529,22 @@ async function quests() {
   ok(st && st.path === "a -> after" && /climax held/.test(st.steps[0].climax[0]) && /Partner climaxes: goes to after/.test(st.steps[0].climax[1]), "preview_quest: a held climax does nothing, the partner's follows onClimax", r.text);
   r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: ["Dance"] }] });
   ok(r.isError && /no choice "Dance"/.test(r.text) && /Kiss her/.test(r.text), "preview_quest: a choice the beat doesn't have is an error that lists the choices", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", flags: { "osvtest.skip-kiss": 1 }, talk: [{ quest: "favor", start: "ask", choices: [1] }] });
+  st = good(r) && r.json.steps[1].story;
+  ok(st && st.path === "a -> talk" && /^1 "Just talk"/.test(st.steps[0].choice) && r.json.flags["osvtest.talked"] === 1,
+    "preview_quest keeps the authored index and flags when choice 0 is hidden", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", flags: { "osvtest.skip-kiss": 1 }, talk: [{ quest: "favor", start: "ask", choices: ["Kiss her"] }] });
+  ok(r.isError && /choice 0.*is hidden because its requirements fail/.test(r.text),
+    "preview_quest explains when the requested choice text names a hidden choice", r.text);
+  r = await call("edit_beat", { pack: QPACK, story: "osvtest-choose", beat: "kiss", set: {
+    next: [{ beat: "after", requires: { flags: { "osvtest.allow-end": 1 } } }],
+  } });
+  ok(good(r), "preview_quest stopped-route fixture", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: [0] }] });
+  const stopped = good(r) && r.json.steps[1];
+  ok(stopped && stopped.plays === "osvtest-choose" && !stopped.story.ended && /stopped at 'kiss'/.test(stopped.note) &&
+    stopped.story.notes.some((n) => /no next requirement passed/.test(n)) && !/no story can play/.test(stopped.step),
+    "preview_quest distinguishes a stopped story from a refused start", r.text);
   r = await call("edit_quest", { pack: QPACK, quest: "favor", remove_start: "ask" });
   if (!good(r)) { const q = JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")); q.quests.favor.starts = q.quests.favor.starts.filter((x) => x.id !== "ask"); fs.writeFileSync(path.join(QPACK_ABS, "quests.json"), JSON.stringify(q, null, 2)); }
   r = await call("list_quests", { pack: QPACK });

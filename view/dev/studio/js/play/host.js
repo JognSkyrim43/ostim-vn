@@ -301,6 +301,10 @@
       if (ui && ui.onEvent) ui.onEvent(a);
       return {};
     },
+    requirements(a) {
+      if (a.script !== H.st.script) throw new Error("requirements need the active story");
+      return a.list.map((rq) => WouldPlay.requirementsPass(rq, H.st.roles || {}, H.flags));
+    },
     sets(a) {
       const s = a.sets || {};
       const before = Object.create(null);

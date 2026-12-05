@@ -50,6 +50,7 @@
   }
   const keyOf = (id, beat, kind, i) => [id].concat(beat == null ? [kind] : i == null ? [beat, kind] : [beat, kind, i]).join("/");
   const json = (v) => JSON.stringify(v);
+  const nextText = (next) => Array.isArray(next) ? json(next) : next || "none";
 
   // ---------------------------------------------------------------- export
 
@@ -102,7 +103,7 @@
           const extra = Object.keys(c).filter((k) => !["text", "next"].includes(k));
           out.push(`* ${oneLine(tIn(c.text, lang))} -> ${c.next || ""}${extra.length ? " " + json(Object.fromEntries(extra.map((k) => [k, c[k]]))) : ""}`);
         });
-        if (b.next != null) out.push(`@next ${b.next}`);
+        if (b.next != null) out.push(`@next ${nextText(b.next)}`);
         if (b.end) out.push("@end");
       }
     }
@@ -132,7 +133,7 @@
         const k = m[1], v = (m[2] || "").trim();
         if (!beat) { sc.fields[k] = k === "title" ? unescape(v) : v; return; }
         if (k === "end") beat.end = true;
-        else if (k === "next") beat.next = v;
+        else if (k === "next") beat.next = v.startsWith("[") ? parseValue(k, v, `line ${n}`, report) : v;
         else if (k === "prompt") beat.prompt = unescape(v);
         else if (k === "line") {
           const last = beat.lines[beat.lines.length - 1];
@@ -203,7 +204,7 @@
         if (sub.length || !same(v, ob[k])) bad(bw, `@${k} differs from the script`);
       }
       for (const k of okeys) if (!fkeys.includes(k)) bad(bw, `@${k} is missing`);
-      if ((pb.next || undefined) !== (ob.next == null ? undefined : ob.next)) bad(bw, `@next differs (${pb.next || "none"} here, ${ob.next == null ? "none" : ob.next} in the script)`);
+      if (!same(pb.next || undefined, ob.next == null ? undefined : ob.next)) bad(bw, `@next differs (${nextText(pb.next)} here, ${nextText(ob.next)} in the script)`);
       if (!!pb.end !== !!ob.end) bad(bw, pb.end ? "@end is new" : "@end is missing");
       const say = Array.isArray(ob.say) ? ob.say : [];
       if (say.length !== pb.lines.length) bad(bw, `has ${pb.lines.length} line${pb.lines.length === 1 ? "" : "s"}; the script has ${say.length}`);
@@ -298,7 +299,8 @@
       for (const id of Object.keys(oldBeats)) if (!beats[id]) report.push({ level: "warn", where, msg: `beat '${id}' removed` });
       const ids = new Set(Object.keys(beats));
       for (const [bid, b] of Object.entries(beats)) {
-        for (const t of [b.next].concat((b.choices || []).map((c) => c.next)))
+        const targets = Array.isArray(b.next) ? b.next.map((n) => n && n.beat) : [b.next];
+        for (const t of targets.concat((b.choices || []).map((c) => c.next)))
           if (t && !ids.has(t)) report.push({ level: "error", where: `${where}, beat ${bid}`, msg: `goes to '${t}', which is not a beat` });
       }
       if (sc.start && !ids.has(sc.start)) report.push({ level: "error", where, msg: `@start '${sc.start}' is not a beat` });
