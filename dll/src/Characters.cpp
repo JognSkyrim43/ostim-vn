@@ -169,14 +169,16 @@ namespace OSV::Characters
 		}
 
 		/** a pack: a folder under the portrait root with an optional pack.json */
-		json PackInfo(const std::filesystem::path& a_dir)
+		json PackInfo(const std::string& a_id, const json& m, const json& a_stories)
 		{
-			auto m = ReadJson(a_dir / "pack.json");
-			const auto id = a_dir.filename().string();
-			json p = { { "id", id }, { "name", m.value("name", id) }, { "author", m.value("author", std::string()) },
+			json p = { { "id", a_id }, { "name", m.value("name", a_id) }, { "author", m.value("author", std::string()) },
 				{ "version", m.value("version", std::string()) }, { "description", m.value("description", std::string()) },
 				{ "facing", m.value("facing", std::string("left")) == "right" ? "right" : "left" }, { "scale", m.value("scale", 1.0) },
 				{ "editable", m.value("editable", false) } };
+			const auto priority = m.find("priority");
+			p["priority"] = priority != m.end() && priority->is_number() ? std::clamp(priority->get<double>(), -1000.0, 1000.0) : 0.0;
+			if (const auto role = m.find("role"); role != m.end() && *role == "fallback") p["role"] = *role;
+			if (const auto story = a_stories.find(a_id); story != a_stories.end()) p["story"] = *story;
 			if (m.contains("characters") && m["characters"].is_object()) p["characters"] = m["characters"];
 			return p;
 		}
@@ -250,9 +252,10 @@ namespace OSV::Characters
 		json out = json::array();
 		std::error_code ec;
 		if (!std::filesystem::is_directory(PortraitRoot(), ec)) return out;
+		const auto stories = Scripts::PortraitStories();
 		for (const auto& d : std::filesystem::directory_iterator(PortraitRoot(), ec)) {
 			if (!d.is_directory(ec)) continue;
-			auto p = PackInfo(d.path());
+			auto p = PackInfo(d.path().filename().string(), ReadJson(d.path() / "pack.json"), stories);
 			// the characters: those pack.json lists, plus convention folders (player/, <plugin>.es?/<form id>/)
 			json ids = json::array();
 			if (p.contains("characters") && p["characters"].is_object())
@@ -280,12 +283,13 @@ namespace OSV::Characters
 		const auto rel = RelOf(a_id);
 		std::error_code ec;
 		if (rel.empty() || !std::filesystem::is_directory(PortraitRoot(), ec)) return out;
+		const auto stories = Scripts::PortraitStories();
 		for (const auto& d : std::filesystem::directory_iterator(PortraitRoot(), ec)) {
 			if (!d.is_directory(ec)) continue;
 			const auto manifest = ReadJson(d.path() / "pack.json");
 			const auto dir = CharacterDir(d.path(), manifest, a_id);
 			if (dir.empty() || !std::filesystem::is_directory(dir, ec)) continue;
-			const auto info = PackInfo(d.path());
+			const auto info = PackInfo(d.path().filename().string(), manifest, stories);
 			json images = json::object();
 			for (const auto& f : std::filesystem::directory_iterator(dir, ec)) {
 				const auto ext = Lower(f.path().extension().string());
@@ -295,7 +299,9 @@ namespace OSV::Characters
 			}
 			if (images.empty()) continue;
 			json portrait = { { "pack", info["id"] }, { "name", info["name"] }, { "editable", info["editable"] },
-				{ "facing", info["facing"] }, { "scale", info["scale"] }, { "images", std::move(images) } };
+				{ "facing", info["facing"] }, { "scale", info["scale"] }, { "priority", info["priority"] }, { "images", std::move(images) } };
+			if (info.contains("role")) portrait["role"] = info["role"];
+			if (info.contains("story")) portrait["story"] = info["story"];
 			if (info.contains("characters") && info["characters"].contains(a_id)) {
 				const auto& c = info["characters"][a_id];
 				if (c.contains("facing")) portrait["facing"] = c["facing"];
@@ -307,10 +313,23 @@ namespace OSV::Characters
 		return out;
 	}
 
-	json PortraitSettings()
+	json PortraitSettings(bool a_includeStory)
 	{
-		std::scoped_lock l(g_settingsLock);
-		return ReadSettings();
+		json settings;
+		{
+			std::scoped_lock l(g_settingsLock);
+			settings = ReadSettings();
+		}
+		if (a_includeStory) {
+			settings["playingStory"] = OnGame([]() -> json {
+				const auto id = Scene::PlayingScript();
+				if (id.empty()) return nullptr;
+				const auto story = Scripts::Get(id);
+				if (!story.is_object()) return { { "portraitStory", id }, { "portraitPacks", json::array() } };
+				return { { "portraitStory", story["portraitStory"] }, { "portraitPacks", story["portraitPacks"] } };
+			});
+		}
+		return settings;
 	}
 
 	bool SetPortraitSettings(const std::string& a_id, const json& a_settings, std::string& a_err)
@@ -379,7 +398,7 @@ namespace OSV::Characters
 				if (pack != "user") { a_err = "no such pack"; return {}; }
 				WriteJson(dir / "pack.json", { { "name", "My portraits" }, { "editable", true }, { "facing", "left" } });
 			}
-			if (!PackInfo(dir).value("editable", false)) { a_err = "this pack comes from a mod and is read-only"; return {}; }
+			if (!ReadJson(dir / "pack.json").value("editable", false)) { a_err = "this pack comes from a mod and is read-only"; return {}; }
 			return dir / rel;
 		}
 	}

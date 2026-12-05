@@ -35,8 +35,9 @@ game. Words in **bold** are defined in the glossary in `docs/README.md`.
 
 | Field | Type | Default | Example | Behaviour |
 |---|---|---|---|---|
-| `name` | string | none | `"My Lydia Story"` | Shown in the Studio. The checker warns `no name` without it. The DLL does not read it |
+| `name` | string | none | `"My Lydia Story"` | Shown in the Studio and in the Characters page's reason for using a linked portrait pack. The checker warns `no name` without it |
 | `author` | string | none | `"You"` | Informational |
+| `portraits` | list of portrait pack folder IDs | `[]` | `["guild-college"]` | Preferred portrait packs while any story from this pack plays, first ID first. Each ID is 1–64 lower-case letters, digits, hyphens or underscores. Invalid entries and missing packs are skipped. See [Which image shows](packs.md#which-image-shows) |
 | `version` | string | none | `"1.0.0"` | Informational |
 | `description` | string | none | `"Three chapters with Lydia."` | Informational |
 | `api` | integer ≥ 1 | `1` | `1` | The lowest OStim VN API version the pack needs (`docs/api.md` section 1). A pack that needs a newer one is left out (the log and the MCM say so). The checker errors on a value that is not a whole number ≥ 1 |
@@ -85,7 +86,7 @@ A **main script** has a `title`. A **version** has `versionOf` (section 6) and m
 
 Any other field: the checker warns `unknown field '<name>'`. A field of the wrong type (for example `"priority": "10"`)
 turns the script off in game (reason `invalid`; the log says `scripts: '<id>' (pack <p>): <why>: the script is off`).
-The DLL adds `pack` (the pack id) to every script it loads; do not write it yourself.
+The DLL adds `pack` (the pack id) and the story pack's portrait metadata to every script it loads. Set `portraits` only in the pack manifest.
 
 ## 5. `trigger`
 

@@ -12,8 +12,8 @@
 //   GET  /api/nearby?radius=           the main character and the actors near them
 //   GET  /api/packs                    the portrait packs: [{ id, name, author, version, description, editable, characters }]
 //   POST /api/packs                    body: { name } -> a new editable pack { id }
-//   GET  /api/portraits?id=            the character's images in every pack: [{ pack, name, editable, facing, scale, sex?, images }]
-//   GET  /api/portrait-settings        { characters: { id: { hidden, facing, scale, pack } }, packOrder, disabled }
+//   GET  /api/portraits?id=            the character's images in every pack, with priority, optional role, sex and linked story name
+//   GET  /api/portrait-settings        { characters: { id: { hidden, facing, scale, pack } }, packOrder, disabled }; ?playing=1 adds playingStory
 //   POST /api/portrait-settings?id=    body: { hidden, facing, scale, pack } (an empty object forgets the character)
 //   POST /api/pack-settings            body: { packOrder, disabled }
 //   PUT  /api/portrait?pack=&id=&emotion=   body: the PNG / WebP image (editable packs; no pack: "user")
@@ -188,7 +188,9 @@ namespace OSV::Web
 				Json(res, { { "ok", true } });
 			} catch (const std::exception& e) { Fail(res, std::string("bad JSON: ") + e.what()); }
 		});
-		s.Get("/api/portrait-settings", [](const httplib::Request&, httplib::Response& res) { Json(res, Characters::PortraitSettings()); });
+		s.Get("/api/portrait-settings", [](const httplib::Request& req, httplib::Response& res) {
+			Json(res, Characters::PortraitSettings(req.get_param_value("playing") == "1"));
+		});
 		s.Post("/api/portrait-settings", [](const httplib::Request& req, httplib::Response& res) {
 			std::string err;
 			try {

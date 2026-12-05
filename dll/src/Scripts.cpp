@@ -216,6 +216,7 @@ namespace OSV::Scripts
 			std::map<std::string, Slots>                    firstSlots;   // script -> that scene's slots (type, sex, dom)
 			std::map<std::string, std::vector<bool>>        domSlots;     // script -> its first scene's dominant slots
 			std::vector<std::string>                        newerApi;     // packs left out: pack.json "api" > kApiVersion
+			json                                            portraitStories = json::object();  // portrait pack id -> first linking story pack's name
 		};
 		std::shared_ptr<const Loaded> g_state = std::make_shared<const Loaded>();
 		std::atomic<std::int64_t>     g_testUntil{ 0 };   // steady-clock ms: OSVCall may start `trigger: test` scripts until then
@@ -461,6 +462,8 @@ namespace OSV::Scripts
 			// pack.json "language": the main language the pack's texts are written in (a plain string text is in it); the
 			// page falls back to it for a language a text has no translation in. Missing: English
 			std::string language = "en";
+			std::string portraitStory = pack;
+			json portraitPacks = json::array();
 			// pack.json "api": the lowest API version the pack needs (missing = 1). A newer one: the pack is left out
 			try {
 				std::ifstream in(p / "pack.json", std::ios::binary);
@@ -478,6 +481,16 @@ namespace OSV::Scripts
 							api.get<std::int64_t>(), kApiVersion);
 						st->newerApi.push_back(pack);
 						continue;
+					}
+				}
+				if (const auto name = StrOf(meta, "name"); !name.empty()) portraitStory = name;
+				if (const auto ids = meta.find("portraits"); ids != meta.end() && ids->is_array()) {
+					for (const auto& id : *ids) {
+						if (!id.is_string()) continue;
+						const auto& name = id.get_ref<const std::string&>();
+						if (name.empty() || name.size() > 64 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) continue;
+						portraitPacks.push_back(name);
+						if (!st->portraitStories.contains(name)) st->portraitStories[name] = portraitStory;
 					}
 				}
 			} catch (const std::exception& e) {
@@ -498,6 +511,8 @@ namespace OSV::Scripts
 						auto copy = json::parse(sc.dump());
 						copy["pack"] = pack;
 						copy["language"] = language;
+						copy["portraitPacks"] = portraitPacks;
+						copy["portraitStory"] = portraitStory;
 						all[id] = std::move(copy);
 						order[id] = n++;
 						auto& beats = st->beatOrder[id];
@@ -827,6 +842,7 @@ namespace OSV::Scripts
 	}
 
 	json All() { return State()->all; }
+	json PortraitStories() { return State()->portraitStories; }
 
 	std::vector<std::string> NewerApiPacks() { return State()->newerApi; }
 

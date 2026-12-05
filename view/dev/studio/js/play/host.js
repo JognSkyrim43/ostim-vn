@@ -99,10 +99,14 @@
       in (docs/versions.md), the fallbacks resolved */
   function scripts() {
     const src = Store.scripts(), all = clone(src) || {}, pid = packId(), language = BuildUtil.mainLang();
+    const meta = (Store.state.pack && Store.state.pack.meta) || {};
+    const portraitPacks = Array.isArray(meta.portraits) ? meta.portraits.filter((id) => typeof id === "string" && /^[a-z0-9_-]{1,64}$/.test(id)) : [];
     for (const [id, s] of Object.entries(all)) {
       if (!s || typeof s !== "object") continue;
       if (s.versionOf != null && window.CheckCore) all[id] = Object.assign(s, CheckCore.effective(src, s), { beats: s.beats });
       s.pack = pid; s.language = language;
+      s.portraitPacks = portraitPacks;
+      s.portraitStory = typeof meta.name === "string" && meta.name ? meta.name : pid;
       if (!H.standIns) continue;
       for (const b of Object.values(s.beats || {})) {
         if (!b || !b.scene || b.fallback == null || known(b.scene)) continue;

@@ -124,6 +124,7 @@
     roles = bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null);   // the DLL's binding is the bound script's
     if (window.VN && VN.setRoles) VN.setRoles(roles);
     D.active = true; D.auto = !!opts.auto; D.visited = 0;
+    if (VN.refreshStage) VN.refreshStage();
     sceneEpoch = (st && st.sceneEpoch) || 0;
     event({ kind: "start" });   // arm the thread guard before any actor actions in this story
     climaxes = {}; ((st && st.actors) || []).forEach((a) => { climaxes[a.formId] = a.climaxes | 0; });
@@ -411,7 +412,7 @@
     clearHistory(); exc = null; climaxes = {}; seq = null;
     if (was && window.VN && VN.setRoles) VN.setRoles({});
     if (was && window.Panel) Panel.progress(false, "");
-    if (was) VN.refresh();
+    if (was) (VN.refreshStage || VN.refresh)();
     if (was && window.Panel && Panel.st) Panel.render(Panel.st);
   };
 })();

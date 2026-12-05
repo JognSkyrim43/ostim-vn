@@ -103,6 +103,7 @@ namespace OSV
 		bool PlayerThreadRunning();                       // OStim runs a player thread (ours or not)
 		std::vector<RE::Actor*> Actors();                 // the running thread's actors, in OStim's position order
 		std::string CurrentScript();
+		std::string PlayingScript();                // Director has started and has not ended it (game thread)
 		void StoryPlaying(const std::string& a_script, std::uint64_t a_epoch, bool a_playing);
 		bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err);
 		void Bind(std::int32_t a_thread, const std::string& a_script);   // that thread plays the script (OStimVN.Start)
@@ -122,6 +123,7 @@ namespace OSV
 	{
 		void        Load();                         // kDataLoaded: Data/OStimVN/scripts/<pack>/*.json
 		json        All();                          // { id: script (+ "pack") }
+		json        PortraitStories();              // { portrait pack id: first linking story pack's name }
 		std::vector<std::string> NewerApiPacks();   // packs left out: their pack.json "api" is above kApiVersion
 		json        CheckRequirements(const std::string& a_script, const json& a_list, const std::map<std::string, RE::Actor*>& a_roles);
 		json        Get(const std::string& a_id);   // null when unknown
@@ -235,7 +237,7 @@ namespace OSV
 		json        Nearby(float a_radius);
 		json        Packs();                                   // [{ id, name, author, version, description, facing, scale, editable, characters }]
 		json        Portraits(const std::string& a_id);       // [{ pack, name, editable, facing, scale, images: { emotion: url } }]
-		json        PortraitSettings();
+		json        PortraitSettings(bool a_includeStory);
 		bool        SetPortraitSettings(const std::string& a_id, const json& a_settings, std::string& a_err);
 		bool        SetPackSettings(const json& a_settings, std::string& a_err);   // { packOrder, disabled }
 		std::string CreatePack(const std::string& a_name, std::string& a_err);    // an editable pack; returns its id

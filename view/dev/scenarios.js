@@ -83,6 +83,16 @@
         },
       },
     },
+    "portrait-story": {
+      title: "A story's portrait takes priority while it plays",
+      script: "scenario-portrait",
+      beat: "meet",
+      story: {
+        title: "A visit to Whiterun", start: "meet",
+        portraitPacks: ["mock-whiterun"], portraitStory: "A visit to Whiterun",
+        beats: { meet: { scene: "OStim2PStandingApartMF", say: [talk[1]], end: true } },
+      },
+    },
     "narrator-line": {
       title: "Narration",
       state: { sceneId: "OStim2PStandingApartMF", name: "Standing Apart [MF]", options: holdingOptions.slice(2) },
