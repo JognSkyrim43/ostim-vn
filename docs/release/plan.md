@@ -2,7 +2,7 @@
 
 Status: draft, 2026-12-03. Nothing here has been published. `<author>` stands for the publishing name the user picks.
 
-Companion drafts in this folder: `nexus-page.md` (mod page), `github-readme-draft.md` (public README),
+Companion drafts in this folder: `nexus-page.md` (mod page),
 `licensing.md` (per-component licences and notices).
 
 ## 0. Summary

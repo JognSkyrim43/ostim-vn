@@ -8,7 +8,7 @@ needed; with the game running, the DLL's scene list fills in scenes that have no
 Status: v1 is built (build mode, play mode, mock and DLL `/api/scenes`), in `view/dev/studio/`, not staged into the
 mod. Two servers serve it with the same API: the desktop app `studio-app/` (Tauri 2, Rust; the release's
 `OStimVN-Studio-<ver>.7z`, an MO2 mod with `Tools/OStim VN Studio/OStimVNStudio.exe`) and `tools/ui-serve.py` (Python,
-for dev work and the `OStimVN-Studio-Tools-<ver>.zip` download, `Start Studio.cmd`).
+for dev work, run from a checkout; the release no longer ships it).
 
 ## The desktop app (studio-app/)
 

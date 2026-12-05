@@ -86,8 +86,7 @@ starts it again). In the Studio a pack is called a **mod** and a beat a **scene 
     a "name (2)" offer, and only a mod the Studio installed itself can be updated. Press F5 in MO2 and tick it.
   - `OStimVNStudio.exe --serve` runs the server without a window (`--port`, `--state <folder>`); inside a checkout of
     this repo it uses the repo's packs and roots, like `tools\ui-serve.ps1` (dev mode, `studio-app/`).
-- **The browser version (`tools\ui-serve.ps1`, needs Python 3; also in `OStimVN-Studio-Tools-<version>.zip` as
-  `Start Studio.cmd`):** open `http://127.0.0.1:8777/dev/studio/`. Open a mod on the home page, or **Create a mod** (it
+- **The browser version (`tools\ui-serve.ps1` in a checkout of this repo, needs Python 3):** open `http://127.0.0.1:8777/dev/studio/`. Open a mod on the home page, or **Create a mod** (it
   goes to `out/studio/<id>/`); `?dev=1` also lists the built-in pack, the dev tests and the examples to open in place. It reads and writes packs in `scripts/`, `examples/*/OStimVN/scripts/`, `tests/packs/` and
   `out/studio/`.
 - **Export as mod:** writes the saved pack (it saves first) as a Mod Organizer 2 mod folder,

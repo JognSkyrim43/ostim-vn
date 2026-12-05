@@ -5,22 +5,16 @@
 #                                     uses the system WebView2) plus its licences. Installed like any mod and added as
 #                                     an MO2 executable, like BodySlide. Needs -StudioExe (or the cargo build of
 #                                     studio-app\src-tauri in its target\release folder); left out with a warning without it
-#   release\OStimVN-Studio-Tools-<ver>.zip  the Studio's command-line side for writers and AI agents (the page and the
-#                                     Python server tools\ui-serve.py, checker, MCP server, docs, examples)
 #   release\OStimVN-Jenassa-<ver>.7z  the optional example story mod (examples\jenassa-showcase: plugin, SEQ, scripts,
 #                                     story and portrait packs), installed as its own mod
 #   release\SHA256SUMS.txt
 # The version comes from VERSION. Every staged folder must pass tools\privacy-check.js, or nothing is packed.
-# Without 7-Zip the player file is a .zip (a warning says so). Nothing is downloaded: the Studio's embeddable Python
-# and vendored three.js are taken only when given (-PythonEmbed, -ThreeDir).
-# usage: tools\release.ps1 [-BuildDir <cmake build folder>] [-Build] [-PythonEmbed <zip or folder>] [-ThreeDir <folder>]
-#                          [-StudioExe <OStimVNStudio.exe>]
+# Without 7-Zip the player file is a .zip (a warning says so). Nothing is downloaded.
+# usage: tools\release.ps1 [-BuildDir <cmake build folder>] [-Build] [-StudioExe <OStimVNStudio.exe>]
 param(
 	[string]$BuildDir = "",
 	[switch]$Build,
 	[string]$StudioExe = "",
-	[string]$PythonEmbed = "",
-	[string]$ThreeDir = "",
 	[string]$Out = (Join-Path $PSScriptRoot "..\release")
 )
 $ErrorActionPreference = "Stop"
@@ -51,83 +45,9 @@ $player = Join-Path $work "OStimVN-$version"
 $leaks = Get-ChildItem -Recurse $player | Where-Object { $_.Name -match '\.pdb$|^test\.js$' -or $_.FullName -match '\\views\\OStimVN\\dev\\' }
 if ($leaks) { throw "dev files in the player file: $($leaks.FullName -join ', ')" }
 
-# 2. the Studio's command-line tools (the Python server and the checker; the desktop app is 2b)
-$studio = Join-Path $work "OStimVN-Studio-Tools-$version"
-$app = Join-Path $studio "app"
-function Copy-Into([string]$rel, [string]$dst = $rel) {
-	$src = Join-Path $root $rel
-	if (-not (Test-Path $src)) { throw "missing: $rel" }
-	$to = Join-Path $app $dst
-	New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
-	Copy-Item -Recurse $src $to
-}
-New-Item -ItemType Directory -Force $app | Out-Null
-foreach ($p in "view", "scripts", "packs", "examples", "local.config.example.json", "VERSION",
-	"tools\ui-serve.py", "tools\ui-serve.ps1", "tools\check-scripts.js", "tools\script-text.js", "tools\lib",
-	"tools\config.ps1", "tools\anim-export.ps1", "tools\anim-fixture.py", "tools\studio-mcp") { Copy-Into $p }
-# examples marked unfinished (a TODO.md: the plugin is not built yet) stay out of the release
-Get-ChildItem (Join-Path $app "examples") -Directory | Where-Object { Test-Path (Join-Path $_.FullName "TODO.md") } |
-	ForEach-Object { Write-Host "left out (TODO.md): examples\$($_.Name)"; Remove-Item -Recurse -Force $_.FullName }
-# docs for writers (the internal reviews, UX notes and release drafts stay out)
-New-Item -ItemType Directory -Force (Join-Path $app "docs") | Out-Null
-Get-ChildItem (Join-Path $root "docs") -File | ForEach-Object { Copy-Item $_.FullName (Join-Path $app "docs") }
-# osv-anim: its source always (GPL), the exe when it is built
-$crate = Join-Path $app "tools\osv-anim"
-New-Item -ItemType Directory -Force $crate | Out-Null
-foreach ($f in "Cargo.toml", "Cargo.lock", "LICENSE", "README.md", "FORMAT.md", "test-scenes.txt", "src") {
-	Copy-Item -Recurse (Join-Path $root "tools\osv-anim\$f") $crate
-}
-$exe = Join-Path $root "tools\osv-anim\target\release\osv-anim.exe"
-if (Test-Path $exe) {
-	New-Item -ItemType Directory -Force (Join-Path $crate "target\release") | Out-Null
-	Copy-Item $exe (Join-Path $crate "target\release")
-} else { Write-Warning "osv-anim.exe is not built (cargo build --release in tools\osv-anim): the Studio zip has its source only" }
-# a local cargo build names the cargo registry under the user's profile: build it with RUSTFLAGS
-# "--remap-path-prefix=<cargo home>=cargo --remap-path-prefix=<rustup home>=rustup --remap-path-prefix=<crate>=osv-anim"
-# (as .github/workflows/release.yml does), or the privacy check below fails on the exe
-if ($ThreeDir) {
-	Copy-Item -Recurse $ThreeDir (Join-Path $app "view\dev\vendor\three")
-} else { Write-Warning "no -ThreeDir: the Studio's 3D preview loads three.js from its CDN (pending: vendor three.js r160)" }
-$py = Join-Path $studio "python"
-if ($PythonEmbed) {
-	if ((Get-Item $PythonEmbed).PSIsContainer) { Copy-Item -Recurse $PythonEmbed $py }
-	else { Expand-Archive $PythonEmbed $py }
-} else { Write-Warning "no -PythonEmbed: the Studio zip needs an installed Python 3" }
-Copy-Item (Join-Path $root "LICENSE") (Join-Path $studio "LICENSE.txt")
-Copy-Item (Join-Path $root "THIRD-PARTY-NOTICES.md") (Join-Path $studio "THIRD-PARTY-NOTICES.txt")
+# 2. helpers for the README files below
 $crlf = { param($s) $s.Replace("`r`n", "`n").Replace("`n", "`r`n") }
 $utf8 = New-Object Text.UTF8Encoding $false
-[IO.File]::WriteAllText((Join-Path $studio "Start Studio.cmd"), (& $crlf @'
-@echo off
-rem OStim VN Studio: serves the Studio on http://127.0.0.1:8777 (this computer only) and opens it. Close this window to stop.
-cd /d "%~dp0app"
-set "PY=python"
-if exist "%~dp0python\python.exe" set "PY=%~dp0python\python.exe"
-start "" http://127.0.0.1:8777/dev/studio/
-"%PY%" tools\ui-serve.py 8777
-'@), $utf8)
-[IO.File]::WriteAllText((Join-Path $studio "Make scene previews.cmd"), (& $crlf @'
-@echo off
-rem Decode your own installed OStim scenes for the Studio's 3D preview (app\out\anim). Reads your MO2 instance only.
-rem First copy app\local.config.example.json to app\local.config.json and set "mo2" and "profile".
-cd /d "%~dp0app"
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\anim-export.ps1 %*
-pause
-'@), $utf8)
-[IO.File]::WriteAllText((Join-Path $studio "README.txt"), (& $crlf @"
-OStim VN Studio $version
-
-Write story packs for OStim VN without the game.
-
-Start: double-click "Start Studio.cmd" (needs Python 3 unless a python folder is included), then use the browser
-tab it opens (http://127.0.0.1:8777/dev/studio/). Start here: app\docs\README.md and app\docs\writing-stories.md.
-Checker (needs Node.js): node app\tools\check-scripts.js
-Scene previews: copy app\local.config.example.json to app\local.config.json, set your MO2 instance ("mo2") and
-profile ("profile"), then run "Make scene previews.cmd". The previews are made from your own installed files and stay
-on your computer; never share them.
-
-Licence: GNU GPL version 3 or later (LICENSE.txt); notices in THIRD-PARTY-NOTICES.txt.
-"@), $utf8)
 
 # 2b. the Studio desktop app as an MO2 mod (Tools\OStim VN Studio\)
 if (-not $StudioExe) { $StudioExe = Join-Path $root "studio-app\src-tauri\target\release\OStimVNStudio.exe" }
@@ -192,10 +112,10 @@ Licence: CC0-1.0 (an OStim VN example; see the OStim VN repository's examples fo
 "@), $utf8)
 
 # 4. no personal or machine data in what ships
-$vendor = if (Test-Path $py) { @("--vendor", $py) } else { @() }   # the embeddable Python is shipped as python.org signs it
+$vendor = @()
 if ($studioLic) { $vendor += @("--vendor", $studioLic) }   # third-party licence texts, as their authors wrote them
 $appDirs = if (Test-Path $studioApp) { @("--dir", $studioApp) } else { @() }
-node (Join-Path $root "tools\privacy-check.js") --no-tracked --dir $player --dir $studio --dir $jenassa @appDirs @vendor
+node (Join-Path $root "tools\privacy-check.js") --no-tracked --dir $player --dir $jenassa @appDirs @vendor
 if ($LASTEXITCODE) { throw "privacy check failed on the staged release: nothing packed" }
 
 # 5. archives (entries in a fixed order with the commit's time, so a commit packs the same bytes again)
@@ -235,13 +155,6 @@ if (-not $sevenZip) { Write-Warning "7-Zip is not installed: the mod files are .
 New-ModArchive $player "OStimVN-$version"
 New-ModArchive $jenassa "OStimVN-Jenassa-$version"
 if (Test-Path $studioApp) { New-ModArchive $studioApp "OStimVN-Studio-$version" }
-# the Studio tools zip unpacks to one folder
-$studioArchive = Join-Path $Out "OStimVN-Studio-Tools-$version.zip"
-$wrap = Join-Path $work "studio-zip"
-New-Item -ItemType Directory -Force $wrap | Out-Null
-Move-Item $studio (Join-Path $wrap "OStimVN-Studio-Tools-$version")
-New-Zip $wrap $studioArchive
-Move-Item (Join-Path $wrap "OStimVN-Studio-Tools-$version") $studio
 
 $sums = Get-ChildItem $Out -File | Where-Object { $_.Name -like "OStimVN-*" } | Sort-Object Name | ForEach-Object {
 	"{0}  {1}" -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower(), $_.Name

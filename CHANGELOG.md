@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Removed
+- The Studio Tools zip (`OStimVN-Studio-Tools-<version>.zip`) is no longer a release download. The Studio app
+  (`OStimVN-Studio-<version>.7z`) has the story tools (`OStimVNStudio.exe --mcp`), the checks and the scene previews;
+  the browser version still runs from a checkout of the repo.
+
 Added
 - Studio MCP: a `critic` tool, the last step after `check` and `would_play`. It returns the critic rules, what the user
   asked for, the story as a reader sees it (every line in full, each scene's description and roles) and the checker's
