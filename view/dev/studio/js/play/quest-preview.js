@@ -57,14 +57,14 @@
     return sl[0].type === type && sl[1].type !== type ? [actor, player] : [player, actor];
   }
   /** the story on screen ended: completed (its end beat) or not (the scene ended first) */
-  function ended(completed) {
+  function ended(completed, beat) {
     if (!pending || !state) return;
     const m = model(), p = pending;
     pending = null;
     syncIn();
-    state = QC.talk(m, state, p.quest, p.start, completed ? "end" : "stopped", p.picked);
+    state = QC.talk(m, state, p.quest, p.start, completed ? "end" : "stopped", p.picked, beat);
     syncOut();
-    ui.log(`quest preview: '${p.start}' ${completed ? "reached its end: " + (QC.describe(m, p.quest, m.quests[p.quest].starts.find((x) => x.id === p.start)) || "") : "stopped early: nothing changes"}`, "event");
+    ui.log(`quest preview: '${p.start}' ${completed ? (beat ? `ended on '${beat}'` : "reached its end") : "stopped early"}`, "event");
     open();
   }
 
@@ -200,7 +200,7 @@
     },
     open,
     /** the play host's events (play.js hooks.onEvent): the story's end */
-    onEvent(a) { if (pending && a && a.kind === "end") ended(!!a.completed); },
+    onEvent(a) { if (pending && a && a.kind === "end") ended(!!a.completed, a.beat); },
     /** the scene ended from outside before the story's end */
     onEnded() { if (pending) ended(false); },
     state: () => state,

@@ -935,7 +935,7 @@ async function playAndLayout(B, stamp) {
     "quests.json": { plugin: "OSVQ_E2EFire.esp", npcs: { serana: { id: "Dawnguard.esm|002B6C", name: "Serana", female: true } },
       quests: { fire: { title: "By the fire", type: "side", startsWithGame: true,
         stages: [{ stage: 10, journal: "Serana waits by the fire.", objectives: [{ text: "Talk to Serana", target: "serana", index: 10 }] }, { stage: 20, journal: "We sat by the fire.", complete: true, objectives: [] }],
-        starts: [{ id: "talk", npc: "serana", say: "Sit with me?", reply: "Gladly.", story: "e2e-fire", when: { stage: 10 }, onEnd: { stage: 20 } }] } } },
+        starts: [{ id: "talk", npc: "serana", say: "Sit with me?", reply: "Gladly.", story: "e2e-fire", when: { stage: 10 }, endings: { BEAT1: { stage: 20 } } }] } } },
   });
   await B.size(1280, 720);
   await B.go(base() + "/dev/studio/");
@@ -993,7 +993,7 @@ async function playAndLayout(B, stamp) {
   ok(await B.eval(`/has no lines yet/.test(document.querySelector(".pl-note").textContent) && !document.querySelector('.pl-note [data-k="noteGo"]').hidden`), "a scene step with no lines shows a note with Go on");
   log("  shot " + path.relative(ROOT, await B.shot("24-play-no-lines")));
   await B.click('.pl-note [data-k="noteGo"]');
-  await waitFor(() => B.eval(`/stage 20, completed/.test(document.querySelector(".pl-quest-body").textContent)`), 8000, "the quest to move on").then(() => ok(true, "Go on ends the story and the quest moves on by itself"), () => ok(false, "Go on ends the story and the quest moves on by itself"));
+  await waitFor(() => B.eval(`/stage 20, completed/.test(document.querySelector(".pl-quest-body").textContent)`), 8000, "the quest to move on").then(() => ok(true, "Go on applies the reached beat's ending"), () => ok(false, "Go on applies the reached beat's ending"));
   ok(await B.eval(`document.querySelector(".pl-note").hidden`), "the note goes when the story ends");
 
   // what a scene step does in game: words under the scene, Climax buttons (a held climax does nothing, onClimax jumps),

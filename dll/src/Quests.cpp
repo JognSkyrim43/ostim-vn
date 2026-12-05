@@ -540,7 +540,7 @@ namespace OSV::Quests
 					if (v.is_object() && e.contains(k) && e[k].is_object()) e[k].update(v);
 					else e[k] = v;
 				}
-				logger::info("quests: start '{}': the story ended on '{}': its ending adds {}", a_s.id, a_endBeat, a_s.endings[a_endBeat].dump());
+				logger::info("quests: start '{}': the story ended on '{}': its ending adds {}", a_s.id, a_endBeat, end->dump());
 			}
 			logger::info("quests: start '{}' ({} / {}): applying its end {}", a_s.id, a_s.pack, a_s.quest, e.dump());
 			StartCooldown(a_s);
@@ -1184,6 +1184,7 @@ namespace OSV::Quests
 
 	void NoteEndBeat(const std::string& a_script, const std::string& a_beat)
 	{
+		// Match the pending story by group, but keep the beat from the version that played.
 		if (g_pending && Scripts::Story(a_script) == Scripts::Story(g_pending->story)) g_pending->endBeat = a_beat;
 	}
 
