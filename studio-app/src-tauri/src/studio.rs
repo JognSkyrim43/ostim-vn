@@ -549,30 +549,57 @@ pub fn referenced_scene_ids(l: &Layout) -> HashSet<String> {
 }
 
 /// A pack's main language: pack.json "language" when it is a two-letter lower-case code, else "en".
-pub fn pack_language(d: &Path) -> String {
-    load_json_object(&d.join("pack.json"))
-        .ok()
-        .and_then(|m| m.get("language").and_then(Value::as_str).map(str::to_owned))
+fn pack_language(meta: &Map<String, Value>) -> &str {
+    meta.get("language").and_then(Value::as_str)
         .filter(|l| l.len() == 2 && l.bytes().all(|c| c.is_ascii_lowercase()))
-        .unwrap_or_else(|| "en".to_owned())
+        .unwrap_or("en")
+}
+
+pub const API_VERSION: u64 = 2; // dll/src/OSV.h kApiVersion
+
+pub fn story_packs(l: &Layout) -> impl Iterator<Item = (String, PathBuf, Map<String, Value>)> {
+    l.script_dirs().into_iter().flat_map(|base| {
+        sorted_dirs(&base).into_iter().filter_map(move |pack| {
+            let dir = base.join(&pack);
+            let manifest = dir.join("pack.json");
+            if !manifest.is_file() {
+                return None;
+            }
+            let meta = read_json(&manifest);
+            if meta.get("api").and_then(Value::as_u64).is_some_and(|api| api > API_VERSION) {
+                return None;
+            }
+            Some((pack, dir, meta))
+        })
+    })
+}
+
+pub fn portrait_links(meta: &Map<String, Value>) -> Vec<&str> {
+    meta.get("portraits").and_then(Value::as_array).into_iter().flatten()
+        .filter_map(Value::as_str).filter(|id| crate::mock::safe_id(id)).collect()
+}
+
+pub fn story_name<'a>(pack: &'a str, meta: &'a Map<String, Value>) -> &'a str {
+    meta.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(pack)
 }
 
 /// Every script by id, as the DLL's "scripts" op returns them: { id: { ...script, pack, language } } (language: the
 /// pack's main language, pack.json "language", default "en"); a later pack wins.
 pub fn all_scripts(l: &Layout) -> Value {
     let mut out = Map::new();
-    for base in l.script_dirs() {
-        for pack in sorted_dirs(&base) {
-            let d = base.join(&pack);
-            let language = pack_language(&d);
-            for f in pack_files(&d) {
-                if let Ok(m) = load_json_object(&d.join(&f)) {
-                    for (sid, sc) in m {
-                        let mut sc = sc.as_object().cloned().unwrap_or_default();
-                        sc.insert("pack".into(), json!(pack));
-                        sc.insert("language".into(), json!(language));
-                        out.insert(sid, Value::Object(sc));
-                    }
+    for (pack, d, meta) in story_packs(l) {
+        let language = pack_language(&meta);
+        let links = portrait_links(&meta);
+        let story = story_name(&pack, &meta);
+        for f in pack_files(&d) {
+            if let Ok(m) = load_json_object(&d.join(&f)) {
+                for (sid, sc) in m {
+                    let Some(mut sc) = sc.as_object().cloned() else { continue };
+                    sc.insert("pack".into(), json!(pack));
+                    sc.insert("language".into(), json!(language));
+                    sc.insert("portraitPacks".into(), json!(links));
+                    sc.insert("portraitStory".into(), json!(story));
+                    out.insert(sid, Value::Object(sc));
                 }
             }
         }

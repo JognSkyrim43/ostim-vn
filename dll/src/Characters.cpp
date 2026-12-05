@@ -145,6 +145,7 @@ namespace OSV::Characters
 		json ReadSettings()
 		{
 			auto j = ReadJson(SettingsPath());
+			j.erase("playingStory");
 			if (!j.contains("characters") && !j.contains("packOrder") && !j.empty()) j = json{ { "characters", j } };
 			if (!j.contains("characters") || !j["characters"].is_object()) j["characters"] = json::object();
 			if (!j.contains("packOrder") || !j["packOrder"].is_array()) j["packOrder"] = json::array();
@@ -168,13 +169,19 @@ namespace OSV::Characters
 			return rel.empty() ? std::filesystem::path() : a_pack / rel;
 		}
 
+		bool IsEditable(const json& a_manifest)
+		{
+			const auto editable = a_manifest.find("editable");
+			return editable != a_manifest.end() && editable->is_boolean() && editable->get<bool>();
+		}
+
 		/** a pack: a folder under the portrait root with an optional pack.json */
 		json PackInfo(const std::string& a_id, const json& m, const json& a_stories)
 		{
 			json p = { { "id", a_id }, { "name", m.value("name", a_id) }, { "author", m.value("author", std::string()) },
 				{ "version", m.value("version", std::string()) }, { "description", m.value("description", std::string()) },
 				{ "facing", m.value("facing", std::string("left")) == "right" ? "right" : "left" }, { "scale", m.value("scale", 1.0) },
-				{ "editable", m.value("editable", false) } };
+				{ "editable", IsEditable(m) } };
 			const auto priority = m.find("priority");
 			p["priority"] = priority != m.end() && priority->is_number() ? std::clamp(priority->get<double>(), -1000.0, 1000.0) : 0.0;
 			if (const auto role = m.find("role"); role != m.end() && *role == "fallback") p["role"] = *role;
@@ -398,7 +405,7 @@ namespace OSV::Characters
 				if (pack != "user") { a_err = "no such pack"; return {}; }
 				WriteJson(dir / "pack.json", { { "name", "My portraits" }, { "editable", true }, { "facing", "left" } });
 			}
-			if (!ReadJson(dir / "pack.json").value("editable", false)) { a_err = "this pack comes from a mod and is read-only"; return {}; }
+			if (!IsEditable(ReadJson(dir / "pack.json"))) { a_err = "this pack comes from a mod and is read-only"; return {}; }
 			return dir / rel;
 		}
 	}

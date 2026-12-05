@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const mock = require("../tests/fixtures/portrait-mock.json");
 
 const window = {};
 const portraits = (pack, fields = {}) => ({ pack, name: pack, images: { default: "/" + pack + "/default.png" }, ...fields });
@@ -25,7 +26,8 @@ const api = {
   portraits: async (id) => id === lydia ? [linked, mod] : [editable, { ...user, images: { ...user.images, happy: "/user/happy.png" } }],
   url: (p) => p,
 };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../view/js/portraits.js"), "utf8"), { window, Api: api });
+const picker = fs.readFileSync(path.join(__dirname, "../view/js/portraits.js"), "utf8");
+vm.runInNewContext(picker, { window, Api: api });
 const { pick, entry, src, load } = window.Portraits;
 
 test("automatic selection resolves all tiers in order with the same reasons and order the page displays", () => {
@@ -76,9 +78,9 @@ test("only the playing story's links are promoted, in manifest order", () => {
   const aStory = { ...story, portraitPacks: ["missing", linked.pack, alt.pack] };
   assert.equal(pick([alt, mod, linked], {}, "player", false, aStory).pack, linked);
   assert.equal(pick([mod, linked], {}, "player", false, { portraitPacks: [] }).pack, mod);
-  const outside = pick([alt, linked, mod], {}, "player", false);
-  assert.equal(outside.pack, alt);
-  assert.equal(outside.reason, "Story pack: Other Guild");
+  const outside = pick([linked, mod], {}, "player", false);
+  assert.equal(outside.pack, mod);
+  assert.equal(outside.reason, "Mod pack");
 });
 
 test("mod and fallback tiers use descending numeric priority, then case-insensitive name and ID", () => {
@@ -106,14 +108,15 @@ test("known sex is checked in every automatic tier; unknown sex keeps all entrie
   assert.equal(pick([male, female], {}, lydia, true, story).pack, female);
 });
 
-test("default preference spans tiers and applies after the sex and disabled filters", () => {
+test("the winning tier comes first, then the default preference within that tier", () => {
   const onlyEmotions = { ...user, images: { happy: "/happy.png" } };
   const wrongSex = { ...mod, sex: "F" };
   const list = [onlyEmotions, wrongSex, placeholder, linked];
   const result = pick(list, { disabled: [linked.pack] }, "player", false, story);
-  assert.equal(result.pack, placeholder);
-  assert.equal(result.ordered[0].pack, placeholder);
-  assert.equal(pick(list, { disabled: [placeholder.pack, linked.pack] }, "player", false, story).pack, onlyEmotions);
+  assert.equal(result.pack, onlyEmotions);
+  assert.equal(result.ordered[0].pack, onlyEmotions);
+  assert.equal(pick([onlyEmotions, editable, placeholder], {}, "player").pack, editable);
+  assert.equal(pick([{ ...mod, images: { happy: "/happy.png" } }, linked], {}, "player").pack, linked);
   assert.equal(pick([{ ...user, images: {} }, fallback], {}, "player").pack, fallback);
 });
 
@@ -122,7 +125,42 @@ test("stage uses the current story on the same cast and keeps all emotions in th
   const player = entry("player", false, story);
   assert.equal(player.pack, editable.pack);
   assert.equal(src(player, "happy"), editable.images.default);
+  assert.equal(entry(lydia, true).pack, mod.pack);
   assert.equal(entry(lydia, true, story).pack, linked.pack);
   assert.equal(entry(lydia, true, { portraitPacks: [] }).pack, mod.pack);
-  assert.equal(entry(lydia, true).pack, linked.pack);
+  assert.equal(entry(lydia, true).pack, mod.pack);
+});
+
+test("an emotion-only winner supplies its own image or leaves the portrait absent", async () => {
+  const window = {};
+  const images = { happy: "/happy.png" };
+  const Api = { ...api, portraits: async () => [placeholder, { ...user, images }] };
+  vm.runInNewContext(picker, { window, Api });
+  await window.Portraits.load(["player"]);
+  const player = window.Portraits.entry("player", false);
+  assert.equal(player.pack, user.pack);
+  assert.equal(src(player, "happy"), images.happy);
+  assert.equal(src(player, "sad"), "");
+});
+
+test("the shared mock fixture picks the regular pack before and after play, including a fresh read after load", () => {
+  const read = (playingStory) => {
+    const list = mock.lydiaPortraits.map((fields) => {
+      const id = fields.pack;
+      const { manifest, files } = mock.packs[id];
+      const c = manifest.characters[lydia];
+      const image = c.folder + "/default.png";
+      assert.ok(files[image]);
+      return portraits(id, { name: manifest.name, ...fields });
+    });
+    const s = { characters: {}, packOrder: [], disabled: [], playingStory };
+    return pick(list, s, lydia, true, s.playingStory);
+  };
+  assert.equal(read(null).pack.pack, "mock-whiterun");
+  assert.equal(read(mock.story).pack.pack, "mock-lydia-alt");
+  assert.equal(read(null).pack.pack, "mock-whiterun");
+  const fresh = read(null);
+  assert.equal(fresh.pack.pack, "mock-whiterun");
+  assert.equal(fresh.pack.editable, false);
+  assert.equal(fresh.ordered.find((row) => row.packId === "mock-lydia-alt").pack.story, "A Walk with Lydia");
 });

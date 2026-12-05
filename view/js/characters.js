@@ -72,7 +72,7 @@
   }
 
   function installedPacks() {
-    return Portraits.pick(allPacks, settings, undefined, undefined, settings.playingStory).ordered.map((p) => p.pack);
+    return Portraits.pick(allPacks, settings).ordered.map((p) => p.pack);
   }
 
   function renderChar() {
@@ -95,7 +95,7 @@
       ordered.map(({ pack: p, disabled, reason }) => `<button type="button" class="pk${s.pack === p.pack ? " on" : ""}${viewing === p.pack ? " view" : ""}${disabled ? " off" : ""}" data-pick="${esc(p.pack)}"${disabled ? " disabled" : ""}>
         <span class="pt">${p.images.default ? `<img src="${esc(Api.url(p.images.default))}" alt="">` : ""}</span>
         <span class="pn">${esc(p.name)}${p.sex === "F" ? " (female)" : p.sex === "M" ? " (male)" : ""}</span>
-        <span class="pm">${used?.pack === p.pack ? "In use" : disabled ? "Turned off" : !p.has ? "Your portraits, empty" : esc(reason)}</span>
+        <span class="pm">${used?.pack === p.pack ? "In use" : disabled ? "Turned off" : !p.has ? "Your portraits, empty" : esc(reason)}${p.story ? " · linked by story " + esc(p.story) : ""}</span>
       </button>`).join("");
 
     const v = ordered.find((p) => p.packId === viewing)?.pack || null;
@@ -152,6 +152,7 @@
           <div class="pn">${esc(p.name)}</div>
           <div class="pm">${esc([p.author && "by " + p.author, p.version, (p.characters || []).length + " character" + ((p.characters || []).length === 1 ? "" : "s"), p.editable ? "yours" : "from a mod"].filter(Boolean).join(", "))}</div>
           ${p.description ? `<div class="pd">${esc(p.description)}</div>` : ""}
+          ${p.story ? `<div class="pm">linked by story ${esc(p.story)}</div>` : ""}
         </div>
         <div class="pack-acts">
           <label class="opt"><input type="checkbox" data-on${off.has(p.id) ? "" : " checked"}> On</label>

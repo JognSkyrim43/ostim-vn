@@ -36,16 +36,16 @@
       else if (packId === "ostimvn-placeholders") { tier = 6; reason = "Placeholder"; }
       else if (!canOrder(p)) { tier = 1; reason = "Your portraits"; }
       else if (listed >= 0) { tier = 2; reason = "Your pack order"; index = listed; }
-      else if (story ? linked >= 0 : p.story) {
-        tier = 3; reason = "Story pack: " + (story ? story.portraitStory : p.story);
-        if (story) index = linked;
+      else if (linked >= 0) {
+        tier = 3; reason = "Story pack: " + story.portraitStory; index = linked;
       } else if (p.role === "fallback") { tier = 5; reason = "Fallback"; }
       else { tier = 4; reason = "Mod pack"; }
       if (tier >= 3 && tier <= 5 && Number.isFinite(p.priority)) priority = Math.max(-1000, Math.min(1000, p.priority));
-      // The default image preference spans all automatic tiers. Keep unavailable choices visible after those in use.
-      const group = id === undefined || explicit ? 0 : eligible ? (p.images.default ? 1 : 2) : disabled ? 4 : 3;
-      return { pack: p, packId, disabled, eligible, reason, group, tier, index, priority };
-    }).sort((a, b) => a.group - b.group || a.tier - b.tier || a.index - b.index || b.priority - a.priority ||
+      // Keep unavailable choices visible after eligible ones and prefer a default within each tier.
+      const group = id === undefined || eligible ? 0 : disabled ? 2 : 1;
+      const lacksDefault = eligible && !p.images.default ? 1 : 0;
+      return { pack: p, packId, disabled, eligible, reason, group, tier, lacksDefault, index, priority };
+    }).sort((a, b) => a.group - b.group || a.tier - b.tier || a.lacksDefault - b.lacksDefault || a.index - b.index || b.priority - a.priority ||
       compare(String(a.pack.name).toLowerCase(), String(b.pack.name).toLowerCase()) || compare(a.packId, b.packId));
     const first = ordered.find((p) => p.eligible);
     return { pack: c.hidden ? null : first?.pack || null, reason: c.hidden ? "Hidden by you" : first?.reason || "", ordered };

@@ -58,7 +58,7 @@ and modded NPCs work the same way (`"Interesting NPCs.esp|01A2B3"`). The main ch
 | `scale` | default 1 | a size correction for this pack's art |
 | `characters` | | the characters in the pack, by id: `folder` (relative to the pack), `name` (for people browsing the pack), and per-character `facing` / `scale` |
 | `characters.<id>.sex` | optional, `"F"` or `"M"` | the sex this entry matches for automatic selection. Omit it to match either. |
-| `editable` | | `true` only for packs the player made on the Characters page; mod packs are read-only there |
+| `editable` | optional boolean | Only JSON `true` allows edits. The Characters page sets it when creating a pack. |
 | `priority` | number, default 0 | Higher first when automatically sorting mod packs. Clamped to −1000 through 1000. Other types are ignored. |
 | `role` | `"fallback"` or omitted | Use for generic art that should rank below regular mod packs. Other values are ignored. |
 
@@ -79,19 +79,20 @@ To make these images with an image model (one base, then each emotion as an edit
 
 The Characters page shows the pack in use and why it won. OStim VN resolves each character separately:
 
-1. **Your pick.** Hide the portrait or choose any enabled pack with images for this character. A pick can override the
-   sex tag and can use a pack with only emotion images.
+1. **Your pick.** Hide the portrait or choose any enabled pack with images for this character. The chosen pack wins
+   regardless of its sex tag or whether it has a default image.
 2. **Your portraits.** The `user` pack and packs made on the Characters page (`editable: true`), by name.
 3. **Your pack order.** Mod packs you added to your order in the Packs tab, in that order.
-4. **Story pack.** While a story plays, its story pack's `portraits` list, in the listed order. Outside a story, all
-   packs referenced by installed story packs qualify and sort by priority and name. If multiple story packs link
-   the same portrait pack, the first story pack by folder ID supplies the displayed name.
+4. **Story pack.** While a story plays, its story pack's `portraits` list, in the listed order. Outside a story, a
+   linked pack ranks by its usual tier, priority and name. The Characters page shows “linked by story” with the name
+   of the first linking story pack by folder ID.
 5. **Mod pack.** Other mod packs, higher `priority` first, then by name.
 6. **Fallback.** Mod packs marked `"role": "fallback"`, higher `priority` first, then by name.
 7. **Placeholder.** The built-in `ostimvn-placeholders` pack comes last in automatic selection.
 
 Name ties use the pack folder ID. Disabled packs are skipped. During automatic selection a sex tag must match the
-actor's known sex, and OStim VN checks all tiers for a `default` before trying packs with only emotion images.
+actor's known sex. OStim VN picks the highest eligible tier first, then prefers packs with a `default` within that
+tier before applying its order, priority and name rules.
 The chosen pack supplies the image for the speaker's latest `emotion`, then its own `default`. If it has neither,
 the portrait is absent. Facing and size use the player's settings, then the pack's character entry, then the pack's settings.
 

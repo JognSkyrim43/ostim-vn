@@ -71,6 +71,7 @@ ANIM_TYPES = {".json": "application/json; charset=utf-8", ".bin": "application/o
 # examples/<mod>/OStimVN/scripts/<pack>/ (the real DLL reads Data/OStimVN/scripts/<pack>/)
 # the .json files of a pack that hold no scripts: its manifest and its quests (docs/quests.md)
 NOT_SCRIPTS = ("pack.json", "quests.json")
+API_VERSION = 2  # dll/src/OSV.h kApiVersion
 SCRIPT_DIRS = [os.path.join(ROOT, "scripts")] + sorted(
     os.path.join(ROOT, "examples", m, "OStimVN", "scripts") for m in (os.listdir(os.path.join(ROOT, "examples")) if os.path.isdir(os.path.join(ROOT, "examples")) else []))
 
@@ -85,7 +86,11 @@ def script_packs():
             manifest = os.path.join(d, "pack.json")
             if not os.path.isfile(manifest):
                 continue
-            yield pack, d, read_json(manifest, encoding="utf-8-sig")
+            meta = read_json(manifest, encoding="utf-8-sig")
+            api = meta.get("api")
+            if type(api) is int and api > API_VERSION:
+                continue
+            yield pack, d, meta
 
 
 def portrait_links(meta):
@@ -119,7 +124,8 @@ def story_name(pack, meta):
 
 def portrait_stories():
     # An installed story fixture for testing the Characters page outside a story.
-    stories = {"mock-lydia-alt": "A Walk with Lydia"}
+    fixture = PORTRAIT_FIXTURE["story"]
+    stories = dict.fromkeys(fixture["portraitPacks"], fixture["portraitStory"])
     for pack, _, meta in sorted(script_packs(), key=lambda p: p[0]):
         for pid in portrait_links(meta):
             stories.setdefault(pid, story_name(pack, meta))
@@ -147,38 +153,10 @@ MOCK_SETTINGS = {"portraits": True, "psize": 72, "size": "m", "textBg": True, "l
 
 
 PACK_ROOTS = [os.path.join(ROOT, "packs"), PORTRAITS]   # read-only built-ins (like MO2 mods), then editable packs
-PLACEHOLDER = "packs/ostimvn-placeholders"
-# MOCK fixture packs standing in for MO2 mods; their images reuse the placeholder files (dev only)
-MOCK_PACKS = {
-    "mock-player-female": {
-        "manifest": {"name": "Player portrait A (mock mod)",
-                     "characters": {"player": {"folder": "main-character", "sex": "F"}}},
-        "files": {"main-character/default.png": PLACEHOLDER + "/lydia/default.png"},
-    },
-    "mock-player-male": {
-        "manifest": {"name": "Player portrait B (mock mod)",
-                     "characters": {"player": {"folder": "main-character", "sex": "M"}}},
-        "files": {"main-character/default.png": PLACEHOLDER + "/main-character/default.png"},
-    },
-    "mock-lydia-alt": {
-        "manifest": {"name": "Lydia, another look (mock mod)", "author": "mock", "facing": "left",
-                     "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia", "sex": "F"}}},
-        "files": {"lydia/default.png": PLACEHOLDER + "/main-character/default.png"},
-    },
-    "mock-whiterun": {
-        "manifest": {"name": "Whiterun portraits (mock mod)", "author": "mock", "facing": "left", "priority": 10,
-                     "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia"},
-                                    "Skyrim.esm|013BAB": {"folder": "ysolda", "name": "Ysolda"},
-                                    "Skyrim.esm|035533": {"folder": "hilde", "name": "Hilde"}}},
-        "files": {"lydia/default.png": PLACEHOLDER + "/lydia/default.png", "ysolda/default.png": PLACEHOLDER + "/lydia/default.png",
-                  "hilde/default.png": PLACEHOLDER + "/main-character/default.png"},
-    },
-    "mock-fallback": {
-        "manifest": {"name": "Generic portraits (mock mod)", "role": "fallback", "priority": 100,
-                     "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia"}}},
-        "files": {"lydia/default.png": PLACEHOLDER + "/lydia/default.png"},
-    },
-}
+# Fixture packs stand in for MO2 mods and reuse the dev placeholder images.
+with open(os.path.join(ROOT, "tests", "fixtures", "portrait-mock.json"), encoding="utf-8") as f:
+    PORTRAIT_FIXTURE = json.load(f)
+MOCK_PACKS = PORTRAIT_FIXTURE["packs"]
 SAFE = re.compile(r"[a-z0-9_-]{1,64}")
 
 
@@ -250,6 +228,7 @@ def images_of(pid, m, d, files, folder_):
 
 def read_settings():
     j = read_json(SETTINGS)
+    j.pop("playingStory", None)
     j.setdefault("characters", {})
     j.setdefault("packOrder", [])
     j.setdefault("disabled", [])
@@ -275,7 +254,7 @@ def writable(pack, cid):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "pack.json"), "w", encoding="utf-8") as f:
             json.dump({"name": "My portraits", "editable": True, "facing": "left"}, f, indent=2)
-    if not read_json(os.path.join(d, "pack.json")).get("editable"):
+    if read_json(os.path.join(d, "pack.json")).get("editable") is not True:
         return None, "this pack comes from a mod and is read-only"
     return os.path.join(d, rel), None
 
@@ -1378,7 +1357,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if p == "/api/scripts":
             return self.send_json(all_scripts())
         if p == "/api/info":
-            return self.send_json({"version": "mock", "api": 2, "port": self.server.server_port})
+            return self.send_json({"version": "mock", "api": API_VERSION, "port": self.server.server_port})
         if p == "/api/settings":   # the overlay's own settings (dll/src/Web.cpp, Settings.cpp PageSettings); kept in memory
             if method == "POST":
                 try:
@@ -1543,16 +1522,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
 
-port = int(sys.argv[1]) if len(sys.argv) > 1 else 8777
-handler = functools.partial(Handler, directory=VIEW)
-print(f"UI harness: http://127.0.0.1:{port}/dev/harness.html   Characters page: http://127.0.0.1:{port}/characters.html", flush=True)
-print("Scene previews (/anim/): " + ANIM_DIR, flush=True)
-
-
 class Server(http.server.ThreadingHTTPServer):
     # the Studio loads ~50 scripts at once; the default backlog (5) drops some on Windows, and the page then fails
     request_queue_size = 128
     daemon_threads = True
 
 
-Server(("127.0.0.1", port), handler).serve_forever()
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8777
+    handler = functools.partial(Handler, directory=VIEW)
+    with Server(("127.0.0.1", port), handler) as server:
+        port = server.server_port
+        print(f"UI harness: http://127.0.0.1:{port}/dev/harness.html   Characters page: http://127.0.0.1:{port}/characters.html", flush=True)
+        print("Scene previews (/anim/): " + ANIM_DIR, flush=True)
+        server.serve_forever()

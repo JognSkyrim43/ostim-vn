@@ -88,8 +88,8 @@
       script: "scenario-portrait",
       beat: "meet",
       story: {
-        title: "A visit to Whiterun", start: "meet",
-        portraitPacks: ["mock-whiterun"], portraitStory: "A visit to Whiterun",
+        title: "A Walk with Lydia", start: "meet",
+        portraitPacks: ["mock-lydia-alt"], portraitStory: "A Walk with Lydia",
         beats: { meet: { scene: "OStim2PStandingApartMF", say: [talk[1]], end: true } },
       },
     },
