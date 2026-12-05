@@ -565,7 +565,7 @@ return function installQuestTools(tool, h, D) {
           if (walk && !walk.ended) r = "stopped";
           if (walk && walk.flags_set) state = Object.assign({}, state, { flags: Object.assign({}, state.flags, walk.flags_set) });
         } else if (t.choices != null && r !== "end") throw new UserError(`talk ${i}: "choices" needs a story that plays to its end (result "end")`, "leave choices out", ex);
-        state = QC.talk(model, state, t.quest, t.start, r, chosen);
+        state = QC.talk(model, state, t.quest, t.start, r, chosen, walk?.steps.at(-1)?.beat);
         steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}` + (r === "refused" && r !== result ? " (no story can play for these actors now)" : ""),
           note: walk && !walk.ended ? `The story stopped at '${walk.steps.at(-1)?.beat || "start"}'.` : undefined, plays: r === "refused" ? undefined : ch ? ch.id : undefined,
           menu: av.pick === "menu" && av.choices.length > 1 ? av.choices.map((c) => c.story) : undefined, story: walk, log: state.log.slice(n), lines: lines(state), forms: Object.fromEntries(Object.entries(state.forms).filter(([k, v]) => v !== QC.actorType(model.npcs[k]))), journal: QC.journal(model, state) });

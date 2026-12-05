@@ -494,12 +494,35 @@ async function extendTests() {
   const tc = QC.check(two, { scripts: twoScripts });
   ok(tc.errors === 0, "endings.original with another mod's quest stage checks", show(tc.items));
   tst.endings = { orignal: { quests: { [FAKE.quest]: "fifty", walk: 99 }, colour: 1 } };
-  const tb = QC.check(two, { scripts: twoScripts }).items.filter((x) => x.level === "error").map((x) => x.msg).join(" | ");
-  ok(/no end beat 'orignal'/.test(tb) && /"fifty" is not a stage number/.test(tb) && /quest 'walk' has no stage 99/.test(tb) && /unknown field 'colour'/.test(tb), "the checks catch an ending on a missing beat, a bad stage and an unknown field", tb);
+  const problems = QC.check(two, { scripts: twoScripts }).items;
+  const tb = show(errs(problems));
+  ok(/"fifty" is not a stage number/.test(tb) && /quest 'walk' has no stage 99/.test(tb) && /unknown field 'colour'/.test(tb), "ending effects still reject a bad stage and an unknown field", tb);
+  ok(problems.some((i) => i.level === "warn" && /no end beat 'orignal'/.test(i.msg)), "a missing ending beat warns", show(problems));
   tst.endings = "x"; tst.onEnd.quests = { "Nope.esp|ZZ": 5 };
   const tb2 = QC.check(two, { scripts: twoScripts }).items.filter((x) => x.level === "error").map((x) => x.msg).join(" | ");
   ok(/endings is not/.test(tb2) && /onEnd.quests: 'Nope.esp\|ZZ' is not a quest of this pack, nor another mod's quest/.test(tb2), "the checks catch endings that are no object and a bad quest id", tb2);
   ok(QC.globalSetOk(5) && QC.globalSetOk("+1") && QC.globalSetOk("days+2.5") && !QC.globalSetOk("days") && !QC.globalSetOk("x"), "global values: a number, +N / -N, days+N");
+
+  twoScripts["mira-walk-ff"] = { versionOf: "mira-walk", pairing: "FF", start: "a",
+    beats: { a: { next: "book-group" }, "book-group": { end: true } } };
+  twoScripts.unrelated = { start: "other", beats: { other: { end: true } } };
+  delete tst.onEnd.quests;
+  tst.onEnd.flags = { "walk.common": 1, "walk.branch": 0 };
+  tst.endings = { original: { stage: 10 }, "BOOK-GROUP": { stage: 20, flags: { "walk.branch": 1 }, affection: { mira: "+1" } }, a: {}, other: {} };
+  const versionCheck = QC.check(two, { scripts: twoScripts });
+  const endingWarnings = versionCheck.items.filter((i) => i.level === "warn" && i.msg.startsWith("endings.")).map((i) => i.msg.split(":")[0]);
+  ok(versionCheck.errors === 0 && same(endingWarnings, ["endings.a", "endings.other"]), "main and version end beats check regardless of case, while nonterminal and unrelated beats warn", show(versionCheck.items));
+  const versionPlugin = Esp.build(two, {});
+  ok(versionPlugin.model.npcs.mira.fids.affection && versionPlugin.model.quests.walk.starts[0].endings["BOOK-GROUP"].stage === 20 &&
+    Esp.parse(versionPlugin.bytes).records.some((r) => r.type === "FACT"), "export preserves the version ending and writes its affection faction");
+  const fresh = QC.initial(two, { external: { [FAKE.quest]: 50 } });
+  const versionEnd = QC.talk(two, fresh, "walk", "walk", "end", "mira-walk", "book-group");
+  ok(versionEnd.quests.walk.stage === 20 && versionEnd.flags["walk.common"] === 1 && versionEnd.flags["walk.branch"] === 1 && versionEnd.affection.mira === 1,
+    "preview applies the played version's ending over onEnd");
+  const mainEnd = QC.talk(two, fresh, "walk", "walk", "end", "mira-walk", "original");
+  const stopped = QC.talk(two, fresh, "walk", "walk", "stopped", "mira-walk", "book-group");
+  ok(mainEnd.quests.walk.stage === 10 && mainEnd.flags["walk.branch"] === 0 && stopped.quests.walk.stage === 10 && !stopped.flags["walk.common"],
+    "the main story keeps its own ending and a stopped story applies no effects");
 
   let s = QC.initial(ext, { external: { [FAKE.quest]: 30 } });
   ok(!s.quests.walk.running, "simulation: before their quest reaches 50, mine waits");

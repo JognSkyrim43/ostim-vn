@@ -453,6 +453,8 @@ async function quests() {
   fs.writeFileSync(path.join(QPACK_ABS, "pack.json"), JSON.stringify({ id: QPACK_ID, name: "MCP quest test", author: "test" }, null, 2) + "\n");
   fs.writeFileSync(path.join(QPACK_ABS, "talks.json"), JSON.stringify({ "osvtest-talk": { title: "A talk", trigger: ["manual", "quest"], pairing: "MF", start: "a",
     beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello, {player}." }], end: true } } },
+    "osvtest-talk-ff": { versionOf: "osvtest-talk", pairing: "FF", start: "book-group",
+      beats: { "book-group": { scene: "OStim2PStandingApartFF", say: [{ who: "partner", text: "Shall we read together?" }], end: true } } },
     "osvtest-pet": { title: "A good dog", trigger: ["manual", "quest"], pairing: [{ sex: "F" }, { type: "canine", sex: "M" }], cast: { dog: {} }, start: "a",
       beats: { a: { scene: "OCrCanineIdleFC", say: [{ who: "narrator", text: "{dog} wags his tail." }], end: true } } },
     // a story with choices that set flags, and OStim features (clothes, face, excitement, climax, onClimax)
@@ -558,11 +560,17 @@ async function quests() {
   ok(good(r) && r.json[0].quests[0].starts[0].id === "evening" && r.json[0].check.errors === 0, "list_quests", r.text);
   r = await call("check", { pack: QPACK });
   ok(good(r) && r.json.errors === 0 && r.json.items.some((i) => /quests\.json/.test(i.where) && /stage 15/.test(i.where)), "check includes the quests (stage 15 is never set: a warning)", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
+    when: { stage: 10, flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20 }, endings: { "BOOK-GROUP": { stage: 15 }, missing: {} }, replace: true });
+  ok(good(r) && r.json.check.errors === 0, "add_start accepts a version-only ending and a warning for an unknown ending", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "F", flags: { "osvtest.ok": 1 }, talk: [{ quest: "favor", start: "evening" }] });
+  ok(good(r) && r.json.steps[1].plays === "osvtest-talk-ff" && r.json.steps[1].journal[0].stage === 15, "preview_quest applies the played version's ending", r.text);
   r = await call("export_esp", { pack: QPACK });
   const espFile = path.join(QMOD_ABS, "OSVQ_" + QPACK_ID.split("-").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("") + ".esp");
   ok(good(r) && r.json.lint === "clean" && fs.existsSync(espFile) && r.json.files.length === 2, "export_esp writes the plugin and the SEQ file", r.text);
   const saved = JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8"));
   ok(saved.quests.favor.fids && saved.quests.favor.starts[0].fids.gate && saved.nextFormId, "export_esp saves the form ids back to quests.json", JSON.stringify(saved));
+  ok(saved.quests.favor.starts[0].endings?.["BOOK-GROUP"]?.stage === 15 && saved.quests.favor.starts[0].endings?.missing, "export_esp preserves version-only and unmatched ending keys", JSON.stringify(saved));
   const Esp = require(path.join(ROOT, "view/dev/studio/js/esp.js"));
   const first = fs.existsSync(espFile) ? fs.readFileSync(espFile) : Buffer.alloc(0);
   const parsed = Esp.parse(new Uint8Array(first));

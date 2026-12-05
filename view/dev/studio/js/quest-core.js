@@ -116,6 +116,8 @@
   const hex6 = (n) => n.toString(16).toUpperCase().padStart(6, "0");
   const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
   const txt = (t) => (typeof t === "string" ? t : isObj(t) ? t.en || Object.values(t)[0] || "" : "");
+  const foldBeatId = (id) => id.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const endEffects = (st) => [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : []).filter(isObj);
 
   function empty(plugin) { return { plugin: plugin || "MyQuests.esp", npcs: {}, quests: {} }; }
   /** a model with every list and map in place (missing ones made empty); the input is not changed */
@@ -202,7 +204,7 @@
     for (const q of Object.values(m.quests || {})) for (const st of (isObj(q) && q.starts) || []) {
       if (!isObj(st)) continue;
       if (isObj(st.when) && st.when.affection != null && st.npc) out.add(st.npc);
-      if (isObj(st.onEnd) && isObj(st.onEnd.affection)) for (const k of Object.keys(st.onEnd.affection)) out.add(k);
+      for (const e of endEffects(st)) if (isObj(e.affection)) for (const k of Object.keys(e.affection)) out.add(k);
     }
     return [...out].filter((k) => m.npcs && m.npcs[k]);
   }
@@ -495,6 +497,7 @@
     ctx = ctx || {};
     const items = [], m = normalize(model), scripts = ctx.scripts || {};
     const cc = (() => { try { return checkCore(); } catch (e) { return null; } })();
+    const groups = cc ? cc.groups(scripts) : {};
     const add = (level, where, msg, quest, start) => items.push({ level, where, msg, quest: quest || "", start: start || "" });
     if (!isObj(model)) { add("error", "quests.json", "is not a JSON object"); return done(items); }
     for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema", "extends"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
@@ -725,11 +728,21 @@
         checkEnd(m, st.onEnd || {}, "onEnd", wst, add, qk, st.id, seen, setBy);
         if (st.endings != null) {
           if (!isObj(st.endings)) add("error", wst, 'endings is not { "<end beat>": { ...end effects } }', qk, st.id);
-          else for (const [beat, en] of Object.entries(st.endings)) {
-            if (!isObj(en)) { add("error", wst, `endings.${beat} is not an object of end effects (like onEnd)`, qk, st.id); continue; }
-            checkEnd(m, en, `endings.${beat}`, wst, add, qk, st.id, seen, setBy);
-            const ends = plays.map((sid) => scripts[sid]).filter(isObj).map((s) => isObj(s.beats) ? s.beats : {});
-            if (ends.length && !ends.some((b) => isObj(b[beat]) && b[beat].end === true)) add("error", wst, `endings.${beat}: ${plays.length === 1 ? `story '${plays[0]}' has` : "the stories have"} no end beat '${beat}'`, qk, st.id);
+          else {
+            const endIds = new Set();
+            for (const sid of plays) {
+              const parent = scripts[sid]?.versionOf;
+              const members = groups[typeof parent === "string" ? parent : sid];
+              for (const id of Array.isArray(members) ? members : [sid]) {
+                const beats = scripts[id]?.beats;
+                for (const [bid, b] of Object.entries(isObj(beats) ? beats : {})) if (isObj(b) && b.end === true) endIds.add(foldBeatId(bid));
+              }
+            }
+            for (const [beat, en] of Object.entries(st.endings)) {
+              if (!isObj(en)) { add("error", wst, `endings.${beat} is not an object of end effects (like onEnd)`, qk, st.id); continue; }
+              checkEnd(m, en, `endings.${beat}`, wst, add, qk, st.id, seen, setBy);
+              if (!endIds.has(foldBeatId(beat))) add("warn", wst, `endings.${beat}: no end beat '${beat}' in the start's stories or their versions`, qk, st.id);
+            }
           }
         }
         const e = st.onEnd || {};
@@ -759,11 +772,10 @@
   function questHints(m, scripts, cc, add) {
     const starts = [];
     for (const [qk, q] of Object.entries(m.quests)) if (isObj(q)) for (const st of q.starts || []) if (isObj(st) && typeof st.id === "string") starts.push([qk, st]);
-    const endsOf = (st) => [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : []).filter(isObj);
     // affection that goes up or down but that no start reads and no rank turns into anything
     const read = new Set(starts.filter(([, st]) => isObj(st.when) && st.when.affection != null).map(([, st]) => st.npc));
     const said = new Set();
-    for (const [qk, st] of starts) for (const e of endsOf(st)) for (const k of isObj(e.affection) ? Object.keys(e.affection) : []) {
+    for (const [qk, st] of starts) for (const e of endEffects(st)) for (const k of isObj(e.affection) ? Object.keys(e.affection) : []) {
       const n = m.npcs[k];
       if (!isObj(n) || read.has(k) || said.has(k) || (isObj(n.affection) && isObj(n.affection.ranks) && Object.keys(n.affection.ranks).length)) continue;
       said.add(k);
@@ -777,7 +789,7 @@
       const w = isObj(b.when) ? b.when : {}, stg = list(w.stage).map(String);
       if (!meeting(b) || !stg.length || !stg.every((c) => CMP.test(c)) || w.flags != null || w.hour != null || w.globals != null || w.quests != null || w.factions != null || w.affection != null || (isObj(w.where) && w.where.places != null)) return null;
       const a = starts.find(([qa, x]) => qa === qk && x !== b && meeting(x) && x.npc === b.npc &&
-        endsOf(x).some((e) => Number.isInteger(e.stage) && stg.every((c) => { const p = parseCmp(c); return compare(e.stage, p.op, p.value); })));
+        endEffects(x).some((e) => Number.isInteger(e.stage) && stg.every((c) => { const p = parseCmp(c); return compare(e.stage, p.op, p.value); })));
       return a ? a[1] : null;
     };
     for (const [qk, c] of starts) {
@@ -869,7 +881,7 @@
       if (bad.length) add("error", wst, `when.affection '${bad[0]}' is not a comparison like ">=3"`, qk, st.id);
       else if (!st.npc || !m.npcs[st.npc]) { /* the actor check says it */ }
       else {
-        const raised = Object.values(m.quests).some((q2) => isObj(q2) && (q2.starts || []).some((s2) => isObj(s2) && isObj(s2.onEnd) && isObj(s2.onEnd.affection) && s2.onEnd.affection[st.npc] != null));
+        const raised = Object.values(m.quests).some((q2) => isObj(q2) && (q2.starts || []).some((s2) => isObj(s2) && endEffects(s2).some((e) => isObj(e.affection) && e.affection[st.npc] != null)));
         const needs = cmpList(w.affection).some((c) => { const x = parseCmp(c); return !compare(0, x.op, x.value); });
         if (needs && !raised) add("warn", wst, `nothing in this mod changes ${npcName(m, st.npc)}'s affection (a start's "When the story reaches its end": affection), so it stays 0 and the ${isPrompt(st) ? "start" : "line"} never shows`, qk, st.id);
       }
@@ -1159,7 +1171,7 @@
       ended first), "refused" (the story can't play: the actor says `refuse`). A start without a story applies its end
       at once.
       -> the new state (a copy); state.log gets what happened */
-  function talk(model, state0, qk, startId, result, story) {
+  function talk(model, state0, qk, startId, result, story, endBeat) {
     const m = normalize(model), state = clone(state0);
     if (!isObj(state.forms)) state.forms = {};
     if (!isObj(state.turnBack)) state.turnBack = {};
@@ -1180,7 +1192,7 @@
       state.log.push(`the story '${sid}' plays to its end`);
       turnBackAfter(m, state, st.npc);
     }
-    applyEnd(m, state, qk, st);
+    applyEnd(m, state, qk, st, stories.length ? endBeat : undefined);
     return state;
   }
   /** a story with this actor is over: an actor that was to turn back after it does */
@@ -1190,8 +1202,16 @@
     state.forms[k] = actorType(m.npcs[k]);
     state.log.push(`${npcName(m, k)} turns back (${formWords(state.forms[k]).toLowerCase()})`);
   }
-  function applyEnd(m, state, qk, st) {
-    const e = st.onEnd || {};
+  function applyEnd(m, state, qk, st, endBeat) {
+    const e = { ...st.onEnd };
+    if (endBeat && isObj(st.endings)) {
+      // The DLL loads ending keys in JSON object sort order; exact spelling still wins.
+      const keys = Object.keys(st.endings).sort();
+      const id = keys.includes(endBeat) ? endBeat : keys.find((k) => foldBeatId(k) === foldBeatId(endBeat));
+      if (id !== undefined && isObj(st.endings[id])) {
+        for (const [k, v] of Object.entries(st.endings[id])) e[k] = isObj(v) && isObj(e[k]) ? { ...e[k], ...v } : v;
+      }
+    }
     if (!isObj(state.forms)) state.forms = {};
     if (!isObj(state.turnBack)) state.turnBack = {};
     if (isObj(e.transform) && m.npcs[e.transform.npc]) {
@@ -1212,7 +1232,7 @@
       state.flags[k] = mm ? (+state.flags[k] || 0) + (mm[1] === "-" ? -1 : 1) * +mm[2] : v;
       state.log.push(`flag ${k} = ${state.flags[k]}`);
     }
-    applyAffection(m, state, st);
+    applyAffection(m, state, e.affection);
     const cd = cooldownOf(st);
     if (cd) {
       if (!isObj(state.cooldowns)) state.cooldowns = {};
@@ -1234,12 +1254,11 @@
     if (e.complete) { const qs = state.quests[qk]; if (!qs.completed) { qs.completed = true; state.log.push(`${txt(m.quests[qk].title) || qk}: completed`); } }
   }
   /** onEnd.affection: the value changes (0 to 100), the player gets a notice, a relationship rank may rise (as the DLL) */
-  function applyAffection(m, state, st) {
-    const e = st.onEnd || {};
-    if (!isObj(e.affection)) return;
+  function applyAffection(m, state, affection) {
+    if (!isObj(affection)) return;
     if (!isObj(state.affection)) state.affection = {};
     if (!isObj(state.ranks)) state.ranks = {};
-    for (const [k, v] of Object.entries(e.affection)) {
+    for (const [k, v] of Object.entries(affection)) {
       if (!m.npcs[k]) continue;
       const n = m.npcs[k], cfg = isObj(n.affection) ? n.affection : {}, was = +state.affection[k] || 0;
       const mm = typeof v === "string" && /^([+-])(\d+)$/.exec(v);
