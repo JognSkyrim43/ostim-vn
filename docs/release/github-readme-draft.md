@@ -19,7 +19,7 @@ player controls, and the scene moving with the story.
 | OStim Standalone | 7.4a+ (the thread and scene mod API) |
 | Magelight UI | 1.9.2+ |
 | Cinematic OStim Camera | strongly recommended: the layout sits in its cinematic bars |
-| SkyUI + MCM Helper | required (the MCM is part of the mod) |
+| SkyUI + MCM Helper | optional, for the in-game settings menu (the MCM is part of the mod) |
 
 ## What's in the repo
 
@@ -27,9 +27,10 @@ player controls, and the scene moving with the story.
 |---|---|
 | `dll/` | OStimVN.dll (C++23, CommonLibSSE-NG, one DLL for SE + AE + VR), the default `OStimVN.ini`, the Papyrus API `papyrus/OStimVN.psc` and compile-only stubs |
 | `view/` | the Magelight page (plain JS, no build step) and the Characters page; `view/dev/` holds the Studio, the UI harness and the scene preview (not shipped in the mod) |
+| `studio-app/` | the Studio desktop app (Tauri 2): `OStimVNStudio.exe` |
 | `mcm/` | the MCM: `OStimVN.esp` (ESL), MCM Helper config, its script |
 | `scripts/`, `packs/` | the built-in script pack and placeholder portraits |
-| `examples/` | six example story mods (CC0) |
+| `examples/` | example story mods (CC0), each with a `TEST.md` |
 | `tests/packs/` | packs used only by the dev tests |
 | `tools/` | staging and release scripts, the dev server (`ui-serve.py`), the script checker, `script-text.js`, `osv-anim/` (scene preview decoder, Rust) |
 | `docs/` | player guide, modding guide, API, script and pack schemas, Studio notes |
@@ -39,21 +40,21 @@ player controls, and the scene moving with the story.
 Needs Visual Studio 2022 (MSVC, C++ workload), CMake 3.21+, Ninja and vcpkg.
 
 ```
-git clone --recurse-submodules <github url>
+git clone <github url>
 cd ostim-vn
-cmake --preset release            # vcpkg manifest mode; CommonLibSSE-NG from extern/
-cmake --build --preset release    # -> build/release/OStimVN.dll
-powershell -File tools\stage.ps1 -BuildDir build\release   # -> stage\ in the mod folder layout
-powershell -File tools\release.ps1                          # -> release\OStimVN-<ver>.7z, OStimVN-Studio-<ver>.zip
+powershell -File tools\get-commonlib.ps1   # CommonLibSSE-NG into extern/ (never git submodule update --recursive)
+dll\build.cmd                              # vcpkg manifest mode -> out\build\OStimVN.dll
+powershell -File tools\stage.ps1           # -> stage\ in the mod folder layout
+powershell -File tools\release.ps1         # -> release\ (OStimVN-<ver>.7z, the Studio archives, the Jenassa example, SHA256SUMS.txt)
 ```
 
 Papyrus: `dll/papyrus/OStimVN.psc` and `mcm/Source/Scripts/OStimVN_MCM.psc` are compiled with any Papyrus compiler
 (Creation Kit, Caprica, or houseCARL's `compile_script`) against the stubs in `dll/papyrus/stubs` and the game's
-base script sources, which are not in this repo. The compiled `.pex` files are committed; CI checks they are newer
-than their sources.
+base script sources, which are not in this repo. The compiled `.pex` files are committed after `tools/pex-scrub.js`; CI checks
+they are scrubbed.
 
-CI (GitHub Actions) builds the DLL, runs the script checker on every pack, builds osv-anim, and attaches the archives
-to a release on each `v*` tag.
+CI (GitHub Actions, run by hand or by the release workflow) builds the DLL, runs the script checker and the tests,
+and builds osv-anim. The release workflow, also run by hand, puts the archives in a draft release `v<VERSION>`.
 
 ## Developing without the game
 
