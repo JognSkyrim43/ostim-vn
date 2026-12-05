@@ -471,6 +471,12 @@ async function quests() {
   ok(good(r) && r.json.ok && r.json.actors[0].key === "lydia" && r.json.actors[0].ref === "Skyrim.esm|0A2C94" && r.json.actors[0].kind === "human", "new_quest: quests.json with Lydia (id and placed ref)", r.text);
   ok(good(r) && r.json.actors[0].nearby_key === path.basename(QPACK_ABS) + ":lydia", "quest actor summaries show the pack-qualified Papyrus lookup key", r.text);
   ok(JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "pack.json"), "utf8")).api === 2, "new_quest sets pack.json \"api\": 2");
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "bad-result", npc: "lydia", say: "Test?", reply: "Test.", story: "osvtest-talk",
+    on_end: { resultFlags: { "osvtest.command": "+1" } } });
+  ok(r.isError && /signed 32-bit integer/.test(r.text), "the checker refuses relative changes in resultFlags", r.text);
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "clashing-result", npc: "lydia", say: "Test?", reply: "Test.", story: "osvtest-talk",
+    on_end: { resultFlags: { "osvtest.command": 100 } }, endings: { a: { resultFlags: { "OSVtest.command": 300 } } } });
+  ok(r.isError && /without ASCII uppercase letters/.test(r.text), "the checker refuses case-only result conflicts across onEnd and endings", r.text);
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
     when: { stage: 10, hour: "18-4", pairing: "mf", flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20, flags: { "osvtest.done": 1 } } });
   ok(good(r) && r.json.check.errors === 0 && r.json.conditions.includes("the player is male") && /18:00/.test(r.json.in_words), "add_start with time, pairing and flags", r.text);
@@ -562,10 +568,15 @@ async function quests() {
   r = await call("check", { pack: QPACK });
   ok(good(r) && r.json.errors === 0 && r.json.items.some((i) => /quests\.json/.test(i.where) && /stage 15/.test(i.where)), "check includes the quests (stage 15 is never set: a warning)", r.text);
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
-    when: { stage: 10, flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20 }, endings: { "BOOK-GROUP": { stage: 15 }, missing: {} }, replace: true });
+    when: { stage: 10, flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20, resultFlags: { "osvtest.command": 100, "osvtest.marker": 3 } },
+    endings: { "BOOK-GROUP": { stage: 15, resultFlags: { "osvtest.command": 300 } }, missing: {} }, replace: true });
   ok(good(r) && r.json.check.errors === 0, "add_start accepts a version-only ending and a warning for an unknown ending", r.text);
-  r = await call("preview_quest", { pack: QPACK, player_sex: "F", flags: { "osvtest.ok": 1 }, talk: [{ quest: "favor", start: "evening" }] });
-  ok(good(r) && r.json.steps[1].plays === "osvtest-talk-ff" && r.json.steps[1].journal[0].stage === 15, "preview_quest applies the played version's ending", r.text);
+  r = await call("preview_quest", { pack: QPACK, player_sex: "F", flags: { "osvtest.ok": 1, "osvtest.command": 7 },
+    talk: [{ quest: "favor", start: "evening", result: "stopped" }, { quest: "favor", start: "evening" }] });
+  ok(good(r) && r.json.steps[1].result_flags == null && r.json.steps[2].result_flags?.["osvtest.command"] === 300 &&
+    r.json.steps[2].result_flags?.["osvtest.marker"] === 3 && r.json.flags["osvtest.command"] === 7,
+    "preview_quest delivers merged result flags only on completion without changing saved flags", r.text);
+  ok(good(r) && r.json.steps[2].plays === "osvtest-talk-ff" && r.json.steps[2].journal[0].stage === 15, "preview_quest applies the played version's ending", r.text);
   r = await call("export_esp", { pack: QPACK });
   const espFile = path.join(QMOD_ABS, "OSVQ_" + QPACK_ID.split("-").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("") + ".esp");
   ok(good(r) && r.json.lint === "clean" && fs.existsSync(espFile) && r.json.files.length === 2, "export_esp writes the plugin and the SEQ file", r.text);
@@ -688,6 +699,21 @@ async function questOrder() {
     ok(good(namedCombined) && good(namedSeparate) && namedCombined.json.flags["osvtest.script"] === 2 &&
       namedCombined.json.flags["osvtest.script"] === namedSeparate.json.flags["osvtest.script"],
       "named events fold the call's spelling and select after the wait", namedCombined.text);
+    for (const journal of ["first-journal", "second-journal"]) {
+      r = await call("new_quest", { pack: QP, quest: journal, title: journal, stages: [{ stage: 10, journal: "Start." }, { stage: 20, journal: "Open." }] });
+      ok(good(r), "create a journal for the named batch", r.text);
+      r = await call("add_start", { pack: QP, quest: journal, id: "open", how: "event", on: "script", event: "dispatch",
+        parallel_stages: true, when: { stage: 10 }, on_end: { stage: 20 } });
+      ok(good(r), "opt a stage-only start in to the named batch", r.text);
+    }
+    r = await call("add_start", { pack: QP, quest: "claw", id: "dispatch", how: "event", on: "script", event: "dispatch",
+      npc: "Camilla Valerius", story: "osvtest-camilla", when: { stage: 10, where: { near: 1500 } }, endings: { a: { resultFlags: { "osvtest.command": 300 } } } });
+    ok(good(r), "the named batch also has a finishing story", r.text);
+    r = await call("preview_quest", { pack: QP, talk: [{ script_event: "DISPATCH", result: "stopped" }, { script_event: "dispatch" }] });
+    ok(good(r) && r.json.steps[1].journal.filter((q) => q.quest.endsWith("journal") && q.stage === 20).length === 2 &&
+      r.json.steps[1].journal.find((q) => q.quest === "claw")?.stage === 10 && !r.json.steps[1].result_flags &&
+      r.json.steps[2].result_flags?.["osvtest.command"] === 300,
+      "two opted-in stage starts and the matching story run, other names stay idle, and only completion sends its result", r.text);
   } finally { fs.rmSync(QA, { recursive: true, force: true }); }
 }
 

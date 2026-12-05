@@ -341,6 +341,7 @@ return function installQuestTools(tool, h, D) {
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}\n' +
       '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform); "endings": more per end beat ({"warm": {"stage": 40}}). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play. on_end runs when the story ends (with a "then" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {"topic": "quests"}, Recipes.\n' +
+      'Use "resultFlags": {"mymod.command":300} in on_end or an ending to deliver integer values through the completed run\'s OSV_ScriptResult event. preview_quest reports them as result_flags.\n' +
       'guide {"topic": "quests"} has every option, with examples (events, creatures, transforms, extending another mod).',
     { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
       actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
@@ -417,7 +418,7 @@ return function installQuestTools(tool, h, D) {
       const onEnd = {};
       for (const [k, v] of Object.entries(e)) {
         if (k === "complete") { if (v) onEnd.complete = true; }
-        else if (["stage", "quests", "flags"].includes(k)) onEnd[k] = v;
+        else if (["stage", "quests", "flags", "resultFlags"].includes(k)) onEnd[k] = v;
         else if (k === "transform") {
           if (!isObj(v)) throw new UserError("on_end.transform must be an object", '{"npc": "Farkas", "into": "werewolf", "back": true}', ex);
           const t = { npc: await actor(model, String(v.npc || a.npc), character, ex), into: QC.CHAR.test(String(v.into)) ? String(v.into) : String(v.into || "").toLowerCase() };
@@ -431,7 +432,7 @@ return function installQuestTools(tool, h, D) {
           onEnd.affection = {};
           for (const [who, n] of Object.entries(v)) onEnd.affection[await actor(model, String(who), character, ex)] = n;
         }
-        else throw new UserError(`${what}: unknown field '${k}'`, "stage, complete, quests, flags, transform, turn_back, affection", ex);
+        else throw new UserError(`${what}: unknown field '${k}'`, "stage, complete, quests, flags, resultFlags, transform, turn_back, affection", ex);
       }
       return onEnd;
       };
@@ -590,7 +591,7 @@ return function installQuestTools(tool, h, D) {
         state = QC.talk(model, state, t.quest, t.start, r, chosen, walk?.steps.at(-1)?.beat);
         steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}` + (r === "refused" && r !== result ? " (no story can play for these actors now)" : ""),
           note: walk && !walk.ended ? `The story stopped at '${walk.steps.at(-1)?.beat || "start"}'.` : undefined, plays: r === "refused" ? undefined : ch ? ch.id : undefined,
-          menu: av.pick === "menu" && av.choices.length > 1 ? av.choices.map((c) => c.story) : undefined, story: walk, log: state.log.slice(n), lines: lines(state), forms: Object.fromEntries(Object.entries(state.forms).filter(([k, v]) => v !== QC.actorType(model.npcs[k]))), journal: QC.journal(model, state) });
+          menu: av.pick === "menu" && av.choices.length > 1 ? av.choices.map((c) => c.story) : undefined, story: walk, result_flags: state.resultFlags, log: state.log.slice(n), lines: lines(state), forms: Object.fromEntries(Object.entries(state.forms).filter(([k, v]) => v !== QC.actorType(model.npcs[k]))), journal: QC.journal(model, state) });
       }
       return { text: j({ pack: pack.rel, player_sex: state.playerSex, hour: state.hour, steps, flags: state.flags, affection: Object.keys(state.affection || {}).length ? state.affection : undefined, note: "a simulation of the plugin's conditions and OStimVN.dll's quest rules; the game itself is not involved" }) };
     });

@@ -22,20 +22,20 @@ function papyrusFn(src, name) {
 
 const psc = read("dll/papyrus/OStimVN.psc");
 const code = psc.split("\n").map((l) => l.replace(/;.*$/, "")).join("\n");
-const startScript = papyrusFn(psc, "StartScript");
-ok("OStimVN.psc has StartScript", !!startScript);
+const startScript = papyrusFn(psc, "StartQuestScript");
+ok("StartScript delegates with its public signature intact", /return StartQuestScript\(scriptId, actors, ""\)/.test(papyrusFn(psc, "StartScript") || ""));
 if (startScript) {
   ok("StartScript sets a starting animation", /OThreadBuilder\.SetStartingAnimation\(b, startScene\)/.test(startScript));
   ok("StartScript falls back to OStim's own pick when the story names no start scene",
     /if startScene == "" \|\| !StartSceneFitsFurniture\(startScene, actualType\)\s+startScene = FallbackStartScene\(ordered, furnitureRef\)/.test(startScript));
   ok("StartScript sets furniture or turns it off", /SetFurniture\(/.test(startScript) && /NoFurniture\(/.test(startScript));
   ok("StartScript starts through Start and returns its thread ID",
-    /return Start\(b, version\)/.test(startScript));
+    /return StartManaged\(b, version, "", questRun\)/.test(startScript));
   const noOpening = startScript.match(/if startScene == "" \|\| \(useType != "" && RequiredFurniture\(version\) != "" && !furnitureRef\)([\s\S]*?)return -1\s+endif/);
   ok("StartScript cancels before starting if the ordered cast has no opening or its required furniture was lost",
     !!noOpening && /OThreadBuilder\.Cancel\(b\)/.test(noOpening[1]) &&
     noOpening.index < startScript.indexOf("OThreadBuilder.SetStartingAnimation") &&
-    noOpening.index < startScript.indexOf("return Start(b, version)"));
+    noOpening.index < startScript.indexOf("return StartManaged(b, version"));
   ok("StartScript names unavailable animations when the opening lookup is empty",
     !!noOpening && /string missing = MissingAnimations\(version\)/.test(noOpening[1]) &&
     /Debug\.Notification\("No starting animation\. Check " \+ missing/.test(noOpening[1]));
@@ -47,9 +47,11 @@ for (const fn of ["StartScriptWith", "StartScriptNearby"]) {
   const body = papyrusFn(psc, fn);
   ok(`${fn} goes through StartScript`, !!body && /return StartScript\(/.test(body) && !/OThreadBuilder\.Start\(/.test(body));
 }
-ok("only Start calls OThreadBuilder.Start", (code.match(/OThreadBuilder\.Start\(/g) || []).length === 1 &&
-  /OThreadBuilder\.Start\(/.test(papyrusFn(psc, "Start") || ""));
-ok("Start tags every thread ostimnet:ignore", /meta \+= ",ostimnet:ignore"/.test(papyrusFn(psc, "Start") || ""));
+const managed = papyrusFn(psc, "StartManaged") || "";
+ok("only StartManaged calls OThreadBuilder.Start", (code.match(/OThreadBuilder\.Start\(/g) || []).length === 1 &&
+  /OThreadBuilder\.Start\(/.test(managed) && /return StartManaged\(builderID, scriptId, extraMetadata, ""\)/.test(papyrusFn(psc, "Start") || ""));
+ok("StartManaged tags every thread ostimnet:ignore and carries a quest launch token", /meta \+= ",ostimnet:ignore"/.test(managed) &&
+  /",osv:quest-run=" \+ questRun/.test(managed) && /SetPendingScript\(scriptId, questRun\)/.test(managed));
 ok("OSVTest tags its thread ostimnet:ignore", /osv:test,ostimnet:ignore/.test(read("dll/src/Test.cpp")));
 ok("OStimVN.psc changes no GlobalVariable", !/\.(SetValue|SetValueInt|Mod)\(/i.test(code) && !/GlobalVariable/i.test(code));
 ok("OStimVN.psc does not claim threads for OStimNet", !/OStimNet\./.test(code));
@@ -60,8 +62,40 @@ const freeForEvent = quests.match(/bool FreeForEvent\(\)\s*\{([\s\S]*?)\n\s*\}/)
 const playerThread = read("dll/src/Scene.cpp").match(/bool PlayerThreadRunning\(\)[^\n]*/)?.[0] || "";
 ok("quest events check OStim's player thread even when its overlay is inactive",
   /Scene::PlayerThreadRunning\(\)/.test(freeForEvent) && /IsThreadValid\(g_thread->GetPlayerThreadID\(\)\)/.test(playerThread));
-ok("Quests.cpp starts stories through OStimVN.StartScript", /CallStatic\("OStimVN", "StartScript"/.test(quests));
+ok("Quests.cpp starts stories through the shared OStimVN builder with its quest token", /CallStatic\("OStimVN", "StartQuestScript"/.test(quests));
 ok("Quests.cpp builds no thread of its own", !/OThreadBuilder|"Create"|createThreadBuilder/.test(quests));
+const scene = read("dll/src/Scene.cpp");
+ok("a refused quest scene reports its metadata version, preserving the run token",
+  /FailRun\(questRun, g_script\)/.test(scene) && /CanStartRun\(a_questRun, script\)/.test(scene));
+const selected = startScript?.indexOf("FurnishedVersion(scriptId, actors)") ?? -1;
+const remembered = startScript?.indexOf("RememberQuestVersion(questRun, version)") ?? -1;
+ok("a quest records a selected version before cast, builder or opening preparation can fail",
+  selected >= 0 && selected < remembered && remembered < startScript.indexOf("OrderActors(") &&
+  remembered < startScript.indexOf("OThreadBuilder.Create(") && remembered < startScript.indexOf("StartSceneOf(") &&
+  /SelectRunScript\(a_run\.c_str\(\), Scripts::CanonicalId\(a_version\.c_str\(\)\)\)/.test(read("dll/src/Papyrus.cpp")));
+const checks = quests.slice(quests.indexOf("*step = [t, step, launch, a_generation]"), quests.indexOf("const auto story = st.stories[t->next++]"));
+ok("queued dialogue and effect starts carry their original save generation",
+  /Guard\(\*generation, \[start, h, generation = \*generation\]/.test(quests) &&
+  /Guard\(\*generation, \[start, h, player, generation = \*generation\]/.test(quests));
+ok("preflight validates that generation before opening a menu or allocating a run",
+  /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*Play\([^;]*a_generation, launch\)/.test(checks) &&
+  /g_events\.Accept\(g_menu->generation\)/.test(quests) && /Play\([^;]*m\.generation, launch\)/.test(quests));
+const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
+const compiledStart = compiled.functions.startquestscript?.calls.map((call) => call.name) || [];
+const recordVersion = compiledStart.indexOf("RememberQuestVersion");
+ok("the shipped PEX records the chosen version before builder creation and opening-scene lookup",
+  compiledStart.indexOf("FurnishedVersion") >= 0 && compiledStart.indexOf("FurnishedVersion") < recordVersion &&
+  compiledStart.indexOf("Create") > recordVersion && compiledStart.indexOf("StartSceneOf") > recordVersion);
+for (const [name, returns, types] of [
+  ["firequestevent", "Bool", ["String", "String"]],
+  ["getrunresultflag", "Int", ["String", "String", "Int"]],
+  ["getrunresultinfo", "String", ["String", "String"]],
+  ["rememberquestversion", "Bool", ["String", "String"]],
+]) {
+  const f = compiled.functions[name];
+  ok(`the shipped PEX declares native ${name} with the expected signature`,
+    f?.native && f.returns === returns && JSON.stringify(Object.values(f.types)) === JSON.stringify(types));
+}
 const test = read("dll/src/Test.cpp");
 ok("OSVTest sets a starting animation", /Builder\("SetStartingAnimation"/.test(test));
 ok("OSVTest refuses actors that don't fulfil the start scene", /FulfilsStart\(actors, start\)/.test(test));

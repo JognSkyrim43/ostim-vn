@@ -747,6 +747,8 @@
           }
         }
         const e = st.onEnd || {};
+        if (!plays.length && endEffects(st).some((e) => e.resultFlags != null))
+          add("error", wst, "resultFlags needs a story that can reach a completed ending", qk, st.id);
         if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection && !e.globals) add("warn", wst, isEvent(st) ? "has no story and changes nothing: the event does nothing" : interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
         if (st.parallelStages != null && (typeof st.parallelStages !== "boolean" || (st.parallelStages && !isStageOnlyEvent(st))))
@@ -819,6 +821,7 @@
     }
   }
   /** a start's end effects (onEnd, or one of its endings): their form ids, stages and fields */
+  const resultFlagOk = (value) => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647;
   function checkEnd(m, e, where, wst, add, qk, sid, seen, setBy) {
     if (e.globals != null) {
       if (!isObj(e.globals)) add("error", wst, where + '.globals is not { "<plugin>|<6 hex>": 1 | "+1" | "days+3" }', qk, sid);
@@ -827,7 +830,7 @@
         if (!globalSetOk(v)) add("error", wst, `${where}.globals '${k}': ${JSON.stringify(v)} is not a number, "+1" / "-1", or "days+3" (the days passed plus 3)`, qk, sid);
       }
     }
-    for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "transform", "turnBack", "affection", "globals"].includes(k)) add("error", wst, `${where}: unknown field '${k}'`, qk, sid);
+    for (const k of Object.keys(e)) if (!["stage", "complete", "quests", "flags", "resultFlags", "transform", "turnBack", "affection", "globals"].includes(k)) add("error", wst, `${where}: unknown field '${k}'`, qk, sid);
     if (e.transform != null) {
       const t = e.transform;
       if (!isObj(t)) add("error", wst, where + '.transform is not { "npc": "<actor>", "into": "werewolf" }', qk, sid);
@@ -872,6 +875,12 @@
     if (e.flags != null) {
       if (!isObj(e.flags)) add("error", wst, where + '.flags is not { "<flag>": 1 | "+1" | "-1" }', qk, sid);
       else for (const [k, v] of Object.entries(e.flags)) if (!(Number.isInteger(v) || SETS.test(String(v)))) add("error", wst, `${where}.flags '${k}': ${JSON.stringify(v)} is not a whole number or "+1" / "-1"`, qk, sid);
+    }
+    if ("resultFlags" in e) {
+      if (!isObj(e.resultFlags)) add("error", wst, where + '.resultFlags must be an object of integer values', qk, sid);
+      else for (const [key, value] of Object.entries(e.resultFlags))
+        if (!key || key !== foldBeatId(key) || !resultFlagOk(value))
+          add("error", wst, `${where}.resultFlags: '${key}' needs a nonempty name without ASCII uppercase letters and a signed 32-bit integer value`, qk, sid);
     }
   }
   /** a start's cooldown, when.affection and onEnd.affection */
@@ -1216,6 +1225,7 @@
       -> the new state (a copy); state.log gets what happened */
   function talk(model, state0, qk, startId, result, story, endBeat) {
     const m = normalize(model), state = clone(state0);
+    delete state.resultFlags;
     if (!isObj(state.forms)) state.forms = {};
     if (!isObj(state.turnBack)) state.turnBack = {};
     const q = m.quests[qk];
@@ -1303,6 +1313,19 @@
     }
     if (isObj(e.quests)) startAfter(m, state);
     if (e.complete) { const qs = state.quests[qk]; if (!qs.completed) { qs.completed = true; state.log.push(`${txt(m.quests[qk].title) || qk}: completed`); } }
+    if (endBeat && isObj(e.resultFlags)) {
+      const flags = new Map(), seen = new Set();
+      for (const [key, v] of Object.entries(e.resultFlags)) {
+        const k = foldBeatId(key);
+        if (seen.has(k)) flags.delete(k);
+        else if (k && resultFlagOk(v)) flags.set(k, v);
+        seen.add(k);
+      }
+      if (flags.size) {
+        state.resultFlags = Object.fromEntries(flags);
+        state.log.push("OSV_ScriptResult " + JSON.stringify(state.resultFlags));
+      }
+    }
   }
   /** onEnd.affection: the value changes (0 to 100), the player gets a notice, a relationship rank may rise (as the DLL) */
   function applyAffection(m, state, affection) {

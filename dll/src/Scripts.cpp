@@ -1724,7 +1724,6 @@ namespace OSV::Scripts
 		SKSE::ModCallbackEvent ev{ RE::BSFixedString(a_name), RE::BSFixedString(a_str), a_num, nullptr };
 		src->SendEvent(&ev);
 		logger::info("ModEvent {} ({}, {})", a_name, a_str, a_num);
-		if (a_name == "OSV_ScriptEnd") Quests::OnScriptEnd(a_str, a_num);   // a quest start's end effects (Quests.cpp)
 	}
 
 	void RegisterSerialization()

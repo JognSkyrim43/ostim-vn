@@ -2,6 +2,7 @@
 // CheckScript, FindBed, ...) build on these and on OStim's own OThreadBuilder / OFurniture.
 #include "OSV.h"
 #include "IdIndex.h"
+#include "RunResult.h"
 
 namespace OSV::Papyrus
 {
@@ -36,8 +37,13 @@ namespace OSV::Papyrus
 		}
 
 		// OStimVN.Start is about to start a thread: only a fallback, the thread metadata (osv:script=<id>) is what counts (Scene.cpp)
-		void SetPendingScript(Tag*, RE::BSFixedString a_id) { Scene::SetPendingScript(a_id.c_str()); }
-		void ClearPendingScript(Tag*) { Scene::ClearPendingScript(); }
+		bool RememberQuestVersion(Tag*, RE::BSFixedString a_run, RE::BSFixedString a_version)
+		{
+			return Quests::SelectRunScript(a_run.c_str(), Scripts::CanonicalId(a_version.c_str()));
+		}
+
+		bool SetPendingScript(Tag*, RE::BSFixedString a_id, RE::BSFixedString a_run) { return Scene::SetPendingScript(a_id.c_str(), a_run.c_str()); }
+		void ClearPendingScript(Tag*, RE::BSFixedString a_run) { Scene::ClearPendingScript(a_run.c_str()); }
 
 		void Log(Tag*, RE::BSFixedString a_msg) { logger::info("papyrus: {}", std::string_view(a_msg.c_str()).substr(0, 2000)); }
 
@@ -198,6 +204,18 @@ namespace OSV::Papyrus
 
 		std::int32_t GetFlag(Tag*, RE::BSFixedString a_key) { return Scripts::GetFlag(a_key.c_str()); }
 		void         SetFlag(Tag*, RE::BSFixedString a_key, std::int32_t a_value) { Scripts::SetFlag(a_key.c_str(), a_value); }
+
+		std::int32_t GetRunResultFlag(Tag*, RE::BSFixedString a_payload, RE::BSFixedString a_key, std::int32_t a_fallback)
+		{
+			return Safe("GetRunResultFlag", a_fallback, [&] { return RunResult::ReadFlag(a_payload.c_str(), a_key.c_str(), a_fallback); });
+		}
+
+		RE::BSFixedString GetRunResultInfo(Tag*, RE::BSFixedString a_payload, RE::BSFixedString a_field)
+		{
+			return Safe("GetRunResultInfo", RE::BSFixedString(""), [&]() -> RE::BSFixedString {
+				return RunResult::ReadInfo(a_payload.c_str(), a_field.c_str());
+			});
+		}
 		RE::BSFixedString GetLastChoice(Tag*, RE::BSFixedString a_id) { return Scripts::LastChoice(a_id.c_str()); }
 		RE::BSFixedString GetPlayingScript(Tag*) { return Scene::Active() ? Scene::CurrentScript() : std::string(); }
 		// the version of this story (its main id or any version's id) that plays now, or ""
@@ -213,6 +231,7 @@ namespace OSV::Papyrus
 			constexpr auto c = "OStimVN";
 			a_vm->RegisterFunction("HasScript", c, HasScript);
 			a_vm->RegisterFunction("ScriptStatus", c, ScriptStatus);
+			a_vm->RegisterFunction("RememberQuestVersion", c, RememberQuestVersion);
 			a_vm->RegisterFunction("SetPendingScript", c, SetPendingScript);
 			a_vm->RegisterFunction("ClearPendingScript", c, ClearPendingScript);
 			a_vm->RegisterFunction("Log", c, Log);
@@ -236,6 +255,8 @@ namespace OSV::Papyrus
 			a_vm->RegisterFunction("FireQuestEvent", c, FireQuestEvent);
 			a_vm->RegisterFunction("GetFlag", c, GetFlag);
 			a_vm->RegisterFunction("SetFlag", c, SetFlag);
+			a_vm->RegisterFunction("GetRunResultFlag", c, GetRunResultFlag);
+			a_vm->RegisterFunction("GetRunResultInfo", c, GetRunResultInfo);
 			a_vm->RegisterFunction("GetLastChoice", c, GetLastChoice);
 			a_vm->RegisterFunction("GetPlayingScript", c, GetPlayingScript);
 			logger::info("papyrus: OStimVN natives registered");

@@ -6,6 +6,7 @@
 - Editing a start in Studio clears `parallelStages` when the start no longer qualifies. Play's New game restores the starting external quest stages.
 - Papyrus can trigger a named quest event within a pack using `OStimVN.FireQuestEvent`.
 - Turn-back and save loading cancel pending transformations.
+- Quest story endings can deliver run-scoped integer values to Papyrus through `OSV_ScriptResult`.
 
 ## 0.11.0 (beta)
 

@@ -4,7 +4,7 @@
    or SexLab scene. Read only. Plain JS, shared by the Studio (browser: window.PexRead) and node (require: the tests).
 
    PexRead.parse(bytes) -> { name, parent, vars: { lower name: type }, functions: { lower name: fn } } or throws;
-     fn = { name, types: { lower local or param: type }, calls: [{ op: "method"|"static"|"parent", name, obj, cls }],
+     fn = { name, returns, native, types: { lower local or param: type }, calls: [{ op: "method"|"static"|"parent", name, obj, cls }],
             strings: [string literals] }
    await PexRead.findScene(getScript, script, fn) -> { kind: "OStim"|"SexLab"|"OStim VN", via: ["Script.Function", ...],
      strings: [string literals on the way, e.g. a sequence tag] } or null.
@@ -50,8 +50,10 @@
       throw new Error("unknown variable kind " + k);
     };
     const func = (name) => {
-      const f = { name, types: {}, calls: [], strings: [] };
-      u16(); u16(); u32(); u8();   // return type, doc, user flags, flags
+      const returns = str(u16());
+      u16(); u32();   // doc, user flags
+      const native = !!(u8() & 2);
+      const f = { name, returns, native, types: {}, calls: [], strings: [] };
       for (let n = u16(); n > 0; n--) { const a = str(u16()); f.types[a.toLowerCase()] = str(u16()); }   // params
       for (let n = u16(); n > 0; n--) { const a = str(u16()); f.types[a.toLowerCase()] = str(u16()); }   // locals
       for (let n = u16(); n > 0; n--) {

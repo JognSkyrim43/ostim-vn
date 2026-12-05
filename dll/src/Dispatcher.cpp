@@ -95,7 +95,7 @@ namespace OSV::Dispatcher
 				const auto kind = args.value("kind", std::string());
 				const auto beat = Scripts::CanonicalBeat(script, args.value("beat", std::string()));
 				if (kind == "start") {
-					Scene::StoryPlaying(script, args.value("sceneEpoch", std::uint64_t{ 0 }), true);
+					Scene::StoryStarted(script, args.value("sceneEpoch", std::uint64_t{ 0 }));
 				} else if (kind == "beat") {
 					Scripts::SendEvent("OSV_Beat", script + ":" + beat, 0.0f);
 				} else if (kind == "choice") {
@@ -105,9 +105,7 @@ namespace OSV::Dispatcher
 				} else if (kind == "back") {
 					Scripts::SendEvent("OSV_Back", script + ":" + beat, 0.0f);   // the player went back to this beat
 				} else if (kind == "end") {
-					Scene::StoryPlaying(script, args.value("sceneEpoch", std::uint64_t{ 0 }), false);
-					if (args.value("completed", false)) Quests::NoteEndBeat(script, beat);   // before OSV_ScriptEnd: a start's endings
-					Scripts::SendEvent("OSV_ScriptEnd", script, args.value("completed", false) ? 1.0f : 0.0f);
+					Scene::StoryEnded(script, args.value("sceneEpoch", std::uint64_t{ 0 }), beat, args.value("completed", false));
 				}
 			} else if (op == "settings") {
 				if (args.contains("set")) ok = SetPageSettings(args["set"], err);

@@ -104,14 +104,15 @@ namespace OSV
 		std::vector<RE::Actor*> Actors();                 // the running thread's actors, in OStim's position order
 		std::string CurrentScript();
 		std::string PlayingScript();                // Director has started and has not ended it (game thread)
-		void StoryPlaying(const std::string& a_script, std::uint64_t a_epoch, bool a_playing);
+		void StoryStarted(const std::string& a_script, std::uint64_t a_epoch);
+		void StoryEnded(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed);
 		bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err);
 		void Bind(std::int32_t a_thread, const std::string& a_script);   // that thread plays the script (OStimVN.Start)
 		// OStimVN.Start calls it before OThreadBuilder.Start. Ownership comes from the thread's metadata (`osv`,
 		// `osv:script=<id>`); the pending script is only the fallback when the metadata can't be read, and tells a quest
 		// (OSV_ScriptEnd -1) when the next player thread turns out not to be this one. No time limit.
-		void SetPendingScript(const std::string& a_script);
-		void ClearPendingScript();
+		bool SetPendingScript(const std::string& a_script, const std::string& a_questRun = {});
+		void ClearPendingScript(const std::string& a_questRun = {});
 		bool Play(const std::string& a_script, std::string& a_err);      // the running thread plays it (the page's Play button)
 		// a story reached an end beat with `then` (docs/api.md section 5, "Then"): the same thread moves to that furniture
 		// (OStim's ChangeFurniture, via Papyrus OStimVN.ChainMove) and plays the next story, else its fallback, else stops
@@ -197,8 +198,12 @@ namespace OSV
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
 		std::string ResolveNearbyId(const std::string& a_id);                // Papyrus: expand a "pack:npc" key to its base ID
 		bool FireQuestEvent(const std::string& a_pack, const std::string& a_event);   // queue a named Papyrus event
-		void OnScriptEnd(const std::string& a_script, float a_finished);   // OSV_ScriptEnd: the playing start's end effects. Game thread
-		void NoteEndBeat(const std::string& a_script, const std::string& a_beat);   // the Director's "end" event: the beat a story ended on (a start's endings). Game thread
+		void BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script);
+		bool SelectRunScript(const std::string& a_run, const std::string& a_script);
+		bool CanStartRun(const std::string& a_run, const std::string& a_script);
+		void FailRun(const std::string& a_run, const std::string& a_known = {});
+		std::string RunScript(std::uint64_t a_epoch);
+		void EndRun(std::uint64_t a_epoch, const std::string& a_script, const std::string& a_beat, bool a_completed);
 		void OnMenu(std::uint64_t a_token, const std::string& a_story);    // the page's story menu: the player picked a story ("" = closed). Game thread
 		void CancelMenu(const char* a_why);                                 // UI mode ended under an open story menu: close it, nothing plays. Game thread
 	}
