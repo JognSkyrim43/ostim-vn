@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       nexus_dry_run:
-        description: Print the Nexus upload plan without calling Nexus Mods
+        description: Check Nexus Mods and print the upload plan without publishing
         type: boolean
         default: true
 concurrency:
@@ -40,7 +40,7 @@ jobs:
         run: |
           $v = (Get-Content VERSION -Raw).Trim()
           $draft = gh release view "v$v" --json isDraft --jq .isDraft 2>$null
-          if ($draft -eq "false") { throw "v$v is already published: bump VERSION for a new release" }
+          if ($draft -eq "false") { throw "v$v is already published: use nexus.yml to publish it to Nexus, or bump VERSION for a new GitHub release" }
           "v=$v" >> $env:GITHUB_OUTPUT
           $global:LASTEXITCODE = 0   # gh exits 1 when there is no release yet, the usual case
       - uses: ilammy/msvc-dev-cmd@v1
@@ -86,56 +86,9 @@ jobs:
           files: |
             release/OStimVN-*
             release/SHA256SUMS.txt
-      - name: Prepare Nexus releases
-        id: nexus
-        if: github.event_name == 'workflow_dispatch' && inputs.nexus
-        shell: pwsh
-        env:
-          NEXUS_API_KEY: ${{ !inputs.nexus_dry_run && secrets.NEXUS_API_KEY || '' }}
-          NEXUS_GAME_DOMAIN: ${{ vars.NEXUS_GAME_DOMAIN }}
-          NEXUS_MOD_ID: ${{ vars.NEXUS_MOD_ID }}
-          NEXUS_PLAYER_FILE_ID: ${{ vars.NEXUS_PLAYER_FILE_ID }}
-          NEXUS_STUDIO_FILE_ID: ${{ vars.NEXUS_STUDIO_FILE_ID }}
-          NEXUS_JENASSA_FILE_ID: ${{ vars.NEXUS_JENASSA_FILE_ID }}
-        run: |
-          $nexusArgs = if ('${{ inputs.nexus_dry_run }}' -eq 'true') { @('--dry-run') } else { @() }
-          node tools/nexus-release.js @nexusArgs
-      - name: Upload the player archive to Nexus Mods
-        if: inputs.nexus && !inputs.nexus_dry_run && steps.nexus.outputs.player_archive != ''
-        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
+      - name: Publish to Nexus Mods
+        if: inputs.nexus
+        uses: ./.github/actions/nexus-release
         with:
+          dry_run: ${{ inputs.nexus_dry_run }}
           api_key: ${{ secrets.NEXUS_API_KEY }}
-          file_id: ${{ vars.NEXUS_PLAYER_FILE_ID }}
-          filename: ${{ steps.nexus.outputs.player_archive }}
-          version: ${{ steps.ver.outputs.v }}
-          display_name: OStim VN
-          description: ${{ steps.nexus.outputs.description }}
-          category: main
-          archive_existing_version: 'true'
-          update_mod_version: 'true'
-          mod_id: ${{ steps.nexus.outputs.mod_id }}
-          changelog: ${{ steps.nexus.outputs.changelog }}
-      - name: Upload the Studio archive to Nexus Mods
-        if: inputs.nexus && !inputs.nexus_dry_run && steps.nexus.outputs.studio_archive != ''
-        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
-        with:
-          api_key: ${{ secrets.NEXUS_API_KEY }}
-          file_id: ${{ vars.NEXUS_STUDIO_FILE_ID }}
-          filename: ${{ steps.nexus.outputs.studio_archive }}
-          version: ${{ steps.ver.outputs.v }}
-          display_name: OStim VN Studio
-          description: ${{ steps.nexus.outputs.description }}
-          category: miscellaneous
-          archive_existing_version: 'true'
-      - name: Upload the Jenassa archive to Nexus Mods
-        if: inputs.nexus && !inputs.nexus_dry_run && steps.nexus.outputs.jenassa_archive != ''
-        uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
-        with:
-          api_key: ${{ secrets.NEXUS_API_KEY }}
-          file_id: ${{ vars.NEXUS_JENASSA_FILE_ID }}
-          filename: ${{ steps.nexus.outputs.jenassa_archive }}
-          version: ${{ steps.ver.outputs.v }}
-          display_name: Jenassa - Coin and Company
-          description: ${{ steps.nexus.outputs.description }}
-          category: optional
-          archive_existing_version: 'true'

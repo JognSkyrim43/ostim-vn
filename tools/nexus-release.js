@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 "use strict";
 
-const { randomUUID } = require("node:crypto");
-const { appendFileSync, readdirSync, readFileSync } = require("node:fs");
+const { execFileSync } = require("node:child_process");
+const { createHash, randomUUID } = require("node:crypto");
+const { appendFileSync, createReadStream, readFileSync, readdirSync, writeFileSync } = require("node:fs");
 
 const apiBase = "https://api.nexusmods.com/v3";
 const files = [
@@ -10,46 +11,126 @@ const files = [
   { key: "studio", stem: "OStimVN-Studio", category: "miscellaneous", variable: "NEXUS_STUDIO_FILE_ID" },
   { key: "jenassa", stem: "OStimVN-Jenassa", category: "optional", variable: "NEXUS_JENASSA_FILE_ID" },
 ];
+const activeCategories = new Set(["main", "update", "optional", "miscellaneous"]);
 
-function releaseNotes(version) {
-  const lines = readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+function releaseVersion(tag) {
+  if (tag && !tag.startsWith("v")) throw new Error("Use a release tag such as v0.10.1");
+  const version = tag ? tag.slice(1) : readFileSync("VERSION", "utf8").trim();
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version) || version.length > 50) {
+    throw new Error("Expected a release version such as 0.10.1, up to 50 characters");
+  }
+  return version;
+}
+
+function releaseNotes(version, path) {
+  const lines = readFileSync(path, "utf8").split(/\r?\n/);
   const headings = lines.map((line) => line.match(/^## (?:\[v?([^\]]+)\]|v?([^\s]+))(?=\s|$)/));
   const start = headings.findIndex((heading) => (heading?.[1] ?? heading?.[2]) === version);
   const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line));
   const notes = start < 0 ? "" : lines.slice(start + 1, end < 0 ? lines.length : end).join("\n").trim();
   if (!notes || Array.from(notes).length > 65535) {
-    throw new Error("CHANGELOG.md needs a nonempty section for VERSION, up to 65535 characters");
+    throw new Error("CHANGELOG.md needs a nonempty section for " + version + ", up to 65535 characters");
   }
   return notes;
 }
 
-function plan(gamePath, archives, version, description) {
-  console.log("Nexus dry run. No requests will be sent.");
-  console.log("GET", apiBase + gamePath, "(resolve the v3 mod ID from data.id)");
-  console.log("GET", apiBase + "/mods/{mod-id}/files", "(check file group IDs)");
+function archiveName(file, version, filenames) {
+  const stem = file.stem + "-" + version;
+  const matches = filenames.filter((name) => name === stem + ".7z" || name === stem + ".zip");
+  if (matches.length !== 1) throw new Error("Expected one .7z or .zip archive for " + stem);
+  return matches[0];
+}
+
+async function verifyChecksums(names) {
+  const lines = readFileSync("release/SHA256SUMS.txt", "utf8").split(/\r?\n/);
+  const entries = lines.map((line) => line.match(/^([0-9a-f]{64}) [ *](.+)$/i));
+  for (const name of names) {
+    const matches = entries.filter((entry) => entry?.[2] === name);
+    if (matches.length !== 1) throw new Error("Expected one SHA256SUMS.txt entry for " + name);
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream("release/" + name)) hash.update(chunk);
+    if (hash.digest("hex") !== matches[0][1].toLowerCase()) {
+      throw new Error("SHA-256 mismatch for " + name);
+    }
+    console.log("Verified SHA-256 for", name);
+  }
+}
+
+async function downloadRelease(tag, version, selected) {
+  if (!tag) throw new Error("A published GitHub release tag is required");
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!repo) throw new Error("GITHUB_REPOSITORY is required to download release assets");
+  const gh = (args) => execFileSync("gh", args, { stdio: ["ignore", "pipe", "inherit"] });
+  const release = JSON.parse(gh(["release", "view", tag, "--repo", repo, "--json", "isDraft,tagName,assets"]));
+  if (release.isDraft || release.tagName !== tag) throw new Error("Expected a published GitHub release for " + tag);
+  const filenames = release.assets.map((asset) => asset.name);
+  const names = selected.map((file) => archiveName(file, version, filenames));
+  gh(["release", "download", tag, "--repo", repo, "--dir", "release",
+    ...[...names, "SHA256SUMS.txt"].flatMap((name) => ["--pattern", name])]);
+  await verifyChecksums(names);
+  const changelog = gh(["api", "-H", "Accept: application/vnd.github.raw+json",
+    "repos/" + repo + "/contents/CHANGELOG.md?ref=" + encodeURIComponent("refs/tags/" + tag)]);
+  writeFileSync("release/CHANGELOG.md", changelog);
+}
+
+async function lookup(get, gamePath, groupsToCheck, version) {
+  const { id: modId } = await get(gamePath);
+  if (!/^[1-9]\d*$/.test(modId ?? "")) throw new Error("Nexus did not return a v3 mod ID");
+  console.log("Resolved Nexus mod", gamePath, "to v3 ID", modId);
+  const { mod_files: groups } = await get("/mods/" + modId + "/files");
+  for (const file of groupsToCheck) {
+    if (!groups.some((group) => group.id === file.id)) {
+      throw new Error(file.variable + " does not identify a file group on the configured Nexus mod");
+    }
+  }
+
+  const versionsByFile = new Map();
+  for (const file of groupsToCheck) {
+    const { versions } = await get("/mod-files/" + file.id + "/versions");
+    const current = versions.filter((entry) => activeCategories.has(entry.category))
+      .sort((a, b) => Date.parse(b.uploaded_at) - Date.parse(a.uploaded_at))[0];
+    const exists = versions.some((entry) => entry.version === version);
+    console.log(file.stem, "(group " + file.id + ") current:", JSON.stringify(current?.version ?? "none"),
+      "| target", version + ":", exists ? "already exists" : "missing");
+    versionsByFile.set(file.key, exists);
+  }
+  return { modId, versionsByFile };
+}
+
+function printPlan(archives, version, description, modId) {
   for (const file of archives) {
     const versions = apiBase + "/mod-files/" + file.id + "/versions";
-    console.log("\n" + file.path, version, "(" + file.category + ")");
-    console.log("  GET", versions, "(skip if this version already exists)");
+    console.log("\nWould upload", file.path, version, "(" + file.category + ")");
     console.log("  POST", apiBase + "/uploads/multipart");
     console.log("  PUT each presigned part URL, then POST the presigned completion URL");
     console.log("  POST", apiBase + "/uploads/{upload-id}/finalise");
     console.log("  GET", apiBase + "/uploads/{upload-id}", "(wait for available)");
     console.log("  POST", versions, "(archive the previous version)");
     console.log("  Description:", JSON.stringify(description));
+    if (file.key === "player") {
+      console.log("  Update the mod version and POST", apiBase + "/mods/" + modId + "/changelogs",
+        "(full CHANGELOG.md section)");
+    }
   }
-  console.log("\nPOST", apiBase + "/mods/{mod-id}/changelogs", "(full CHANGELOG.md section after the player upload)");
+  if (!archives.length) console.log("No Nexus uploads planned.");
 }
 
 async function main() {
-  const dryRun = process.argv.includes("--dry-run");
+  const tag = process.env.NEXUS_RELEASE_TAG;
+  const version = releaseVersion(tag);
+  const isSelected = (file) => process.env["NEXUS_UPLOAD_" + file.key.toUpperCase()] !== "false";
+  if (process.argv.includes("--download")) return downloadRelease(tag, version, files.filter(isSelected));
+
+  const dryRun = process.argv.includes("--dry-run") || process.env.NEXUS_DRY_RUN === "true";
   const variables = ["NEXUS_GAME_DOMAIN", "NEXUS_MOD_ID", ...files.map((file) => file.variable)];
   const config = Object.fromEntries(variables.map((name) => [name, process.env[name]?.trim()]));
-  const apiKey = dryRun ? "" : process.env.NEXUS_API_KEY?.trim();
+  const apiKey = process.env.NEXUS_API_KEY?.trim();
   const missing = variables.filter((name) => !config[name]);
-  if (!dryRun && !apiKey) missing.push("NEXUS_API_KEY");
+  if (!apiKey) missing.push("NEXUS_API_KEY");
   if (missing.length) {
-    console.log("::notice::Nexus upload skipped. Missing configuration: " + missing.join(", "));
+    const message = "Missing Nexus configuration: " + missing.join(", ");
+    if ((apiKey && dryRun) || (tag && !dryRun)) throw new Error(message);
+    console.log("::notice::" + message);
     if (!dryRun) return;
   }
 
@@ -63,13 +144,12 @@ async function main() {
       throw new Error(name + " must be a positive Nexus ID");
     }
   }
-  const gamePath = "/games/" + domain + "/mods/" + modNumber;
-
-  const version = readFileSync("VERSION", "utf8").trim();
-  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version) || version.length > 50) {
-    throw new Error("VERSION must contain a release version of up to 50 characters");
+  const groups = files.map((file) => ({ ...file, id: config[file.variable] || "{" + file.variable + "}" }));
+  if (new Set(groups.map((file) => file.id)).size !== groups.length) {
+    throw new Error("Configure a distinct Nexus file group for each archive");
   }
-  const changelog = releaseNotes(version);
+  const gamePath = "/games/" + domain + "/mods/" + modNumber;
+  const changelog = releaseNotes(version, tag ? "release/CHANGELOG.md" : "CHANGELOG.md");
   const descriptionChars = Array.from(changelog.replace(/\s+/g, " "));
   const description = descriptionChars.length > 255
     ? descriptionChars.slice(0, 252).join("").replace(/\s+\S*$/, "") + "..."
@@ -77,59 +157,48 @@ async function main() {
   const filenames = readdirSync("release", { withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name);
-  const archives = files.map((file) => {
-    const stem = file.stem + "-" + version;
-    const matches = filenames.filter((name) => name === stem + ".7z" || name === stem + ".zip");
-    if (matches.length !== 1) throw new Error("Expected one .7z or .zip archive for " + stem);
-    return { ...file, id: config[file.variable] || "{" + file.variable + "}", path: "release/" + matches[0] };
-  });
+  let archives = groups.filter(isSelected)
+    .map((file) => ({ ...file, path: "release/" + archiveName(file, version, filenames) }));
+
+  let modId = "{mod-id}";
+  if (apiKey) {
+    if (dryRun) console.log("Nexus dry run. Checking file groups using read-only requests.");
+    const get = async (endpoint) => {
+      const response = await fetch(apiBase + endpoint, {
+        method: "GET",
+        headers: { apikey: apiKey, "User-Agent": "OStimVN release workflow" },
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!response.ok) throw new Error("Nexus GET " + endpoint + " returned HTTP " + response.status);
+      return (await response.json()).data;
+    };
+    const result = await lookup(get, gamePath, groups, version);
+    modId = result.modId;
+    archives = archives.filter((file) => !result.versionsByFile.get(file.key));
+  } else {
+    console.log("Nexus dry run without a key. Group membership and versions are unverified.");
+  }
 
   if (dryRun) {
-    plan(gamePath, archives, version, description);
+    printPlan(archives, version, description, modId);
     return;
   }
 
   const outputFile = process.env.GITHUB_OUTPUT;
-  if (!outputFile) throw new Error("Run Nexus publishing through the release workflow or use --dry-run");
-  if (new Set(archives.map((file) => file.id)).size !== archives.length) {
-    throw new Error("Configure a distinct Nexus file group for each archive");
-  }
-  // The upstream action logs request options in debug mode. Register the key with the runner before it starts.
-  console.log("::add-mask::%s", apiKey.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A"));
-  const get = async (endpoint) => {
-    const response = await fetch(apiBase + endpoint, {
-      headers: { apikey: apiKey, "User-Agent": "OStimVN release workflow" },
-      redirect: "error",
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!response.ok) throw new Error("Nexus GET " + endpoint + " returned HTTP " + response.status);
-    return (await response.json()).data;
-  };
-
-  const { id: modId } = await get(gamePath);
-  if (!/^[1-9]\d*$/.test(modId ?? "")) throw new Error("Nexus did not return a v3 mod ID");
-  const { mod_files: groups } = await get("/mods/" + modId + "/files");
-  for (const file of archives) {
-    if (!groups.some((group) => group.id === file.id)) {
-      throw new Error(file.variable + " does not identify a file group on the configured Nexus mod");
-    }
-  }
-
-  const outputs = ["mod_id=" + modId, "description=" + description];
-  for (const file of archives) {
-    const { versions } = await get("/mod-files/" + file.id + "/versions");
-    if (versions.some((entry) => entry.version === version)) {
-      console.log("::notice::Nexus already has " + file.stem + " " + version + "; skipping this archive.");
-    } else {
-      outputs.push(file.key + "_archive=" + file.path);
-    }
-  }
+  if (!outputFile) throw new Error("Run Nexus publishing through GitHub Actions or use --dry-run");
+  const outputs = ["mod_id=" + modId, "description=" + description, "version=" + version];
+  for (const file of archives) outputs.push(file.key + "_archive=" + file.path);
   const delimiter = randomUUID();
   outputs.push("changelog<<" + delimiter, changelog, delimiter);
   appendFileSync(outputFile, outputs.join("\n") + "\n", "utf8");
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { main };

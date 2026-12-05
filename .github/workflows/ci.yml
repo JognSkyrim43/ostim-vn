@@ -62,6 +62,8 @@ jobs:
           node-version: 22
       - name: Script packs
         run: node tools/check-scripts.js
+      - name: Nexus release planner
+        run: node --test tools/test-nexus-release.js
       - name: Thread starts (no questions from OStim)
         run: node tools/test-starts.js
       - name: Studio MCP server
