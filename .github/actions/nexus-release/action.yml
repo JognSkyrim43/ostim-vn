@@ -95,6 +95,6 @@ runs:
         filename: ${{ steps.nexus.outputs.jenassa_archive }}
         version: ${{ steps.nexus.outputs.version }}
         display_name: Jenassa - Coin and Company
-        description: ${{ steps.nexus.outputs.description }}
+        description: ${{ steps.nexus.outputs.jenassa_description }}
         category: optional
         archive_existing_version: 'true'

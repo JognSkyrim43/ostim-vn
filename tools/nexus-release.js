@@ -9,7 +9,8 @@ const apiBase = "https://api.nexusmods.com/v3";
 const files = [
   { key: "player", stem: "OStimVN", category: "main", variable: "NEXUS_PLAYER_FILE_ID" },
   { key: "studio", stem: "OStimVN-Studio", category: "miscellaneous", variable: "NEXUS_STUDIO_FILE_ID" },
-  { key: "jenassa", stem: "OStimVN-Jenassa", category: "optional", variable: "NEXUS_JENASSA_FILE_ID" },
+  { key: "jenassa", stem: "OStimVN-Jenassa", category: "optional", variable: "NEXUS_JENASSA_FILE_ID",
+    description: "A short quest in the Drunken Huntsman, female player. Talk to Jenassa, come back after dark. Needs OStim VN." },
 ];
 const activeCategories = new Set(["main", "update", "optional", "miscellaneous"]);
 
@@ -106,7 +107,7 @@ function printPlan(archives, version, description, modId) {
     console.log("  POST", apiBase + "/uploads/{upload-id}/finalise");
     console.log("  GET", apiBase + "/uploads/{upload-id}", "(wait for available)");
     console.log("  POST", versions, "(archive the previous version)");
-    console.log("  Description:", JSON.stringify(description));
+    console.log("  Description:", JSON.stringify(file.description || description));
     if (file.key === "player") {
       console.log("  Update the mod version and POST", apiBase + "/mods/" + modId + "/changelogs",
         "(full CHANGELOG.md section)");
@@ -188,7 +189,10 @@ async function main() {
   const outputFile = process.env.GITHUB_OUTPUT;
   if (!outputFile) throw new Error("Run Nexus publishing through GitHub Actions or use --dry-run");
   const outputs = ["mod_id=" + modId, "description=" + description, "version=" + version];
-  for (const file of archives) outputs.push(file.key + "_archive=" + file.path);
+  for (const file of archives) {
+    outputs.push(file.key + "_archive=" + file.path);
+    outputs.push(file.key + "_description=" + (file.description || description));
+  }
   const delimiter = randomUUID();
   outputs.push("changelog<<" + delimiter, changelog, delimiter);
   appendFileSync(outputFile, outputs.join("\n") + "\n", "utf8");
