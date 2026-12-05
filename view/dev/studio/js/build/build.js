@@ -281,7 +281,7 @@
         const gone = s.beats[id]; delete s.beats[id];
         for (const b of Object.values(s.beats)) {
           if (b.next === id) {
-            if (CheckCore.nextTargets(gone.next).some((t) => t !== id && s.beats[t])) b.next = gone.next;
+            if (CheckCore.nextTargets(gone.next).some((t) => t !== id && s.beats[t])) b.next = clone(gone.next);
             else { delete b.next; b.end = true; }
           }
           if (Array.isArray(b.next)) {

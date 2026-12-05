@@ -50,6 +50,7 @@
   }
   const keyOf = (id, beat, kind, i) => [id].concat(beat == null ? [kind] : i == null ? [beat, kind] : [beat, kind, i]).join("/");
   const json = (v) => JSON.stringify(v);
+  const nextText = (next) => Array.isArray(next) ? json(next) : next || "none";
 
   // ---------------------------------------------------------------- export
 
@@ -102,7 +103,7 @@
           const extra = Object.keys(c).filter((k) => !["text", "next"].includes(k));
           out.push(`* ${oneLine(tIn(c.text, lang))} -> ${c.next || ""}${extra.length ? " " + json(Object.fromEntries(extra.map((k) => [k, c[k]]))) : ""}`);
         });
-        if (b.next != null) out.push(`@next ${Array.isArray(b.next) ? json(b.next) : b.next}`);
+        if (b.next != null) out.push(`@next ${nextText(b.next)}`);
         if (b.end) out.push("@end");
       }
     }
@@ -203,7 +204,7 @@
         if (sub.length || !same(v, ob[k])) bad(bw, `@${k} differs from the script`);
       }
       for (const k of okeys) if (!fkeys.includes(k)) bad(bw, `@${k} is missing`);
-      if (!same(pb.next || undefined, ob.next == null ? undefined : ob.next)) bad(bw, `@next differs (${pb.next || "none"} here, ${ob.next == null ? "none" : ob.next} in the script)`);
+      if (!same(pb.next || undefined, ob.next == null ? undefined : ob.next)) bad(bw, `@next differs (${nextText(pb.next)} here, ${nextText(ob.next)} in the script)`);
       if (!!pb.end !== !!ob.end) bad(bw, pb.end ? "@end is new" : "@end is missing");
       const say = Array.isArray(ob.say) ? ob.say : [];
       if (say.length !== pb.lines.length) bad(bw, `has ${pb.lines.length} line${pb.lines.length === 1 ? "" : "s"}; the script has ${say.length}`);

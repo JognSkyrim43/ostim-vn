@@ -977,8 +977,10 @@
           else return target;
         };
         if (Array.isArray(b.next)) {
+          const unconditional = (n) => n && (n.requires === undefined ||
+            (n.requires && typeof n.requires === "object" && !Array.isArray(n.requires) && !Object.keys(n.requires).length));
           if (!b.next.length) err(B, "next must be a non-empty list");
-          else if (!b.next.some((n) => n && !Object.hasOwn(n, "requires"))) warn(B, "conditional next needs a fallback entry without requires");
+          else if (!b.next.some(unconditional)) warn(B, "conditional next needs a fallback entry without requires");
           let covered = false;
           b.next.forEach((n, i) => {
             const where = `${B} next ${i}`;
@@ -988,7 +990,7 @@
             const target = edge(where, n.beat);
             if (covered) warn(where, "never selected after an unconditional entry");
             else if (target !== undefined) edges[bid].push(target);
-            covered ||= n.requires === undefined || (!!n.requires && typeof n.requires === "object" && !Object.keys(n.requires).length);
+            covered ||= unconditional(n);
           });
         } else if (Object.hasOwn(b, "next")) {
           const target = edge(B, b.next);

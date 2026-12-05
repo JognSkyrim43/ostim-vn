@@ -78,8 +78,9 @@
   let visibleChoices = [], flagWrites = new Set();
   // Back waits for the old values from the step it leaves. A condition check waits for every pending flag write.
   const undoWrites = new WeakMap();
+  const hasRequirements = (entry) => entry && Object.prototype.hasOwnProperty.call(entry, "requires");
   function eligible(entries, ready) {
-    const list = entries.filter((x) => x && Object.hasOwn(x, "requires")).map((x) => x.requires);
+    const list = entries.filter(hasRequirements).map((x) => x.requires);
     if (!list.length) { ready(entries); return; }
     D.moving = true;
     VN.refresh();
@@ -89,7 +90,7 @@
       if (!Array.isArray(passes) || passes.length !== list.length) throw new Error("invalid requirements reply");
       let i = 0;
       D.moving = false;
-      ready(entries.filter((x) => x && (!Object.hasOwn(x, "requires") || passes[i++] === true)));
+      ready(entries.filter((x) => x && (!hasRequirements(x) || passes[i++] === true)));
     }).catch((e) => { if (my === token && D.beatId === id) fail(id, "requirements: " + e.message); });
   }
 

@@ -316,7 +316,7 @@ All listed requirements must pass. The first one that fails is the reason key `C
 Put `requires` on a line to skip it when any requirement fails, or on a choice to hide it when any requirement
 fails. A beat's `next` can be a beat id or an ordered array of `{ "beat": "<beat id>", "requires": { ... } }`.
 Next uses the first passing entry. Put an entry with only `beat` last as the fallback. The checker warns if the
-fallback is missing or a route comes after an unconditional one. Keep an unconditional choice where all the
+fallback is missing or a route comes after an unconditional one. An empty `requires` object also always passes. Keep an unconditional choice where all the
 other choices could be hidden. If Next has no route or the beat has no available choices, trying to advance ends
 the story early.
 
@@ -324,7 +324,7 @@ The Director checks lines and choices once per visit, after applying the beat's 
 advancing. Choice `sets` take effect before the destination is checked. Back restores the flags changed by the
 step it leaves, then reevaluates the earlier beat without reapplying its `sets`. `noBack` still cuts the history.
 `OSV_Choice` and `GetLastChoice` use the original zero-based index in the authored array, even if earlier choices
-were hidden.
+were hidden. MCP previews use those same indices.
 
 All requirements evaluated by the DLL in the table above work inside a story. The `furniture` search runs in
 Papyrus for story starts. Use `rank` for Skyrim relationship rank or a flag for story-specific memory. Studio Play

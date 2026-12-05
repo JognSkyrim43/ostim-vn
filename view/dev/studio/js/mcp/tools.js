@@ -34,6 +34,7 @@ const LANG = /^[a-z]{2}$/;
 const mainOf = (pack) => D.TranslateCore().mainOf(pack && pack.meta);
 const short = (s, n) => { s = String(s).replace(/\s+/g, " "); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 const j = (v, r, n) => JSON.stringify(v, r, n);
+const nextText = (next) => Array.isArray(next) ? j(next) : next;
 /** JSON with one line per top-level key and per object in a top-level list (scene lists: compact, still readable) */
 const NL = String.fromCharCode(10);
 const jl = (o) => "{" + NL + Object.entries(o).filter((e) => e[1] !== undefined).map(([k, v]) => " " + JSON.stringify(k) + ": " +
@@ -266,7 +267,7 @@ function outline(scripts, id) {
     (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}: ${short(txt(l && l.text), 90)}`));
     if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
-    else if (b.next) out.push(`   -> ${Array.isArray(b.next) ? j(b.next) : b.next}`);
+    else if (b.next) out.push(`   -> ${nextText(b.next)}`);
     else if (b.end) out.push("   -> END" + (b.then && b.then.story ? `, then ${b.then.story}${b.then.furniture ? " on a " + b.then.furniture : ""}${b.then.fallback ? " (none near: " + b.then.fallback + ")" : ""}` : ""));
   }
   return out;
@@ -387,7 +388,7 @@ const STORYREF = { type: "object", description: 'only scenes that fit this story
 const SCENE = { type: "string", description: 'an installed OStim scene id (from find_scenes or next_scenes), e.g. "OStim2PStandingHugMF". Leave out to keep the scene as it is' };
 const FALLBACK = { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: "a base OStim scene (or a list) to play when the scene's animation pack is not installed. find_scenes {\"pack\": \"base\"} finds one" };
 const SPEED = { type: "integer", description: "OStim's speed when the beat shows (0, 1, 2...)" };
-const CHOICES = { type: "array", items: { anyOf: [{ type: "integer" }, { type: "string" }, { type: "object" }] }, description: 'the story\'s choices in order: an index (0 = the first), the choice\'s text, or the beat it goes to; {"climax": "<who>"} makes that person climax at the beat reached (onClimax)' };
+const CHOICES = { type: "array", items: { anyOf: [{ type: "integer" }, { type: "string" }, { type: "object" }] }, description: 'the story\'s choices in order: an authored index (zero-based, as listed by read_story), the choice\'s text, or the beat it goes to; {"climax": "<who>"} makes that person climax at the beat reached (onClimax)' };
 const SETS = { type: "object", description: 'flags to set, e.g. {"mymod.kissed": 1} or {"mymod.trust": "+1"}. Another story can require them (requires.flags)' };
 const BEAT = { type: "string", description: 'a beat id of the story, e.g. "talk" (read_story lists them)' };
 const DRY = { type: "boolean", description: "true: show the result without writing anything" };
@@ -753,14 +754,14 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       if (a.next != null && a.end) throw new UserError("give next or end, not both", 'drop one: "next": "<beat>" or "end": true', ex);
       if (a.move_to != null && a.next != null) throw new UserError("give next or move_to, not both", "a move ends this story here and goes on in the story on the new furniture", ex);
       if (a.move_to != null && a.after != null && isObj(beats[a.after]) && beats[a.after].next)
-        throw new UserError(`'${a.after}' goes on to '${beats[a.after].next}': a move after it would cut that off`, `add the move after the story's last beat, or as a choice: set_choice {"beat": "...", "text": "Take her to the bed", "next": "<new beat>", "move_to": {"furniture": "bed"}}`, ex);
+        throw new UserError(`'${a.after}' goes on to '${nextText(beats[a.after].next)}': a move after it would cut that off`, `add the move after the story's last beat, or as a choice: set_choice {"beat": "...", "text": "Take her to the bed", "next": "<new beat>", "move_to": {"furniture": "bed"}}`, ex);
       if (a.next != null) { checkNext(a.next, beats, ex, bid); b.next = a.next; }
       if (a.after != null) {
         const p = beats[a.after];
         if (!isObj(p)) throw new UserError(`after '${a.after}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}`, ex);
         if (p.choices) throw new UserError(`'${a.after}' ends in choices, so nothing comes "after" it`, `point a choice here: set_choice {"beat": "${a.after}", "text": "...", "next": "${bid}"} (add this beat first without "after", or let set_choice make it with "new_beat")`, ex);
         if (b.next == null && !a.end) { if (p.next) b.next = p.next; else b.end = true; }
-        did.push(`'${a.after}' now goes on to '${bid}'` + (p.next ? ` (it went to '${p.next}', which now follows '${bid}')` : p.end ? " (it ended the story; now this beat does)" : ""));
+        did.push(`'${a.after}' now goes on to '${bid}'` + (p.next ? ` (it went to '${nextText(p.next)}', which now follows '${bid}')` : p.end ? " (it ended the story; now this beat does)" : ""));
         delete p.end; delete p.choices; p.next = bid;
       } else {
         if (b.next == null) b.end = true;
@@ -931,15 +932,15 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
         if (nb.next != null) { if (a.move_to != null) throw new UserError("give new_beat.next or move_to, not both", "a move ends the story in that beat", ex); checkNext(nb.next, beats, ex, c.next); x.next = nb.next; } else x.end = true;
         beats[c.next] = x;
         if (a.move_to != null) res.move = moveTo(scripts, pack, S, id, c.next, x, a.move_to, ex);
-        did.push(`made the beat '${c.next}' (${x.end ? "ends the story" : "goes on to " + x.next})` + (x.say.length ? "" : `: add its lines with add_line {"beat": "${c.next}"}`));
+        did.push(`made the beat '${c.next}' (${x.end ? "ends the story" : "goes on to " + nextText(x.next)})` + (x.say.length ? "" : `: add its lines with add_line {"beat": "${c.next}"}`));
         if (x.end) res.next = `continue this branch: add_beat {"after": "${c.next}", ...}; or add another choice: set_choice {"beat": "${bid}", ...}`;
       } else if (a.new_beat) did.push(`'${c.next}' exists, so new_beat was not used`);
       if (a.move_to != null && !res.move) {
         const t = beats[c.next];
-        if (!isObj(t) || !t.end) throw new UserError(`'${c.next}' exists and ${isObj(t) && t.next ? "goes on to '" + t.next + "'" : "does not end the story"}: only an end beat moves on`, `give the choice a new beat ("next": "<new id>") for the move`, ex);
+        if (!isObj(t) || !t.end) throw new UserError(`'${c.next}' exists and ${isObj(t) && t.next ? "goes on to '" + nextText(t.next) + "'" : "does not end the story"}: only an end beat moves on`, `give the choice a new beat ("next": "<new id>") for the move`, ex);
         res.move = moveTo(scripts, pack, S, id, c.next, t, a.move_to, ex);
       }
-      if (b.next || b.end) did.push(`'${bid}' now ends in choices (it had ${b.next ? "next '" + b.next + "'" : "end"})`);
+      if (b.next || b.end) did.push(`'${bid}' now ends in choices (it had ${b.next ? "next '" + nextText(b.next) + "'" : "end"})`);
       delete b.next; delete b.end;
       if (cur) ch[a.index] = c; else ch.push(c);
       b.choices = ch;
@@ -1245,7 +1246,7 @@ async function walkStory(pack, id, choices, flags, ex, context = {}) {
   if (choices != null && !Array.isArray(choices)) throw new UserError('"choices" must be a list', '"choices": [0, "Kiss her", {"climax": "lydia"}]', ex);
   for (const [i, c] of (choices || []).entries()) {
     if (!(typeof c === "number" && Number.isInteger(c) && c >= 0) && !(typeof c === "string" && c) && !(isObj(c) && typeof c.climax === "string" && c.climax))
-      throw new UserError(`choices[${i}] ${JSON.stringify(c)} is not a choice`, 'a choice index (0 = the first), its text, the beat it goes to, or {"climax": "<who>"}', ex);
+      throw new UserError(`choices[${i}] ${JSON.stringify(c)} is not a choice`, 'a zero-based authored choice index, its text, the beat it goes to, or {"climax": "<who>"}', ex);
   }
   const s = Object.assign({}, D.CheckCore().effective(pack.scripts, s0), { beats: s0.beats });
   const S = await D.scenes(), M = mainOf(pack);
@@ -1254,7 +1255,7 @@ async function walkStory(pack, id, choices, flags, ex, context = {}) {
     const W = D.WouldPlay(), roles = context.roles || Object.fromEntries(Object.keys(s.cast || {}).map((role) => [role, true]));
     r = E.walk(s, { requires: (rq, values) => W.requirementsPass(rq, roles, values, context), choices: choices || [], flags: flags || {}, text: (t) => txt(t, M), sceneOf: (x) => D.sceneOf(S, x) });
   } catch (e) {
-    if (e && e.code === "choice") throw new UserError(e.message, "pass a choice that beat has: its index, its text or the beat it goes to", ex);
+    if (e && e.code === "choice") throw new UserError(e.message, "pass an available choice by its authored index, text or destination beat", ex);
     throw e;
   }
   return { story: id, path: r.path.join(" -> "), ended: r.ended, then: r.then || undefined,
@@ -1266,7 +1267,7 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
   'The reply\'s plays / version / reason / detail are one route\'s verdict, named in "route" (the first route that plays, else the one that got furthest). "routes" has every route; with versions, each route lists every version and its first failing check.\n' +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "player_sex": "M", "actors": [{"name": "Lydia", "sex": "F"}]}\n' +
   'actors: the others in the scene (not the player): {"name"} or {"id"}, "sex" "M"/"F" (taken from the character list when left out), "type" for creatures ("troll"). Optional: "flags" {"mymod.trust": 2}, "hour" 0-23, "busy": true, "fail": ["quest|MyMod.esp|000D62"] (keys listed in the reply\'s toggles).\n' +
-  '"choices": [1, "Kiss her", {"climax": "lydia"}] plays the story through with those choices (index from 0, the text, or the beat it goes to; {"climax": who} = that person climaxes at the beat reached, following onClimax unless the story holds it): the reply\'s "walk" lists each beat, what it does in game (clothes, faces, excitement, climax, objects, moans, sequence, then), the choice taken and the flags set. "walk": true walks with the first choices.',
+  '"choices": [1, "Kiss her", {"climax": "lydia"}] plays the story through with those choices (zero-based authored index from read_story, the text, or the beat it goes to; {"climax": who} = that person climaxes at the beat reached, following onClimax unless the story holds it): the reply\'s "walk" lists each beat, what it does in game (clothes, faces, excitement, climax, objects, moans, sequence, then), the choice taken and the flags set. "walk": true walks with the first available choices.',
   { pack: P, story: STORY, actors: { type: "array", items: { type: "object" }, description: 'the others in the scene: [{"name": "Lydia", "sex": "F"}] or [{"type": "troll"}]' }, player_sex: { type: "string", enum: ["M", "F"] }, player_type: { type: "string", description: "the player's actor type (default npc, a human)" },
     flags: { type: "object", description: 'flags as they would be, e.g. {"mymod.trust": 2}' }, hour: { type: "number", description: "game hour 0-23 (default 12)" }, busy: { type: "boolean" }, fail: { type: "array", items: { type: "string" }, description: "game checks to fail (keys from the reply's toggles)" },
     choices: CHOICES, walk: { type: "boolean", description: "walk the story (with the first choices, or \"choices\") and list what each beat does in game" } },

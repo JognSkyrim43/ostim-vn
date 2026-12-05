@@ -114,9 +114,9 @@
   function covers(entryWho, who) { return entryWho === EVERYONE || entryWho === who; }
 
   /** walk a story as a player would: from its start (or opts.start), taking opts.choices in order at each beat with
-      choices. An item is a choice: its index (0 = the first), its text, or the beat it goes to; or a climax:
+      choices. An item is a choice: its authored index (starting at 0), its text, or the beat it goes to; or a climax:
       { "climax": "<who>" } (that person climaxes at the beat the walk is on: the beat's onClimax, then the story's,
-      unless the story holds their climax; "at": "<beat>" waits for that beat). With no item left at a choice, the walk takes the first choice and says so.
+      unless the story holds their climax; "at": "<beat>" waits for that beat). With no item left at a choice, the walk takes the first available choice and says so.
       -> { steps: [{ beat, scene, effects, faces, sets, choice, climax, note }], path, ended, then, flags, notes } */
   function walk(script, opts) {
     opts = opts || {};
@@ -177,26 +177,32 @@
       if (jumped) { id = jumped; continue; }
       if (b.sequence) step.note = `the sequence ${b.sequence} plays; the story goes on when it ends`;
       if (Array.isArray(b.choices) && b.choices.length) {
-        const choices = b.choices.filter(passes);
-        if (!choices.length) { notes.push(`'${id}': no choice requirements passed`); break; }
-        let pick = -1, how = "";
+        const authored = b.choices.map((choice, index) => ({ choice, index })).filter((c) => isObj(c.choice));
+        const available = authored.filter((c) => passes(c.choice));
+        let picked = available[0], how = "";
         const ci = items.findIndex((x) => !isObj(x));   // a climax waiting for a later beat ("at") stays in the list
         if (ci >= 0) {
           const want = items.splice(ci, 1)[0];
-          if (typeof want === "number") pick = want;
-          else {
-            const w = String(want).trim().toLowerCase();
-            pick = choices.findIndex((c) => isObj(c) && text(c.text).trim().toLowerCase() === w);
-            if (pick < 0) pick = choices.findIndex((c) => isObj(c) && c.next === want);
-            if (pick < 0) pick = choices.findIndex((c) => isObj(c) && text(c.text).toLowerCase().includes(w));
-          }
-          if (!choices[pick]) {
-            const err = new Error(`'${id}' has no choice ${JSON.stringify(want)}: its choices are ${choices.map((c, i) => `${i} "${text(c && c.text)}" (-> ${c && c.next})`).join(", ")}`);
+          const word = String(want).trim().toLowerCase();
+          const match = (choices) => typeof want === "number" ? choices.find((c) => c.index === want) :
+            choices.find((c) => text(c.choice.text).trim().toLowerCase() === word) ||
+            choices.find((c) => c.choice.next === want) ||
+            choices.find((c) => text(c.choice.text).toLowerCase().includes(word));
+          picked = match(available);
+          if (!picked) {
+            const hidden = match(authored);
+            const reason = hidden ? `choice ${hidden.index} "${text(hidden.choice.text)}" is hidden because its requirements fail` : `no choice ${JSON.stringify(want)}`;
+            const uses = available.map(({ choice, index }) => `${index} "${text(choice.text)}" (-> ${choice.next})`).join(", ");
+            const err = new Error(`'${id}': ${reason}. Available choices: ${uses || "none"}`);
             err.code = "choice"; throw err;
           }
-        } else { pick = 0; how = " (the first: no choice was given for this beat)"; notes.push(`took the first choice at '${id}': pass "choices" to pick another`); }
-        const c = choices[pick];
-        step.choice = `${pick} "${text(c.text)}" -> ${c.next}${how}`;
+        } else if (picked) {
+          how = " (the first available: no choice was given for this beat)";
+          notes.push(`took the first choice available at '${id}': pass "choices" to pick another`);
+        }
+        if (!picked) { notes.push(`'${id}': no choice requirements passed`); break; }
+        const { choice: c, index } = picked;
+        step.choice = `${index} "${text(c.text)}" -> ${c.next}${how}`;
         const cs = {}; apply(c.sets, cs);
         if (Object.keys(cs).length) step.sets = Object.assign(step.sets || {}, cs);
         id = c.next;
