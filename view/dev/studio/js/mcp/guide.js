@@ -265,6 +265,9 @@ A start is how the player begins a story with an actor, while a quest runs.
   starts it when "on" happens: "arrive" (a new place; when.where.places says which), "wake" (after sleeping) or "hour"
   (the clock reaches "at", 0-23); its "npc" is optional (they must be near; without one only a story for the player
   alone plays).
+  With "how":"event", "on":"script", "event":"forge-retry", a Papyrus call to
+  OStimVN.FireQuestEvent("my-stories", "forge-retry") fires the pack's event. Try it with
+  preview_quest {"pack":"my-stories", "talk":[{"script_event":"forge-retry"}]}.
 - Stories: "story" (one), or "stories" [ids] with "pick": "first" (default: the first that can play now; the last is
   the fallback) or "menu" (the player picks from those that can play now).
 - Creatures: "actor_type" (list_actor_types) makes the actor a creature, or someone in a creature form ("Farkas" with

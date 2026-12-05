@@ -139,6 +139,7 @@ function summary(pack, model) {
       stages: QC.stagesOf(q).map((s) => ({ stage: s.stage, journal: s.journal, complete: s.complete || undefined, objectives: s.objectives.length ? s.objectives.map((o) => o.text + (o.target ? ` (${QC.npcName(m, o.target)})` : "")) : undefined })),
       starts: q.starts.map((st) => {
         const ss = QC.storiesOf(st), story = ss.length > 1 ? { stories: ss, pick: QC.pickOf(st) } : { story: ss[0] };
+        if (QC.isEvent(st)) return Object.assign({ id: st.id, in_words: QC.describe(m, qk, st), how: "event", on: st.on, at: st.at, event: st.event }, story);
         if (QC.isInteract(st)) return Object.assign({ id: st.id, in_words: QC.describe(m, qk, st), how: "interact", prompt: st.interact }, story);
         if (QC.isSpell(st)) return Object.assign({ id: st.id, in_words: QC.describe(m, qk, st), how: "spell", spell: st.spell }, story);
         return Object.assign({ id: st.id, in_words: QC.describe(m, qk, st), how: "talk", say: st.say, reply: st.reply }, story);
@@ -336,7 +337,7 @@ return function installQuestTools(tool, h, D) {
       return { text: j({ ok: true, actor: Object.assign({ key: k }, model.npcs[k]), file: raw ? undefined : questFile(dir) + " (made: new_quest adds the quests)", check: brief(before, after) }) };
     });
 
-  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (no click: \"on\" \"arrive\", \"wake\" or \"hour\" with \"at\").\n" +
+  tool("add_start", "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (\"on\" \"arrive\", \"wake\", \"hour\" with \"at\", or \"script\" with an \"event\" name).\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}\n' +
       '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform); "endings": more per end beat ({"warm": {"stage": 40}}). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play. on_end runs when the story ends (with a "then" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {"topic": "quests"}, Recipes.\n' +
@@ -344,7 +345,8 @@ return function installQuestTools(tool, h, D) {
     { pack: P, quest: QUEST, id: { type: "string", description: 'the start\'s key, e.g. "evening"' }, npc: { type: "string", description: "the actor: a name, a key from list_quests, or a character id" },
       actor_type: { type: "string", description: 'the actor\'s OStim actor type when it is a creature or in a creature form (e.g. "canine", "werewolf"; list_actor_types), or "human". Leave it out to keep the actor as it is' },
       how: { type: "string", enum: ["talk", "spell", "interact", "event"], description: '"talk" (a dialogue line; default for a human), "spell" (Cast a spell: a lesser power the player casts at the actor; default for a creature), "interact" (a prompt on the actor) or "event" (no click: "on" happens)' },
-      on: { type: "string", enum: ["arrive", "wake", "hour"], description: 'event: "arrive" (the player comes to a new place), "wake" (wakes up) or "hour" (the clock reaches "at")' },
+      on: { type: "string", enum: QC.EVENTS, description: 'Event kind. "script" is fired by OStimVN.FireQuestEvent and takes an "event" name.' },
+      event: { type: "string", description: 'With on: "script", the name passed to FireQuestEvent, for example "forge-retry".' },
       at: { type: "integer", description: 'an "hour" event: the hour, 0-23' },
       parallel_stages: { type: "boolean", description: "opt in to dispatching this stage-only event alongside the first other passing start" },
       say: { type: "string", description: "talk: the player's line in the dialogue menu (short)" }, reply: { type: "string", description: "talk: what the actor answers" },
@@ -470,8 +472,10 @@ return function installQuestTools(tool, h, D) {
   async function addEvent(a, model, q, qk, id, at, pack, dir, before, ex0, replaced) {
     const ex = { pack: "my-stories", quest: "coin", id: "inn", how: "event", on: "arrive", npc: "Jenassa", story: "osvex-coin-inn", when: { stage: 20, where: { places: ["inn"], near: 1500 } }, on_end: { stage: 30 } };
     const on = String(a.on || "").toLowerCase();
-    if (!QC.EVENTS.includes(on)) throw new UserError(`on '${a.on == null ? "" : a.on}' is not an event`, '"arrive" (the player comes to a new place), "wake" (wakes up) or "hour" (with "at": 0-23)', ex);
+    if (!QC.EVENTS.includes(on)) throw new UserError(`on '${a.on == null ? "" : a.on}' is not an event`, 'use "arrive", "wake", "hour" (with "at") or "script" (with "event")', ex);
     if (on === "hour" && !(Number.isInteger(a.at) && a.at >= 0 && a.at <= 23)) throw new UserError('an "hour" event needs "at": the hour, 0-23', '"at": 20', ex);
+    if (on === "script" && !(typeof a.event === "string" && QC.KEY.test(a.event)))
+      throw new UserError('a "script" start needs an event name', '"event": "forge-retry"', ex);
     if (a.say || a.reply || a.prompt || a.spell) throw new UserError("an event start has no line, prompt or spell", 'leave out "say", "reply", "prompt" and "spell"', ex);
     if (a.story && !pack.scripts[a.story]) throw new UserError(`the pack has no story '${a.story}'`, `use one of: ${Object.keys(pack.scripts).join(", ")}`, ex);
     for (const sid of a.stories || []) if (!pack.scripts[sid]) throw new UserError(`the pack has no story '${sid}'`, `use one of: ${Object.keys(pack.scripts).join(", ")}`, ex);
@@ -481,6 +485,7 @@ return function installQuestTools(tool, h, D) {
     if (a.parallel_stages === true) st.parallelStages = true;
     if (a.npc) st.npc = await actor(model, String(a.npc), character, ex);
     if (on === "hour") st.at = a.at;
+    if (on === "script") st.event = a.event;
     if (a.story) st.story = a.story;
     if (a.stories) { st.stories = a.stories.slice(); if (a.pick === "menu") st.pick = "menu"; }
     if (a.cooldown != null && a.cooldown !== "") st.cooldown = String(a.cooldown).trim().toLowerCase() === "once" ? "once" : Number(a.cooldown);
@@ -516,7 +521,7 @@ return function installQuestTools(tool, h, D) {
     { pack: P, player_sex: { type: "string", enum: ["M", "F"] }, hour: { type: "number" }, flags: { type: "object" }, followers: { type: "array", items: { type: "string" } },
       game: { type: "object", description: 'the game outside the mod: {"Skyrim.esm|06E803": 200} (another quest\'s stage, a global), {"Skyrim.esm|04B2D9:CompanionsHousekeepingScript.FarkasHasBeastBlood": true} (a script property)' },
       where: { type: "object", description: 'where the player is: {"place": "inn", "indoors": true, "weather": "rain", "distance": 300}' },
-      talk: { type: "array", description: 'A quest/start pair, or {"event":"arrive"}, {"event":"wake"} or {"event":"hour","at":20} to dispatch the whole event.', items: { type: "object", properties: { quest: { type: "string" }, start: { type: "string" }, event: { type: "string", enum: QC.EVENTS }, at: { type: "integer", minimum: 0, maximum: 23 }, result: { type: "string", enum: ["end", "stopped", "refused"] }, choose: { type: "string" }, choices: CHOICES, wait: { type: "number" } } } } },
+      talk: { type: "array", description: 'A quest/start pair, {"event":"arrive"}, {"event":"wake"}, {"event":"hour","at":20} or {"script_event":"forge-retry"}.', items: { type: "object", properties: { quest: { type: "string" }, start: { type: "string" }, event: { type: "string", enum: ["arrive", "wake", "hour"] }, script_event: { type: "string" }, at: { type: "integer", minimum: 0, maximum: 23 }, result: { type: "string", enum: ["end", "stopped", "refused"] }, choose: { type: "string" }, choices: CHOICES, wait: { type: "number" } } } } },
     ["pack"],
     async (a) => {
       const ex = { pack: "my-stories", player_sex: "M", hour: 20, talk: [{ quest: "coin", start: "evening" }] };
@@ -545,15 +550,18 @@ return function installQuestTools(tool, h, D) {
           const hrs = Number(t.wait);
           if (!(hrs > 0)) throw new UserError(`talk ${i}: wait ${JSON.stringify(t.wait)} is not a number of hours above 0`, '{"wait": 24}', ex);
           state = QC.wait(state, hrs);
-          if (!t.quest && !t.event) { steps.push({ step: `talk ${i + 1}: wait ${hrs} hours`, log: state.log.slice(n), lines: lines(state) }); continue; }
+          if (!t.quest && !t.event && t.script_event == null) { steps.push({ step: `talk ${i + 1}: wait ${hrs} hours`, log: state.log.slice(n), lines: lines(state) }); continue; }
         }
-        if (t?.event) {
-          if (!QC.EVENTS.includes(t.event) || (t.event === "hour" && !(Number.isInteger(t.at) && t.at >= 0 && t.at <= 23)))
+        if (t?.event || t?.script_event != null) {
+          const named = t.script_event != null;
+          if (named && (typeof t.script_event !== "string" || !QC.KEY.test(t.script_event.toLowerCase()) || t.event))
+            throw new UserError(`talk ${i}: invalid or mixed script event`, '{"script_event":"forge-retry"}', ex);
+          if (!named && (!["arrive", "wake", "hour"].includes(t.event) || (t.event === "hour" && !(Number.isInteger(t.at) && t.at >= 0 && t.at <= 23))))
             throw new UserError(`talk ${i}: invalid event or missing hour`, '{"event":"hour","at":20}', ex);
-          const { stages, next, why } = QC.eventStarts(model, state, t.event, t.at, { scripts: pack.scripts });
+          const { stages, next, why } = QC.eventStarts(model, state, named ? "script" : t.event, t.at, { scripts: pack.scripts, name: t.script_event });
           for (const s of stages) state = QC.talk(model, state, s.quest, s.start, "end");
           if (!next) {
-            steps.push({ step: `talk ${i + 1}: ${t.event}`, note: why, log: state.log.slice(n), lines: lines(state), journal: QC.journal(model, state) });
+            steps.push({ step: `talk ${i + 1}: ${t.script_event ?? t.event}`, shown: stages.length > 0, note: why, log: state.log.slice(n), lines: lines(state), journal: QC.journal(model, state) });
             continue;
           }
           av = next;

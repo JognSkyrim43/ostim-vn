@@ -29,10 +29,11 @@
     const m = model();
     syncIn();
     if (a.event) {
-      const { stages, next } = QC.eventStarts(m, state, a.event, a.at, { scripts: Store.scripts(), busy: !!pending });
+      const { stages, next } = QC.eventStarts(m, state, a.event, a.at, { scripts: Store.scripts(), name: a.scriptEvent, busy: !!pending });
       for (const s of stages) state = QC.talk(m, state, s.quest, s.start, "end");
       syncOut();
       if (!next) { render(); return; }
+      if (next.quest !== a.quest || next.start !== a.start) choice = undefined;
       a = next;
     }
     const st = m.quests[a.quest]?.starts.find((x) => x.id === a.start);
@@ -120,9 +121,9 @@
     const av = QC.available(m, state, { scripts: Store.scripts() });
     const eventBatches = new Map();
     for (const a of av) {
-      const eventKey = a.event && `${a.event}:${a.at}`;
+      const eventKey = a.event && `${a.event}:${a.at}:${a.scriptEvent}`;
       if (eventKey && !eventBatches.has(eventKey))
-        eventBatches.set(eventKey, QC.eventStarts(m, state, a.event, a.at, { scripts: Store.scripts() }));
+        eventBatches.set(eventKey, QC.eventStarts(m, state, a.event, a.at, { scripts: Store.scripts(), name: a.scriptEvent }));
       const { next, why } = eventBatches.get(eventKey) || {};
       const prompt = a.how !== "talk", menu = a.pick === "menu" && a.stories.length > 1;
       const say = a.how === "event" ? `when ${a.say}` : a.how === "spell" ? `cast ${a.say || "…"} (a spell at ${a.npcName})` : a.how === "interact" ? `[${a.say || "…"}] (a prompt on ${a.npcName})` : `"${a.say || "…"}"`;
@@ -134,7 +135,7 @@
         h("div", { class: "why", text: a.shown ? why || plays : "doesn't show: " + a.why.join("; ") }));
       const canFire = !why && (!next || (next.quest === a.quest && next.start === a.start));
       if (a.shown && canFire) {
-        const label = a.how === "talk" ? "Talk" : a.how === "event" ? "It happens" : a.say || "Interact";
+        const label = a.scriptEvent ? "Fire event" : a.how === "talk" ? "Talk" : a.how === "event" ? "It happens" : a.say || "Interact";
         const tip = a.how === "event" ? `In game it starts by itself ${a.say.replace(/^it is/, "at")}` : a.how === "spell" ? `Cast ${a.say} at ${a.npcName}` : a.how === "interact" ? `Look at ${a.npcName} and press the prompt` : `Talk to ${a.npcName} and pick the line`;
         if (menu && a.choices.length > 1) {
           // the overlay's menu: "Which story do you want to play?"

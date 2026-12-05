@@ -98,7 +98,7 @@
   const RELATIONSHIP_RANKS = { friend: 1, confidant: 2, ally: 3, lover: 4 };
   const RANK_WORDS = { 0: "an acquaintance", 1: "a friend", 2: "a confidant", 3: "an ally", 4: "a lover" };
   // ---- event starts and places (when.where) ----
-  const EVENTS = ["arrive", "wake", "hour"];
+  const EVENTS = ["arrive", "wake", "hour", "script"];
   const PLAYER_REF = "Skyrim.esm|000014";
   // a place kind -> the location keyword the game puts on such places (Skyrim.esm, LocType*), and its words
   const PLACES = {
@@ -160,6 +160,7 @@
     if (st.on === "arrive") return "the player arrives" + at;
     if (st.on === "wake") return "the player wakes up";
     if (st.on === "hour") return `it is ${hourWords(+st.at || 0)}`;
+    if (st.on === "script") return `Papyrus fires '${st.event || "(name needed)"}'`;
     return `event '${st.on}'`;
   }
   /** a place in words: "an inn", or the location's id */
@@ -750,7 +751,7 @@
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
         if (st.parallelStages != null && (typeof st.parallelStages !== "boolean" || (st.parallelStages && !isStageOnlyEvent(st))))
           add("error", wst, "parallelStages needs an event with no story and only stage or quests end effects", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "parallelStages", "story", "stories", "pick", "refuse", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "event", "parallelStages", "story", "stories", "pick", "refuse", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st)) for (const en of [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : [])) if (isObj(en) && isObj(en.quests) && en.quests[qk] != null) setBy.add(en.quests[qk]);
@@ -918,7 +919,10 @@
   }
   /** an event start's own checks (the kind, the hour, its actor, the stories it can play, that it doesn't repeat) */
   function checkEvent(m, st, actor, scripts, cc, add) {
-    if (!EVENTS.includes(st.on)) { add("error", `on '${st.on}' is not an event: "arrive" (the player arrives somewhere), "wake" (wakes up) or "hour" (the clock reaches \`at\`)`); return; }
+    if (!EVENTS.includes(st.on)) { add("error", `on '${st.on}' is not an event: use arrive, wake, hour or script`); return; }
+    if (st.on === "script" && !(typeof st.event === "string" && KEY.test(st.event)))
+      add("error", 'a "script" start needs an event name, for example "forge-retry"');
+    if (st.on !== "script" && st.event != null) add("warn", 'event is used only with on: "script"');
     if (st.on === "hour" && !(Number.isInteger(st.at) && st.at >= 0 && st.at <= 23)) add("error", "at is not an hour from 0 to 23 (when the clock reaches it)");
     if (st.on !== "hour" && st.at != null) add("warn", "at is only for an \"hour\" event: it is not used");
     if (st.say != null || st.reply != null) add("warn", "an event start has no dialogue: its line and reply are not used");
@@ -1166,6 +1170,7 @@
         const kind = kindOf(st);
         out.push({ quest: qk, start: st.id, how: kind, npc: st.npc, npcName: npcName(m, st.npc), npcType: type, npcSex,
           event: kind === "event" ? st.on : undefined, at: st.on === "hour" ? st.at : undefined,
+          scriptEvent: kind === "event" && st.on === "script" ? st.event : undefined,
           say: wordOf(st), reply: kind === "talk" ? st.reply : "", story: stories[0] || "", stories, pick: pickOf(st), choices, shown: r.ok, why: r.failed, version });
       }
     }
@@ -1189,13 +1194,16 @@
     } catch (e) {
       return { stages: [], why: e.message };
     }
-    const matching = available(m, state, ctx).filter((a) => a.shown && a.event === event && (event !== "hour" || a.at === at));
+    const matching = available(m, state, ctx).filter((a) => a.event === event && (event !== "hour" || a.at === at));
     const startOf = (a) => m.quests[a.quest].starts.find((st) => st.id === a.start);
     const order = (a) => parseInt(startOf(a).fids.effect, 16);
     matching.sort((a, b) => order(a) - order(b));
+    const names = event === "script" ? matching.map((a) => a.scriptEvent).filter(Boolean) : [];
+    const name = names.includes(ctx?.name) ? ctx.name : names.find((n) => foldBeatId(n) === foldBeatId(ctx?.name || ""));
     const stages = [];
     let next;
     for (const a of matching) {
+      if (!a.shown || (event === "script" && (!name || a.scriptEvent !== name))) continue;
       const st = startOf(a);
       if (st.parallelStages === true && isStageOnlyEvent(st)) stages.push(a);
       else next ??= a;

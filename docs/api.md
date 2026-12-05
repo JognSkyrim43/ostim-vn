@@ -197,6 +197,7 @@ ObjectReference Function FindBed(ObjectReference center, float radius = 1500.0) 
 ObjectReference Function FindFurnitureNear(string type, Actor[] actors, float radius = 1500.0) global
 Actor[] Function NearbyCharacters(string[] characterIds, float radius = 2000.0) global native
 string  Function CharacterId(Actor akActor) global native
+bool    Function FireQuestEvent(string packFolder, string eventName) global native
 bool    Function HasScript(string scriptId) global native
 string  Function ScriptStatus(string scriptId) global native
 string  Function MissingAnimations(string scriptId = "") global native

@@ -670,6 +670,24 @@ async function questOrder() {
     const afterExport = await call("preview_quest", { pack: QP, talk: [{ event: "wake" }] });
     ok(good(beforeExport) && good(afterExport) && beforeExport.json.steps[1].journal[0].stage === 20 &&
       afterExport.json.steps[1].journal[0].stage === 20, "MCP keeps the same winner when the draft receives export IDs", beforeExport.text);
+    r = await call("add_start", { pack: QP, quest: "claw", id: "retry", how: "event", on: "script", when: { stage: 10 }, on_end: { stage: 30 } });
+    ok(r.isError && /event name/.test(r.text), "a Papyrus event requires a name", r.text);
+    r = await call("add_start", { pack: QP, quest: "claw", id: "retry", how: "event", on: "script", event: "forge-retry", when: { stage: 10 }, on_end: { stage: 30 } });
+    ok(good(r) && r.json.in_words.includes("forge-retry"), "MCP authors a named Papyrus event", r.text);
+    r = await call("preview_quest", { pack: QP, talk: [{ script_event: "other" }, { script_event: "forge-retry" }, { script_event: "forge-retry" }] });
+    ok(good(r) && !r.json.steps[1].shown && r.json.steps[2].journal[0].stage === 30 && !r.json.steps[3].shown,
+      "a named event dispatches its own eligible start and checks its conditions again on retry", r.text);
+    r = await call("preview_quest", { pack: QP, where: { fighting: true }, talk: [{ script_event: "FORGE-RETRY" }] });
+    ok(good(r) && !r.json.steps[1].shown && r.json.steps[1].journal[0].stage === 10, "a named event is blocked during combat", r.text);
+    r = await call("add_start", { pack: QP, quest: "claw", id: "cool-script", how: "event", on: "script", event: "cool-script", cooldown: "20",
+      when: { stage: 10 }, on_end: { flags: { "osvtest.script": "+1" } } });
+    ok(good(r), "a named event can have a cooldown", r.text);
+    const fired = { script_event: "COOL-SCRIPT" };
+    const namedCombined = await call("preview_quest", { pack: QP, talk: [fired, { ...fired, wait: 24 }] });
+    const namedSeparate = await call("preview_quest", { pack: QP, talk: [fired, { wait: 24 }, fired] });
+    ok(good(namedCombined) && good(namedSeparate) && namedCombined.json.flags["osvtest.script"] === 2 &&
+      namedCombined.json.flags["osvtest.script"] === namedSeparate.json.flags["osvtest.script"],
+      "named events fold the call's spelling and select after the wait", namedCombined.text);
   } finally { fs.rmSync(QA, { recursive: true, force: true }); }
 }
 

@@ -13,6 +13,7 @@
 // IdleWerewolfTransformation 02A59D, ArmorFXWerewolfTransitionSkin 0F6002).
 // Game thread, except Save / Load / Revert (the SKSE serialization callbacks).
 #include "OSV.h"
+#include "TransformWork.h"
 
 namespace OSV::Transform
 {
@@ -32,12 +33,20 @@ namespace OSV::Transform
 			RE::FormID              race = 0;       // the original race
 			bool                    back = false;   // turn back after the actor's next story
 			bool                    inStory = false;   // that story runs now (a load in between turns back)
+			bool                    pending = false;   // the visual began but the delayed race switch hasn't run
 			std::vector<RE::FormID> gear;           // worn when the actor turned
 		};
 
 		std::mutex                       g_lock;
 		std::map<RE::FormID, Turned>     g_turned;   // by the actor's form id
 		std::set<RE::FormID>             g_waiting;  // a race switch waits for its complete event
+		TransformWork                   g_delayedTurns;
+
+		bool CurrentRequest(RE::FormID a_actor, std::uint64_t a_request)
+		{
+			std::scoped_lock l(g_lock);
+			return g_delayedTurns.Current(a_actor, a_request);
+		}
 
 		template <class T>
 		T* Find(const char* a_editorId, RE::FormID a_local)
@@ -164,15 +173,15 @@ namespace OSV::Transform
 
 		// after a race switch: a model that didn't follow gets its 3D rebuilt (vanilla: a werewolf body with a human
 		// voice until a cell change)
-		void ResetLater(RE::FormID a_actor)
+		void ResetLater(RE::FormID a_actor, std::uint64_t a_request)
 		{
-			std::thread([a_actor]() {
+			std::thread([a_actor, a_request]() {
 				std::this_thread::sleep_for(std::chrono::seconds(3));
-				SKSE::GetTaskInterface()->AddTask([a_actor]() {
+				SKSE::GetTaskInterface()->AddTask([a_actor, a_request]() {
 					bool waiting = false;
 					{
 						std::scoped_lock l(g_lock);
-						waiting = g_waiting.erase(a_actor) > 0;
+						waiting = g_delayedTurns.Current(a_actor, a_request) && g_waiting.erase(a_actor) > 0;
 					}
 					if (!waiting) return;
 					if (const auto a = RE::TESForm::LookupByID<RE::Actor>(a_actor)) {
@@ -186,12 +195,14 @@ namespace OSV::Transform
 		void Switch(RE::Actor* a_actor, RE::TESRace* a_race)
 		{
 			if (!a_actor || !a_race || a_actor->GetRace() == a_race) return;
+			std::uint64_t request;
 			{
 				std::scoped_lock l(g_lock);
 				g_waiting.insert(a_actor->GetFormID());
+				request = g_delayedTurns.Capture(a_actor->GetFormID());
 			}
 			a_actor->SwitchRace(a_race, false);
-			ResetLater(a_actor->GetFormID());
+			ResetLater(a_actor->GetFormID(), request);
 		}
 
 		class Sink : public RE::BSTEventSink<RE::TESSwitchRaceCompleteEvent>
@@ -277,9 +288,12 @@ namespace OSV::Transform
 		}
 		t.back = a_back;
 		t.inStory = false;
+		t.pending = true;
+		std::uint64_t ticket;
 		{
 			std::scoped_lock l(g_lock);
 			g_turned[t.actor] = t;
+			ticket = g_delayedTurns.ScheduleSwitch(t.actor);
 		}
 		logger::info("transform: {} turns into {} ({}), {} piece(s) of gear off{}", name, a_into, race->GetFormEditorID(), t.gear.size(), a_back ? ", back after the next story" : "");
 		// the vanilla visual (its effect plays IdleWerewolfTransformation with its sound); the race switch follows
@@ -293,20 +307,39 @@ namespace OSV::Transform
 			if (const auto proc = a_actor->GetActorRuntimeData().currentProcess) proc->PlayIdle(a_actor, idle, nullptr);
 		}
 		const auto h = a_actor->GetHandle();
-		std::thread([h, race]() {
+		std::thread([h, actor = t.actor, raceId = race->GetFormID(), ticket]() {
 			std::this_thread::sleep_for(std::chrono::milliseconds(2500));
-			SKSE::GetTaskInterface()->AddTask([h, race]() { Switch(h.get().get(), race); });
+			SKSE::GetTaskInterface()->AddTask([h, actor, raceId, ticket]() {
+				const auto current = h.get();
+				const auto target = RE::TESForm::LookupByID<RE::TESRace>(raceId);
+				if (!current || !target) return;
+				{
+					std::scoped_lock l(g_lock);
+					const auto saved = g_turned.find(actor);
+					if (saved == g_turned.end() || !g_delayedTurns.ConsumeSwitch(actor, ticket)) return;
+					saved->second.pending = false;
+				}
+				Switch(current.get(), target);
+			});
 		}).detach();
 		return true;
 	}
 
 	void TurnSoon(RE::ActorHandle a_actor, const std::string& a_into, bool a_back, const json& a_requires)
 	{
+		const auto actor = a_actor.get();
+		if (!actor) return;
+		const auto id = actor->GetFormID();
+		std::uint64_t request;
+		{
+			std::scoped_lock l(g_lock);
+			request = g_delayedTurns.Capture(id);
+		}
 		// up to 30 tries, half a second apart
 		auto attempt = std::make_shared<std::function<void(int)>>();
-		*attempt = [a_actor, a_into, a_back, a_requires, attempt](int a_left) {
+		*attempt = [a_actor, a_into, a_back, a_requires, id, request, attempt](int a_left) {
 			const auto a = a_actor.get();
-			if (!a) {
+			if (!a || !CurrentRequest(id, request)) {
 				SKSE::GetTaskInterface()->AddTask([attempt]() { *attempt = nullptr; });
 				return;
 			}
@@ -334,7 +367,10 @@ namespace OSV::Transform
 		Turned t;
 		{
 			std::scoped_lock l(g_lock);
-			const auto it = g_turned.find(a_actor->GetFormID());
+			const auto id = a_actor->GetFormID();
+			g_delayedTurns.Cancel(id);
+			g_waiting.erase(id);
+			const auto it = g_turned.find(id);
 			if (it == g_turned.end()) return false;
 			t = it->second;
 			g_turned.erase(it);
@@ -356,25 +392,27 @@ namespace OSV::Transform
 	void StoryEnded(RE::Actor* a_actor)
 	{
 		if (!a_actor) return;
-		bool back = false;
+		const auto id = a_actor->GetFormID();
+		std::uint64_t request;
 		{
 			std::scoped_lock l(g_lock);
-			const auto it = g_turned.find(a_actor->GetFormID());
-			back = it != g_turned.end() && it->second.back && it->second.inStory;
+			const auto it = g_turned.find(id);
+			if (it == g_turned.end() || !it->second.back || !it->second.inStory) return;
+			request = g_delayedTurns.Capture(id);
 		}
-		if (!back) return;
 		// after the scene has let go of the actor (the end comes while it closes): up to 15 s
 		auto attempt = std::make_shared<std::function<void(int)>>();
-		*attempt = [h = a_actor->GetHandle(), attempt](int a_left) {
+		*attempt = [h = a_actor->GetHandle(), id, request, attempt](int a_left) {
 			const auto a = h.get();
-			if (a && Scene::InAnyThread(a.get()) && a_left > 0) {
+			const bool current = a && CurrentRequest(id, request);
+			if (current && Scene::InAnyThread(a.get()) && a_left > 0) {
 				std::thread([attempt, a_left]() {
 					std::this_thread::sleep_for(std::chrono::milliseconds(500));
 					SKSE::GetTaskInterface()->AddTask([attempt, a_left]() { (*attempt)(a_left - 1); });
 				}).detach();
 				return;
 			}
-			if (a) TurnBack(a.get(), "after the story");
+			if (current) TurnBack(a.get(), "after the story");
 			SKSE::GetTaskInterface()->AddTask([attempt]() { *attempt = nullptr; });
 		};
 		(*attempt)(30);
@@ -391,17 +429,25 @@ namespace OSV::Transform
 		if (const auto src = RE::ScriptEventSourceHolder::GetSingleton()) src->AddEventSink<RE::TESSwitchRaceCompleteEvent>(Sink::Get());
 	}
 
+	void OnPreLoad()
+	{
+		std::scoped_lock l(g_lock);
+		g_delayedTurns.Clear();
+		g_waiting.clear();
+	}
+
 	void OnGameLoaded()
 	{
-		// a save made while the story played: the story is gone, so the actor turns back now
-		std::vector<RE::FormID> back;
+		// A load cancels an unfinished transformation or the story that would have restored the actor.
+		std::vector<std::pair<RE::FormID, bool>> back;
 		{
 			std::scoped_lock l(g_lock);
 			for (const auto& [id, t] : g_turned)
-				if (t.back && t.inStory) back.push_back(id);
+				if (t.pending || (t.back && t.inStory)) back.emplace_back(id, t.pending);
 		}
-		for (const auto id : back)
-			if (const auto a = RE::TESForm::LookupByID<RE::Actor>(id)) TurnBack(a, "the save was made during the story");
+		for (const auto& [id, pending] : back)
+			if (const auto a = RE::TESForm::LookupByID<RE::Actor>(id))
+				TurnBack(a, pending ? "the save was made before the race switch" : "the save was made during the story");
 	}
 
 	void Save(SKSE::SerializationInterface* a_intfc, std::uint32_t a_type, std::uint32_t a_version)
@@ -411,7 +457,7 @@ namespace OSV::Transform
 		const auto n = static_cast<std::uint32_t>(g_turned.size());
 		a_intfc->WriteRecordData(&n, sizeof(n));
 		for (const auto& [_, t] : g_turned) {
-			const std::uint8_t flags = (t.back ? 1 : 0) | (t.inStory ? 2 : 0);
+			const std::uint8_t flags = (t.back ? 1 : 0) | (t.inStory ? 2 : 0) | (t.pending ? 4 : 0);
 			const auto g = static_cast<std::uint32_t>(t.gear.size());
 			a_intfc->WriteRecordData(&t.actor, sizeof(t.actor));
 			a_intfc->WriteRecordData(&t.race, sizeof(t.race));
@@ -425,6 +471,8 @@ namespace OSV::Transform
 	{
 		std::scoped_lock l(g_lock);
 		g_turned.clear();
+		g_delayedTurns.Clear();
+		g_waiting.clear();
 		std::uint32_t n = 0;
 		if (a_intfc->ReadRecordData(&n, sizeof(n)) != sizeof(n) || n > 4096) return;
 		for (std::uint32_t i = 0; i < n; ++i) {
@@ -441,6 +489,7 @@ namespace OSV::Transform
 			}
 			t.back = flags & 1;
 			t.inStory = flags & 2;
+			t.pending = flags & 4;
 			RE::FormID actor = 0, race = 0;
 			if (!a_intfc->ResolveFormID(t.actor, actor) || !a_intfc->ResolveFormID(t.race, race)) continue;
 			t.actor = actor;
@@ -455,5 +504,6 @@ namespace OSV::Transform
 		std::scoped_lock l(g_lock);
 		g_turned.clear();
 		g_waiting.clear();
+		g_delayedTurns.Clear();
 	}
 }

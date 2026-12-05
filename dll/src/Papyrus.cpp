@@ -191,6 +191,11 @@ namespace OSV::Papyrus
 
 		RE::BSFixedString CharacterId(Tag*, RE::Actor* a_actor) { return Characters::IdOf(a_actor); }
 
+		bool FireQuestEvent(Tag*, RE::BSFixedString a_pack, RE::BSFixedString a_event)
+		{
+			return Quests::FireQuestEvent(a_pack.c_str(), a_event.c_str());
+		}
+
 		std::int32_t GetFlag(Tag*, RE::BSFixedString a_key) { return Scripts::GetFlag(a_key.c_str()); }
 		void         SetFlag(Tag*, RE::BSFixedString a_key, std::int32_t a_value) { Scripts::SetFlag(a_key.c_str(), a_value); }
 		RE::BSFixedString GetLastChoice(Tag*, RE::BSFixedString a_id) { return Scripts::LastChoice(a_id.c_str()); }
@@ -228,6 +233,7 @@ namespace OSV::Papyrus
 			a_vm->RegisterFunction("CastIds", c, CastIds);
 			a_vm->RegisterFunction("NearbyCharacters", c, NearbyCharacters);
 			a_vm->RegisterFunction("CharacterId", c, CharacterId);
+			a_vm->RegisterFunction("FireQuestEvent", c, FireQuestEvent);
 			a_vm->RegisterFunction("GetFlag", c, GetFlag);
 			a_vm->RegisterFunction("SetFlag", c, SetFlag);
 			a_vm->RegisterFunction("GetLastChoice", c, GetLastChoice);

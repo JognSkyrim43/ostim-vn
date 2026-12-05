@@ -942,7 +942,8 @@ async function playAndLayout(B, stamp) {
     "quests.json": { plugin: "OSVQ_E2EFire.esp", npcs: { serana: { id: "Dawnguard.esm|002B6C", name: "Serana", female: true } },
       quests: { fire: { title: "By the fire", type: "side", startsWithGame: true,
         stages: [{ stage: 10, journal: "Serana waits by the fire.", objectives: [{ text: "Talk to Serana", target: "serana", index: 10 }] }, { stage: 20, journal: "We sat by the fire.", complete: true, objectives: [] }],
-        starts: [{ id: "talk", npc: "serana", say: "Sit with me?", reply: "Gladly.", story: "e2e-fire", when: { stage: 10 }, endings: { BEAT1: { stage: 20 } } }] } } },
+        starts: [{ id: "talk", npc: "serana", say: "Sit with me?", reply: "Gladly.", story: "e2e-fire", when: { stage: 10 }, endings: { BEAT1: { stage: 20 } } },
+          { id: "retry", on: "script", event: "retry", when: { stage: 10, flags: { "e2e.retry": 0 } }, onEnd: { flags: { "e2e.retry": 1 } } }] } } },
   });
   await B.size(1280, 720);
   await B.go(base() + "/dev/studio/");
@@ -978,6 +979,14 @@ async function playAndLayout(B, stamp) {
 
   // a quest's start: the actor of the start is the partner, the dialogue box is beside the panel, nothing to grade
   await B.eval(`(() => { PlayQuest.open(); return true; })()`);
+  for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
+    await B.viewport(w, h);
+    log("  shot " + path.relative(ROOT, await B.shot(`22c-script-event-${w}x${h}`)));
+  }
+  await B.viewport(1280, 720);
+  await B.click(".pl-qline button", "Fire event");
+  ok(await B.eval(`PlayMode.host.flags["e2e.retry"] === 1 && ![...document.querySelectorAll(".pl-qline button")].some((b) => b.textContent === "Fire event")`),
+    "Play fires the named event, and its updated condition hides the start");
   await B.click(".pl-qline button", "Talk");
   await waitFor(() => B.eval(`(() => { const D = PlayMode.frame() && PlayMode.frame().contentWindow.Director; return !!D && D.active && D.name === "e2e-fire"; })()`), 15000, "the start's story to play");
   await waitFor(() => B.eval(`/Serana/.test(PlayMode.frame().contentDocument.querySelector("#vnDlg").textContent)`), 5000).catch(() => {});
