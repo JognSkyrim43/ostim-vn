@@ -7,7 +7,7 @@ and an actor can turn into another form ("Then Farkas turns into a werewolf"). A
 human, a creature (Meeko the dog), or anyone of a kind (any dog). You make all of it in the Studio. No Creation Kit, no
 Papyrus, nothing to compile.
 
-What you need: an OStim VN with API 2 (the release after 0.9.0; `GetApiVersion()` returns 2), the Studio, and a pack with at least one story
+What you need: OStim VN 0.10.0 or later (API 2; `GetApiVersion()` returns 2), the Studio, and a pack with at least one story
 (`writing-stories.md`). Finished examples, all made this way: `examples/lydia-chapters/` (three chapters),
 `examples/meeko-a-good-dog/` (spells, a menu, any dog), `examples/farkas-blood-of-the-wolf/` (a transform) and
 `examples/lydia-inn-night/` (stories that start on their own, places). The
@@ -42,8 +42,9 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 
 ## Step by step in the Studio
 
-1. Open the Studio (`tools\ui-serve.ps1`, then http://127.0.0.1:8777/dev/studio/) and pick your pack.
-2. Click **Quests** in the top bar, then **Make the first quest**. Give it a title, for example *Lydia's Trust*.
+1. Open the Studio (the app, or `tools\ui-serve.ps1` then http://127.0.0.1:8777/dev/studio/) and open your mod on the
+   home page.
+2. Click **1 Quests** in the top bar, then **Make the first quest**. Give it a title, for example *Lydia's Trust*.
 3. **Stages.** The quest starts with stage 10. Write its journal text ("Lydia has been quiet on the road...").
    Add an objective ("Talk to Lydia") and pick the actor for its marker. Add stage 20 and stage 30 the same way.
    Tick **Completes the quest** on the last one.

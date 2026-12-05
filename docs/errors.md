@@ -37,7 +37,7 @@ Field rules: `docs/reference.md`. Short rules: `docs/rules.md`.
 | `warn  script '<id>': defined in <file a> and <file b>: the later pack wins` | Two packs use the same script id | Prefix your ids with your mod name (`mylydia-walk`) |
 | `ERROR checker: stopped on an unexpected value: <stack>` | A value the checker can't read (for example `"beats": null`) | Compare the script with `docs/reference.md`; give each field the listed type |
 | `ERROR <pack>/quests.json: does not load: <JSON error> (the game leaves out the pack's quests)` | `quests.json` is not valid JSON | Fix the JSON; the Studio never writes over a file that doesn't load |
-| `ERROR <pack>/quests.json: <where>: <what>` | A quest check (the same list the Studio's Quest mode shows under Checks, in the same words) | Fix it in Quest mode; `docs/quests.md` explains each part |
+| `ERROR <pack>/quests.json: <where>: <what>` | A quest check (the same list the Studio's Quests step shows under Checks, in the same words) | Fix it in the Quests step; `docs/quests.md` explains each part |
 | `ERROR <pack>/pack.json: the pack has quests (quests.json): set "api": 2 ...` | Quests need OStim VN API 2 | Add `"api": 2` to `pack.json` (saving in the Studio or any quest tool does it) |
 
 ## Script

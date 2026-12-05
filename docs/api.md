@@ -285,7 +285,7 @@ string Function StoriesInfo() global native                  ; "12 stories in 3 
 string Function PlayingStory() global native                 ; the playing story's title, or ""
 string Function CharactersUrl() global native                ; the Characters page's address, or "" (web server off)
 bool Function ReloadStories() global native                  ; read Data/OStimVN/scripts again
-string Function GetVersion() global native                   ; OStimVN.dll's version, e.g. "0.9.0"
+string Function GetVersion() global native                   ; OStimVN.dll's version, e.g. "0.10.0"
 int Function GetApiVersion() global native                   ; the API version (section 1), e.g. 1
 ```
 
@@ -432,7 +432,7 @@ end event. A save made during a scene comes back without its script.
 
 ### Quests: the dialogue and prompt triggers (API 2)
 
-A pack may have a `quests.json` (made in the Studio's Quest mode or with the MCP; format and plugin layout:
+A pack may have a `quests.json` (made in the Studio's Quests step or with the MCP; format and plugin layout:
 `docs/quests.md`, schema `docs/quests.schema.json`) and ship the light plugin exported from it. The plugin has no
 Papyrus; `OStimVN.dll` (`dll/src/Quests.cpp`) runs it:
 
@@ -503,6 +503,7 @@ Complete (install and play):
 | `meeko-a-good-dog` | **Requires OCreatures.** Made in the Studio: Cast a spell starts (Pet on Meeko, Pet a dog on any dog by race), a menu start ("Which story do you want to play?"), creature versions per player sex, a solo fallback, flags |
 | `lydia-chapters` | made in the Studio: three chapters gated on stage, follower, hour and a flag; a chapter that needs a bed; `manual` stories the Play button offers with no plugin |
 | `lydia-aela-campfire` | made in the Studio: a talk start that plays a three-person story; the rest of the cast joins when near (`requires.nearby`); an animation-pack scene with a fallback |
+| `amorous-adventures-extension` | **Requires Amorous Adventures.** Extend a mod (`docs/extend-a-mod.md`): a story for Aela that starts after that mod's own romance with her, made in the Studio without editing that mod |
 | `evening-chain` | stories chained across furniture (`then`, section 5): a standing talk, then a chair, then a bed, with a standing fallback when no chair is near |
 | `open-animations-walk` | beats on another mod's scenes (Open Animations RE) with base OStim `fallback` scenes for players without it; a role with no id, so any partner |
 | `recipe-*`, `tutorial-first-story` | the recipes of `docs/recipes.md` (two people, versions, choices, flags, a translation) and the tutorial's finished story |

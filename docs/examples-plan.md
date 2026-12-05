@@ -1,9 +1,9 @@
 # Examples: plan
 
 Status: built. The quest examples were made with the Studio's quest tools (the MCP tools, `tools/osv-studio.js`) and
-their plugins exported by it; `node tools/test-examples.js` checks the whole set. Not yet done: the in-game runs of
-each `TEST.md`, and OStimVN.dll's new parts (spells, the story menu, Transform) are written but not built or tested in
-game.
+their plugins exported by it; `node tools/test-examples.js` checks the whole set. OStimVN.dll's new parts (spells, the
+story menu, Transform) are built and released in 0.10.0. In-game runs: each `TEST.md` says what passed in game; the
+ones that record no run are not tested in game yet.
 
 Every example is a playable mod, teaches something the others don't, and doubles as a test case. All of them are made
 entirely in the Studio, except the ones in "For modders" that show hand-written Papyrus. An example the Studio can't

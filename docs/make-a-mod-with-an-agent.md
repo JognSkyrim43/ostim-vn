@@ -172,7 +172,9 @@ plays with its scenes, without the game. Ask the agent for changes and play it a
 
 1. In the Studio: **Mod menu**, **Export as mod...**. The mod is in `app\out\studio-mods\<name>`.
 2. In MO2: **Open**, **Open Mods folder**. Copy the mod folder there, press F5 and tick it.
-3. In game, start an OStim scene with the partner. Your story shows as a **Play** button over the text box.
+3. In game, set MCM > OStim VN > Overlay > **Show the overlay** to **Every OStim scene** (the default shows it only
+   in scenes a story mod starts), then start an OStim scene with the partner. Your story shows as a **Play** button
+   over the text box.
 
 Something wrong? Copy the end of `Documents\My Games\Skyrim Special Edition\SKSE\OStimVN.log` into the chat and ask
 the agent.
@@ -184,7 +186,7 @@ and which mods the story needs.
 
 ## Going further
 
-- Stories that start from dialogue or a quest need a plugin: `recipes.md` recipe 7.
+- Stories that start from dialogue or a quest: ask for a quest (`quests.md`); the Studio makes the plugin.
 - Portraits for your characters: `portraits.md`.
 - Other languages: ask the writer to translate the story, then the builder to add it (`recipes.md` recipe 8).
 - Other agent apps work too, with Claude Opus 5.5 (or Grok 4.7 when it refuses): the tools are in `mcp.md`.

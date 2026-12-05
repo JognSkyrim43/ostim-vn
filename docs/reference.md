@@ -336,7 +336,7 @@ were hidden. MCP previews use those same indices.
 
 All requirements evaluated by the DLL in the table above work inside a story. The `furniture` search runs in
 Papyrus for story starts. Use `rank` for Skyrim relationship rank or a flag for story-specific memory. Studio Play
-and MCP previews use their simulated flags, hour and game state. In the Write tab, conditions are displayed
+and MCP previews use their simulated flags, hour and game state. In the Studio's Stories step, conditions are displayed
 beside the text or route. Edit them through MCP or Import text. See [She remembers](recipes.md#she-remembers)
 for an example.
 

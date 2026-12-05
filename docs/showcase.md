@@ -29,7 +29,7 @@ showcase (`examples/jenassa-showcase`, its README has the beat graph and flags).
 | Settings gear and MCM | gear: portraits, size, text size, background, labels, language | MCM: Show the overlay, cursor key, Reload stories |
 | Characters page and portrait packs | gear → Characters and emotions; `/characters.html` | `examples/custom-follower` (Ingrid's portraits), `docs/packs.md` |
 | Timed reading (dev test mode) | browser: `index.html?test=jenassa-showcase` | every choice beat has a `test` index |
-| Studio: Write and Play modes | http://127.0.0.1:8777/dev/studio/, open the `jenassa-showcase` pack | Play mode has a pairing switch; flags carry over between plays until Reset |
+| Studio: the Stories and Play steps | the Studio, Home > Start from an example: the Jenassa example | Play mode has a pairing switch; flags carry over between plays until Reset |
 | Studio MCP / `osv-studio.js` | `would_play`, `find_scenes`, `check` | `docs/mcp.md` |
 | Translations | not in this story | `examples/recipe-translation`, `docs/script-text.md` |
 | Three people | not in this story | `examples/lydia-aela-campfire` |

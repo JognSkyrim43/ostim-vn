@@ -241,13 +241,15 @@ The story terms (story, version, beat, cast, pairing, slot, seat, ...) are in th
 | `view/js/portraits.js`, `api.js` | portraits from the DLL's web server |
 | `view/characters.html`, `js/characters.js` | the Characters page (opens in the browser) |
 | `view/dev/harness.html`, `dev/scenarios.js` | UI preview without the game |
+| `view/dev/studio/` | the Studio's page (also inside the Studio app) |
+| `studio-app/` | the Studio desktop app (Tauri 2): `OStimVNStudio.exe` |
 | `packs/ostimvn-placeholders/` | the built-in portrait pack |
-| `dll/src/` | `Scene.cpp` (state, navigation, which script plays), `Scripts.cpp` (script packs, cast, requires, flags, co-save, ModEvents), `Papyrus.cpp` (natives), `Characters.cpp` (NPCs, packs), `Web.cpp` (server), `View.cpp` (Magelight), `Test.cpp` (`OSVTest`, `OSVCall`), `Dispatcher.cpp` (page calls) |
+| `dll/src/` | `Scene.cpp` (state, navigation, which script plays), `Scripts.cpp` (script packs, cast, requires, flags, co-save, ModEvents), `Papyrus.cpp` (natives), `Characters.cpp` (NPCs, packs), `Web.cpp` (server), `View.cpp` (Magelight), `Test.cpp` (`OSVTest`, `OSVCall`), `Dispatcher.cpp` (page calls), `Quests.cpp` (quests without code), `Transform.cpp`, `Climax.cpp`, `Camera.cpp` |
 | `dll/papyrus/` | `OStimVN.psc` (the Papyrus API), its compiled `OStimVN.pex` (committed, scrubbed) and compile-only stubs of OStim's scripts |
 | `extern/` | `commonlibsse-ng` (CommonLibSSE-NG, pinned git submodule), `magelight/` (`MagelightUI_API.h`, vendored) |
-| `docs/` | `README.md` (the map: start there), `writing-stories.md`, `reference.md`, `rules.md`, `errors.md`, `recipes.md`, `api.md`, `mcp.md`, `script-text.md`, `schema.md`, `script.schema.json`, `packs.md`, `pack.schema.json`, `portraits.md`, `modding.md`, `player-guide.md`, `development.md`, this file |
+| `docs/` | `README.md` (the map: start there), `writing-stories.md`, `reference.md`, `rules.md`, `errors.md`, `recipes.md`, `api.md`, `quests.md`, `extend-a-mod.md`, `mcp.md`, `mcp-models.md`, `mcp-bench.md`, `make-a-mod-with-an-agent.md`, `script-text.md`, `schema.md`, `script.schema.json`, `quests.schema.json`, `packs.md`, `pack.schema.json`, `portraits.md`, `modding.md`, `player-guide.md`, `development.md`, this file |
 | `tools/` | `check-scripts.js`, `osv-studio.js` and `studio-mcp/` (the Studio tools), `script-text.js`, `ui-serve.ps1` / `.py`, `ui-shot.ps1`, `anim-export.ps1` and `osv-anim/`, `portraits/`, `build.ps1`, `stage.ps1`, `install.ps1`, `prism-override.ps1`, `make-placeholders.ps1`; machine config `config.ps1` / `lib/config.js`; release `release.ps1`, `pex-scrub.js`, `privacy-check.js` |
-| `.github/` | CI (`workflows/ci.yml`: checks, privacy and secret scans on each push, the DLL build on pull requests and by hand; `release.yml`, run by hand: the archives in a draft release `v<VERSION>`), issue templates |
+| `.github/` | CI (`workflows/ci.yml`: the checks, the privacy and secret scans and the DLL build, run by hand or by the release; no CI on pushes or pull requests; `release.yml`, run by hand: the archives in a draft release `v<VERSION>`), issue templates |
 | root | `VERSION` (the one version), `LICENSE`, `THIRD-PARTY-NOTICES.md`, `AGENTS.md`, `CONTRIBUTING.md`, `local.config.example.json` |
 
 ## The DLL's web server (`127.0.0.1:8790`, this computer only)

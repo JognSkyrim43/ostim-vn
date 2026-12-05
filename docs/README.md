@@ -10,6 +10,7 @@ Start here. Find what you want to do, then read that one file.
 | Write my first story, step by step | `writing-stories.md` |
 | Write a story with an AI assistant (Studio MCP: `find_scenes`, `new_story`, `add_beat`, `check`, ...) | `mcp.md`, then `writing-stories.md` ("With an AI assistant") |
 | Use the Studio tools from a shell, without MCP (`node tools/osv-studio.js <tool> key=value`) | `mcp.md` ("No MCP client?") |
+| Pick a model for adult stories (and the critic step) | `mcp-models.md`, `make-a-mod-with-an-agent.md` ("Which model") |
 | Compare models on writing stories through the Studio MCP (fixed scenarios, scores, a judge) | `mcp-bench.md` |
 | Copy a complete working story | `recipes.md` (packs in `examples/`) |
 | Look up a field of a script (type, default, what it does) | `reference.md` |
@@ -26,14 +27,14 @@ Start here. Find what you want to do, then read that one file.
 | Add portraits for a character | `packs.md`, `recipes.md` recipe 9 |
 | Make portraits with an image model (Nano Banana 2) | `portraits.md` |
 | Find a scene id, a character id, a path or an endpoint | `resources.md` |
-| Use the Studio (write and play in a browser) | `modding.md` ("The Studio"), `writing-stories.md` step 10 |
+| Use the Studio (the desktop app, or the browser version) | `modding.md` ("The Studio"), `writing-stories.md` step 10 |
 | Change OStim VN itself (the page, trigger lines, built-in packs) | `modding.md` |
 | Play OStim VN as a player | `player-guide.md` |
 
 Other files: `schema.md` (portraits, the web server, languages and long text in the overlay), `versions.md` (the
 design record of pairing versions; the current behaviour is in `api.md` and `reference.md`), `studio-plan.md` (the
-Studio's design), `studio-onboarding-plan.md` (the Studio's start page, tutorial and live AI edits), `examples-plan.md` (the example set and what each tests), `script.schema.json`, `pack.schema.json` and `quests.schema.json` (JSON schemas), `reviews/` (audits) and `ux/` (UX
-reviews), which are working notes kept out of the public repo.
+Studio's design), `studio-onboarding-plan.md` (the Studio's start page, tutorial and live AI edits), `examples-plan.md` (the example set and what each tests), `script.schema.json`, `pack.schema.json` and `quests.schema.json` (JSON schemas), `showcase.md` (what to show in a
+recording), and `reviews/` (audits, historical working notes).
 
 ## Glossary
 
@@ -62,7 +63,7 @@ reviews), which are working notes kept out of the public repo.
 | **thread** | One running OStim scene and its actors. OStim VN only follows the player's thread | thread 0 |
 | **Director** | The part of the overlay that plays a script and moves OStim to each beat's scene | |
 | **checker** | `node tools/check-scripts.js`; the Studio runs the same checks | |
-| **Studio** | The browser tool to write and play stories: http://127.0.0.1:8777/dev/studio/ | |
+| **Studio** | The app to write and play stories without the game: `OStimVNStudio.exe`, or the browser version at http://127.0.0.1:8777/dev/studio/. It calls a pack a **mod** and a beat a **scene step** | |
 | **quest** | A pack's quest in `quests.json`: title, stages with journal text and objectives, starts. Exported as a light plugin | `trust` |
 | **start** | One line the player can pick when talking to someone; the reply, the story it plays and what changes after | `evening` |
 | **reason key** | The word `CheckScript` returns when a story can't play | `sexes` |
