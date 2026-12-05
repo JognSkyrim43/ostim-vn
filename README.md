@@ -12,12 +12,13 @@ read at your own pace, and in a story your choices move the scene along.
 
 - A dialogue box with names and portraits whose expressions change with the scene
 - Branching stories: click to read on, pick choices, and the scene follows the story (furniture scenes too)
+- Story mods can add quests: a line to pick when you talk to someone, journal entries and map markers
 - A small control bar showing each character's excitement, the speed, a free camera button and End scene
 - The mouse stays free during the scene. **Left Alt** hands it to the camera and back.
 - Settings in the overlay and in the MCM
 - Dialogue in several languages
 
-> **Beta (0.9).** Please report bugs on the [issue tracker](https://github.com/JognSkyrim43/ostim-vn/issues) and attach
+> **Beta (0.10).** Please report bugs on the [issue tracker](https://github.com/JognSkyrim43/ostim-vn/issues) and attach
 > `OStimVN.log`.
 
 ## Download
@@ -93,6 +94,7 @@ image packs per character and emotion.
 - [Docs map: start here](docs/README.md)
 - [Make a story mod with an AI agent](docs/make-a-mod-with-an-agent.md)
 - [Write your first story, step by step](docs/writing-stories.md)
+- [Quests without code](docs/quests.md) and [stories for another mod's quests](docs/extend-a-mod.md)
 - [Portrait packs](docs/packs.md)
 - [Start stories from quests and dialogue (Papyrus API)](docs/api.md)
 - [Example mods](examples/)

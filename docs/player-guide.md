@@ -46,6 +46,9 @@ you are in gets the overlay and its Play buttons, and stories made for a scene's
 - If stories from your mods fit this scene, they show as **Play** buttons over the text box ("Stories for this scene").
   Pick one to play it in the running scene.
 - For your first few scenes, the buttons at the top have names under them (Settings → Button labels).
+- A story mod can also add **quests**: a line to pick when you talk to someone, a power to cast at someone (Pet on a
+  dog), journal entries and map markers. When several stories fit, a menu asks which one to play; **Esc** closes it
+  and nothing plays.
 
 ## Controls
 

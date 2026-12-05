@@ -15,7 +15,7 @@ Page settings (not part of the text):
   Magelight UI (1.9.2+), Cinematic OStim Camera (note: "strongly recommended"), SkyUI, MCM Helper.
 - Files: MAIN `OStim VN` (`OStimVN-<x.y.z>.7z`, includes the MCM);
   OPTIONAL `Jenassa: Coin and Company` (`OStimVN-Jenassa-<x.y.z>.7z`, the example story mod);
-  MISCELLANEOUS `OStim VN Studio` (`OStimVN-Studio-<x.y.z>.zip`).
+  MISCELLANEOUS `OStim VN Studio` (`OStimVN-Studio-<x.y.z>.7z`, the desktop app).
 - Images: the overlay in a scene, a choice, the portraits changing emotion, the Studio. Video: the Jenassa story.
 
 ---
@@ -33,6 +33,7 @@ OStim VN adds VN elements and dialogue to your OStim scenes. You scroll through 
 [list]
 [*]Dialogue box with names and portraits. Click to read on, click back to reread.
 [*]Choices that change the story.
+[*]Story mods can add quests: a line to pick when you talk to someone, journal entries, map markers.
 [*]Portraits change with emotion: happy, sad, shy, angry and more.
 [*]The scene changes with the story, including furniture scenes.
 [*]Mouse stays free during the scene. Left Alt gives it to the camera.
@@ -51,6 +52,7 @@ OStim VN adds VN elements and dialogue to your OStim scenes. You scroll through 
 [*]Magelight UI 1.9.2+
 [*]Cinematic OStim Camera (strongly recommended: the text sits in its black bars)
 [*]SkyUI, MCM Helper
+[*]Optional: OCreatures 2.1.12+ for creature stories
 [/list]
 
 [size=5][b]Install[/b][/size]
@@ -63,7 +65,7 @@ By default the dialogue shows only in scenes that a story starts. To get it in e
 [url=https://github.com/JognSkyrim43/ostim-vn/blob/main/docs/make-a-mod-with-an-agent.md][img]<create-story-button.png url>[/img][/url]
 Dev tools for writing your own stories. Get it from the Files tab; the [url=<github url>/blob/main/docs/modding.md]guide[/url] explains the rest.
 [list]
-[*]Write a story in the browser: beats as a graph, lines, choices, emotions, scenes.
+[*]A desktop app you start from MO2. Write quests and stories: lines, choices, emotions, scenes.
 [*]Play it right there, no game needed. Switch the pairing, see the flags.
 [*]Characters page for portraits and emotions.
 [*]Export the text to translate it, import it back.
@@ -84,7 +86,7 @@ Made with an AI coding agent (Claude). The example stories' dialogue was drafted
 GPL-3.0. Source: [url=<github url>/tree/v<x.y.z>]GitHub[/url]. Story mods and portrait packs may use any licence.
 
 [size=5][b]Credits[/b][/size]
-OStim Standalone team, Severause (Magelight UI), AuctorLucan (Cinematic OStim Camera), TangyTweaks (OStim Prism), CommonLibSSE-NG and SKSE teams.
+OStim Standalone team, Severause (Magelight UI), AuctorLucan (Cinematic OStim Camera), TangyTweaks (OStim Prism), tetherball88 (OStimNet and OStim Navigator scene descriptions in the Studio, used with permission), CommonLibSSE-NG and SKSE teams.
 
 [size=5][b]Bugs[/b][/size]
 Bugs tab or [url=<github url>/issues]GitHub[/url]. Include [i]Documents\My Games\Skyrim Special Edition\SKSE\OStimVN.log[/i].

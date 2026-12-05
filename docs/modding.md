@@ -19,7 +19,9 @@ It is written for AI models working in this repo, and works as a guide for peopl
 |---|---|---|
 | Add a scene with dialogue and choices | a script pack: `scripts/<pack>/*.json` (built in) or your own MO2 mod's `OStimVN/scripts/<pack>/` | `writing-stories.md`, `reference.md` |
 | Tie a script to a character, a quest or game state | the script's `cast`, `trigger`, `requires` | `reference.md` |
-| Start a script from a quest or dialogue | Papyrus `OStimVN.StartScript…` | `api.md`, `examples/` |
+| Give stories a quest (journal, objectives, a line to pick when talking to someone), no code | the pack's `quests.json` (the Studio makes the plugin on Export as mod) | `quests.md` |
+| Hook stories into another mod's quests and people | `quests.json` `extends` | `extend-a-mod.md` |
+| Start a script from your own quest or dialogue | Papyrus `OStimVN.StartScript…` | `api.md`, `examples/` |
 | Add lines for scenes without a script | `view/data/lines.js` | trigger lines, below |
 | Translate dialogue | the same files: `text` becomes `{ en, ru, … }` | `recipes.md` recipe 8; new languages below |
 | Add portraits for a character | a pack: `packs/<pack>/` (built in) or a separate MO2 mod | `packs.md` |
@@ -56,7 +58,8 @@ starts it again). In the Studio a pack is called a **mod** and a beat a **scene 
   text, Export as mod) and the steps **1 Quests › 2 Stories › 3 Play**.
 - **With an AI assistant**: the Studio is an MCP server for AI apps (OpenCode, Claude, Cursor, any MCP app). Their
   changes land in the open mod as you watch, each one an undo step; the AI panel lists them. Setup in
-  [docs/mcp.md](mcp.md#the-studio-app-as-the-mcp-server).
+  [docs/mcp.md](mcp.md#the-studio-app-as-the-mcp-server). The AI finishes with `check`, `would_play` and the
+  `critic` review; you decide what to change. Which model: [docs/mcp-models.md](mcp-models.md).
 
 - **The app (`OStimVN-Studio-<version>.7z`):** one portable program, `OStimVNStudio.exe` (Windows 10 / 11; it uses the
   system's WebView2 runtime and says so with a download link if it is missing). Install the archive in MO2 like any mod
@@ -91,7 +94,9 @@ starts it again). In the Studio a pack is called a **mod** and a beat a **scene 
   `out/studio-mods/<name>/OStimVN/scripts/<pack id>/` (the app: `Documents\OStim VN Studio\mods\<name>\...`) with a
   `README.txt` and a `meta.ini`. To install it by hand, copy that folder into MO2's mods folder (Open > Open Mods
   folder), press F5 and tick it; it has no plugin. A pack with a file that doesn't load is not exported.
-- **Build:** the left side lists the stories and the beats of the open one. The middle is the story as a document:
+- **Quests** (step 1): the mod's quests, stages, actors and starts (`docs/quests.md`), hooks into another mod
+  (`docs/extend-a-mod.md`); the plugin is made on Export as mod.
+- **Build** (step 2, Stories): the left side lists the stories and the beats of the open one. The middle is the story as a document:
   the header card (title, **Settings**: who, pairing, when it plays, only if, scene setup, flags), then each beat with
   its scene, its lines and how it ends (continues, choices, ends). The scene picker shows each scene's actor slots
   ("M F", "F F", "any") and by default only the scenes that fit the story's pairing; transition scenes are not offered.

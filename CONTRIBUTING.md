@@ -6,9 +6,10 @@
   Small examples for `examples/` are welcome.
 - **Before a pull request:**
   - `node tools/check-scripts.js` (script packs), `node tools/studio-mcp/test.js`, `node tools/test-seating.js`,
-    `node tools/test-director.js`;
+    `node tools/test-director.js`, `node tools/test-starts.js`, `node tools/test-studio-safety.js`; for quest or
+    example changes also `node tools/test-quests.js` and `node tools/test-examples.js`;
   - for UI changes, `tools\ui-shot.ps1` at 2560×1440 and 1920×1080, and a new scenario in `view/dev/scenarios.js`;
-  - CI runs only with a release, so run these yourself.
+  - CI runs only with a release or by hand, not on pull requests, so run these yourself.
   - `node tools/privacy-check.js` (tracked files and your unpushed commits): no personal names, e-mail addresses,
     home folders or machine paths in the change. Put your own paths in `local.config.json` (git-ignored), never in
     code or docs;

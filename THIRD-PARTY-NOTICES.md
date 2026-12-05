@@ -412,5 +412,8 @@ THE POSSIBILITY OF SUCH DAMAGE.
 - osv-anim (`tools/osv-anim`, GPL-3.0-or-later) contains code from mudcrab, https://github.com/Mudcrab-Team/mudcrab
   (GPL-3.0-or-later), commit 9464e9f7ae7e3acf8bc2a0cd4bcdefcea20fea81. Its Rust dependencies are MIT / Apache-2.0
   (see `tools/osv-anim/Cargo.lock`).
+- The Studio app (`OStimVNStudio.exe`) is built from Rust crates (Tauri and others) under their own licences; their
+  licence texts ship next to it as `THIRD-PARTY-LICENSES-studio.txt`
+  (`tools/studio-app-licenses.js`).
 - three.js (MIT), https://github.com/mrdoob/three.js, when vendored into the Studio.
 - Python (PSF License 2.0), when the embeddable Python is included; its LICENSE.txt ships next to it.

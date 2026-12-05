@@ -13,7 +13,7 @@ and `tools/check-scripts.js`:
 | `view/dev/studio/js/script-text.js` | `export_text` / `import_text` (`docs/script-text.md`) |
 | `view/dev/studio/js/play/wouldplay.js` | `would_play` (run in a sandbox, as in the Studio's Play mode) |
 | `view/dev/studio/js/play/effects.js` | the words for what a story does in game, and the walk with `choices` (`would_play`, `preview_quest`; Play mode's In game row) |
-| `view/dev/studio/js/quest-core.js`, `js/esp.js` | the quest tools: checks, plain words, `preview_quest`'s simulation, `export_esp`'s plugin (as Quest mode) |
+| `view/dev/studio/js/quest-core.js`, `js/esp.js` | the quest tools: checks, plain words, `preview_quest`'s simulation, `export_esp`'s plugin (as the Quests step) |
 
 The modules are re-read when they change on disk, so a running server never disagrees with the Studio.
 
@@ -205,7 +205,7 @@ The writing guide, in parts: `workflow` (plan, find scenes, build beats, choices
 chains, clothes, choices and flags, emotions and faces, excitement, climax and onClimax, objects, mute, sequences,
 versions, creatures, how a story starts, quests, extending another mod, language), `quests` (every option of a quest
 start: how, when, on_end, creatures, transforms, extending another mod), `checklist` (suggestions to go over before
-finishing), `rules` (the format), `session` (a worked session), `example` (a finished story). The guide starts with a
+finishing), `critic` (the critic rules, as the `critic` tool gives them), `rules` (the format), `session` (a worked session), `example` (a finished story). The guide starts with a
 short "first story" path. `{"topic": "features"}`; `all` (the default) gives every part. Reply: Markdown.
 
 The guide gives recommendations, not rules: nothing in it asks for a scene order, undressing or any content. It is
@@ -530,7 +530,7 @@ source.
 
 ### Quests: list_quests, new_quest, edit_quest, add_actor, add_start, preview_quest, export_esp
 
-A pack's quests (`quests.json`, `docs/quests.md`): the same model, checks and words as the Studio's Quest mode. Every
+A pack's quests (`quests.json`, `docs/quests.md`): the same model, checks and words as the Studio's Quests step. Every
 quest tool writes `quests.json` whole and sets `"api": 2` in `pack.json`; a change that adds a check error is refused
 (`"allow_errors": true` keeps it). `check` on a whole pack includes the quest items. Actors are given by name, by a
 key from `list_quests`, or by character id; a new name is looked up like `list_characters` (its `ref` is kept for the
@@ -656,6 +656,8 @@ The user says: "Make a short story for the player and Lydia." These are the call
    ```
 10. `check {"pack": "doc-session", "story": "mymod-lydia-walk"}` → `{"ok": true, "errors": 0, "warnings": 0}`.
 11. `would_play {... "player_sex": "M", "actors": [{"name": "Lydia"}]}` → `"plays": true`, version `mymod-lydia-walk`.
+12. `critic {"pack": "doc-session", "story": "mymod-lydia-walk", "request": "a short story for the player and Lydia"}`
+    → the review brief; a fresh agent reads it and tells the user what it found.
 
 The file it wrote, `out/studio/doc-session/mymod-lydia-walk.json`:
 
@@ -702,5 +704,5 @@ The file it wrote, `out/studio/doc-session/mymod-lydia-walk.json`:
 }
 ```
 
-Next steps: play it in the Studio (`tools\ui-serve.ps1`, http://127.0.0.1:8777/dev/studio/, pack
+Next steps: play it in the Studio (`tools\ui-serve.ps1`, http://127.0.0.1:8777/dev/studio/, the mod
 `out/studio/doc-session`), export it as a mod there, or move it into a pack of your own mod.

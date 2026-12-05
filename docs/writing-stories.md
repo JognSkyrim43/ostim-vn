@@ -611,8 +611,9 @@ Role names are case-sensitive: write `lydia` as in `cast`.
 ## Step 10. Play it in the Studio
 
 1. Start the server: `powershell -ExecutionPolicy Bypass -File tools\ui-serve.ps1`.
-2. Open http://127.0.0.1:8777/dev/studio/ and pick **my-first-pack** in the **Pack** menu.
-3. Click **Play** (top bar), or "Play from here" on a beat.
+2. Open http://127.0.0.1:8777/dev/studio/ and open **my-first-pack** on the home page (the Studio app works the
+   same way).
+3. Click **3 Play** in the top bar, or "Play from here" on a beat.
 4. Read **Would it play?**. It runs the game's checks: the cast, the pairing, the scenes, the trigger and
    `requires`. It shows "Would play" or a reason key (`cast`, `sexes`, `not-follower`, ...). Reasons are explained
    in `docs/api.md` section 4. Set the game state in the panel (for example, the follower requirement to pass) until it says
@@ -651,7 +652,8 @@ names the version that plays. All of them: `docs/api.md` section 9.
 
 ## Next steps
 
-- Start the story from a dialogue or a quest: `docs/recipes.md`, recipe 7.
+- Start the story from a dialogue or a quest, no code: `docs/quests.md`. With your own plugin and Papyrus:
+  `docs/recipes.md`, recipe 7.
 - More complete stories to copy: `docs/recipes.md`.
 - Every field: `docs/reference.md`. Short rules: `docs/rules.md`.
 - Portraits for your characters: `docs/packs.md` and recipe 9.
@@ -679,6 +681,7 @@ The workflow is the same as the steps above:
 6. **Check:** call `check`. Fix every error it lists; each item carries its fix (also in `docs/errors.md`). Repeat
    until it reports no errors.
 7. **Would it play?** Call `would_play` with the player's sex and the partner, as the Studio's Play mode does.
-8. **Test:** play it in the Studio (step 10) and in game (step 11).
+8. **Review:** call `critic` with the user's request, best from a fresh agent. The user decides what to change.
+9. **Test:** play it in the Studio (step 10) and in game (step 11).
 
 Give the assistant `docs/rules.md` and this file. The tools' arguments are in `docs/mcp.md`.

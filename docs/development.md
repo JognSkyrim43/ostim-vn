@@ -92,7 +92,7 @@ dll\build.cmd                       # -> <buildOut>\OStimVN.dll (default out\bui
 powershell -File tools\build.ps1    # the same; output in out\build.log, ends with BUILD OK / BUILD FAILED (exit 0 / 1)
 powershell -File tools\stage.ps1    # -> stage\ (mod folder layout)
 powershell -File tools\install.ps1  # -> <MO2 instance>\mods\<installMod> (default "OStim VN")
-powershell -File tools\release.ps1  # -> release\ (the player archive, the Studio app and tools archives, the Jenassa example archive)
+powershell -File tools\release.ps1  # -> release\ (the player archive, the Studio app and tools archives, the Jenassa example archive, SHA256SUMS.txt)
 ```
 
 The DLL needs Visual Studio 2022 (C++ tools), CMake 3.21+, Ninja and vcpkg (`dll/vcpkg.json`, manifest mode; the
@@ -113,10 +113,14 @@ To add scripts, dialogue, translations or portraits, see `docs/modding.md`; for 
 - `dll/src/Settings.cpp`: the settings: `OStimVN.ini`, then the MCM's files on top; the overlay's own settings (op `settings`, `GET/POST /api/settings`), saved where the MCM reads them.
 - `dll/src/Mcm.cpp` and `mcm/`: the MCM (MCM Helper): `mcm/OStimVN.esp` (ESL, start-game quest `OSV_MCMQuest`, made with houseCARL), `mcm/MCM/Config/OStimVN/{config.json,settings.ini}`, `mcm/Source/Scripts/OStimVN_MCM.psc` and its compiled `mcm/Scripts/OStimVN_MCM.pex` (houseCARL `compile_script`, `import_dirs` = `dll/papyrus;dll/papyrus/stubs`, `auto_imports=false`, `out_path` = `mcm`). `stage.ps1` puts them into the mod.
 - `dll/src/Dispatcher.cpp`: page calls.
+- `dll/src/Quests.cpp`: quests made without code (`docs/quests.md`): a pack's `quests.json` and its exported plugin. `dll/src/Transform.cpp`: a quest start's Transform effect.
+- `dll/src/Climax.cpp`: keeps OStim's end-on-climax timer out of story scenes. `dll/src/Camera.cpp`: the camera across furniture moves (`then`).
+- `dll/src/Web.cpp`: the local web server (Characters page, `/api/...`).
 - `dll/src/Test.cpp`: the `OSVTest` console command (starts a dev test through OStim's `OThreadBuilder`) and `OSVCall` (calls the Papyrus API; `next` / `choose <i>` step the page in headless tests).
 - `dll/src/Scenes.cpp`: `GET /api/scenes`, OStim's scene list from the scene files (`docs/studio-plan.md`).
 - `dll/include/OStimVN_OStimAPI.h`: OStim NG's mod API vtables, with the order as in OStim NG's `ModAPI` headers.
 - `view/`: `index.html`, `css/osv.css`, `js/bridge.js` (in a plain browser it runs a mock scene), `js/i18n.js` (dialogue languages), `js/vn.js`, `js/panel.js`, `js/director.js` (plays scripts), `js/test.js` (dev tests), `js/app.js`, `data/lines.js`.
+- `view/dev/studio/`: the Studio's page; `studio-app/`: the Studio desktop app (Tauri 2, the same API as `tools/ui-serve.py`); `tools/studio-mcp/`: the Studio MCP server (`docs/mcp.md`).
 - `scripts/ostimvn/`: the built-in script pack. `examples/`: example story mods. `tests/packs/`: test-only packs.
 - `tools/osv-anim/` (GPL-3.0-or-later, Havok decoder from [mudcrab](https://github.com/Mudcrab-Team/mudcrab)): decodes OStim scene clips for the scene preview `view/dev/anim.html` (`tools/anim-export.ps1`, format in `tools/osv-anim/FORMAT.md`).
 - `packs/ostimvn-placeholders/`: the built-in portrait pack: neutral silhouettes drawn by `tools/make-placeholders.ps1`. Dev installs only; the release ships no portraits.

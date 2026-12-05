@@ -36,14 +36,16 @@ name. `"offline": true` builds only from what is installed. No machine path goes
 - To write or edit stories, use the Studio tools: the MCP server `osv-studio` (`tools/studio-mcp`, registered in
   `.mcp.json`) or, from a shell, `node tools/osv-studio.js <tool> ...` (same tools; `node tools/osv-studio.js guide`
   first). For any call with text in it, write the arguments to a JSON file and pass `--file args.json` (no quoting
-  problems). Details: `docs/mcp.md`.
+  problems). A story is done after `check`, `would_play` and `critic` (the user decides what the critic's findings
+  change). Details: `docs/mcp.md`; which model: `docs/mcp-models.md`.
 - Run `node tools/check-scripts.js` after editing scripts (every message and its fix: `docs/errors.md`). It reads the
   same installed scenes as the Studio MCP.
 - Story ids get your mod's own prefix. Ids that start with `osvdev-` are reserved for OStim VN's dev tests; the
   checker reports them as errors in any other pack.
 - The story-mod API (script packs, cast, gating, saves, Papyrus, OStim builder integration) is `docs/api.md`, with
   example mods in `examples/` and recipes in `docs/recipes.md`. The player-facing guide is `docs/player-guide.md`.
-- Quests in plugins (houseCARL): every objective the player should follow needs a target, or the compass and map show
+- Quests without code (`quests.json`, the Studio exports the plugin): `docs/quests.md`; hooks into another mod's
+  quests and people: `docs/extend-a-mod.md`. Quests in hand-made plugins (houseCARL): every objective the player should follow needs a target, or the compass and map show
   no marker. Add a reference alias for the person or place (a forced reference to the placed ref, not the base
   NPC), raise `NextAliasID`, and add a `QuestObjectiveTarget` with that alias's id to each objective's `Targets`. An
   alias added to a quest that is already running in a save fills only after the quest restarts (`stopquest` then
@@ -103,7 +105,8 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   `%LOCALAPPDATA%\OStimVN Studio`, never next to itself (`docs/studio-plan.md`, "The desktop app").
 - Studio (`docs/studio-plan.md`): http://127.0.0.1:8777/dev/studio/ (served by `tools\ui-serve.ps1`). It opens on
   the home page; the top bar has the open mod and the steps 1 Quests, 2 Stories, 3 Play (`?dev=1` lists the built-in
-  pack and the dev tests on the home page). Build mode (the "2 Stories" step) edits script packs (it saves to the repo's pack files; test saves go to a pack made under
+  pack and the dev tests on the home page). The "1 Quests" step edits a pack's `quests.json` and exports its plugin.
+  Build mode (the "2 Stories" step) edits script packs (it saves to the repo's pack files; test saves go to a pack made under
   `out/studio/`). Play mode plays a script in the real overlay page (iframe, `?studio=1`) over the 3D preview, with
   the Studio acting as the DLL (`view/dev/studio/js/play/host.js`). `view/dev/studio/js/check-core.js` is the checker
   shared with `tools/check-scripts.js`. Script packs as plain text with markers (for AI rewrites and translations):
@@ -114,10 +117,7 @@ name. `"offline": true` builds only from what is installed. No machine path goes
   `node tools/studio-mock.js` (fake Data folder and MO2 instance in `out/mock-game/`, then the browser version on
   port 8781; `--app` for the app's server) and `node tools/studio-e2e.js` (headless Chrome through home, both
   tutorials, a careless user on them and the MCP link; `--app`, `--opencode`; screenshots in `out/studio-e2e/`).
-- Project skills in `.claude/skills`: `frontend-design` (anthropics/skills @6e83444, Apache-2.0) for design
-  direction, `unslop-ui` (felipebasurto/unslop-ui @78cf65d, MIT) as a cleanup pass on copy and chrome.
-- UX reviews live in `docs/ux/` (`review-1.md` is the baseline; blind tests run without it). `docs/ux/` and
-  `docs/reviews/` are historical working notes.
+- `docs/reviews/` holds audits (OStim features, quest techniques): historical working notes.
 
 ## Build
 
@@ -140,6 +140,10 @@ and worktrees skip it; never `git submodule update --recursive`, which pulls all
   `data/lines.js` holds the trigger lines. Scripts (DAGs of beats the Director plays; the dev tests are the same
   scripts) are JSON script packs in `scripts/<pack>/`, which the DLL loads from `Data/OStimVN/scripts/` and hands to
   the page.
+- `view/dev/`: the UI harness, the scene preview and the Studio's page (`view/dev/studio/`); never staged into the
+  mod. `studio-app/`: the Studio desktop app. `tools/studio-mcp/`: the Studio MCP server.
+- `examples/`: example story mods, each with a `TEST.md` (what was tested in game). `tests/`: dev-test packs and
+  fixtures.
 - `dll/papyrus/OStimVN.psc`: the Papyrus API, and its committed `OStimVN.pex`. Compile it with houseCARL
   `compile_script` against `dll/papyrus/stubs` (`auto_imports=false`) to `out/papyrus`; `stage.ps1` ships the .pex.
   Story mods' scripts that use SKSE functions compile with `auto_imports=true` (`docs/api.md` section 4).
