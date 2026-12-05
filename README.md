@@ -31,7 +31,6 @@ the file you need:
 | `OStimVN-<version>.7z` | The mod | Everyone |
 | `OStimVN-Jenassa-<version>.7z` | *Jenassa: Coin and Company*, a short example story (optional) | Players who want a story to try right away |
 | `OStimVN-Studio-<version>.7z` | OStim VN Studio, the app: write stories and play them over 3D previews of your own scenes, without the game. One portable program you install like a mod and start from MO2 (like BodySlide) | Story writers |
-| `OStimVN-Studio-Tools-<version>.zip` | The Studio's command-line side: the checker, the MCP server for AI agents, the browser version (Python) and the docs | Writers who work with an AI agent or on the command line |
 
 Older versions are on the [releases page](https://github.com/JognSkyrim43/ostim-vn/releases).
 

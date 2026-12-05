@@ -28,39 +28,40 @@ What we saw with other models: [mcp-models.md](mcp-models.md).
 ## What you need
 
 - Skyrim SE with OStim Standalone and OStim VN, to play the story.
-- **OStim VN Studio tools**: the Studio Tools zip (`OStimVN-Studio-Tools-<version>.zip`) from the mod's Files tab,
-  unpacked anywhere. (The Studio app, `OStimVN-Studio-<version>.7z`, plays your stories too: see
-  [The Studio](modding.md#the-studio).)
-- **Node.js** (the LTS version from https://nodejs.org). The agent's story tools run on it.
+- **OStim VN Studio**, the app: `OStimVN-Studio-<version>.7z` from the mod's Files tab, installed like a mod and
+  started from MO2 (its README says how). It has the story tools the agent uses and plays your stories: see
+  [The Studio](modding.md#the-studio).
 - **OpenCode**, the agent app: the Windows desktop app from https://opencode.ai, or `npm install -g @opencode/cli`.
 - A model, one of (see "Which model"):
   - **Claude Opus 5.5**, with an Anthropic API key.
   - **Grok 4.7**, with an xAI API key. For when Opus 5.5 refuses.
   - **OpenRouter** (pay as you go, https://openrouter.ai) has Claude and Grok models, so one key covers both.
 
-## 1. Point the Studio at your game
+## 1. Start the Studio
 
-In the Studio folder, copy `app\local.config.example.json` to `app\local.config.json`. In it, set `"mo2"` to your MO2
-folder (with forward slashes, like `"C:/your/MO2 folder"`) and `"profile"` to your MO2 profile name. Now the agent sees the scenes
-and characters you have installed.
+Start the Studio from MO2. The first time it scans your scenes and characters: wait for it to finish. Now the agent
+sees what you have installed. On the home page, **Create a mod** (a name is enough) and keep the Studio open on it
+while the agent works: the agent's changes land in the open mod, and you can play and undo them there.
 
 ## 2. Add the agents
 
-Make these four files in the Studio's `app` folder (Notepad works; save as "All files" so it doesn't add `.txt`).
+Make a folder for the agent (for example `Documents\OStim VN Studio\agent`) and these four files in it (Notepad works;
+save as "All files" so it doesn't add `.txt`).
 
-`opencode.jsonc` connects OpenCode to the story tools:
+`opencode.jsonc` connects OpenCode to the Studio's story tools. Put the folder of `OStimVNStudio.exe` in the command,
+with forward slashes:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "story-writer",
   "mcp": {
-    "servers": {
-      "osv-studio": { "type": "local", "command": ["node", "tools/studio-mcp/server.js"] }
-    }
+    "osv-studio": { "type": "local", "command": ["C:/path/to/OStimVNStudio.exe", "--mcp"], "enabled": true }
   }
 }
 ```
+
+The tools work on the open Studio, so keep it open (with no Studio open the tools answer "open the Studio first").
 
 `.opencode\agents\story-writer.md`, the writer:
 
@@ -120,7 +121,8 @@ You build OStim VN stories from a story sheet with the osv-studio tools.
    `guide {"topic": "checklist"}` lists things worth a second look; mention any you'd suggest to the writer.
 5. Report briefly: pack folder, story id, the scene for each beat, what you changed and why, the check result.
 
-If `find_scenes` finds no scenes, say that app/local.config.json needs "mo2" and "profile".
+If `find_scenes` finds no scenes, say that the Studio's scene scan has not run: open the Studio and let it finish
+(Settings, Rescan).
 ```
 
 `.opencode\agents\story-critic.md`, the critic. It calls the osv-studio `critic` tool, which holds the critic rules
@@ -141,8 +143,8 @@ yourself.
 
 ## 3. Open OpenCode and connect your models
 
-1. Open OpenCode in the Studio's `app` folder (desktop app: open that folder as the project; terminal: `cd` into it,
-   then `opencode`).
+1. Open OpenCode in the agent folder (desktop app: open that folder as the project; terminal: `cd` into it, then
+   `opencode`).
 2. Type `/connect`. Pick **Anthropic** or **xAI** (paste your API key), or **OpenRouter** (one key for both).
 3. Type `/models` and pick **Claude Opus 5.5**. That is the model for all three agents.
 4. If Opus 5.5 refuses a scene or tones it down, open a new session, pick **Grok 4.7** under `/models`, and tell the
@@ -165,13 +167,14 @@ look at it").
 
 ## 5. Watch it in the Studio
 
-Double-click **Start Studio.cmd** in the Studio folder. In the browser tab, open your pack and press **Play**. The story
-plays with its scenes, without the game. Ask the agent for changes and play it again.
+The agent's changes show up in the open mod in the Studio, each one an undo step named "AI: ...", and **Follow AI** in
+the AI panel moves the view to what it is editing. Press **3 Play** to play the story with its scenes, without the game.
+Ask the agent for changes and play it again.
 
 ## 6. Make it a mod and play it in game
 
-1. In the Studio: **Mod menu**, **Export as mod...**. The mod is in `app\out\studio-mods\<name>`.
-2. In MO2: **Open**, **Open Mods folder**. Copy the mod folder there, press F5 and tick it.
+1. In the Studio: **Mod menu**, **Export as mod...**. The mod folder is in `Documents\OStim VN Studio\mods`.
+2. Press **Install into MO2** (a new mod folder, never over another mod). In MO2, press F5 and tick it.
 3. In game, set MCM > OStim VN > Overlay > **Show the overlay** to **Every OStim scene** (the default shows it only
    in scenes a story mod starts), then start an OStim scene with the partner. Your story shows as a **Play** button
    over the text box.

@@ -156,7 +156,7 @@ and worktrees skip it; never `git submodule update --recursive`, which pulls all
   `node tools/pex-scrub.js out/papyrus/Scripts/OStimVN.pex --out dll/papyrus/OStimVN.pex`.
 - `tools/stage.ps1` puts the DLL, the ini, the page and the MCM into a mod folder layout; `tools/install.ps1` copies
   that into your MO2 instance (`installMod`).
-- Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive, the Studio app archive, the Studio tools zip, the
+- Release: `VERSION` is the one version, nowhere else. `tools\release.ps1` → `release\` (player archive, the Studio app archive, the
   optional Jenassa example archive, `SHA256SUMS.txt`; privacy-checked). Changes go to this repo through PRs; there is no export step.
   `tools/privacy-check.js`: no personal or machine data in tracked files, new commits (default: what is not yet on
   `origin/main`; `--history all` for every commit) or a release folder. Intentional matches go in `.privacy-allow`.
