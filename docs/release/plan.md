@@ -215,8 +215,8 @@ plus `.claude/`, `CLAUDE.md`, `docs/reviews/`, `docs/ux/` (internal review notes
 - `check.yml`: `node tools/check-scripts.js scripts examples tests/packs` (needs the default scene path made
   optional: without `OSTIM_SCENES` the scene checks are skipped), JSON schema validation of packs, `cargo build
   --release` for osv-anim.
-- `release.yml` on tag `v*`: build, run `tools/release.ps1` → the three archives, attach to a GitHub Release with
-  the CHANGELOG section. Nexus uploads stay manual.
+- Run `release.yml` by hand to build the three archives with `tools/release.ps1` and attach them to a draft GitHub release.
+  The same run can publish new Nexus file versions after the draft succeeds. See [Nexus release setup](nexus-release.md).
 - **Local-only today** (must change for CI): `OSV_BUILD_DIR` default and `build.cmd`'s VS BuildTools path and
   `tools\bt-build` (shared with another project); CommonLib as an `add_subdirectory` of a local checkout; the
   Magelight header outside the repo; Papyrus compiled with houseCARL (needs the game's base script sources, which are
