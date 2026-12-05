@@ -4,22 +4,28 @@
 // saved with the game (SKSE co-save) and the ModEvents mods listen to.
 #include "OSV.h"
 #include "IdIndex.h"
+#include "RunResult.h"
+
+#include <random>
 
 namespace OSV::Scripts
 {
 	namespace
 	{
-		std::mutex                  g_lock;           // g_state, g_flags, g_choices
+		std::mutex                  g_lock;           // g_state, g_flags, g_choices, g_runSequence
 		bool                        g_resolved = false;   // fallback scenes applied (ResolveLocked)
 		bool                        g_canResolve = false; // a game has loaded: OStim's scenes are all known
 		bool                        g_pairWaitLogged = false;
 		std::map<std::string, std::int32_t> g_flags;
 		std::map<std::string, std::string>  g_choices;   // script id -> its last choice "beat:index"
+		RunResult::Sequence g_runSequence;
+		RunResult::DroppedRuns g_droppedRuns;          // survives co-save revert, on the game thread
 
 		constexpr std::uint32_t kUid = 'OSVN';
 		constexpr std::uint32_t kFlags = 'FLAG';
 		constexpr std::uint32_t kChoices = 'CHOI';
 		constexpr std::uint32_t kTransforms = 'TRNS';   // Transform.cpp: actors in another form
+		constexpr std::uint32_t kRunSequence = 'RUNS';
 		constexpr std::uint32_t kVersion = 1;
 
 		std::filesystem::path Root() { return GameRelative("Data/OStimVN/scripts"); }
@@ -116,6 +122,8 @@ namespace OSV::Scripts
 		{
 			Transform::Save(a_intfc, kTransforms, kVersion);
 			std::scoped_lock l(g_lock);
+			const auto lastRun = g_runSequence.Last();
+			a_intfc->WriteRecord(kRunSequence, kVersion, &lastRun, sizeof(lastRun));
 			auto write = [a_intfc](const std::string& s) {
 				const auto n = static_cast<std::uint32_t>(s.size());
 				a_intfc->WriteRecordData(&n, sizeof(n));
@@ -155,6 +163,13 @@ namespace OSV::Scripts
 			std::uint32_t type = 0, version = 0, length = 0;
 			Transform::Revert();
 			while (a_intfc->GetNextRecordInfo(type, version, length)) {
+				if (type == kRunSequence) {
+					std::uint64_t lastRun = 0;
+					if (version == kVersion && length == sizeof(lastRun) &&
+						a_intfc->ReadRecordData(&lastRun, sizeof(lastRun)) == sizeof(lastRun))
+						g_runSequence.Restore(lastRun);
+					continue;
+				}
 				if (type == kTransforms) {
 					Transform::Load(a_intfc);
 					continue;
@@ -1724,6 +1739,42 @@ namespace OSV::Scripts
 		SKSE::ModCallbackEvent ev{ RE::BSFixedString(a_name), RE::BSFixedString(a_str), a_num, nullptr };
 		src->SendEvent(&ev);
 		logger::info("ModEvent {} ({}, {})", a_name, a_str, a_num);
+	}
+
+	std::string NewRunId()
+	{
+		// A co-save can roll back across game processes. Give each process its own prefix, and
+		// keep the counter's high-water mark across loads within the process.
+		static const auto session = [] {
+			std::random_device entropy;
+			return fmt::format("{:08x}{:08x}{:08x}{:08x}", entropy(), entropy(), entropy(), entropy());
+		}();
+		std::scoped_lock l(g_lock);
+		return g_runSequence.Next(session);
+	}
+
+	void SendRunStart(const std::string& a_script, const std::string& a_run)
+	{
+		SendEvent("OSV_ScriptStart", a_script, 0.0f);
+		SendEvent("OSV_ScriptRunStart", RunResult::Identity(a_run, a_script).dump(), 0.0f);
+	}
+
+	void SendRunEnd(const std::string& a_script, const std::string& a_run, float a_num, bool a_legacy)
+	{
+		if (a_legacy) SendEvent("OSV_ScriptEnd", a_script, a_num);
+		SendEvent("OSV_ScriptRunEnd", RunResult::Identity(a_run, a_script).dump(), a_num);
+	}
+
+	void CaptureDroppedRun(const std::string& a_script, const std::string& a_run)
+	{
+		g_droppedRuns.Capture(a_run, a_script);
+	}
+
+	void FlushDroppedRuns(bool a_notify)
+	{
+		const auto dropped = g_droppedRuns.Take();
+		if (a_notify)
+			for (const auto& [run, script] : dropped) SendRunEnd(script, run, -2.0f, false);
 	}
 
 	void RegisterSerialization()

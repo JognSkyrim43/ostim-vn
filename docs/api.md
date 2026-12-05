@@ -228,7 +228,7 @@ requirements. A main story id checks the main script itself. Check a solo altern
 `MissingAnimations` also reports original scenes that have installed fallbacks. Those substitutions alone allow
 `ScriptStatus` to return `""`.
 
-The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `BindScript`, `CheckScriptGame`,
+The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `CheckScriptGame`,
 `OrderActors`, `DominantActors`, `StartSceneOf`, `FurnitureType`, `FurnitureRadius`, `RequiredFurniture`, `SetupFlag`,
 `CastIds`) are the parts the functions above are built from. Call those functions instead.
 
@@ -279,17 +279,15 @@ OStimVN.Start(b, "lydia-aela-campfire")
 OStimVN.StartScriptWith("lydia-aela-campfire", akSpeaker, AelaRef)
 ```
 
-`Start` marks the thread as OStim VN's by setting the builder's OStim thread metadata to `osv:script=<id>` (`osv` with no
-script; `OSVTest` adds `osv:test`) and `ostimnet:ignore` (section 5) before `OThreadBuilder.Start`. That metadata is how OStim VN knows its threads: when
-the player's thread starts it reads it (`OThread.GetMetadata`), with no time limit, so dialogue or OStim's own questions
-before the scene starts can take as long as they like. Other mods can see it with `OThread.HasMetadata`; OStim stores
-metadata in lower case (script ids match in any case). `OThreadBuilder.SetMetadataCSV` replaces the builder's list and the builder can't be read back, so pass
-your own metadata as `extraMetadata` (comma-separated) instead of setting it on the builder.
+`Start` writes `osv:run=<run id>`, `osv:script=<id>` (`osv` with no script), and `ostimnet:ignore` (section 5) to
+the builder before `OThreadBuilder.Start`. `OSVTest` also adds `osv:test`. When the player's thread starts,
+OStim VN reads that thread's metadata using `OThread.GetMetadata` and claims a pending request only if its run ID
+matches. A thread with missing or unreadable metadata leaves pending requests alone. Pass your own metadata as
+`extraMetadata` (comma-separated), since `OThreadBuilder.SetMetadataCSV` replaces the builder's list.
 
-If the thread never starts (OStim refused after `Start` returned: another player scene runs, no start scene fits), the
-script is dropped when the next player thread that isn't it starts, or the next `Start` replaces it: `OStimVN.log` says
-so and `OSV_ScriptEnd` comes with -1. When the thread starts, the version is checked again with the actors OStim really
-started; if it no longer fits, the scene runs without it (also `OSV_ScriptEnd` -1).
+There is no time limit while waiting for OStim's dialogue or questions. A pending request can be replaced by another
+start or dropped on load. When the matching thread starts, OStim VN checks the version again against the actors OStim
+actually started. If it no longer fits, the scene runs without it and ends the story run with status `-1`.
 
 **Jumps.** To reach a beat's scene the Director uses OStim's own move when one lands there, else a jump, which OStim
 doesn't check. The DLL refuses a jump to a scene with another actor count than the running scene, or whose slot types
@@ -445,21 +443,38 @@ Use `RegisterForModEvent("OSV_ScriptResult", "OnOSVScriptResult")` to bind the c
     `"sets": { "lydia.trust": "+1", "lydia.met": 1 }` (`"+1"` / `"-1"` add, a number sets).
   - Papyrus reads them with `GetFlag`; `requires.flags` gates on them.
   - The page keeps no story state.
-- **ModEvents** (register with `RegisterForModEvent`; registrations are lost on load, so register again then):
+- **ModEvents.** Register with `RegisterForModEvent`. SKSE restores registrations from the loaded save's co-save.
 
 | Event | strArg | numArg |
 |---|---|---|
 | `OSV_ScriptStart` | the script id | 0 |
+| `OSV_ScriptRunStart` | run payload | 0 |
 | `OSV_Beat` | `script:beat` | 0 |
 | `OSV_Choice` | `script:beat:choice index` | the choice index |
 | `OSV_Back` | `script:beat` (the beat the player went back to) | 0 |
-| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started (OStim didn't start that thread: another player thread started first, or the actors OStim started don't fit) |
+| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started |
+| `OSV_ScriptRunEnd` | run payload | 1 = reached its end, 0 = the scene ended first, -1 = never started, -2 = dropped by loading a save |
+| `OSV_ScriptResult` | quest result payload | 1 |
 
   The script ID is the version that plays (section 3). A failed quest launch reports the selected version in
   `OSV_ScriptEnd(-1)`, including failures while preparing the builder or opening scene. A failure before version
   selection reports the requested ID, which may be a story group. `OSV_ScriptStart` fires once when the Director begins a
   story, before its first `OSV_Beat`. This includes stories started within a running thread by Play or a chain.
   Beat, choice and completion events follow their corresponding `sets`, so a handler reads the new flags.
+
+  The companion events carry an immutable payload. Read its `run` and `script` fields with
+  `OStimVN.GetRunResultInfo(payload, "run")` and `OStimVN.GetRunResultInfo(payload, "script")`.
+  A quest result for that run carries the same `run` value. Treat IDs as opaque strings.
+
+  Every accepted `Start` request gets its own ID, including repeat requests for the same script. Replacing a pending
+  request for the same script with another direct start reports `-1` for the replaced ID through `OSV_ScriptRunEnd`.
+
+  On the next successful save load in the same Skyrim process, `OSV_ScriptRunEnd` fires once with `-2` for any running
+  or pending story that OStim VN dropped when leaving the previous game state. The ID belongs to that outgoing run.
+  The callbacks run in the loaded save and require a registration already present in its co-save. Compare the ID
+  with the one your script is tracking before clearing any state. A pending story may have an end without a start.
+  Failed loads defer delivery. Starting a new game or closing Skyrim discards the notifications. The notification
+  applies no story sets, quest ending effects, or result flags.
 
 ```papyrus
 Event OnScriptStart(string eventName, string scriptId, float numArg, Form sender)

@@ -29,7 +29,7 @@ int Function Start(int builderID, string scriptId, string extraMetadata = "") gl
 	return StartManaged(builderID, scriptId, extraMetadata, "")
 EndFunction
 
-; The quest engine uses questRun to identify the launch even if another run has the same story.
+; A quest launch already has a run ID. Direct starts get their own ID here.
 int Function StartManaged(int builderID, string scriptId, string extraMetadata, string questRun) global
 	if scriptId != "" && !HasScript(scriptId)
 		Log("OStimVN.Start: no script '" + scriptId + "'")
@@ -44,19 +44,15 @@ int Function StartManaged(int builderID, string scriptId, string extraMetadata, 
 	if extraMetadata != ""
 		meta += "," + extraMetadata
 	endif
-	if questRun != ""
-		meta += ",osv:quest-run=" + questRun
-	endif
-	OThreadBuilder.SetMetadataCSV(builderID, meta)
-	if !SetPendingScript(scriptId, questRun)
+	string runId = SetPendingScript(scriptId, questRun)
+	if runId == ""
 		OThreadBuilder.Cancel(builderID)
 		return -1
 	endif
+	OThreadBuilder.SetMetadataCSV(builderID, meta + ",osv:run=" + runId)
 	int threadId = OThreadBuilder.Start(builderID)
-	if threadId >= 0
-		BindScript(threadId, scriptId)
-	else
-		ClearPendingScript(questRun)
+	if threadId < 0
+		ClearPendingScript(runId)
 		Log("OStimVN.Start(" + scriptId + "): OStim refused the start")
 	endif
 	return threadId
@@ -346,9 +342,8 @@ int Function GetApiVersion() global native      ; the API version for story pack
 
 ; Used by the functions above
 bool Function RememberQuestVersion(string questRun, string version) global native
-bool Function SetPendingScript(string scriptId, string questRun) global native
-Function ClearPendingScript(string questRun) global native
-Function BindScript(int threadId, string scriptId) global native
+string Function SetPendingScript(string scriptId, string questRun) global native
+Function ClearPendingScript(string runId) global native
 string Function CheckScriptGame(string scriptId, Actor[] actors) global native
 Actor[] Function OrderActors(string scriptId, Actor[] actors, bool includePlayer) global native
 Actor[] Function DominantActors(string scriptId, Actor[] actors) global native

@@ -124,7 +124,6 @@ namespace OSV::Quests
 		std::optional<Pending> g_pending;
 		struct EventLaunch {};
 		std::weak_ptr<EventLaunch> g_eventLaunch;   // held through the asynchronous story checks and StartScript
-		std::uint64_t g_runSequence = 0;
 		// the story menu on screen: its token and what it offers
 		struct Menu
 		{
@@ -632,7 +631,7 @@ namespace OSV::Quests
 			const auto actor = a_actor.get();
 			logger::info("quests: '{}' ({} / {}): starting story {}{}", a_s.id, a_s.pack, a_s.quest, a_story, a_solo ? " (the player alone)" : "");
 			const auto actors = a_solo ? std::vector<RE::Actor*>{} : CastWith(a_story, actor.get());
-			const auto run = std::to_string(++g_runSequence);
+			const auto run = Scripts::NewRunId();
 			g_pending = Pending{ { run, a_story }, a_s.info, a_actor };
 			const bool ok = CallStatic("OStimVN", "StartQuestScript", [run, a_story, a_launch](const Var& t) {
 				if (!g_pending || g_pending->launch.run != run) return;
@@ -1212,6 +1211,10 @@ namespace OSV::Quests
 	{
 		g_events.SetLoading(true);
 		g_eventLaunch.reset();
+		if (g_pending) {
+			const auto script = g_pending->launch.FailureScript(g_pending->playing);
+			Scripts::CaptureDroppedRun(script, g_pending->launch.run);
+		}
 		g_pending.reset();
 		g_menu.reset();
 	}
@@ -1259,13 +1262,14 @@ namespace OSV::Quests
 		return Snapshot()->npcs.ResolveNearbyId(a_id);
 	}
 
-	void BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script)
+	bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script)
 	{
 		if (!g_pending || !g_pending->launch.WaitingFor(a_run) ||
-			Scripts::Story(a_script) != Scripts::Story(g_pending->launch.story)) return;
+			Scripts::Story(a_script) != Scripts::Story(g_pending->launch.story)) return false;
 		g_pending->launch.sceneEpoch = a_epoch;
 		g_pending->playing = a_script;
 		Transform::StoryStarted(g_pending->actor.get().get());
+		return true;
 	}
 
 	bool SelectRunScript(const std::string& a_run, const std::string& a_script)
@@ -1282,18 +1286,24 @@ namespace OSV::Quests
 	{
 		if (!g_pending || !g_pending->launch.WaitingFor(a_run)) return;
 		const auto script = g_pending->launch.FailureScript(a_known);
+		const auto run = g_pending->launch.run;
 		g_pending.reset();
-		Scripts::SendEvent("OSV_ScriptEnd", script, -1.0f);
+		Scripts::SendRunEnd(script, run, -1.0f);
 	}
 
-	std::string RunScript(std::uint64_t a_epoch)
+	void AbortBoundRun(std::uint64_t a_epoch)
 	{
-		return a_epoch != 0 && g_pending && g_pending->launch.sceneEpoch == a_epoch ? g_pending->playing : std::string();
+		if (!g_pending || !a_epoch || g_pending->launch.sceneEpoch != a_epoch) return;
+		const auto run = g_pending->launch.run;
+		const auto script = g_pending->playing;
+		Scripts::SendRunEnd(script, run, 0.0f);
+		EndRun(a_epoch, run, script, {}, false);
 	}
 
-	void EndRun(std::uint64_t a_epoch, const std::string& a_script, const std::string& a_beat, bool a_completed)
+	void EndRun(std::uint64_t a_epoch, const std::string& a_run, const std::string& a_script, const std::string& a_beat, bool a_completed)
 	{
-		if (a_script.empty() || RunScript(a_epoch) != a_script) return;
+		if (!g_pending || !a_epoch || g_pending->launch.sceneEpoch != a_epoch ||
+			g_pending->launch.run != a_run || g_pending->playing != a_script) return;
 		const auto p = *g_pending;
 		g_pending.reset();
 		Transform::StoryEnded(p.actor.get().get());
@@ -1308,8 +1318,9 @@ namespace OSV::Quests
 		auto flags = ApplyEnd(start, p.actor.get().get(), a_beat);
 		if (flags.empty()) return;
 		// The callback gets its own copy of these values. A later run cannot replace them.
-		const json result{ { "run", p.launch.run }, { "pack", start.pack },
-			{ "quest", start.quest }, { "start", start.id }, { "script", a_script }, { "beat", a_beat }, { "flags", std::move(flags) } };
+		auto result = RunResult::Identity(a_run, a_script);
+		result.update(json{ { "pack", start.pack }, { "quest", start.quest }, { "start", start.id },
+			{ "beat", a_beat }, { "flags", std::move(flags) } });
 		Scripts::SendEvent("OSV_ScriptResult", result.dump(), 1.0f);
 	}
 

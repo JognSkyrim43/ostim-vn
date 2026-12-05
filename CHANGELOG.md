@@ -7,6 +7,7 @@
 - Papyrus can trigger a named quest event within a pack using `OStimVN.FireQuestEvent`.
 - Turn-back and save loading cancel pending transformations.
 - Quest story endings can deliver run-scoped integer values to Papyrus through `OSV_ScriptResult`.
+- Papyrus can match story starts, ends, and quest results by run ID. Loading a save reports dropped stories through `OSV_ScriptRunEnd` with status `-2`.
 
 ## 0.11.0 (beta)
 
