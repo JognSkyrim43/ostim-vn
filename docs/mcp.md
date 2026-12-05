@@ -67,7 +67,8 @@ bar opens the panel (the link's state, **Connect your AI…**, **Follow AI**, an
 
 **Configs per AI app** (the Studio's **Connect your AI…** window gives the same, with its real address and path):
 
-OpenCode (recommended for adult stories, with a DeepSeek model of an OpenCode Go subscription). In `opencode.json`
+OpenCode (runs Claude Opus 5.5 or Grok 4.7 with your own API key or OpenRouter; which model to use for adult stories:
+`docs/mcp-models.md`. DeepSeek on OpenCode Go does not work for adult scenes). In `opencode.json`
 in the folder you start it in, or `~/.config/opencode/opencode.json`. OpenCode's classic config takes an `mcp` object:
 
 ```json

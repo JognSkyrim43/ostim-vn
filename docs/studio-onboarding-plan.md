@@ -125,8 +125,8 @@ The choice is kept in the app's settings (`/api/app/prefs`, "How you work" in Se
 1. Create your mod.
 2. **Connect your AI app**: OpenCode, Claude Desktop, Claude Code, Cursor or Other, each with a link to get it and a
    ready-made config to copy (`guide/connect.js`; docs/mcp.md has them too). The **content note** is here: adult
-   stories are outside what Claude and some other assistants will write; OpenCode with a DeepSeek model writes them
-   (an OpenCode Go plan). **I don't have an AI app** switches to the By hand path, keeping the mod. The AI button's
+   stories: Claude Opus 5.5 first, with the critic rules; Grok 4.7 if Opus 5.5 refuses; DeepSeek on OpenCode Go does
+   not write adult scenes. **I don't have an AI app** switches to the By hand path, keeping the mod. The AI button's
    dot turns green on the first call.
 3. **Your first request**: a prompt to copy that asks for a quest with a story, in the steps' order.
 4. **Watch it work**: the activity list names each change, the change flashes, and **Follow AI** moves the view to

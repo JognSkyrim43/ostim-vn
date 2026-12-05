@@ -38,7 +38,7 @@
         code(json(remote)),
         e ? dim("Or let OpenCode start the link itself (it passes the calls on to this window):") : null,
         e ? code(json(local)) : null,
-        dim("For adult stories pick a DeepSeek model (it needs an OpenCode Go plan): in OpenCode type /models and choose one under OpenCode Go."),
+        dim("Models: Claude Opus 5.5 for adult stories, Grok 4.7 if Opus 5.5 refuses. Add an Anthropic, xAI or OpenRouter key with /connect, then pick the model with /models. DeepSeek on OpenCode Go does not write adult scenes."),
       ];
     } },
     { id: "claude-desktop", name: "Claude Desktop", body() {
@@ -95,7 +95,7 @@
     // the guide redraws its card often: a status line no longer on the page stops listening
     if (window.OsvMcpBridge) { const off = OsvMcpBridge.onStatus(() => { if (status.isConnected) upd(); else off(); }); }
     // adult stories: said where the AI app is picked
-    const note = h("p", { class: "cn-note" }, "Adult stories: Claude and some other AI apps refuse them or tone them down. OpenCode with a DeepSeek model writes them. Claude is fine for checking and fixing a mod.");
+    const note = h("p", { class: "cn-note" }, "Adult stories: write with Claude Opus 5.5 and have a critic review the result (docs/make-a-mod-with-an-agent.md). If Opus 5.5 refuses a scene, use Grok 4.7. DeepSeek on OpenCode Go does not work for adult scenes.");
     return h("div", { class: "cn" }, note, tabs, body, status);
   }
 

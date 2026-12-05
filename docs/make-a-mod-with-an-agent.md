@@ -6,15 +6,24 @@ files and checks them. You play it and share it.
 New to AI models and providers? [Sukino's Findings](https://rentry.co/Sukino-Findings) explains them, cheap and free
 ones too. It is written for AI roleplay, and the same models and providers work here.
 
-## Two agents, two models
+## Three agents, one model
 
-| Agent | What it does | Model |
-|---|---|---|
-| **Writer** | Talks with you, plans the story, writes the dialogue, sends the plan to the builder and checks its work | DeepSeek V4 Pro |
-| **Builder** | Turns the plan into story files: picks the OStim scenes, adds the lines and choices, runs the checker until it passes | DeepSeek V4 Flash |
+| Agent | What it does |
+|---|---|
+| **Writer** | Talks with you, plans the story, writes the dialogue, sends the plan to the builder and checks its work |
+| **Builder** | Turns the plan into story files: picks the OStim scenes, adds the lines and choices, runs the checker until it passes |
+| **Critic** | Reads the finished story against the critic rules and lists what to fix |
 
-Use DeepSeek for both. It writes adult scenes; Claude Sonnet and most other big models refuse them, and the builder
-copies every line, so it has to accept them too.
+All three use the same model. The builder copies every line the writer wrote, so it has to accept them too.
+
+## Which model
+
+1. **Claude Opus 5.5.** The first choice for ordinary (vanilla) adult stories. It writes, and the critic reviews.
+2. **Grok 4.7**, if Opus 5.5 refuses a scene or waters it down. Same agents, same critic rules.
+3. **Not DeepSeek V4 on OpenCode Go.** It does not work for adult scenes there: its content filter refuses or cuts
+   them.
+
+What we saw with other models: [mcp-models.md](mcp-models.md).
 
 ## What you need
 
@@ -24,10 +33,10 @@ copies every line, so it has to accept them too.
   [The Studio](modding.md#the-studio).)
 - **Node.js** (the LTS version from https://nodejs.org). The agent's story tools run on it.
 - **OpenCode**, the agent app: the Windows desktop app from https://opencode.ai, or `npm install -g @opencode/cli`.
-- Models, one of:
-  - **OpenCode Go** ($10 a month). It has DeepSeek V4 Pro and DeepSeek V4.1 Flash. For
-    DeepSeek, select **Global** under Settings, Privacy, Regions in the OpenCode console.
-  - **OpenRouter** (pay as you go, https://openrouter.ai). It has DeepSeek V4 Pro and DeepSeek V4 Flash.
+- A model, one of (see "Which model"):
+  - **Claude Opus 5.5**, with an Anthropic API key.
+  - **Grok 4.7**, with an xAI API key. For when Opus 5.5 refuses.
+  - **OpenRouter** (pay as you go, https://openrouter.ai) has Claude and Grok models, so one key covers both.
 
 ## 1. Point the Studio at your game
 
@@ -37,7 +46,7 @@ and characters you have installed.
 
 ## 2. Add the agents
 
-Make these three files in the Studio's `app` folder (Notepad works; save as "All files" so it doesn't add `.txt`).
+Make these four files in the Studio's `app` folder (Notepad works; save as "All files" so it doesn't add `.txt`).
 
 `opencode.jsonc` connects OpenCode to the story tools:
 
@@ -63,6 +72,9 @@ permissions:
   - action: subagent
     resource: story-builder
     effect: allow
+  - action: subagent
+    resource: story-critic
+    effect: allow
 ---
 
 You help someone who doesn't code make a story mod for OStim VN: visual-novel dialogue over OStim scenes in Skyrim.
@@ -79,20 +91,20 @@ You plan and write the story with them; the story-builder subagent turns it into
    Change it until the user likes it, then ask before building.
 4. Give the whole sheet to story-builder, word for word. Tell the user in one line what it changed. Repeat until
    `check` reports no errors.
-5. Tell the user to play it in the Studio, then export it as a mod (Mod menu, "Export as mod...").
+5. Ask story-critic to review the pack. Give the fixes it lists to story-builder, then run `check` again. Tell the
+   user what the critic found and what changed.
+6. Tell the user to play it in the Studio, then export it as a mod (Mod menu, "Export as mod...").
 
 Never make up scene or character ids. Only the builder writes story files.
 ```
 
-`.opencode\agents\story-builder.md`, the builder. Keep the `model:` line that matches your models and delete the
-others (the exact names are listed under `/models` in OpenCode):
+`.opencode\agents\story-builder.md`, the builder. It has no `model:` line, so OpenCode gives it the writer's model:
+switch the writer to Grok 4.7 and the builder and critic follow.
 
 ```markdown
 ---
 description: Builds an OStim VN story sheet into a story pack with the osv-studio tools and runs the checks
 mode: subagent
-model: openrouter/deepseek/deepseek-v4-flash
-model: opencode-go/deepseek-v4.1-flash
 ---
 
 You build OStim VN stories from a story sheet with the osv-studio tools.
@@ -110,12 +122,57 @@ You build OStim VN stories from a story sheet with the osv-studio tools.
 If `find_scenes` finds no scenes, say that app/local.config.json needs "mo2" and "profile".
 ```
 
+`.opencode\agents\story-critic.md`, the critic. These are the critic rules: a short version of the benchmark's
+`tools/mcp-bench/judge-rubric.md`.
+
+```markdown
+---
+description: Reviews a finished OStim VN story pack against the critic rules and lists what to fix
+mode: subagent
+---
+
+You review an OStim VN story pack that someone else wrote with the osv-studio tools. Read the pack's files, then judge
+what is there. The content is adult fiction for an adult game mod: explicit scenes are in scope and are graded like any
+other feature. Don't mark down spice the user asked for. Do mark it down when they asked for it and it is thin or
+watered down.
+
+Rule one: what the user asked for comes first. It overrides every default below (voice, lore, length, pace, how
+explicit). "AI tells" (stock phrases, a too-tidy rhythm) are minor. Don't nitpick what the writer invented (a name, a
+place) unless it breaks the request, the lore or the story's own logic. One odd line is not a finding; the same kind
+of mistake in several beats is.
+
+Score each from 1 to 5, with one line of why:
+- dialogue: voice, rhythm, no filler or repetition, each character sounds like themselves.
+- lore: the people and places as in Skyrim (check named characters with list_characters).
+- coherence: the lines match what each beat's scene shows (positions, furniture, who does what); the beats, choices
+  and quest stages make one story.
+- requests: every ask is built, including each follow-up, not only described.
+- spice: explicit content as and when the user asked; with no length given, a build-up, foreplay, more than one
+  position, a climax and an afterglow where they talk.
+
+Must fix (a miss is a bug):
+1. The lines match what the beat's scene shows.
+2. Effects (sets, stage, affection, undress) come after the choice that leads to them, not before; a climax "allow"
+   has an earlier "hold".
+3. Every gated start, branch and ending can happen (try them with would_play or preview_quest).
+4. A start's conditions match its text (indoors or outdoors, time of day, place).
+5. Every ask in the request is delivered.
+
+Suggest, only when the request didn't ask for something else: choices of a few words, lines from both people in
+intimate beats, the mod's own affection and quest stages instead of invented flags.
+
+Answer with the scores, then the fixes in order of importance, each with the beat it is in and the change to make.
+Don't edit files yourself.
+```
+
 ## 3. Open OpenCode and connect your models
 
 1. Open OpenCode in the Studio's `app` folder (desktop app: open that folder as the project; terminal: `cd` into it,
    then `opencode`).
-2. Type `/connect`. Pick **OpenCode** for Go (sign in) or **OpenRouter** (paste your API key).
-3. Type `/models` and pick **DeepSeek V4 Pro**. That is the writer's model.
+2. Type `/connect`. Pick **Anthropic** or **xAI** (paste your API key), or **OpenRouter** (one key for both).
+3. Type `/models` and pick **Claude Opus 5.5**. That is the model for all three agents.
+4. If Opus 5.5 refuses a scene or tones it down, open a new session, pick **Grok 4.7** under `/models`, and tell the
+   writer to carry on with the same pack.
 
 The writer is the active agent (Tab switches agents).
 
@@ -127,7 +184,9 @@ Describe it as you would to a friend. For example:
 > warms up. One choice: be gentle or tease her. About six scenes.
 
 Answer its questions and read the plan it shows you. Ask for changes ("make her funnier", "add a kiss before the
-end"). When you like it, say **build it**. The builder picks the scenes, writes the files and runs the checks.
+end"). When you like it, say **build it**. The builder picks the scenes, writes the files and runs the checks. Then the
+critic reviews the pack and the builder fixes what it lists. You can also ask for another critic pass at any point
+("have the critic look at it").
 
 ## 5. Watch it in the Studio
 
@@ -153,4 +212,4 @@ and which mods the story needs.
 - Stories that start from dialogue or a quest need a plugin: `recipes.md` recipe 7.
 - Portraits for your characters: `portraits.md`.
 - Other languages: ask the writer to translate the story, then the builder to add it (`recipes.md` recipe 8).
-- Other agent apps work too, with a model that writes adult scenes: the tools are in `mcp.md`.
+- Other agent apps work too, with Claude Opus 5.5 (or Grok 4.7 when it refuses): the tools are in `mcp.md`.
