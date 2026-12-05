@@ -214,6 +214,11 @@
 .doc .bactors .help { margin: 4px 0; }
 .doc .emos { display: flex; flex-direction: column; gap: 2px; }
 .doc .emo.face { margin-top: 0; }
+.doc .portrait-emotions { margin-top: 4px; color: var(--dim); font-size: 12px; }
+.doc .portrait-emotions summary { cursor: pointer; }
+.doc .portrait-emotions label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.doc .portrait-emotions label span { min-width: 72px; }
+.doc .portrait-emotions input { width: 125px; }
 .doc .doc-end { padding: 10px 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* scene picker popover */

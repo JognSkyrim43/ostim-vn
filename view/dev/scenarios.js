@@ -98,6 +98,16 @@
       state: { sceneId: "OStim2PStandingApartMF", name: "Standing Apart [MF]", options: holdingOptions.slice(2) },
       lines: talk, pos: 0,
     },
+    "portrait-emotions": {
+      title: "Narration changes both actors' portrait emotions",
+      script: "scenario-portrait-emotions", beat: "meet",
+      story: {
+        title: "A quiet moment", start: "meet", cast: { lydia: { id: "Skyrim.esm|0A2C8E" } },
+        portraitPacks: ["mock-player-male"],
+        beats: { meet: { scene: "OStim2PStandingApartMF", end: true,
+          say: [{ who: "narrator", text: "They exchange a smile.", emotions: { player: "happy", lydia: "shy" } }] } },
+      },
+    },
     "test-running": {
       title: "Dev test running (controls locked)",
       state: { sceneId: "OStim2PStandingHoldingMF", name: "Standing Holding [MF]", options: holdingOptions },

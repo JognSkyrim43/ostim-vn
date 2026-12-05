@@ -156,6 +156,11 @@ Rules this step uses:
 - Every beat has exactly one of `next`, `choices` or `end`.
 - Every `next` names a beat that exists.
 - `"emotion": "happy"` shows Lydia's happy portrait from that line on. `"default"` switches back.
+- To change a portrait on any line, open **Portrait emotions** in Studio and enter the emotion beside that actor.
+  In JSON, write `{"who": "narrator", "text": "Lydia smiles.", "emotions": {"partner": "happy"}}`.
+  Use cast roles or the same actor keys you use for speakers. Each emotion stays until a later line changes it.
+  Use `default` to reset it. The speaker's `emotion` takes precedence when both fields target the same actor.
+  Back restores the portraits as of the line you return to, across scene steps as well as within one.
 - The Director moves OStim to each beat's scene by itself. Beats need not be OStim neighbours.
 
 **In the Studio:** click **+ beat** (or "Add the next beat" at the end of a beat). The beat's ending shows

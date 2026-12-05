@@ -373,6 +373,19 @@ async function handPath(B, stamp) {
   await ringIs(B, `[data-key="start:line:0"]`, "step 5 rings the empty first line, not the whole box", /Type the first line/);
   await B.eval(`(() => { const s = Store.script(); s.beats.start.say = [{ who: "partner", text: "The fire is warm tonight." }, { who: "player", text: "Stay a while." }]; Store.changed(Store.state.scriptId); BuildMode.refresh(); return true; })()`);
   await atStep(B, "Add a choice that branches");
+  await B.click('#beat-start .ln[data-i="1"] .portrait-emotions summary');
+  const portraitInput = '#beat-start .ln[data-i="1"] input[aria-label="Partner portrait emotion on line 2"]';
+  await B.type(portraitInput, "happy");
+  ok(await B.eval('Store.script().beats.start.say[1].emotions?.partner === "happy"'), "the Studio editor sets another actor's portrait on a player line");
+  const viewport = await B.eval("[innerWidth, innerHeight]");
+  for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
+    await B.viewport(w, h);
+    log("  shot " + path.relative(ROOT, await B.shot(`07a-portrait-editor-${w}x${h}`)));
+  }
+  await B.viewport(...viewport);
+  await B.type(portraitInput, "");
+  ok(await B.eval('!("emotions" in Store.script().beats.start.say[1])'), "clearing the last portrait emotion removes the field");
+  await B.click('#beat-start .ln[data-i="1"] .portrait-emotions summary');
   log("  shot " + path.relative(ROOT, await B.shot("07-hand-choice")));
   // step 6, one control at a time: the ring is on the control the card names, an example to copy where you type,
   // and the ring stays on a field while you type in it
@@ -892,7 +905,7 @@ async function playAndLayout(B, stamp) {
         starts: [{ id: "arrival", npc: "serana", on: "arrive", parallelStages: true,
           when: { quests: { "Other.esp|001234": "<20" } }, onEnd: { quests: { "Other.esp|001234": 20 } } }] } } },
   });
-  const full = mk(`e2e-play-${stamp}`, { name: "E2E Serana by the fire, a mod with a name too long for the top bar" }, {
+  const full = mk(`e2e-play-${stamp}`, { name: "E2E Serana by the fire, a mod with a name too long for the top bar", portraits: ["mock-player-male"] }, {
     "scripts.json": { "e2e-fire": { title: "By the fire", pairing: "MF", start: "start", beats: {
       start: { scene: "fx_stand", say: [{ who: "partner", text: "You came back. I was starting to think the cold had taken you." }, { who: "player", text: "Not yet." }],
         prompt: "What now?", choices: [{ text: "Sit with her", next: "sit" }, { text: "Kiss her", next: "beat1" }] },
@@ -901,7 +914,7 @@ async function playAndLayout(B, stamp) {
       // what a scene step does in game (clothes, face, excitement, climax, a sequence, onClimax): Play shows it in words
       "e2e-fx": { title: "Effects", pairing: "MF", start: "a", onClimax: { partner: "after" }, beats: {
         a: { scene: "fx_stand", undress: { partner: ["top", "hands"] }, expression: "kiss", excitement: { partner: 40, player: 30 }, climax: { player: "hold" },
-          say: [{ who: "partner", text: "Closer.", expression: "moan" }], next: "b" },
+          say: [{ who: "partner", text: "Closer.", expression: "moan", emotions: { player: "happy" } }], next: "b" },
         b: { noBack: true, sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }, { who: "player", text: "I see." }], next: "c", sets: { "e2e.result": 2 } },
         c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true, sets: { "e2e.result": "+1" } },
         after: { noBack: true, say: [{ who: "partner", text: "That was something." }], end: true } } },
@@ -1024,6 +1037,9 @@ async function playAndLayout(B, stamp) {
   ok(/\w+: takes off top, hands/.test(fx) && /Face: kiss/.test(fx) && /Excitement: \w+ 40, Player 30/.test(fx) && /Climax held for Player/.test(fx) && /When \w+ climaxes: goes to after \(any scene step\)/.test(fx),
     "Play shows the step's effects under the scene (clothes, face, excitement, held climax, onClimax)", fx);
   ok(/Face \(\w+\): moan/.test(fx), "and a line's face when the line shows", fx);
+  const playerPortrait = `PlayMode.frame().contentDocument.querySelector('#stage [data-who="player"] .lit')`;
+  const happyPortrait = await waitFor(() => B.eval(`${playerPortrait}?.src.endsWith("/happy.png") && ${playerPortrait}.naturalWidth > 0`), 5000, "the player's happy portrait").catch(() => false);
+  ok(happyPortrait, "Play applies the speaking partner's emotion map to the player's portrait");
   const flags = await B.eval(`PlayMode.frame().contentWindow.Bridge.call("sets", { sets: {
     "e2e.result": 10, "e2e.bool": 3, "e2e.string": 7, "e2e.float": 9
   } }).then(() => PlayMode.frame().contentWindow.Bridge.call("sets", { sets: {

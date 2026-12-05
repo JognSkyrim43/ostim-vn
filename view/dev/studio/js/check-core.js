@@ -22,6 +22,19 @@
   // faces, excitement, climax, equip objects, moans, onClimax (view/js/actions.js), the same way
   const Actions = typeof module === "object" && module.exports ? require("../../../js/actions.js") : self.OsvActions;
   const WHO = /^(player|partner\d*|narrator)$/;
+  const PORTRAIT_ACTOR = /^(player|partner(?:0*[1-9]\d*)?)$/;
+  const PORTRAIT_EMOTION = /^[a-z0-9_-]{1,32}$/;
+
+  function portraitEmotionErrors(emotions, roles) {
+    if (!emotions || typeof emotions !== "object" || Array.isArray(emotions)) return ["emotions must be { actor: emotion }"];
+    const errors = [];
+    for (const [actor, value] of Object.entries(emotions)) {
+      if (actor === "narrator" || !(PORTRAIT_ACTOR.test(actor) || roles.has(actor))) errors.push(`emotions: unknown portrait actor '${actor}' (use player, partner, partner2..., or a cast role)`);
+      // Portrait packs can supply custom emotions. Check the filename format without assuming which pack is active.
+      if (typeof value !== "string" || !PORTRAIT_EMOTION.test(value)) errors.push(`emotions '${actor}': use a portrait emotion name (1–32 characters: a-z, 0-9, _ or -)`);
+    }
+    return errors;
+  }
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
   const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
@@ -703,6 +716,14 @@
       if (!WHO.test(l.who || "") && !roleNames.has(l.who)) err(where, `who '${l.who}' is not player, partner, partner2..., narrator, or a cast role`);
       else if (others != null && partnerIndex(l.who) > others) err(where, `who '${l.who}': ${nobody()}: the line would show with no name. Give it to ${others ? "someone in the scene" : "the player or the narrator"}`);
       if (l.emotion != null && typeof l.emotion !== "string") err(where, "emotion must be a string");
+      if (l.emotions !== undefined) {
+        portraitEmotionErrors(l.emotions, roleNames).forEach((message) => err(where, message));
+        if (l.emotions && typeof l.emotions === "object" && !Array.isArray(l.emotions) && others != null) {
+          for (const actor of Object.keys(l.emotions)) {
+            if (!roleNames.has(actor) && partnerIndex(actor) > others) err(where, `emotions '${actor}': ${nobody()}`);
+          }
+        }
+      }
       if (l.expression != null) {
         if (typeof l.expression !== "string" || !(Actions ? Actions.NAME : /./).test(l.expression)) err(where, `expression: use an OStim expression event (${Actions ? Actions.EXPRESSIONS.join(", ") : "kiss, moan"}, or one a mod adds)`);
         else if ((l.who || "narrator") === "narrator") warn(where, "expression on a narrator line: the narrator has no face; give the line to someone, or set the face on the scene step");
@@ -1239,5 +1260,5 @@
 
   return { Clothes, Actions, WHERE_PLACES, WHERE_WEATHERS, sceneLevel, scenePath, moveBetween, nearRepeat, furnitureScene, chainStory, LEVEL_WORDS, CHOICE_MAX, LINE_MAX, furnitureIs, furnitureChildOf, furnitureMismatch, check, effective, groups, slotsOf, fits, covers, pairingSlots, pairingError, pairingValue, pairingKey, sceneSlots, slotFits, fitsSlots, seatSlots, fitsAnyOrder, firstScene, seatedSlots, coversP,
     findScene, startScene, fallbackOpening, beatScenes, beatSlots, indexPerms, castRoles, givenRoles, positionedRoles, bindCast, actorFits, seatOrder,
-    typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, nextTargets, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING };
+    typeName, slotName, pairingName, distance, nearest, WHO, ROLE, CHAR_ID, FORM, CMP, SCRIPT_KEYS, BEAT_KEYS, nextTargets, REQUIRE_KEYS, INHERITED, TRIGGERS, PAIRING, portraitEmotionErrors };
 });

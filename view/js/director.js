@@ -31,6 +31,8 @@
   let scenes = []; // one entry per D.path step: the OStim scene on screen when that beat was left, so Back can return to it
   let excs = [];   // one entry per D.path step: { formId: excitement } when that beat was entered, so Back can restore it
   let exc = null;  // ... of the beat on screen
+  let portraits = []; // one entry per D.path step: portrait state before that visit's first line
+  let portraitStart;  // ... of the beat on screen
   let climaxes = {};   // formId -> the climax count already seen (onClimax)
   let seq = null;      // a beat's sequence that runs: { beat, seen (OStim said it runs), at }
   const SEQ_START_MS = 5000;   // a sequence that never starts (not installed, the actors don't fit) unlocks Next
@@ -43,7 +45,7 @@
   // OStim finds a scene id in any letter case and reports its own spelling: compare the ids that way
   const same = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
 
-  function clearHistory() { D.path = []; undo = []; scenes = []; excs = []; }
+  function clearHistory() { D.path = []; undo = []; scenes = []; excs = []; portraits = []; }
 
   /** the cast's roles bound to the scene's actors. `bound` (state.roles, { role: formId }): the DLL's binding, made once
       when the story was picked (on the order the actors were given in), so a role keeps its actor in any slot: taken as
@@ -149,10 +151,10 @@
   };
 
   /** go to a beat: move the OStim scene there if needed, then show its lines (from the end when walking back) */
-  function go(id, backwards, sceneBack) {
+  function go(id, backwards, sceneBack, before = VN.portraitState()) {
     const b = beat(id);
     if (!b) return fail(id, "no beat '" + id + "' in the script");
-    D.beatId = id; readAt = 0;
+    D.beatId = id; readAt = 0; portraitStart = before;
     // walking back to a beat with no scene of its own returns to the scene it was shown in
     // a start beat without a scene: the thread started in the story's first scene (the DLL's StartScene), so its
     // lines show where the thread is, and the first beat with a scene finds the thread there already
@@ -180,7 +182,7 @@
     eligible(lines.concat(choices), (visible) => {
       const shown = new Set(visible);
       visibleChoices = choices.filter((c) => shown.has(c));
-      VN.load(lines.filter((line) => shown.has(line)), !!backwards);
+      VN.load(lines.filter((line) => shown.has(line)), !!backwards, portraitStart);
       if (!backwards) clothes(b);
       if (!backwards) { actorOps(b); remember(b); startSequence(id, b); }
       if (b.speed != null && D.st && (D.st.speed | 0) !== b.speed) Bridge.call("speed", { value: b.speed }).catch(() => {});
@@ -284,6 +286,7 @@
     undo.push({});
     scenes.push(D.st && D.st.sceneId);
     excs.push(exc);
+    portraits.push(portraitStart);
     D.path.push(D.beatId);
     go(id, false);
   }
@@ -360,6 +363,7 @@
     sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: beat().choices.indexOf(c) });
     scenes.push(D.st && D.st.sceneId);
     excs.push(exc);
+    portraits.push(portraitStart);
     D.path.push(D.beatId);
     go(c.next, false);
   };
@@ -369,11 +373,12 @@
   D.back = function () {
     if (!D.canBack()) return;
     const id = D.path.pop(), step = undo.pop() || {}, sceneBack = scenes.pop(), saved = excs.pop();
+    const before = portraits.pop();
     const restore = () => {
       sets(step);   // old values, as numbers
       event({ kind: "back", beat: id });
       restoreExcitement(saved); exc = saved || null;
-      go(id, true, sceneBack);
+      go(id, true, sceneBack, before);
     };
     const writes = undoWrites.get(step);
     if (!writes || !writes.size) { restore(); return; }
@@ -412,7 +417,7 @@
     const was = D.active;
     D.active = false; D.moving = false; sawWant = false; roles = {}; D.script = null; D.beatId = ""; pending = null;
     visibleChoices = []; flagWrites = new Set();
-    clearHistory(); exc = null; climaxes = {}; seq = null;
+    clearHistory(); exc = null; portraitStart = undefined; climaxes = {}; seq = null;
     if (was && window.VN && VN.setRoles) VN.setRoles({});
     if (was && window.Panel) Panel.progress(false, "");
     if (was) (VN.refreshStage || VN.refresh)();

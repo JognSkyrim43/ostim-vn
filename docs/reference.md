@@ -206,6 +206,7 @@ some path must reach an `end` beat. Loops are allowed when they have a way out.
 | `who` | string | required | `"lydia"` | `player`, `narrator`, `partner` (the first actor who is not the player), `partner2`, `partner3`… (the next ones, in OStim's order), or a cast role. Narrator lines are italic and show no name |
 | `text` | text | required | `"You wanted a word, {player}?"` | Section 12 |
 | `emotion` | string | none | `"happy"` | The speaker's portrait shows that image from this line on, until a later line changes it. `"default"` switches back. A missing image falls back to `default` (`docs/packs.md`) |
+| `emotions` | object | none | `{"lydia": "happy", "player": "shy"}` | Sets portrait emotions when any line shows, including narration. Use cast roles, `player`, `partner`, `partner2`, and so on. Each change persists and uses the same fallback as `emotion`. The speaker's `emotion` wins if both target the same actor, even through different keys. |
 | `expression` | OStim expression event | none | `"kiss"` | The speaker's face in game plays it when the line shows (section 9d). Not on narrator lines |
 
 ### 9b. Choice (`choices[]`)

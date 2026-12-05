@@ -193,7 +193,7 @@ the mock game, and writes the tool calls, errors, check results and cost to `out
   `check`), what can follow (another position, a climax, an afterglow where they talk); after `set_choice`, how to go
   on with the branch; after a `check` with no errors, `would_play` (and `preview_quest` when the pack has quests), the `critic` as the last step,
   and the checklist in short in `before_you_finish`; after a `would_play` that plays, versions for other actors.
-- **Forgiving input**: a line can be `{ "who", "text", "emotion" }` or `"lydia (shy): Hello."`; `who` in any case;
+- **Forgiving input**: a line can be `{ "who", "text", "emotion", "emotions" }` or `"lydia (shy): Hello."`; `who` in any case;
   scene ids in any case; objects sent as JSON strings are parsed.
 - `pack` is a repo folder (`"out/studio/my-stories"`) or a pack id / folder name (`"my-stories"`).
 

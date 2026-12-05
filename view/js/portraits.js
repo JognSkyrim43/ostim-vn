@@ -58,7 +58,7 @@
     const { pack: p } = pick(cache[id], settings, id, female, story);
     if (!p) return null;
     const c = (settings.characters || {})[id] || {};
-    const emotions = {};
+    const emotions = Object.create(null);
     Object.keys(p.images).forEach((k) => { if (k !== "default") emotions[k] = Api.url(p.images[k]); });
     return { src: p.images.default ? Api.url(p.images.default) : "", emotions, facing: c.facing || p.facing || "left",
       scale: c.scale || p.scale || 1, hidden: !!c.hidden, pack: p.pack };
@@ -66,7 +66,7 @@
   /** the image for an emotion: the emotion's, else the default, else "" (no portrait) */
   function src(e, emotion) {
     if (!e || e.hidden) return "";
-    return (emotion && e.emotions && e.emotions[emotion]) || e.src || "";
+    return (emotion && e.emotions && Object.prototype.hasOwnProperty.call(e.emotions, emotion) && e.emotions[emotion]) || e.src || "";
   }
 
   /** fetch the packs' images and the settings for these characters, then redraw the stage */

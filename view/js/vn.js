@@ -9,7 +9,7 @@
      "narrator". In text, {player}, {partner}, {partner2}... and {partners} ("Lydia and Aela") are filled in.
    - Portraits (Settings): one cut-out per actor stands beside the text box (js/portraits.js): the player on the left,
      the others on the right, all facing the middle. The speaker is bright, the others are dimmed. A line's `emotion`
-     switches that character's image until a later line changes it; no image for it: the default; no default: none.
+     sets the speaker's image and `emotions` sets specific actors' images until a later line changes them.
    - Languages (js/i18n.js): a text may be a map of language -> text; the Settings language picks one.
    - A line too long for the box (MAX_LINES lines at the current width and text size) is split into pages, at sentence
      ends where it can, else between words, else between characters (languages without spaces). Next and Back step
@@ -96,7 +96,10 @@
 
   // ---------------------------------------------------------------- portraits (data/portraits.js, docs/schema.md)
   let stageKey = "";
-  const emotion = {};   // who -> the emotion of their latest line (kept until a line changes it)
+  let portraitStart = {};   // actor slot -> emotion before the first line in history
+  let portraitHistory = []; // portrait state after each line, sharing unchanged states
+  let emotion = portraitStart;
+  VN.portraitState = () => emotion;
   function castList() {
     return [{ who: "player", id: "player", female: playerActor && playerActor.female }]
       .concat(partnerActors.map((a, i) => ({ who: i ? "partner" + (i + 1) : "partner", id: a.id, female: a.female })));
@@ -143,7 +146,7 @@
   function buildStage() {
     const all = castList();
     const cast = all.map((a) => ({ ...a, p: entryFor(a) })).filter((a) => a.p && Portraits.src(a.p, emotion[a.who]));
-    const key = cast.map((a) => a.id + ":" + Portraits.src(a.p, "") + ":" + (a.p.facing || "") + ":" + (a.p.scale || 1)).join("|");
+    const key = cast.map((a) => a.who + ":" + a.id + ":" + Portraits.src(a.p, "") + ":" + (a.p.facing || "") + ":" + (a.p.scale || 1)).join("|");
     if (key === stageKey) return;
     stageKey = key;
     const others = cast.filter((a) => a.who !== "player");
@@ -189,20 +192,55 @@
   }
   VN.layoutStage = layoutStage;
   window.addEventListener("resize", () => { layoutStage(); render(); });   // pages depend on the box's width
-  /** the speaker is bright; a line's emotion stays on that character's portrait until a later line changes it
-      (emotion "default" goes back to the default image) */
-  function speaking(who, emo) {
-    if (who && emo) {
-      emotion[who] = emo === "default" ? "" : emo;
-      // a character with emotion images but no default appears once a line gives them an emotion
-      if (!el.stage.querySelector(`[data-who="${who}"]`)) { stageKey = ""; buildStage(); }
+  function portraitSlot(who) {
+    const partner = /^partner(\d+)$/.exec(who);
+    return partner ? (+partner[1] === 1 ? "partner" : "partner" + Number(partner[1])) : who;
+  }
+
+  /** Compute the next portrait state without modifying earlier lines or saved beats. */
+  function linePortraits(before, line, actors) {
+    if (!line) return before;
+    let state = before;
+    function setEmotion(target, value) {
+      if (!actors.has(target) || typeof value !== "string" || !value) return;
+      const next = value === "default" ? "" : value;
+      if (state[target] === next) return;
+      if (state === before) state = { ...before };
+      state[target] = next;
     }
-    const byWho = {};
-    castList().forEach((a) => { byWho[a.who] = a; });
+    const changes = line.emotions;
+    if (changes && typeof changes === "object" && !Array.isArray(changes)) {
+      for (const [actor, value] of Object.entries(changes)) {
+        if (!absent(actor)) setEmotion(portraitSlot(slot(actor)), value);
+      }
+    }
+    // The speaker's own emotion wins even when the map uses a different key for the same actor.
+    setEmotion(portraitSlot(slot(line.who || "narrator")), line.emotion);
+    return state;
+  }
+
+  function appendPortraitHistory(lines) {
+    const actors = new Set(castList().map((a) => a.who));
+    let state = portraitHistory[portraitHistory.length - 1] || portraitStart;
+    for (const line of lines) {
+      state = linePortraits(state, line, actors);
+      portraitHistory.push(state);
+    }
+  }
+
+  function speaking(who) {
+    const state = portraitHistory[VN.pos] || portraitStart;
+    if (state !== emotion) {
+      emotion = state;
+      // A portrait without a default image can enter or leave the stage when its emotion changes.
+      buildStage();
+    }
+    const byWho = new Map(castList().map((a) => [a.who, a]));
+    const speakerSlot = portraitSlot(who);
     el.stage.querySelectorAll(".fig").forEach((fig) => {
-      fig.classList.toggle("speaking", fig.dataset.who === who);
+      fig.classList.toggle("speaking", fig.dataset.who === speakerSlot);
       const img = fig.querySelector("img.lit");
-      const a = byWho[fig.dataset.who], e = a && entryFor(a);
+      const a = byWho.get(fig.dataset.who), e = a && entryFor(a);
       const src = e ? Portraits.src(e, emotion[fig.dataset.who]) : "";
       if (!src) fig.remove();
       else if (img.getAttribute("src") !== src) setSrc(fig, src);   // its load redraws the darkened copy
@@ -242,7 +280,7 @@
       el.name.textContent = speaker(who);
       el.text.textContent = pages[page];
       el.text.classList.toggle("narrator", who === "narrator");
-      speaking(who, l.emotion);
+      speaking(who);
       if (l !== lastLine) { lastLine = l; if (l.expression && D() && D().lineShown) D().lineShown(l); }   // a line's face (js/actions.js)
     } else { el.name.textContent = ""; el.text.textContent = ""; speaking(""); }
     schedule();
@@ -267,9 +305,12 @@
   }
 
   /** a beat's lines (Director): from the first line, or from the last when walking back */
-  VN.load = function (lines, atEnd) {
+  VN.load = function (lines, atEnd, before = emotion) {
     lastLine = null;
     VN.history = (lines || []).filter((l) => !(l && absent(l.who)));   // an absent optional role's lines
+    portraitStart = before;
+    portraitHistory = [];
+    appendPortraitHistory(VN.history);
     VN.pos = VN.history.length ? (atEnd ? VN.history.length - 1 : 0) : -1;
     page = atEnd ? Infinity : 0;
     shownKey = "";
@@ -283,8 +324,16 @@
     const caughtUp = VN.pos >= VN.history.length - 1;
     const first = VN.history.length;
     lines.forEach((l) => VN.history.push(l));
+    appendPortraitHistory(lines);
     if (caughtUp && page >= pages.length - 1) { VN.pos = first; page = 0; }
-    if (VN.history.length > 300) { const cut = VN.history.length - 300; VN.history.splice(0, cut); VN.pos = Math.max(0, VN.pos - cut); shownKey = VN.pos + ":" + page; }
+    if (VN.history.length > 300) {
+      const cut = VN.history.length - 300;
+      portraitStart = portraitHistory[cut - 1];
+      portraitHistory.splice(0, cut);
+      VN.history.splice(0, cut);
+      VN.pos = Math.max(0, VN.pos - cut);
+      shownKey = VN.pos + ":" + page;
+    }
     render();
   };
 
@@ -323,7 +372,7 @@
   };
 
   VN.refresh = function () { render(); };
-  VN.reset = function () { VN.history = []; VN.pos = -1; page = 0; Object.keys(emotion).forEach((k) => delete emotion[k]); render(); };
+  VN.reset = function () { VN.load([], false, {}); };
   VN.setAuto = function (on) { VN.auto = !!on; schedule(); };
   /** put line i on screen (dev scenarios) */
   VN.show = function (i) { VN.pos = Math.max(0, Math.min(VN.history.length - 1, i | 0)); page = 0; render(); };

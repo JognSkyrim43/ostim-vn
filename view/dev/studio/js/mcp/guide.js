@@ -169,6 +169,9 @@ Emotions and faces
   generated pack has default, happy, sad, angry, shy, surprised, aroused, pleasure, and packs may add thinking,
   laugh, smug, flustered, pout, tired, ahegao. A name the character's pack lacks shows "default".
   {"who": "lydia", "text": "Oh. I didn't expect that.", "emotion": "surprised"}
+- "emotions" sets portrait emotions by actor key on any line. Use a cast role, player, partner, partner2, and so on.
+  {"who": "narrator", "text": "Lydia smiles.", "emotions": {"lydia": "happy"}}
+  Each emotion persists until changed. Use "default" to reset it. If both fields target the speaker, "emotion" wins.
 - "expression" on a line plays a face on the speaker in game when the line shows. Base OStim has these: kiss, moan,
   spank, climax, and none (back to OStim's own face); mods add more. {"who": "lydia", "text": "Come here.",
   "expression": "kiss"}

@@ -148,6 +148,9 @@ tie it to one character, give a cast role an `id`.
 | `ERROR ... line <i>: who '<w>': the story is for the player alone: the line would show with no name. Give it to the player or the narrator` | A `partner` line in a solo story | Give it to `player` or `narrator` |
 | `ERROR ... line <i>: who '<w>': the story has <n> actor(s) besides the player: the line would show with no name. Give it to someone in the scene` | `partner3` in a three-actor story, for example | Use a speaker who is in the scene |
 | `ERROR ... line <i>: emotion must be a string` | `emotion` is not text | `"emotion": "happy"` |
+| `ERROR ... line <i>: emotions must be { actor: emotion }` | `emotions` needs an object | `"emotions": {"partner": "happy"}` |
+| `ERROR ... line <i>: emotions: unknown portrait actor ...` | the key does not identify a portrait actor | use a cast role, `player`, `partner`, `partner2`, and so on |
+| `ERROR ... line <i>: emotions '<actor>': use a portrait emotion name ...` | the value is not a valid portrait filename stem | use 1–32 lowercase letters, digits, underscores or hyphens |
 | `ERROR ... line <i>: no text` (also `choice <i>` and `prompt`) | Empty text | Write the text |
 | `ERROR ...: text is a list; use a string or { en: ..., de: ... }` | Text is a list | A string, or a language map |
 | `ERROR ...: no text in the main language (de): it is what shows when a language has no translation` | A language map without the pack's main language (`pack.json` `"language"`, default `en`), or with it empty | Add the main-language text (in the Studio: write it in Stories) |

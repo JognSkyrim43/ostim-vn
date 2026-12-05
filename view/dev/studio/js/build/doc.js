@@ -108,8 +108,40 @@
     }
 
     // ------------------------------------------------------------ dialogue rows
+    function portraitEmotions(actors, line, i) {
+      const existing = BuildUtil.isObj(line.emotions) ? line.emotions : {};
+      const summary = h("summary");
+      function updateCount() {
+        const count = Object.keys(line.emotions || {}).length;
+        summary.textContent = count ? "Portrait emotions (" + count + ")" : "Portrait emotions";
+      }
+      updateCount();
+      const targets = [...new Set(actors.concat(Object.keys(existing)))];
+      return h("details", { class: "portrait-emotions" }, summary, targets.map((actor) => {
+        const input = h("input", { class: "emo", list: "bl-emotions", placeholder: "Keep current",
+          value: Object.hasOwn(existing, actor) ? existing[actor] : "", "aria-label": whoLabel(actor) + " portrait emotion on line " + (i + 1) });
+        input.classList.toggle("set", !!input.value);
+        input.oninput = () => {
+          const current = BuildUtil.isObj(line.emotions) ? line.emotions : {};
+          const value = input.value.trim();
+          const values = { ...current, [actor]: value };
+          if (!value) delete values[actor];
+          if (Object.keys(values).length) line.emotions = values;
+          else delete line.emotions;
+          input.classList.toggle("set", !!value);
+          updateCount();
+          ctx.changed();
+        };
+        return h("label", {}, h("span", { text: whoLabel(actor) }), input);
+      }));
+    }
+
     function linesBlock(s, bid, b) {
       if (!Array.isArray(b.say)) b.say = b.say == null ? [] : b.say;
+      const effective = CheckCore.effective(Store.scripts(), s) || s;
+      const slots = CheckCore.pairingSlots(effective.pairing);
+      const partners = slots ? slots.slice(1).map((_, n) => n ? "partner" + (n + 1) : "partner") : ["partner", "partner2"];
+      const actors = ["player", ...Object.keys(effective.cast || {}), ...partners];
       const box = h("div", { class: "lines", "data-beat": bid });
       const relayout = (focusI, caret) => ctx.rerenderBeat(bid, focusI == null ? null : bid + ":line:" + focusI, caret);
       function nextWho(i) {
@@ -130,6 +162,7 @@
         const tf = textField(line, "text", { key: bid + ":line:" + i, label: "Line " + (i + 1), ph: i === 0 && b.say.length === 1 ? "What is said" : "", cls: line.who === "narrator" ? "narr" : "" });
         const condition = conditionNote(line);
         if (condition) tf.append(condition);
+        tf.append(portraitEmotions(actors, line, i));
         const ta = tf.input;
         ta.addEventListener("keydown", (e) => {
           const atStart = ta.selectionStart === 0 && ta.selectionEnd === 0, atEnd = ta.selectionStart === ta.value.length;
