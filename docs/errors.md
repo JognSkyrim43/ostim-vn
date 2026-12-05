@@ -123,6 +123,8 @@ tie it to one character, give a cast role an `id`.
 | `ERROR ... beat '<b>': has none of next / choices / end: it would stall` | The beat has no way on | Add `"next": "<beat>"`, `"choices": [...]` or `"end": true` |
 | `ERROR ... beat '<b>': has next and choices; use exactly one of next / choices / end` | Two ways on (any pair) | Keep one |
 | `warn  ... beat '<b>': unknown field '<f>' (a typo? scene, fallback, ...)` | A field beats don't have (`line`, `lines`, `text`...) | Lines go in `say` |
+| `ERROR ... beat '<b>': noBack must be true or false` | The value is a string, number, or another non-boolean value | Use `"noBack": true` to cut Back history or leave the field out |
+| `warn  ... beat '<b>': noBack has no effect on the start beat because there is no earlier history` | The story has no route back to its start that can carry earlier history | Remove `noBack` from the start beat |
 | `ERROR ... beat '<b>': next '<x>' does not exist` | `next` names no beat | Fix the beat id |
 | `ERROR ... beat '<b>': choices must be a non-empty list` | `choices` is empty or not a list | At least one `{ "text": "...", "next": "..." }` |
 | `ERROR ... beat '<b>' choice <i>: next '<x>' does not exist` | A choice goes nowhere | Fix the beat id |

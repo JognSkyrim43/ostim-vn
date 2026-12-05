@@ -31,7 +31,7 @@
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
   const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold", "undress", "dress",
-    "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence"];
+    "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack"];
   const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback"];
   const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture", "where"];
   // requires.where: the kinds of place (each a Skyrim.esm location keyword, LocType*; js/quest-core.js PLACES and
@@ -930,6 +930,7 @@
         if (kinds.length !== 1) err(B, kinds.length ? `has ${kinds.join(" and ")}; use exactly one of next / choices / end` : "has none of next / choices / end: it would stall");
         edges[bid] = [];
         for (const k of Object.keys(b)) if (!BEAT_KEYS.includes(k)) warn(B, `unknown field '${k}' (a typo? ${BEAT_KEYS.join(", ")})`);
+        if ("noBack" in b && typeof b.noBack !== "boolean") err(B, "noBack must be true or false");
         if (b.prompt != null) checkText(`${B} prompt`, b.prompt, true);
         if (b.then != null) checkThen(B, b);
         if (b.scene) sceneFit(B, b.scene, "scene");
@@ -1019,6 +1020,10 @@
       // reachable from the start
       const seen = new Set([s.start]), todo = [s.start];
       while (todo.length) for (const n of reach[todo.pop()] || []) if (!seen.has(n)) { seen.add(n); todo.push(n); }
+      if (beats[s.start].noBack === true && ![...seen].some((bid) => (edges[bid] || []).includes(s.start))) {
+        cur.beatId = s.start;
+        warn(`${W} beat '${s.start}'`, "noBack has no effect on the start beat because there is no earlier history");
+      }
       Object.keys(beats).filter((b) => !seen.has(b)).forEach((b) => { cur.beatId = b; warn(W, `beat '${b}' is never reached from the start`); });
       cur.beatId = "";
       // every beat can reach an end

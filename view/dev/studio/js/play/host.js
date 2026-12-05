@@ -303,12 +303,17 @@
     },
     sets(a) {
       const s = a.sets || {};
+      const before = Object.create(null);
       for (const [k, v] of Object.entries(s)) {
-        const m = typeof v === "string" && /^([+-])(\d+(?:\.\d+)?)$/.exec(v);
-        H.flags[k] = m ? (+H.flags[k] || 0) + (m[1] === "-" ? -1 : 1) * +m[2] : v;
+        // ApplySets parses strings with std::stoi and adds when the string starts with a sign.
+        const m = typeof v === "string" && /^\s*[+-]?\d+/.exec(v);
+        const value = m ? Number(m[0]) : v;
+        if (!Number.isInteger(value) || (m && (value < -2147483648 || value > 2147483647))) continue;
+        before[k] = H.flags[k] | 0;
+        H.flags[k] = (m && /^[+-]/.test(v) ? before[k] + value : value) | 0;
       }
-      log("sets: " + Object.entries(s).map(([k, v]) => `${k}=${JSON.stringify(v)} → ${JSON.stringify(H.flags[k])}`).join(", "), "event");
-      return {};
+      log("sets: " + Object.keys(before).map((k) => `${k}=${JSON.stringify(s[k])} → ${H.flags[k]}`).join(", "), "event");
+      return { before };
     },
     log(a) { log("page: " + a.msg, a.level === "error" ? "error" : "page"); return {}; },
     navigate(a) {
@@ -396,6 +401,11 @@
       const st = H.st;
       st.sequence = true; H.sequenceId = a.id || ""; log(`sequence ${a.id} (in game OStim plays its scenes, then the story goes on; here "Sequence ends" ends it)`, "event");
       setTimeout(() => push("state"), 50);
+      return {};
+    },
+    stopSequence() {
+      H.st.sequence = false; H.sequenceId = "";
+      push("state");
       return {};
     },
     auto(a) { setAuto(!!a.on); setTimeout(() => push("state"), 50); return {}; },

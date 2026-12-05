@@ -86,6 +86,7 @@
   // ---------------------------------------------------------------- browser mock (no game)
   let mockFlags = null;
   function makeMock() {
+    let sequenceTimer = 0;
     const ids = ["mock_a", "mock_b", "mock_c", "mock_d", "mock_e"];
     // index.html?test=osvdev-basic plays that dev test against the mock: it starts in the test's start scene, and a
     // navigation to a step's `go` lands in the step's `until`
@@ -178,8 +179,13 @@
             setTimeout(() => push("state"), 50);
             return Promise.resolve({});
           case "sequence":   // a beat's sequence: runs for a few seconds
+            clearTimeout(sequenceTimer);
             st.sequence = true; setTimeout(() => push("state"), 50);
-            setTimeout(() => { st.sequence = false; push("state"); }, 3000);
+            sequenceTimer = setTimeout(() => { st.sequence = false; push("state"); }, 3000);
+            return Promise.resolve({});
+          case "stopSequence":
+            clearTimeout(sequenceTimer);
+            st.sequence = false; setTimeout(() => push("state"), 50);
             return Promise.resolve({});
           case "stop": st.active = false; setTimeout(() => push("end"), 200); return Promise.resolve({});
           case "settings": {   // the DLL keeps them (Settings.cpp); the mock keeps them in the page's storage

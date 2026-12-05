@@ -137,7 +137,7 @@
      },
      "lines": {
       "type": "array",
-      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one",
       "items": {
        "anyOf": [
         {
@@ -241,7 +241,7 @@
   },
   {
    "name": "add_beat",
-   "description": "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"id\": \"talk\", \"after\": \"meet\", \"scene\": \"OStim2PStandingHoldingMF\", \"lines\": [{\"who\": \"player\", \"text\": \"Just thinking.\"}]}\nOptional: \"fallback\" (a base OStim scene for an animation pack's scene), \"next\" (the beat after it), \"end\": true, \"speed\", \"prompt\", \"sets\", \"hold\". Leave out \"scene\" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\nGo somewhere: \"move_to\": {\"furniture\": \"bed\"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: \"Take her to the bed\"). Also chair, bench, table, wall...\nOptional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {\"lydia\": ..., \"player\": ...}; guide {\"topic\": \"features\"} has examples):\n- undress / dress: clothes off / back on: \"all\", [\"top\", \"bottom\"], or {\"lydia\": [\"top\"]}\n- expression: a face (kiss, moan...); excitement: 0-100; climax: \"hold\", \"allow\" or \"now\"\n- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n- onClimax: {\"<who>\": \"<beat>\"} goes to that beat when they climax; sequence: an OStim sequence id instead of a scene",
+   "description": "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"id\": \"talk\", \"after\": \"meet\", \"scene\": \"OStim2PStandingHoldingMF\", \"lines\": [{\"who\": \"player\", \"text\": \"Just thinking.\"}]}\nOptional: \"fallback\" (a base OStim scene for an animation pack's scene), \"next\" (the beat after it), \"end\": true, \"speed\", \"prompt\", \"sets\", \"hold\". Leave out \"scene\" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\nAnother place (when the user names one): \"move_to\": {\"furniture\": \"bed\"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: \"Take her to the bed\"). Also chair, bench...\nOptional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {\"lydia\": ..., \"player\": ...}; guide {\"topic\": \"features\"} has examples):\n- undress / dress: clothes off / back on: \"all\", [\"top\", \"bottom\"], or {\"lydia\": [\"top\"]}\n- expression: a face (kiss, moan...); excitement: 0-100; climax: \"hold\", \"allow\" or \"now\"\n- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n- onClimax: {\"<who>\": \"<beat>\"} goes to that beat when they climax and cuts Back history; sequence: an OStim sequence id instead of a scene\n- noBack: true makes this beat the earliest one Back can reach",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -281,7 +281,7 @@
      },
      "lines": {
       "type": "array",
-      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one",
       "items": {
        "anyOf": [
         {
@@ -398,9 +398,13 @@
       "type": "string",
       "description": "an OStim sequence id (SKSE/Plugins/OStim/sequences): plays when the beat shows; when it ends the story goes on. Not with scene or choices"
      },
+     "noBack": {
+      "type": "boolean",
+      "description": "true: this beat becomes the earliest beat Back can reach"
+     },
      "move_to": {
       "type": "object",
-      "description": "go somewhere: this beat ends the story here and the same people go on in a new story on that furniture (a chain, \"then\"; one OStim scene, OStim walks them there). {\"furniture\": \"bed\"} (or chair, bench, table, wall...). Optional: \"story\" (the new story's id, default \"<story>-<furniture>\"; a story that exists is linked, not made), \"scene\" (its first scene; default a calm one on that furniture), \"lines\" (its first lines), \"title\", \"fallback\" (a story that plays where they are when no such furniture is near)",
+      "description": "another place (when the user names one): this beat ends the story here and the same people go on in a new story on that furniture (a chain, \"then\"; one OStim scene, OStim walks them there). {\"furniture\": \"bed\"} (or chair, bench, table, wall...). Optional: \"story\" (the new story's id, default \"<story>-<furniture>\"; a story that exists is linked, not made), \"scene\" (its first scene; default a calm one on that furniture), \"lines\" (its first lines), \"title\", \"fallback\" (a story that plays where they are when no such furniture is near)",
       "properties": {
        "furniture": {
         "type": "string"
@@ -413,7 +417,7 @@
        },
        "lines": {
         "type": "array",
-        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one",
         "items": {
          "anyOf": [
           {
@@ -460,7 +464,7 @@
   },
   {
    "name": "edit_beat",
-   "description": "Change, rename or delete one beat.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"set\": {\"scene\": \"OStim2PStandingHugMF\", \"speed\": 1}}\nFields for \"set\": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence. Setting next, end or choices drops the other two.\nthen (on an end beat): the same people go on to another story, on other furniture: {\"story\": \"mymod-by-the-fire\", \"furniture\": \"chair\", \"fallback\": \"mymod-standing-end\"} (guide {\"topic\": \"features\"}, Furniture and chains).\n\"remove\": [\"fallback\"]. \"rename\": \"new-id\" (links follow). \"delete\": true (only when no beat links to it).\nOptional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {\"lydia\": ..., \"player\": ...}; guide {\"topic\": \"features\"} has examples):\n- undress / dress: clothes off / back on: \"all\", [\"top\", \"bottom\"], or {\"lydia\": [\"top\"]}\n- expression: a face (kiss, moan...); excitement: 0-100; climax: \"hold\", \"allow\" or \"now\"\n- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n- onClimax: {\"<who>\": \"<beat>\"} goes to that beat when they climax; sequence: an OStim sequence id instead of a scene",
+   "description": "Change, rename or delete one beat.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"set\": {\"scene\": \"OStim2PStandingHugMF\", \"speed\": 1}}\nFields for \"set\": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence, noBack. Setting next, end or choices drops the other two.\nthen (on an end beat): the same people go on to another story, on other furniture: {\"story\": \"mymod-by-the-fire\", \"furniture\": \"chair\", \"fallback\": \"mymod-standing-end\"} (guide {\"topic\": \"features\"}, Furniture and chains).\n\"remove\": [\"fallback\"]. \"rename\": \"new-id\" (links follow). \"delete\": true (only when no beat links to it).\nOptional extras, only if the story wants them (each runs when the beat shows; a bare value for everyone or per person {\"lydia\": ..., \"player\": ...}; guide {\"topic\": \"features\"} has examples):\n- undress / dress: clothes off / back on: \"all\", [\"top\", \"bottom\"], or {\"lydia\": [\"top\"]}\n- expression: a face (kiss, moan...); excitement: 0-100; climax: \"hold\", \"allow\" or \"now\"\n- equip / unequip: an OStim object (strapon, light, book...); mute: true / false\n- onClimax: {\"<who>\": \"<beat>\"} goes to that beat when they climax and cuts Back history; sequence: an OStim sequence id instead of a scene\n- noBack: true makes this beat the earliest one Back can reach",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -478,6 +482,12 @@
      },
      "set": {
       "type": "object",
+      "properties": {
+       "noBack": {
+        "type": "boolean",
+        "description": "true: this beat becomes the earliest beat Back can reach"
+       }
+      },
       "description": "beat fields to set, e.g. {\"scene\": \"<id>\", \"undress\": {\"lydia\": [\"top\"]}, \"speed\": 1} or {\"end\": true, \"then\": {\"story\": \"<next story>\", \"furniture\": \"bed\"}}"
      },
      "remove": {
@@ -514,7 +524,7 @@
   },
   {
    "name": "add_line",
-   "description": "Add dialogue to a beat, or replace / remove one line.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"who\": \"lydia\", \"text\": \"About what?\", \"emotion\": \"shy\"}\nSeveral at once: {\"lines\": [{\"who\": \"player\", \"text\": \"...\"}, \"narrator: ...\"]}. \"at\": 0 inserts at that index (default: at the end). \"replace\": 1 replaces line 1. \"remove\": 1 removes line 1.\nwho: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line. emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, default. expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax (mods add more). Lines that match what the scene shows read best (scene_info has its description).",
+   "description": "Add dialogue to a beat, or replace / remove one line.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"who\": \"lydia\", \"text\": \"About what?\", \"emotion\": \"shy\"}\nSeveral at once: {\"lines\": [{\"who\": \"player\", \"text\": \"...\"}, \"narrator: ...\"]}. \"at\": 0 inserts at that index (default: at the end). \"replace\": 1 replaces line 1. \"remove\": 1 removes line 1.\nwho: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line. emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax, none (mods add more). No exact match for an ask (a smirk): the closest one (smug), and say it in the line. Lines that match what the scene shows read best (scene_info has its description).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -555,7 +565,7 @@
      },
      "lines": {
       "type": "array",
-      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one",
       "items": {
        "anyOf": [
         {
@@ -598,7 +608,7 @@
   },
   {
    "name": "set_choice",
-   "description": "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"text\": \"Hug her\", \"next\": \"hug\", \"new_beat\": {\"scene\": \"OStim2PStandingHugMF\", \"lines\": [{\"who\": \"player\", \"text\": \"About this.\"}]}}\n\"index\": 1 changes choice 1; \"remove\": 1 removes it (the beat ends when no choice is left). \"prompt\" sets the question over the choices. \"sets\": {\"mymod.hugged\": 1} sets a flag when picked.\nKeep the choice text to a few words (\"Kiss her\", \"Take her to the bed\"); the lines carry the detail. Go somewhere: \"move_to\": {\"furniture\": \"bed\"} with a new beat makes that beat move them to a bed and go on in a new story there.",
+   "description": "Add, change or remove a choice on a beat (the beat then ends in choices instead of next / end): a branch. When \"next\" names a beat that doesn't exist, it is made (an ending beat), from \"new_beat\" if given. Branches may join again later (both go on to the same beat) or end differently.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"beat\": \"talk\", \"text\": \"Hug her\", \"next\": \"hug\", \"new_beat\": {\"scene\": \"OStim2PStandingHugMF\", \"lines\": [{\"who\": \"player\", \"text\": \"About this.\"}]}}\n\"index\": 1 changes choice 1; \"remove\": 1 removes it (the beat ends when no choice is left). \"prompt\" sets the question over the choices. \"sets\": {\"mymod.hugged\": 1} sets a flag when picked.\nKeep the choice text to a few words (\"Kiss her\", \"Take her to the bed\"); the lines carry the detail. Another place (when the user names one): \"move_to\": {\"furniture\": \"bed\"} with a new beat makes that beat move them to a bed and go on in a new story there.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -658,7 +668,7 @@
      },
      "move_to": {
       "type": "object",
-      "description": "go somewhere: this beat ends the story here and the same people go on in a new story on that furniture (a chain, \"then\"; one OStim scene, OStim walks them there). {\"furniture\": \"bed\"} (or chair, bench, table, wall...). Optional: \"story\" (the new story's id, default \"<story>-<furniture>\"; a story that exists is linked, not made), \"scene\" (its first scene; default a calm one on that furniture), \"lines\" (its first lines), \"title\", \"fallback\" (a story that plays where they are when no such furniture is near)",
+      "description": "another place (when the user names one): this beat ends the story here and the same people go on in a new story on that furniture (a chain, \"then\"; one OStim scene, OStim walks them there). {\"furniture\": \"bed\"} (or chair, bench, table, wall...). Optional: \"story\" (the new story's id, default \"<story>-<furniture>\"; a story that exists is linked, not made), \"scene\" (its first scene; default a calm one on that furniture), \"lines\" (its first lines), \"title\", \"fallback\" (a story that plays where they are when no such furniture is near)",
       "properties": {
        "furniture": {
         "type": "string"
@@ -671,7 +681,7 @@
        },
        "lines": {
         "type": "array",
-        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, default. expression (optional, a face in game): kiss, moan, spank, climax",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one",
         "items": {
          "anyOf": [
           {
@@ -781,7 +791,7 @@
   },
   {
    "name": "find_scenes",
-   "description": "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions and a short description, and the total count. scene_words lists the real action, tag and position names; scene_info has a scene's whole description; next_scenes lists OStim's smooth moves from a scene.\nExample: {\"pairing\": \"MF\", \"furniture\": \"none\", \"intent\": \"romantic\", \"text\": \"kiss neck\", \"limit\": 20}\ntext: every word must be in the description, id or pack (\"embrace bed\", \"lifts her\"). intent (mood, any of): platonic, romantic, lustful, transactional, dom, aggressive (OStimNet's; most scenes have none). positions (any of): missionary, cowgirl, doggystyle, standing, spooning, ... (scene_words lists them, with the real tag and action names). desc: \"short\" (default), \"full\" or \"none\".\nFilters (all optional, combined): actors (count), pairing (fits in any order, as the game seats it; \"in_order\": true for exact slot order), types ([\"troll\"]), furniture (\"none\", \"bed\", \"chair\", ...; subtypes count), actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack (\"base\" = base OStim), connects_from / connects_to (OStim moves), fits_story ({\"pack\", \"story\"}: fits that story's actors and furniture), previewed (has a 3D preview), include_transitions. Slots read \"M + F\"; a creature slot \"troll\" or \"troll:F\". Descriptions name the actors \"the man\", \"the woman\" in slot order.",
+   "description": "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions, a short description and the roles (who sits, lies or kneels, who is on whom, who sets the pace; actor 0 is the first slot), and the total count. scene_words lists the real action, tag and position names; scene_info has a scene's whole description; next_scenes lists OStim's smooth moves from a scene.\nExample: {\"pairing\": \"MF\", \"furniture\": \"none\", \"intent\": \"romantic\", \"text\": \"kiss neck\", \"limit\": 20}\ntext: every word must be in the description, id or pack (\"embrace bed\", \"lifts her\"). intent (mood, any of): platonic, romantic, lustful, transactional, dom, aggressive (OStimNet's; most scenes have none). positions (any of): missionary, cowgirl, doggystyle, standing, spooning, ... (scene_words lists them, with the real tag and action names). desc: \"short\" (default), \"full\" or \"none\".\nFilters (all optional, combined): actors (count), pairing (fits in any order, as the game seats it; \"in_order\": true for exact slot order), types ([\"troll\"]), furniture (\"none\", \"bed\", \"chair\", ...; subtypes count), actions (scene has all), actions_any, actions_within (every action of the scene is in the list; idle scenes too), tags, pack (\"base\" = base OStim), connects_from / connects_to (OStim moves), fits_story ({\"pack\", \"story\"}: fits that story's actors and furniture), previewed (has a 3D preview), include_transitions. Slots read \"M + F\"; a creature slot \"troll\" or \"troll:F\". Descriptions name the actors \"the man\", \"the woman\" in slot order.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -937,7 +947,7 @@
   },
   {
    "name": "scene_info",
-   "description": "Everything about one or more scenes: what it shows (description), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\nExample: {\"scenes\": [\"OStim2PStandingHugMF\"]} (or \"scene\": \"OStim2PStandingHugMF\"). \"names\": [\"Lydia\", \"the player\"] names the actors in slot order in the description (default \"the man\", \"the woman\"). description_from: \"ostimnet\" (written for the scene), \"inherited\" (from a scene with the same animation) or \"auto\" (built from its actions and tags).",
+   "description": "Everything about one or more scenes: what it shows (description), each actor's role in plain words (roles: who sits, lies or kneels, who is on whose lap or on top, who sets the pace; read it before you write who does what), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\nExample: {\"scenes\": [\"OStim2PStandingHugMF\"]} (or \"scene\": \"OStim2PStandingHugMF\"). \"names\": [\"Lydia\", \"the player\"] names the actors in slot order in the description (default \"the man\", \"the woman\"). description_from: \"ostimnet\" (written for the scene), \"inherited\" (from a scene with the same animation) or \"auto\" (built from its actions and tags).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1527,7 +1537,7 @@
   },
   {
    "name": "add_start",
-   "description": "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (no click: \"on\" \"arrive\", \"wake\" or \"hour\" with \"at\").\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\nA creature: {\"pack\": \"my-stories\", \"quest\": \"dog\", \"id\": \"pet\", \"npc\": \"Meeko\", \"actor_type\": \"canine\", \"how\": \"spell\", \"spell\": \"Pet\", \"story\": \"osvex-meeko\", \"when\": {\"stage\": 10, \"pairing\": \"F\"}, \"on_end\": {\"stage\": 20}}\n\"story\" (one) or \"stories\" [ids] with \"pick\" \"first\" / \"menu\". \"when\": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). \"on_end\": what the story's end does (stage, complete, flags, affection, transform). \"cooldown\": \"once\" or game hours. \"refuse\": what the actor says when no story can play. on_end runs when the story ends (with a \"then\" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {\"topic\": \"quests\"}, Recipes.\nguide {\"topic\": \"quests\"} has every option, with examples (events, creatures, transforms, extending another mod).",
+   "description": "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (no click: \"on\" \"arrive\", \"wake\" or \"hour\" with \"at\").\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\nA creature: {\"pack\": \"my-stories\", \"quest\": \"dog\", \"id\": \"pet\", \"npc\": \"Meeko\", \"actor_type\": \"canine\", \"how\": \"spell\", \"spell\": \"Pet\", \"story\": \"osvex-meeko\", \"when\": {\"stage\": 10, \"pairing\": \"F\"}, \"on_end\": {\"stage\": 20}}\n\"story\" (one) or \"stories\" [ids] with \"pick\" \"first\" / \"menu\". \"when\": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). \"on_end\": what the story's end does (stage, complete, flags, affection, transform); \"endings\": more per end beat ({\"warm\": {\"stage\": 40}}). \"cooldown\": \"once\" or game hours. \"refuse\": what the actor says when no story can play. on_end runs when the story ends (with a \"then\" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {\"topic\": \"quests\"}, Recipes.\nguide {\"topic\": \"quests\"} has every option, with examples (events, creatures, transforms, extending another mod).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1624,6 +1634,10 @@
      "on_end": {
       "type": "object",
       "description": "{\"stage\": 20, \"complete\": true, \"quests\": {\"<other quest>\": 10}, \"flags\": {\"mymod.trust\": \"+1\"}, \"affection\": {\"Lydia\": \"+1\"}, \"transform\": {...}, \"turn_back\": \"Farkas\"} (guide {\"topic\": \"quests\"})"
+     },
+     "endings": {
+      "type": "object",
+      "description": "more end effects per end beat of the story, on top of on_end: {\"warm\": {\"stage\": 40, \"affection\": {\"Ysolda\": \"+1\"}}, \"cold\": {\"stage\": 50}} (a stage and journal per ending). Kept when \"replace\" leaves it out; {} removes it"
      },
      "replace": {
       "anyOf": [

@@ -180,6 +180,7 @@ What a beat does to the actors (each optional, run when the beat shows; a bare v
 - mute: true stops moans and talk, false brings them back. {"mute": {"lydia": true}} (also a story field).
 - sequence: an OStim sequence id plays as the beat and the story goes on by itself when it ends (the beat then has
   no scene and no choices). edit_beat {"beat": "dance", "set": {"sequence": "OCR_FM_CaressHug", "next": "after"}}
+- noBack: true makes this beat the earliest one Back can reach; an onClimax jump does the same, including during a sequence.
 
 People
 - A named partner: new_story {"partner": "Lydia"} makes the cast role "lydia" ("who": "lydia", "{lydia}"). Without

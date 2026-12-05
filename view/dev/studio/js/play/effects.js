@@ -88,6 +88,7 @@
     out.push(...climax.filter((w) => / now$/.test(w)));
     out.push(...onClimax(beat.onClimax, name));
     if (beat.sequence) out.push(`Plays the sequence ${beat.sequence} (continues by itself)`);
+    if (beat.noBack === true) out.push("Back stops here");
     if (beat.end) out.push(...thenWords(beat.then));
     return out;
   }

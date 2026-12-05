@@ -8,6 +8,7 @@
 //   clothes {list}            -> a beat's undress / dress: [{formId, dress, mask (0 = all)}] -> OStim's OActor functions
 //   actors {list}             -> faces, excitement, climax, equip objects, moans: [{formId, act, value}] -> OStim's OActor functions
 //   sequence {id}             -> OStim OThread.PlaySequence (a beat's `sequence`)
+//   stopSequence              -> clear OStim's sequence before moving to the climax beat
 //   stop                      -> OStim StopScene
 //   cursor {on}               -> take / give back the cursor (off = the mouse turns the camera again)
 //   open-characters           -> the Characters page in the default browser
@@ -58,6 +59,12 @@ namespace OSV::Dispatcher
 				ok = Scene::ActorOps(args.contains("list") ? args["list"] : json(), err);
 			} else if (op == "sequence") {
 				ok = Scene::PlaySequence(args.value("id", std::string()), err);
+			} else if (op == "stopSequence") {
+				ok = Scene::StopSequence([id]() {
+					Scene::Push("stop sequence", true);
+					View::Reply(id, true, json::object());
+				}, err);
+				if (ok) return;   // reply after Papyrus actually clears the sequence
 			} else if (op == "stop") {
 				ok = Scene::Stop(err);
 			} else if (op == "cursor") {
