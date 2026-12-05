@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- Which model to use for adult stories: Claude Opus 5.5, reviewed with the critic rules; Grok 4.7 if Opus 5.5
+  refuses. DeepSeek V4 on OpenCode Go does not work for adult scenes. The agent guide has a critic agent and one model
+  for all three agents; the Studio's Connect window says the same.
+
 ## 0.10.0 (beta)
 
 Added
