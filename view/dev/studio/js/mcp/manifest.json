@@ -138,7 +138,7 @@
      },
      "lines": {
       "type": "array",
-      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
+      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\", \"emotions\": {\"partner\": \"happy\"} }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
       "items": {
        "anyOf": [
         {
@@ -282,7 +282,7 @@
      },
      "lines": {
       "type": "array",
-      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
+      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\", \"emotions\": {\"partner\": \"happy\"} }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
       "items": {
        "anyOf": [
         {
@@ -441,7 +441,7 @@
        },
        "lines": {
         "type": "array",
-        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\", \"emotions\": {\"partner\": \"happy\"} }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
         "items": {
          "anyOf": [
           {
@@ -510,6 +510,20 @@
        "noBack": {
         "type": "boolean",
         "description": "true: this beat becomes the earliest beat Back can reach"
+       },
+       "say": {
+        "type": "array",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\", \"emotions\": {\"partner\": \"happy\"} }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
+        "items": {
+         "anyOf": [
+          {
+           "type": "object"
+          },
+          {
+           "type": "string"
+          }
+         ]
+        }
        }
       },
       "description": "beat fields to set, e.g. {\"scene\": \"<id>\", \"undress\": {\"lydia\": [\"top\"]}, \"speed\": 1} or {\"end\": true, \"then\": {\"story\": \"<next story>\", \"furniture\": \"bed\"}}"
@@ -583,6 +597,13 @@
       "type": "string",
       "description": "happy, sad, angry, shy, surprised or default (optional)"
      },
+     "emotions": {
+      "type": "object",
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "Portrait emotions by actor key, e.g. {\"partner\":\"happy\"}. The speaker’s emotion takes precedence."
+     },
      "expression": {
       "type": "string",
       "description": "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)"
@@ -593,7 +614,7 @@
      },
      "lines": {
       "type": "array",
-      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
+      "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\", \"emotions\": {\"partner\": \"happy\"} }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
       "items": {
        "anyOf": [
         {
@@ -721,7 +742,7 @@
        },
        "lines": {
         "type": "array",
-        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\" }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
+        "description": "lines, in order: [{ \"who\": \"player\"|\"partner\"|\"narrator\"|<cast role>, \"text\": \"...\", \"emotion\": \"shy\", \"emotions\": {\"partner\": \"happy\"} }] or [\"lydia (shy): Hello.\"]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires",
         "items": {
          "anyOf": [
           {

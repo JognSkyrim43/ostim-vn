@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Any dialogue or narrator line can set portrait emotions for multiple actors with `emotions`, including in Studio.
+
 - A stage-only quest event start can opt in to running alongside the first other passing start with `parallelStages`.
 - Editing a start in Studio clears `parallelStages` when the start no longer qualifies. Play's New game restores the starting external quest stages.
 - Papyrus can trigger a named quest event within a pack using `OStimVN.FireQuestEvent`.

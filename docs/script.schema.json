@@ -74,6 +74,11 @@
         "who": { "type": "string", "description": "player, partner, partner2..., narrator, or a cast role" },
         "text": { "$ref": "#/$defs/text" },
         "emotion": { "type": "string" },
+        "emotions": {
+          "type": "object",
+          "description": "Portrait emotions by actor key. The speaker's emotion takes precedence.",
+          "additionalProperties": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" }
+        },
         "expression": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$", "description": "an OStim expression event the speaker's face plays when the line shows: kiss, moan, spank, climax (mods add more), or none (docs/reference.md section 9d)" }
       },
       "additionalProperties": false

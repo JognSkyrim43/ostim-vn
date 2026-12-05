@@ -47,7 +47,7 @@ player (happy): It has waited this long.
 | `@next beat` / `@end` | where the beat goes after its lines (a beat has exactly one of `@next`, choices or `@end`) |
 | `@title text` | the script's title |
 | `@<field> value` | any other field, as JSON or a bare word: `@scene`, `@fallback`, `@speed`, `@cast`, `@setup`, ... |
-| `@line {json}` | extra fields of the line above it (rare) |
+| `@line {json}` | extra fields of the line above it, for example `@line {"emotions":{"partner":"happy"}}` |
 | `# ...` | a comment, ignored. In a translation export `# de: ...` shows the main-language text to translate from, and `# changed: ...` marks a translation whose main text changed after it was made |
 
 Inside a text, a newline is written `\n` and a backslash `\\`; import turns them back. `@scene`, `@fallback`, `@start`,

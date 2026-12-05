@@ -96,7 +96,7 @@ function speakers(scripts, id) {
   const s = D.CheckCore().effective(scripts, scripts[id]) || {};
   return ["player", "partner", "partner2", "narrator"].concat(Object.keys(s.cast || {}).filter((r) => r !== "player"));
 }
-/** a line from { who, text, emotion } or "who (emotion): text" -> { who, text, emotion? } */
+/** a line from an object or "who (emotion): text" */
 function line(scripts, id, l, i, example) {
   if (typeof l === "string") {
     const m = /^\s*([A-Za-z][\w-]*)\s*(?:\(([^)]*)\))?\s*:\s*([\s\S]+)$/.exec(l);
@@ -118,13 +118,19 @@ function line(scripts, id, l, i, example) {
   if (!(typeof text === "string" && text.trim()) && !(isObj(text) && Object.values(text).every((x) => typeof x === "string"))) throw new UserError(`line ${i} has no text`, 'add "text": "..." (English), or { "en": "...", "de": "..." }', example);
   const out = { who, text: typeof text === "string" ? text.trim() : text };
   if (l.emotion != null && l.emotion !== "") { if (typeof l.emotion !== "string") throw new UserError(`line ${i}: emotion must be a word`, "happy, sad, angry, shy, surprised or default", example); out.emotion = l.emotion.trim(); }
+  if (l.emotions !== undefined) {
+    const story = D.CheckCore().effective(scripts, scripts[id]) || {};
+    const errors = D.CheckCore().portraitEmotionErrors(l.emotions, new Set(Object.keys(story.cast || {})));
+    if (errors.length) throw new UserError(`line ${i}: ${errors.join("; ")}`, 'use "emotions": {"partner": "happy"}', example);
+    out.emotions = l.emotions;
+  }
   if (l.expression != null && l.expression !== "") {
     const A = D.CheckCore().Actions;
     if (typeof l.expression !== "string" || (A && !A.NAME.test(l.expression))) throw new UserError(`line ${i}: expression must be an OStim expression event`, "kiss, moan, spank, climax (mods add more), or none", example);
     out.expression = l.expression.trim();
   }
   if (l.requires !== undefined) out.requires = l.requires;
-  for (const k of Object.keys(l)) if (!["who", "text", "emotion", "expression", "requires"].includes(k)) throw new UserError(`line ${i}: unknown field '${k}'`, "a line has who, text, emotion, expression and requires", example);
+  for (const k of Object.keys(l)) if (!["who", "text", "emotion", "emotions", "expression", "requires"].includes(k)) throw new UserError(`line ${i}: unknown field '${k}'`, "a line has who, text, emotion, emotions, expression and requires", example);
   return out;
 }
 function lines(scripts, id, list, example) {
@@ -264,7 +270,7 @@ function outline(scripts, id) {
     out.push(`[${bid}] scene ${b.scene || "(stays as it is)"}${b.fallback ? " (fallback " + [].concat(b.fallback).join(", ") + ")" : ""}${b.speed != null ? ", speed " + b.speed : ""}` +
       (b.dress != null ? ", dress " + j(b.dress) : "") + (b.undress != null ? ", undress " + j(b.undress) : "") +
       ["expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack"].map((k) => (b[k] != null ? `, ${k} ${j(b[k])}` : "")).join(""));
-    (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}: ${short(txt(l && l.text), 90)}`));
+    (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}${l && l.emotions ? " [portraits " + j(l.emotions) + "]" : ""}: ${short(txt(l && l.text), 90)}`));
     if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
     else if (b.next) out.push(`   -> ${nextText(b.next)}`);
@@ -378,7 +384,7 @@ function checkNext(value, beats, ex, own) {
   for (const target of D.CheckCore().nextTargets(value))
     if (target !== own && !Object.hasOwn(beats, target)) throw new UserError(`next '${target}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}, or add it with add_beat`, ex);
 }
-const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
+const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy", "emotions": {"partner": "happy"} }] or ["lydia (shy): Hello."]. One or two sentences each. emotion sets the speaker’s portrait and takes precedence over emotions, which sets portraits by actor key. Use default to reset a portrait. expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
 const ALLOW = { type: "boolean", description: "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused" };
 const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'text in the pack\'s main language (list_packs shows it; English by default). Translations: list_translations / set_translations' };
 const LANGUAGE = { type: "string", description: 'main language of a new pack (two-letter code, default "en"): every text is written in it' };
@@ -790,7 +796,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
   'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (guide {"topic": "features"}, Furniture and chains).\n' +
   '"remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).\n' +
   BEAT_EXTRAS,
-  { pack: P, story: STORY, beat: BEAT, set: { type: "object", properties: { noBack: NO_BACK }, description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },
+  { pack: P, story: STORY, beat: BEAT, set: { type: "object", properties: { noBack: NO_BACK, say: LINES }, description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },
     remove: { type: "array", items: { type: "string" }, description: 'beat fields to remove, e.g. ["fallback"]' }, rename: { type: "string", description: "a new id for the beat (links follow)" }, delete: { type: "boolean", description: "delete the beat (only when no beat links to it)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
@@ -870,7 +876,9 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
   "who: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line. " +
   "emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax, none (mods add more). No exact match for an ask (a smirk): the closest one (smug), and say it in the line. Lines that match what the scene shows read best (scene_info has its description).",
   { pack: P, story: STORY, beat: BEAT, who: { type: "string", description: "player, partner, partner2, narrator, or a cast role" }, text: TEXT,
-    emotion: { type: "string", description: "happy, sad, angry, shy, surprised or default (optional)" }, expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, requires: REQUIRES, lines: LINES,
+    emotion: { type: "string", description: "happy, sad, angry, shy, surprised or default (optional)" },
+    emotions: { type: "object", additionalProperties: { type: "string" }, description: 'Portrait emotions by actor key, e.g. {"partner":"happy"}. The speaker’s emotion takes precedence.' },
+    expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, requires: REQUIRES, lines: LINES,
     at: { type: "integer", description: "insert at this index (default: at the end)" }, replace: { type: "integer", description: "replace the line with this index" }, remove: { type: "integer", description: "remove the line with this index" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
@@ -881,7 +889,7 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
       const say = b.say = Array.isArray(b.say) ? b.say : [];
       const inRange = (i, k) => { if (!Number.isInteger(i) || i < 0 || i >= say.length) throw new UserError(`${k} ${i} is not a line of '${bid}' (it has ${say.length}: 0 to ${say.length - 1})`, "read_story shows the lines with their numbers", ex); };
       if (a.remove != null) { inRange(a.remove, "remove"); say.splice(a.remove, 1); return { changed: { [id]: s }, did: [`removed line ${a.remove} of '${bid}'`], focus: [id] }; }
-      const add = a.lines != null ? lines(scripts, id, a.lines, ex) : [line(scripts, id, { who: a.who, text: a.text, emotion: a.emotion, expression: a.expression, ...(a.requires !== undefined ? { requires: a.requires } : {}) }, 0, ex)];
+      const add = a.lines != null ? lines(scripts, id, a.lines, ex) : [line(scripts, id, { who: a.who, text: a.text, emotion: a.emotion, emotions: a.emotions, expression: a.expression, requires: a.requires }, 0, ex)];
       if (a.replace != null) { inRange(a.replace, "replace"); say.splice(a.replace, 1, ...add); return { changed: { [id]: s }, did: [`replaced line ${a.replace} of '${bid}'`], focus: [id] }; }
       const at = a.at == null ? say.length : Math.max(0, Math.min(say.length, a.at));
       say.splice(at, 0, ...add);
@@ -1023,7 +1031,7 @@ async function criticStory(pack, id, main) {
     if (bits && bits.roles) out.push(`  scene roles: ${[].concat(bits.roles).map((r) => (typeof r === "string" ? r : j(r))).join("; ")}`);
     const fx = SCENE_FX.filter((k) => b[k] != null).map((k) => `${k} ${j(b[k])}`);
     if (fx.length) out.push(`  effects: ${fx.join(", ")}`);
-    for (const l of b.say || []) out.push(`  ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}: ${txt(l && l.text, main)}`);
+    for (const l of b.say || []) out.push(`  ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}${l && l.emotions ? " [portraits " + j(l.emotions) + "]" : ""}: ${txt(l && l.text, main)}`);
     if (b.prompt) out.push(`  prompt: ${txt(b.prompt, main)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`  choice ${i}: "${txt(c && c.text, main)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}${c && c.requires ? " requires " + j(c.requires) : ""}`));
     else if (b.next) out.push(`  -> ${nextText(b.next)}`);

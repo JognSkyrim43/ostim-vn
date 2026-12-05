@@ -96,7 +96,7 @@ You can also explicitly pick any enabled pack with player images.
 Name ties use the pack folder ID. Disabled packs are skipped. During automatic selection a sex tag must match the
 actor's known sex. OStim VN picks the highest eligible tier first, then prefers packs with a `default` within that
 tier before applying its order, priority and name rules.
-The chosen pack supplies the image for the speaker's latest `emotion`, then its own `default`. If it has neither,
+The chosen pack supplies the image for the actor's latest portrait emotion (set by `emotion` or `emotions`), then its own `default`. If it has neither,
 the portrait is absent. Facing and size use the player's settings, then the pack's character entry, then the pack's settings.
 
 ## The player's settings

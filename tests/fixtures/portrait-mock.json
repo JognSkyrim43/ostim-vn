@@ -25,7 +25,8 @@
         }
       },
       "files": {
-        "main-character/default.png": "packs/ostimvn-placeholders/main-character/default.png"
+        "main-character/default.png": "packs/ostimvn-placeholders/main-character/default.png",
+        "main-character/happy.png": "examples/jenassa-showcase/OStimVN/portraits/jenassa-showcase/player/happy.png"
       }
     },
     "mock-lydia-alt": {
@@ -69,6 +70,7 @@
       },
       "files": {
         "lydia/default.png": "packs/ostimvn-placeholders/lydia/default.png",
+        "lydia/shy.png": "examples/jenassa-showcase/OStimVN/portraits/jenassa-showcase/jenassa/shy.png",
         "ysolda/default.png": "packs/ostimvn-placeholders/lydia/default.png",
         "hilde/default.png": "packs/ostimvn-placeholders/main-character/default.png"
       }

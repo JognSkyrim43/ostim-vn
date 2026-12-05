@@ -86,6 +86,7 @@ async function main() {
   await inOrder();
   await quests();
   await noBack();
+  await portraitEmotions();
   await gameIndex();
   await questOrder();
   await translations();
@@ -445,6 +446,39 @@ async function noBack() {
   const story = { title: "History", start: "a", beats: { a: { noBack: true, next: "b" }, b: { choices: [{ text: "Again", next: "a" }, { text: "Finish", next: "end" }] }, end: { noBack: 1, end: true } } };
   const issues = cc.check({ "history-test": story }, {}).items.filter((i) => /noBack/.test(i.msg));
   ok(issues.length === 1 && /must be true or false/.test(issues[0].msg), "checker rejects non-boolean noBack and the start beat boundary can matter on a loop", issues);
+}
+
+async function portraitEmotions() {
+  const a = { pack: QPACK, story: "osvtest-pet", beat: "a" };
+  const emotions = { dog: "happy", player: "pack-specific_emotion" };
+  let r = await call("add_line", { ...a, who: "narrator", text: "The dog perks up.", emotions });
+  ok(good(r), "add_line accepts narrator portrait emotions for a role and the player", r.text);
+  r = await call("read_story", { pack: a.pack, story: a.story });
+  ok(JSON.stringify(r.json?.script.beats.a.say.at(-1).emotions) === JSON.stringify(emotions), "read_story retains both actor emotions", r.text);
+  r = await call("edit_beat", { ...a, set: { say: [{ who: "player", text: "Good dog.", emotions: { dog: "default" } }] } });
+  ok(good(r), "edit_beat accepts portrait emotions in say", r.text);
+  r = await call("read_story", { pack: a.pack, story: a.story });
+  ok(r.json?.script.beats.a.say[0].emotions?.dog === "default", "edit_beat retains the default reset", r.text);
+  r = await call("add_line", { ...a, who: "narrator", text: "Quiet.", emotions: { nobody: "Happy Face" } });
+  ok(r.isError && /unknown portrait actor 'nobody'/.test(r.text) && /portrait emotion name/.test(r.text), "MCP rejects an unknown actor and malformed emotion name", r.text);
+
+  const story = r => ({ title: "Portraits", start: "a", beats: { a: { say: [{ who: "narrator", text: "Quiet.", emotions: r }], end: true } } });
+  const cc = require(path.join(ROOT, "view/dev/studio/js/check-core.js"));
+  const bad = cc.check({ "portrait-test": story({ narrator: "happy", player: 42 }) }, {}).items;
+  const shape = cc.check({ "portrait-test": story(["happy"]) }, {}).items;
+  ok(bad.some((i) => i.level === "error" && /unknown portrait actor 'narrator'/.test(i.msg)) &&
+    bad.some((i) => i.level === "error" && /portrait emotion name/.test(i.msg)) &&
+    shape.some((i) => i.level === "error" && /emotions must be/.test(i.msg)), "checker catches invalid portrait actor, emotion and map");
+
+  const st = require(path.join(ROOT, "view/dev/studio/js/script-text.js"));
+  const scripts = { "portrait-test": story(emotions) };
+  const plain = st.toText(scripts);
+  const imported = st.fromText(plain, {});
+  ok(plain.includes('@line {"emotions":') && JSON.stringify(imported.scripts["portrait-test"]?.beats.a.say[0].emotions) === JSON.stringify(emotions),
+    "script text round-trips portrait emotions through @line", plain);
+  const translated = st.toText(scripts, { lang: "de" });
+  const changed = st.fromText(translated.replace("pack-specific_emotion", "happy"), scripts, { lang: "de" });
+  ok(changed.report.some((i) => i.level === "error" && /@line/.test(i.msg)), "translation import guards portrait emotions as line metadata", JSON.stringify(changed.report));
 }
 
 // ---- quests (docs/quests.md): need no installed scenes, so they run everywhere. The story is written as a file

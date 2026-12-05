@@ -30,6 +30,59 @@ const picker = fs.readFileSync(path.join(__dirname, "../view/js/portraits.js"), 
 vm.runInNewContext(picker, { window, Api: api });
 const { pick, entry, src, load } = window.Portraits;
 
+test("dialogue applies portrait emotions to live actors and keeps them until another line changes them", () => {
+  const elements = Object.fromEntries(["vn", "vnBox", "vnName", "vnText", "vnBack", "vnNext", "stage", "vnDlg"].map((id) =>
+    [id, { classList: { toggle() {} }, addEventListener() {}, getBoundingClientRect: () => ({}) }]));
+  const figures = new Map();
+  elements.stage.querySelectorAll = () => [...figures.values()];
+  Object.defineProperty(elements.stage, "innerHTML", { set(html) {
+    figures.clear();
+    for (const [, who, source] of html.matchAll(/data-who="([^"]+)"[^>]*><img class="lit" src="([^"]+)"/g)) {
+      const img = { src: source, addEventListener() {}, getBoundingClientRect: () => ({}),
+        getAttribute(k) { return this[k]; }, setAttribute(k, v) { this[k] = v; } };
+      const fig = { dataset: { who }, style: {}, querySelector: (s) => s === "img.lit" ? img : null,
+        classList: { toggle(k, value) { if (k === "speaking") fig.speaking = value; } }, remove: () => figures.delete(who) };
+      figures.set(who, fig);
+    }
+  } });
+  const art = {
+    player: { src: "/player/default.png", emotions: { happy: "/player/happy.png" } },
+    lydia: { src: "/lydia/default.png", emotions: { shy: "/lydia/shy.png", happy: "/lydia/happy.png" } },
+    aela: { emotions: { happy: "/aela/happy.png" } },
+  };
+  const ctx = { document: { getElementById: (id) => elements[id] }, I18n: { text: (s) => s, word: (s) => s, list: (names) => names.join(", ") },
+    location: { protocol: "http:" }, Portraits: { src, entry: (id) => art[id], load() {} }, addEventListener() {}, clearTimeout() {} };
+  ctx.window = ctx;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../view/js/vn.js"), "utf8"), ctx);
+  const { VN } = ctx;
+  VN.setCast({ actors: [{ player: true }, { id: "lydia" }, { id: "aela" }] });
+  VN.setRoles({ companion: "partner", optional: null });
+  const image = (who) => figures.get(who)?.querySelector("img.lit").src;
+  VN.load([
+    { who: "narrator", text: "They smile.", emotions: { player: "happy", companion: "shy", partner2: "happy", optional: "happy" } },
+    { who: "player", text: "Welcome." },
+    { who: "companion", text: "Hello.", emotion: "happy", emotions: { partner: "shy", player: "missing", partner2: "default" } },
+    { who: "player", text: "Let's go.", emotions: { companion: "default", partner2: "happy" } },
+  ]);
+  assert.equal(image("player"), "/player/happy.png");
+  assert.equal(image("partner"), "/lydia/shy.png");
+  assert.equal(image("partner2"), "/aela/happy.png");
+  assert.equal([...figures.values()].some((fig) => fig.speaking), false);
+  VN.show(1);
+  assert.equal(image("partner"), "/lydia/shy.png");
+  assert.equal(image("partner2"), "/aela/happy.png");
+  assert.equal(figures.get("player").speaking, true);
+  VN.show(2);
+  assert.equal(image("partner"), "/lydia/happy.png");
+  assert.equal(image("player"), "/player/default.png");
+  assert.equal(image("partner2"), undefined);
+  VN.show(3);
+  assert.equal(image("partner"), "/lydia/default.png");
+  assert.equal(image("partner2"), "/aela/happy.png");
+  VN.reset();
+  assert.equal(image("partner2"), undefined);
+});
+
 test("automatic selection resolves all tiers in order with the same reasons and order the page displays", () => {
   const expected = [
     [editable, "Your portraits"], [user, "Your portraits"], [ordered, "Your pack order"],
