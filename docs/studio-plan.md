@@ -238,7 +238,12 @@ Before Play mode starts a script it runs the DLL's checks (`Scripts.cpp` load-ti
 
 The toolbar shows the verdict ("Would play" / "Off in game: cast"); its panel lists each way in (Play list, starts by
 itself in the start scene, a mod's StartScript, dev test) with yes or the reason key, and the game state. When the game
-wouldn't play it, Play shows the reason and detail with **Play anyway** (the checks are skipped, the log says so).
+wouldn't play it, Play shows the reason and offers **Set it and play** when preview state can satisfy the checks.
+The button changes only the needed preview flags, hour, and pass/fail switches, then plays with a dismissible list
+of changes. Enable **More > Always set the game state to fit** to apply those changes automatically. The option is
+remembered. **Start at** also checks whether the selected beat can show a line and offer a choice or route when
+those are conditional, including flags set on entry. If Play still stops, **Game state** opens the manual controls
+and **Play anyway** skips the start checks.
 Scene knowledge: the exported previews, `/api/scenes`, and the ids asked with `/api/studio/scene-ids`; without the
 game an animation pack's scene counts as not installed (the detail says so).
 

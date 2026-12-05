@@ -2,7 +2,7 @@
    (js/stage3d.js), with js/play/host.js standing in for the DLL. The toolbar picks the script and the beat to start
    from, restarts and ends the scene, and names the cast. Before a script plays, "would it play?" (js/play/wouldplay.js)
    runs the DLL's checks with the actors typed in the cast fields, the pairing switch and the game state set in the
-   check panel; when the game would not play it, the reason shows with "Play anyway". "Preview language" (shown when
+   check panel; when the game would not play it, the reason shows with a way to fix or skip the checks. "Preview language" (shown when
    the mod has translations) plays it in a translation, as a player with that game language sees it: a text with no
    translation shows in the mod's main language. Plain script; registers window.PlayMode for main.js. */
 (function () {
@@ -51,6 +51,7 @@
             <div class="pl-more-cast"><span class="pl-more-h">Actors</span><span class="pl-cast" data-k="cast" title="The actors in the scene, by cast role. Clear a name to leave that actor out; type another character's name to test the cast check."></span></div>
             <button type="button" class="pl-verdict" data-k="check" aria-pressed="false" title="Would the game play this script with these actors and this game state? (the DLL's checks)">Would it play?</button>
             <label title="A scene step whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
+            <label><input type="checkbox" data-k="fitState"> Always set the game state to fit</label>
             <div class="pl-more-row">
               <button type="button" data-k="flagsbtn" aria-pressed="false" title="OStim VN flags written by sets in this session; they carry over to the next play">Flags</button>
               <button type="button" data-k="cam" title="Reset the camera">Camera</button>
@@ -60,6 +61,8 @@
           </div>
         </details>
       </div>
+      <div class="pl-fit-note" data-k="fitNote" hidden><span data-k="fitText" role="status"></span>
+        <button type="button" data-k="fitDismiss" aria-label="Dismiss preview changes">&times;</button></div>
       <div class="pl-view" data-k="view">
         <div class="pl-stage" data-k="stage"></div>
         <div class="pl-empty" data-k="empty" hidden><p class="pl-empty-t" data-k="emptyText">This mod has no stories yet.</p><p class="pl-empty-s" data-k="emptySub"></p>
@@ -68,7 +71,7 @@
           <div class="pl-note-row"><button type="button" class="primary" data-k="noteGo">Go on</button> <button type="button" data-k="noteEdit">Write the lines</button> <button type="button" data-k="noteEnd">End the scene</button></div></div>
         <div class="pl-cursor" data-k="cursorHint" hidden>The mouse turns the camera. <button type="button" data-k="cursorBack">Back to the page</button> <span>(Esc)</span></div>
         <div class="pl-ended" data-k="ended" hidden><p data-k="endedText">The scene ended.</p><p class="pl-why" data-k="endedWhy" hidden></p>
-          <button type="button" data-k="restart2">Restart</button> <button type="button" data-k="anyway" hidden>Play anyway</button> <button type="button" data-k="whyBtn" hidden>Game state</button></div>
+          <button type="button" data-k="restart2">Restart</button> <button type="button" class="primary" data-k="fitPlay" hidden>Set it and play</button> <button type="button" data-k="anyway" hidden>Play anyway</button> <button type="button" data-k="whyBtn" hidden>Game state</button></div>
         <aside class="pl-check" data-k="checkPanel" hidden><div class="pl-log-head">Would it play? <button type="button" data-k="checkClose" aria-label="Close">×</button></div><div class="pl-check-body" data-k="checkBody"></div></aside>
         <aside class="pl-quest" data-k="quest" hidden><div class="pl-log-head">Talk (a new game) <button type="button" data-k="questClose" aria-label="Close">×</button></div><div class="pl-quest-body" data-k="questBody"></div></aside>
         <aside class="pl-flags" data-k="flags" hidden><div class="pl-log-head">Flags (this session) <button type="button" data-k="flagsreset">Reset</button></div><div class="pl-log-body" data-k="flagsbody"></div></aside>
@@ -89,7 +92,7 @@
   /** a pairing in words: "Man + Woman", "Woman + Troll" */
   const pairName = (p) => CheckCore.pairingName(p, spelled());
   function fillScripts() {
-    const all = Store.scripts(), cur = mainOf(H.version && H.version.asked ? H.version.asked : H.scriptId || Store.state.scriptId);
+    const all = Store.scripts(), cur = mainOf(blockedStart?.scriptId || (H.version && H.version.asked ? H.version.asked : H.scriptId || Store.state.scriptId));
     const mains = Object.keys(all).filter((id) => mainOf(id) === id);
     const html = mains.map((id) => {
       const ps = versionsOf(id).map(pairingOf).filter((p) => p != null).map(pairName);
@@ -158,7 +161,8 @@
     return o ? o.slots.map((x) => Object.assign({}, x)) : H.sexes;
   }
   function fillBeats() {
-    const playing = H.version && H.version.id && mainOf(H.version.id) === $.script.value ? H.version.id : $.script.value;
+    const version = blockedStart ? verdict?.version : H.version?.id;
+    const playing = version && mainOf(version) === $.script.value ? version : $.script.value;
     const s = Store.scripts()[playing];
     const beats = (s && s.beats) || {};
     const fur = s && window.CheckCore ? ((CheckCore.effective(Store.scripts(), s) || s).setup || {}).furniture : undefined;
@@ -166,7 +170,8 @@
     const html = `<option value="">The start (${esc((s && s.start) || "-")})</option>` +
       Object.keys(beats).map((b) => `<option value="${esc(b)}" title="${esc(beats[b].scene || "")}">${esc(b)}</option>`).join("");
     if ($.beat.innerHTML !== html) $.beat.innerHTML = html;
-    $.beat.value = playing === H.scriptId && beats[H.startBeat] ? H.startBeat : "";
+    const picked = blockedStart?.beatId ?? (playing === H.scriptId ? H.startBeat : "");
+    $.beat.value = beats[picked] ? picked : "";
   }
   // the cast fields: one per actor of the story (H.order), filled with the names typed so far
   /** the script whose actors the pairing switch stands for: of the story's versions, the first with as many actors as
@@ -229,16 +234,18 @@
     return st === "missing" ? "is not a base OStim scene" + (near && near.length ? ` (a typo of ${near.join(" or ")}?)` : "")
       : "is not in the Studio's scene list (exported previews and base OStim; with the game running, the game's list), so in game it counts as not installed unless an animation pack has it";
   }
-  function check(id) {
-    id = id || $.script.value;
+  function check(id, beatId) {
+    id = id || blockedStart?.scriptId || $.script.value;
+    beatId = beatId ?? (blockedStart?.scriptId === id ? blockedStart.beatId : $.beat.value);
     if (!id || !Store.scripts()[id]) { verdict = null; renderVerdict(); return null; }
     const ids = [];
     for (const sc of Object.values(Store.scripts())) for (const b of Object.values((sc && sc.beats) || {})) if (b) ids.push(b.scene, ...[].concat(b.fallback == null ? [] : b.fallback));
     if (window.BuildUtil && BuildUtil.askScenes) BuildUtil.askScenes(ids);
     const ca = castActors(id);
-    verdict = WouldPlay.check({ scripts: Store.scripts(), storyId: id, actors: ca.actors, playerSex: ca.playerSex, playerType: ca.playerType, flags: H.flags || {}, spelled: spelled(),
+    verdict = WouldPlay.preview({ scripts: Store.scripts(), storyId: id, beatId, actors: ca.actors, playerSex: ca.playerSex, playerType: ca.playerType, flags: H.flags || {}, spelled: spelled(),
       scenes: Store.state.scenes || {}, known: sceneKnown, sceneNote });
     verdict.storyId = id;
+    verdict.beatId = beatId;
     renderVerdict();
     return verdict;
   }
@@ -255,13 +262,13 @@
     $.check.title = !v ? "" : v.ok ? "The game would play it with these actors and this game state" : `In game: "${v.reason}" (${reasonText(v.reason)}): ${v.detail}`;
     if (!$.checkPanel.hidden) renderCheckPanel();
     renderMoreDot();
-    // the "would not play" box follows the game state as it changes
-    if (!$.ended.hidden && blockedId && v && v.storyId === blockedId) {
-      if (v.ok) { $.endedText.textContent = `In game '${v.storyId}' would play now.`; $.endedWhy.hidden = true; $.anyway.hidden = true; $.whyBtn.hidden = true; $.restart2.hidden = false; }
-      else { $.anyway.hidden = false; $.whyBtn.hidden = false; $.restart2.hidden = true; $.endedText.textContent = `In game '${v.storyId}' would not play: "${v.reason}" (${reasonText(v.reason)}).`; $.endedWhy.textContent = v.detail || ""; $.endedWhy.hidden = !v.detail; }
-    }
+    // Keep the blocked request (including the selected version and beat) when the controls are redrawn.
+    if (!$.ended.hidden && blockedStart && v?.storyId === blockedStart.scriptId) renderBlocked(v);
   }
-  let blockedId = "";
+  let blockedStart = null;
+  function retryBlocked(force, fit) {
+    if (blockedStart) schedule(blockedStart.scriptId, blockedStart.beatId, force, fit);
+  }
   function renderCheckPanel() {
     const v = verdict, b = $.checkBody;
     // redrawn on every change: keep the focused field focused
@@ -312,8 +319,15 @@
     const names = WouldPlay.requirementsOf(s).flatMap((rq) => Object.keys(rq.flags || {}));
     b.append(flagEditor([...new Set(names)], (k) => (startFlags[k] != null ? "wants " + startFlags[k] : "")));
     const foot = el("div", "pl-check-foot");
-    const go = el("button", v.ok ? "" : "primary", v.ok ? "Restart" : "Play anyway");
-    go.type = "button"; go.onclick = () => (v.ok ? restart() : schedule($.script.value, $.beat.value, true));
+    if (v.changes) {
+      const fit = el("button", "primary", "Set it and play");
+      fit.type = "button";
+      fit.onclick = () => schedule(v.storyId, v.beatId, false, true);
+      foot.append(fit);
+    }
+    const go = el("button", !v.ok && !v.changes ? "primary" : "", v.ok ? "Restart" : "Play anyway");
+    go.type = "button";
+    go.onclick = () => schedule(v.storyId, v.beatId, !v.ok);
     foot.append(go);
     b.append(foot);
     if (fk) { const n = [...b.querySelectorAll("[data-fk]")].find((x) => x.dataset.fk === fk); if (n) n.focus(); }
@@ -435,18 +449,38 @@
   }
 
   // ---------------------------------------------------------------- sessions
-  function schedule(scriptId, beatId, force) {
+  let startRequest = 0;
+  function schedule(scriptId, beatId, force, fit) {
+    startRequest++;
     const first = !pending;
-    pending = { scriptId, beatId, force: !!force };
-    if (first) setTimeout(() => { const p = pending; pending = null; start(p.scriptId, p.beatId, p.force); }, 0);
+    pending = { scriptId, beatId, force, fit };
+    if (first) setTimeout(() => { const p = pending; pending = null; start(p.scriptId, p.beatId, p.force, p.fit, startRequest); }, 0);
   }
-  function blocked(scriptId, v) {
-    blockedId = scriptId;
+  function renderBlocked(v) {
+    const id = blockedStart.scriptId;
+    $.endedText.textContent = v.ok ? `In game '${id}' would play now.` : `In game '${id}' would not play: "${v.reason}" (${reasonText(v.reason)}).`;
+    $.endedWhy.textContent = v.detail || ""; $.endedWhy.hidden = v.ok || !v.detail;
+    $.fitPlay.hidden = !v.changes;
+    $.anyway.classList.toggle("primary", !v.changes);
+    $.anyway.hidden = v.ok; $.whyBtn.hidden = v.ok; $.restart2.hidden = !v.ok;
+  }
+  function blocked(scriptId, beatId, v) {
+    blockedStart = { scriptId, beatId };
     $.ended.hidden = false;
-    $.endedText.textContent = `In game '${scriptId}' would not play: "${v.reason}" (${reasonText(v.reason)}).`;
-    $.endedWhy.textContent = v.detail || ""; $.endedWhy.hidden = !v.detail;
-    $.anyway.hidden = false; $.whyBtn.hidden = false; $.restart2.hidden = true;
+    renderBlocked(v);
     renderStatus();
+  }
+  function fitState(v) {
+    WouldPlay.applyChanges(v.changes, H.flags, WouldPlay.game);
+    const values = [], matched = [];
+    for (const { key, value, label } of v.changes) {
+      if (key === "hour") values.push(`hour = ${value}`);
+      else if (key.startsWith("flag|")) values.push(`${key.slice(5)} = ${value}`);
+      else matched.push(label);
+    }
+    $.fitText.textContent = "Preview: " + [values.length && "set " + values.join(", "), matched.length && "matched " + matched.join(", ")].filter(Boolean).join(". ");
+    $.fitNote.hidden = false;
+    renderFlags();
   }
   /** no story to play: say so (and what to do), with no scene and no page behind it */
   function showEmpty(on) {
@@ -461,14 +495,17 @@
     $.emptyWrite.hidden = !Store.state.pack;
     $.emptyTalk.hidden = !quests || !window.PlayQuest;
   }
-  async function start(scriptId, beatId, force) {
+  async function start(scriptId, beatId, force, fit, request) {
     await stageReady;
+    if (request !== startRequest) return;
     $.ended.hidden = true; lastBeat = ""; editedHint = false; hideNote(); fxReset();
+    $.fitPlay.hidden = true; $.fitNote.hidden = true;
     $.anyway.hidden = true; $.whyBtn.hidden = true; $.restart2.hidden = false; $.endedWhy.hidden = true;
-    blockedId = "";
+    blockedStart = null;
     H.drop();
     if (frame) { frame.remove(); frame = null; }
     await H.loadCharNames();
+    if (request !== startRequest) return;
     if (!scriptId) { fillScripts(); scriptId = $.script.value; }
     if (!scriptId || !Store.scripts()[scriptId]) {
       // nothing to play: no scene, no page, no trigger lines from an empty thread
@@ -480,14 +517,27 @@
     }
     showEmpty(false);
     stageReady.then((s) => s && s.setVisible(Store.state.mode === "play"));
-    if (scriptId) { defaultPairing(scriptId); renderCast(scriptId); const v = check(scriptId); if (v && !v.ok && !force) { log(`would not play in game: ${v.reason}: ${v.detail} (Play anyway plays it)`, "error"); fillScripts(); blocked(scriptId, v); return; } }
-    if (force) log("play anyway: the game's checks are skipped");
-    const st = await H.start(scriptId, beatId, force);
+    defaultPairing(scriptId);
+    renderCast(scriptId);
+    let v = check(scriptId, beatId);
+    if (!force && v.changes && (fit || Prefs.get("fitPreviewState", false))) {
+      fitState(v);
+      v = check(scriptId, beatId);
+    }
+    if (!force && !v.ok) {
+      log(`would not play in game: ${v.reason}: ${v.detail}`, "error");
+      blocked(scriptId, beatId, v);
+      fillScripts();
+      return;
+    }
+    if (force) log("play anyway: the game's start checks are skipped");
+    const st = await H.start(scriptId, beatId, force, v.ok ? v.version : undefined);
+    if (request !== startRequest) return;
     if (!st) {
       if (H.version && H.version.reason && H.version.asked === scriptId) {
         fillScripts();
         $.ended.hidden = false;
-        blocked(scriptId, { reason: H.version.reason, detail: `No version of '${mainOf(scriptId)}' fits ${H.slotsName(H.sexes) || "these actors"}. Pick another pairing, or add a version.` });
+        blocked(scriptId, beatId, { ok: false, reason: H.version.reason, detail: `No version of '${mainOf(scriptId)}' fits ${H.slotsName(H.sexes) || "these actors"}. Pick another pairing, or add a version.` });
       }
       return;   // or a newer start came in
     }
@@ -589,10 +639,10 @@
         .then((s) => { H.setStage(s); s.setVisible(Store.state.mode === "play"); window.__playStage = s; return s; })
         .catch((e) => { log("3D stage unavailable: " + (e.message || e) + " (scenes show as placeholders)", "error"); return null; });
 
-      $.script.onchange = () => { Store.select($.script.value); $.beat.value = ""; renderCast($.script.value); restart(); };
+      $.script.onchange = () => { const id = $.script.value; Store.select(id); schedule(id, ""); };
       $.beat.onchange = restart;
       $.restart.onclick = restart;
-      $.restart2.onclick = restart;
+      $.restart2.onclick = () => blockedStart ? retryBlocked() : restart();
       $.pairing.onchange = () => {
         const o = pairOpts.find((x) => x.key === $.pairing.value);
         H.sexes = o ? o.slots.map((x) => Object.assign({}, x)) : null;
@@ -604,7 +654,11 @@
       $.flagsreset.onclick = () => { H.resetFlags(); renderFlags(); check(); };
       $.check.onclick = () => { $.checkPanel.hidden = !$.checkPanel.hidden; $.check.setAttribute("aria-pressed", String(!$.checkPanel.hidden)); if (!$.checkPanel.hidden) { $.flags.hidden = true; hideQuest(); check(); } };
       $.checkClose.onclick = () => { $.checkPanel.hidden = true; $.check.setAttribute("aria-pressed", "false"); };
-      $.anyway.onclick = () => schedule($.script.value, $.beat.value, true);
+      $.anyway.onclick = () => retryBlocked(true);
+      $.fitPlay.onclick = () => retryBlocked(false, true);
+      $.fitDismiss.onclick = () => { $.fitNote.hidden = true; };
+      $.fitState.checked = Prefs.get("fitPreviewState", false);
+      $.fitState.onchange = () => Prefs.set({ fitPreviewState: $.fitState.checked });
       $.whyBtn.onclick = () => { $.checkPanel.hidden = false; $.check.setAttribute("aria-pressed", "true"); $.flags.hidden = true; check(); };
       if (window.BuildUtil && BuildUtil.onAsked) BuildUtil.onAsked.push(() => { if (Store.state.mode === "play") check(); });
       $.end.onclick = () => H.stop("studio: End scene");
@@ -647,6 +701,8 @@
         schedule(p.scriptId, p.beatId || "");
       });
       Store.on("pack", () => {
+        $.fitNote.hidden = true;
+        blockedStart = null;
         H.drop(); if (frame) { frame.remove(); frame = null; }
         H.scriptId = ""; H.startBeat = ""; H.pairingFor = ""; lastBeat = ""; preview = "";
         fillLangs(); fillScripts(); renderStatus();
