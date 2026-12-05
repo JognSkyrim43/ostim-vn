@@ -377,11 +377,12 @@ async function handPath(B, stamp) {
   const portraitInput = '#beat-start .ln[data-i="1"] input[aria-label="Partner portrait emotion on line 2"]';
   await B.type(portraitInput, "happy");
   ok(await B.eval('Store.script().beats.start.say[1].emotions?.partner === "happy"'), "the Studio editor sets another actor's portrait on a player line");
+  const viewport = await B.eval("[innerWidth, innerHeight]");
   for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
     await B.viewport(w, h);
     log("  shot " + path.relative(ROOT, await B.shot(`07a-portrait-editor-${w}x${h}`)));
   }
-  await B.viewport(1280, 720);
+  await B.viewport(...viewport);
   await B.type(portraitInput, "");
   ok(await B.eval('!("emotions" in Store.script().beats.start.say[1])'), "clearing the last portrait emotion removes the field");
   await B.click('#beat-start .ln[data-i="1"] .portrait-emotions summary');
