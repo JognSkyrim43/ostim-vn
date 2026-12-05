@@ -27,11 +27,11 @@ My Lydia Story/                                 the MO2 mod
   `scripts: pack x needs API 2, this OStim VN has API 1: the pack is left out (update OStim VN)`. The API version grows
   only when the script format, the Papyrus API or the ModEvents gain something packs depend on; within one API version
   there are only additions.
-  OStim VN 0.9.0 has API 1. API 2 adds quests made without code (a pack's `quests.json`, section 7, "Quests";
-  `docs/quests.md`) and a story's end that leads on to another story (`then`, section 5); a pack with either sets
-  `"api": 2`. Papyrus `OStimVN.GetApiVersion()` and the web server's
+  OStim VN 0.9.0 has API 1; 0.10.0 has API 2. API 2 adds quests made without code (a pack's `quests.json`, section
+  7, "Quests"; `docs/quests.md`) and a story's end that leads on to another story (`then`, section 5); a pack with
+  either sets `"api": 2`. Papyrus `OStimVN.GetApiVersion()` and the web server's
   `/api/info` (`"api"`) return the version. On your mod page, write "Requires OStim VN 0.9.0+ (API 1)", or for a pack
-  with quests the first release with API 2.
+  with quests or `then`, "Requires OStim VN 0.10.0+ (API 2)".
 
 ## 2. Cast: lines tied to characters
 
