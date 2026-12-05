@@ -128,9 +128,9 @@
     if (QC.isCreature(n) && !QC.isPrompt(st) && !QC.isEvent(st)) toSpell(st);
     if (st.when.pairing && !QC.pairingsFor(n, st).includes(st.when.pairing)) delete st.when.pairing;
   }
-  function toInteract(st) { delete st.say; delete st.reply; delete st.spell; delete st.on; delete st.at; st.interact = st.interact || "Approach"; }
-  function toSpell(st) { const w = st.interact; delete st.say; delete st.reply; delete st.interact; delete st.on; delete st.at; st.spell = st.spell || w || "Approach"; }
-  function toTalk(st) { delete st.interact; delete st.spell; delete st.on; delete st.at; st.say = st.say || ""; st.reply = st.reply || ""; }
+  function toInteract(st) { delete st.say; delete st.reply; delete st.spell; delete st.on; delete st.at; delete st.event; st.interact = st.interact || "Approach"; }
+  function toSpell(st) { const w = st.interact; delete st.say; delete st.reply; delete st.interact; delete st.on; delete st.at; delete st.event; st.spell = st.spell || w || "Approach"; }
+  function toTalk(st) { delete st.interact; delete st.spell; delete st.on; delete st.at; delete st.event; st.say = st.say || ""; st.reply = st.reply || ""; }
   function toEvent(st) { delete st.interact; delete st.spell; delete st.say; delete st.reply; delete st.refuse; st.on = st.on || "arrive"; }
   /** an actor's kind: Human, or one of the installed creature types (a type the pack has that isn't installed shows
       as typed) */
@@ -550,10 +550,17 @@
   // ---- event starts and the place (when.where) ----
   /** "When": the player arrives somewhere, wakes up, or the clock reaches an hour */
   function eventPicker(st) {
-    const ev = select([["arrive", "The player arrives at a place"], ["wake", "The player wakes up"], ["hour", "The clock reaches"]], st.on, (v) => {
-      st.on = v; if (v === "hour") st.at = Number.isInteger(st.at) ? st.at : 20; else delete st.at; changed(true);
+    const ev = select([["arrive", "The player arrives at a place"], ["wake", "The player wakes up"], ["hour", "The clock reaches"], ["script", "Papyrus fires a quest event"]], st.on, (v) => {
+      st.on = v;
+      if (v === "hour") st.at = Number.isInteger(st.at) ? st.at : 20; else delete st.at;
+      if (v === "script") st.event ||= st.id; else delete st.event;
+      changed(true);
     }, "When");
     const at = st.on === "hour" ? select(HOURS.map((x) => [String(x), hourWord(x)]), String(Number.isInteger(st.at) ? st.at : 20), (v) => { st.at = +v; changed(true); }, "Hour") : null;
+    if (st.on === "script") {
+      const name = text(st.event, (v) => { st.event = v; changed(false); }, { aria: "Event name", max: 32 });
+      return field("When", h("div", { class: "qm-row" }, ev, name), "Call OStimVN.FireQuestEvent with the pack folder and event name.");
+    }
     const help = st.on === "arrive" ? "Each time the player comes to a new place (a town, an inn, a house). Pick which places under Where."
       : st.on === "wake" ? "After the player sleeps in a bed." : "Once a day, when the game's clock passes this hour (waiting and sleeping count).";
     return field("When", h("div", { class: "qm-row" }, ev, at), help + " It needs no click: it starts a few seconds later, if nothing else is going on.");

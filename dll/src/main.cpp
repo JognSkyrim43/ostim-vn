@@ -70,10 +70,12 @@ namespace
 				break;
 			case SKSE::MessagingInterface::kPreLoadGame:
 				OSV::Quests::OnPreLoad();
+				OSV::Transform::OnPreLoad();
 				OSV::Scene::OnPreLoad();
 				break;
 			case SKSE::MessagingInterface::kNewGame:
 				OSV::Quests::OnPreLoad();
+				OSV::Transform::OnPreLoad();
 				OSV::Scene::OnPreLoad();
 				[[fallthrough]];
 			case SKSE::MessagingInterface::kPostLoadGame:

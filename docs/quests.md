@@ -270,6 +270,9 @@ A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
 }
 ```
 
+An event can also be fired by Papyrus without changing locations. Use `"on":"script"` with an `event` name
+and call `OStimVN.FireQuestEvent`. [Named quest events from Papyrus](reference.md#named-quest-events-from-papyrus).
+
 An event start with a place, from `examples/lydia-inn-night`:
 
 ```json

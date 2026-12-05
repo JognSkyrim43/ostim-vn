@@ -4,6 +4,8 @@
 
 - A stage-only quest event start can opt in to running alongside the first other passing start with `parallelStages`.
 - Editing a start in Studio clears `parallelStages` when the start no longer qualifies. Play's New game restores the starting external quest stages.
+- Papyrus can trigger a named quest event within a pack using `OStimVN.FireQuestEvent`.
+- Turn-back and save loading cancel pending transformations.
 
 ## 0.11.0 (beta)
 

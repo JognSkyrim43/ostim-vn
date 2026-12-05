@@ -295,6 +295,9 @@ Function Log(string msg) global native
 Actor[] Function NearbyCharacters(string[] characterIds, float radius = 2000.0) global native
 string Function CharacterId(Actor akActor) global native
 
+; Queue the named {"on":"script","event":"..."} start in quests.json. True means queued.
+bool Function FireQuestEvent(string packFolder, string eventName) global native
+
 ; Flags: saved with the game (SKSE co-save). Scripts change them with `sets`; requires.flags reads them.
 int Function GetFlag(string key) global native
 Function SetFlag(string key, int value) global native

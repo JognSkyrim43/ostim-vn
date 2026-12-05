@@ -32,10 +32,17 @@ namespace OSV
 
 		std::string Resolve(const std::string& a_id) const
 		{
+			if (const auto id = Find(a_id)) return *id;
+			return a_id;
+		}
+
+		const std::string* Find(const std::string& a_id) const
+		{
 			const auto it = _ids.find(FoldId(a_id));
-			if (it == _ids.end()) return a_id;
+			if (it == _ids.end()) return nullptr;
 			const auto& ids = it->second;
-			return std::ranges::find(ids, a_id) != ids.end() ? a_id : ids.front();
+			const auto exact = std::ranges::find(ids, a_id);
+			return exact == ids.end() ? &ids.front() : &*exact;
 		}
 
 	private:

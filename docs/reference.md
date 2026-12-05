@@ -447,6 +447,26 @@ and a simulated player in combat blocks the whole event.
 An OStim player scene also blocks events when another mod owns the scene. Loading a save cancels
 queued events and any external quest-stage writes that are still waiting to run.
 
+### Named quest events from Papyrus
+
+Put a start such as this in `quests.json` and export the quest plugin.
+
+```json
+{"id":"retry-at-forge","on":"script","event":"forge-retry","story":"osvg-col-forge-selector","when":{"stage":20}}
+```
+
+Once your Papyrus code detects the player at the marker, call
+`OStimVN.FireQuestEvent("guild-college", "forge-retry")`. The pack folder and event name accept ASCII case
+differences. An exact spelling wins if configured names differ only by case; otherwise the first loaded spelling wins.
+Only starts in that pack with that event name enter the dispatch. The call returns true when it queues a
+request in the current game. The game then checks whether it is free, including player scenes
+started by other mods, and evaluates
+the start's usual conditions, including any flags the caller just changed. It can be called again in the
+same location. Studio Play's **Fire event** button simulates the call. In MCP `preview_quest`, use
+`"talk":[{"script_event":"forge-retry"}]`.
+A turn-back cancels a pending transformation for that actor. Loading a save also cancels pending
+transformations and restores the actor's gear when the save was made before the race switch.
+
 ## 15. Where the checker, schema and DLL differ
 
 | Topic | Schema | Checker | DLL (what happens in game) |

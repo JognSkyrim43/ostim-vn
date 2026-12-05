@@ -31,6 +31,13 @@ const errs = (l) => l.filter((x) => x.level === "error");
 const show = (l) => l.map((x) => `${x.level} ${x.where}: ${x.msg}`).join("\n");
 
 console.log("known-good plugins");
+{
+  const start = require("../docs/quests.schema.json").$defs.start;
+  const conditionalError = (fixture) => start.if.required.every((k) => Object.hasOwn(fixture, k)) &&
+    fixture.on === start.if.properties.on.const && start.then.required.some((k) => !Object.hasOwn(fixture, k));
+  ok(conditionalError({ id: "missing", on: "script" }) && !conditionalError({ id: "ready", on: "script", event: "retry" }) &&
+    !conditionalError({ id: "arrival", on: "arrive" }), "schema requires event only for script starts");
+}
 for (const f of ["examples/jenassa-showcase/OSVEx_JenassaShowcase.esp", "tests/fixtures/OSVEx_DogPetting.esp", "mcm/OStimVN.esp"]) {
   const bytes = new Uint8Array(fs.readFileSync(path.join(ROOT, f)));
   const p = Esp.parse(bytes);

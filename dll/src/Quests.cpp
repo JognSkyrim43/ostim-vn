@@ -39,6 +39,7 @@
 #include "IdIndex.h"
 #include "QuestActors.h"
 #include "QuestEventQueue.h"
+#include "QuestEvents.h"
 
 // windows.h macros that clash with names below (GetObject -> GetObjectW)
 #ifdef GetObject
@@ -74,7 +75,7 @@ namespace OSV::Quests
 			std::vector<std::string> stories;   // story, or stories in order
 			bool        menu = false;       // pick "menu": the player picks one of those that can play
 			bool        interact = false;   // a prompt or a spell on the actor (its effect), not a dialogue line (its INFO)
-			std::string on;                 // an event start: "arrive" | "wake" | "hour" (info: the MGEF with its conditions)
+			std::string on, event;          // kind and (for "script") name; info is the MGEF with its conditions
 			int         at = -1;            // the hour of an "hour" event
 			bool        parallelStages = false;
 			RE::FormID  info = 0, gate = 0;   // info: the INFO of a Talk to start, the MGEF of an Interact or spell start
@@ -101,6 +102,7 @@ namespace OSV::Quests
 			std::map<RE::FormID, QuestDef>  quests;   // by the quest's runtime form id
 			std::map<std::string, RE::FormID> keys;   // "<pack>|<quest key>" -> quest form id
 			QuestActors npcs;                       // "<pack>:<actor key>" -> its base and placed reference
+			QuestEventNames eventNames;
 			std::map<std::string, AffectionDef> affection;   // "<pack>|<actor key>" -> its affection faction
 			std::map<RE::FormID, std::vector<RE::FormID>> watch;   // another mod's quest -> our quests that start after it
 		};
@@ -118,6 +120,8 @@ namespace OSV::Quests
 			std::string     endBeat;   // the beat the story ended on (the Director's "end" event)
 		};
 		std::optional<Pending> g_pending;
+		struct EventLaunch {};
+		std::weak_ptr<EventLaunch> g_eventLaunch;   // held through the asynchronous story checks and StartScript
 		// the story menu on screen: its token and what it offers
 		struct Menu
 		{
@@ -616,12 +620,13 @@ namespace OSV::Quests
 
 		// plays one story with the actor (and the rest of its cast near) or alone: OStimVN.StartScript; its end applies
 		// the start's end effects
-		void Play(const StartDef& a_s, const std::string& a_story, bool a_solo, RE::ActorHandle a_actor)
+		void Play(const StartDef& a_s, const std::string& a_story, bool a_solo, RE::ActorHandle a_actor, std::shared_ptr<EventLaunch> a_launch = {})
 		{
 			const auto actor = a_actor.get();
 			logger::info("quests: '{}' ({} / {}): starting story {}{}", a_s.id, a_s.pack, a_s.quest, a_story, a_solo ? " (the player alone)" : "");
 			const auto actors = a_solo ? std::vector<RE::Actor*>{} : CastWith(a_story, actor.get());
-			const bool ok = CallStatic("OStimVN", "StartScript", [a_s, a_story, a_actor](const Var& t) {
+			const bool ok = CallStatic("OStimVN", "StartScript", [a_s, a_story, a_actor, a_launch](const Var& t) {
+				if (a_launch && g_eventLaunch.lock() != a_launch) return;
 				const auto thread = t.IsInt() ? t.GetSInt() : -1;
 				if (thread < 0) {
 					logger::warn("quests: story {} did not start (OStimVN.log above says why)", a_story);
@@ -666,6 +671,11 @@ namespace OSV::Quests
 				return;
 			}
 			if (!a_speaker) return;
+			std::shared_ptr<EventLaunch> launch;
+			if (!a_s.on.empty()) {
+				launch = std::make_shared<EventLaunch>();
+				g_eventLaunch = launch;
+			}
 			const auto handle = a_speaker->GetHandle();
 			const auto who = std::string(a_speaker->GetDisplayFullName());
 			// OStimVN.CheckScript on each story in order (with the actor, or alone for a solo story); "first" stops at the
@@ -681,14 +691,18 @@ namespace OSV::Quests
 			};
 			auto t = std::make_shared<Try>(Try{ a_s, handle, who });
 			auto step = std::make_shared<std::function<void()>>();
-			*step = [t, step]() {
+			*step = [t, step, launch]() {
+				if (launch && g_eventLaunch.lock() != launch) {
+					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });
+					return;
+				}
 				const auto& st = t->start;
 				if (t->next >= st.stories.size() || (!st.menu && !t->fit.empty())) {
 					if (t->fit.empty()) {
 						logger::info("quests: no story of '{}' can play now: {}", st.id, t->firstWhy.empty() ? "the actor is gone" : t->firstWhy);
 						if (st.on.empty()) Notify(!st.refuse.empty() ? t->who + ": " + st.refuse : t->who + ": Not now." + (t->firstWhy == "busy" || t->firstWhy.empty() ? "" : " (" + t->firstWhy + ")"));
 					} else if (st.menu && t->fit.size() > 1) ShowMenu(st, t->actor, t->fit, t->solo);
-					else Play(st, t->fit[0], t->solo[0], t->actor);
+					else Play(st, t->fit[0], t->solo[0], t->actor, launch);
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
 					return;
 				}
@@ -777,7 +791,7 @@ namespace OSV::Quests
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto ui = RE::UI::GetSingleton();
 			if (!pc || !pc->Get3D() || !pc->GetParentCell()) return false;
-			if (Scene::PlayerThreadRunning() || g_pending || g_menu) return false;
+			if (Scene::PlayerThreadRunning() || g_pending || g_menu || !g_eventLaunch.expired()) return false;
 			if (ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME))) return false;
 			return !pc->IsInCombat() && !pc->IsDead();
 		}
@@ -802,7 +816,7 @@ namespace OSV::Quests
 
 		// Check conditions before dispatching any effects. Stage changes can run asynchronously in Papyrus.
 		// a_only: starts to try, empty = all of the kind
-		void FireEvent(const std::string& a_kind, const std::set<RE::FormID>& a_only)
+		void FireEvent(const std::string& a_kind, const std::set<RE::FormID>& a_only, const std::string& a_pack = {}, const std::string& a_name = {})
 		{
 			if (!FreeForEvent()) {
 				logger::info("quests: event '{}': the game is busy (a scene, a menu, a fight): no event start", a_kind);
@@ -814,6 +828,7 @@ namespace OSV::Quests
 			std::pair<const StartDef*, RE::ActorHandle> first{};
 			for (const auto& [fid, s] : d->starts) {
 				if (s.on != a_kind || (!a_only.empty() && !a_only.contains(fid))) continue;
+				if (a_kind == "script" && (s.pack != a_pack || s.event != a_name)) continue;
 				const bool stageOnly = StageOnly(s);
 				if (!stageOnly && first.first) continue;
 				RE::Actor* subject = pc;
@@ -1032,6 +1047,7 @@ namespace OSV::Quests
 				continue;
 			}
 			if (!m.contains("quests") || !m["quests"].is_object()) continue;
+			d->eventNames.AddPack(pack);
 			if (m.contains("npcs") && m["npcs"].is_object())
 				for (const auto& [k, n] : m["npcs"].items()) {
 					if (const auto id = StrOf(n, "id"); !id.empty()) d->npcs.Add(pack + ":" + k, { id, StrOf(n, "ref") });
@@ -1089,6 +1105,7 @@ namespace OSV::Quests
 					if (!sd.interact && st.contains("on")) {
 						sd.on = StrOf(st, "on");
 						sd.parallelStages = st.contains("parallelStages") && st["parallelStages"] == true;
+						sd.event = StrOf(st, "event");
 						sd.at = st.contains("at") && st["at"].is_number_integer() ? st["at"].get<int>() : -1;
 					}
 					sd.info = Resolve(StrOf(st["fids"], sd.interact || !sd.on.empty() ? "effect" : "info"), plugin);
@@ -1140,6 +1157,8 @@ namespace OSV::Quests
 			}
 			logger::info("quests: pack {}: {} quests, {} starts (plugin {})", pack, nq, ns, plugin);
 		}
+		for (const auto& [_, start] : d->starts)
+			if (start.on == "script" && !start.event.empty()) d->eventNames.Add(start.pack, start.event);
 		{
 			std::scoped_lock l(g_lock);
 			g_data = std::move(d);
@@ -1173,6 +1192,7 @@ namespace OSV::Quests
 	void OnPreLoad()
 	{
 		g_events.SetLoading(true);
+		g_eventLaunch.reset();
 	}
 
 	void OnGameLoaded()
@@ -1189,6 +1209,21 @@ namespace OSV::Quests
 			CheckAfter(q);
 		}
 		g_events.SetLoading(false);
+	}
+
+	bool FireQuestEvent(const std::string& a_pack, const std::string& a_event)
+	{
+		const auto tasks = SKSE::GetTaskInterface();
+		if (!tasks || a_pack.empty() || a_event.empty()) return false;
+		const auto generation = g_events.Capture();
+		const auto names = Snapshot()->eventNames.Resolve(a_pack, a_event);
+		if (!generation || !names) return false;
+		tasks->AddTask([pack = names->first, event = names->second, generation = *generation]() {
+			if (!g_events.Accept(generation)) return;
+			RefreshGates();   // the caller may just have changed a flag
+			FireEvent("script", {}, pack, event);
+		});
+		return true;
 	}
 
 	void FlagsChanged()
@@ -1237,7 +1272,12 @@ namespace OSV::Quests
 		const auto d = Snapshot();
 		const auto st = d->starts.find(m.info);
 		if (st == d->starts.end()) return;
-		Play(st->second, *it, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor);
+		std::shared_ptr<EventLaunch> launch;
+		if (!st->second.on.empty()) {
+			launch = std::make_shared<EventLaunch>();
+			g_eventLaunch = launch;
+		}
+		Play(st->second, *it, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor, launch);
 	}
 
 	void CancelMenu(const char* a_why)
