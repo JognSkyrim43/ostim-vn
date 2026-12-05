@@ -1,11 +1,11 @@
 /* Portraits for the stage (js/vn.js), from portrait packs (docs/packs.md) served by the DLL's local web server.
    A character (id "player" or "<plugin>|<local form id>") may be in several packs. One pack is used at a time:
-     the pack the player picked for the character (Characters page), else the first enabled pack in the pack order.
+     the pack the player picked for the character (Characters page), else an enabled pack matching the character's sex.
    Then the image: the emotion's, else "default", else no portrait. Facing and size: the player's setting for the
    character, else the pack's. Portraits.pick() is shared with the Characters page (js/characters.js). */
 (function () {
   "use strict";
-  const cache = {};                                          // id -> [{ pack, name, editable, facing, scale, images }]
+  const cache = {};                                          // id -> [{ pack, name, editable, facing, scale, sex?, images }]
   let settings = { characters: {}, packOrder: [], disabled: [] };
 
   /** the packs in the player's order: listed ones first, then "user", then the rest by name, the built-in placeholders last */
@@ -17,18 +17,22 @@
     };
     return list.slice().sort((a, b) => at(a) - at(b) || String(a.name).localeCompare(String(b.name)));
   }
-  /** the pack used for a character: its picked pack if available and enabled, else the first enabled one */
-  function pick(list, s, id) {
+  /** the pack used for a character: its picked pack if available and enabled, else an enabled pack matching its sex */
+  function pick(list, s, id, female) {
     const off = new Set((s && s.disabled) || []);
     const on = rank((list || []).filter((p) => !off.has(p.pack)), s);
     const want = s && s.characters && s.characters[id] && s.characters[id].pack;
-    // automatic: the first pack with a default image (a pack with only some emotions is used when picked)
-    return on.find((p) => p.pack === want) || on.find((p) => p.images && p.images.default) || on[0] || null;
+    const picked = on.find((p) => p.pack === want);
+    if (picked) return picked;
+    const sex = typeof female === "boolean" ? (female ? "F" : "M") : "";
+    const matching = sex ? on.filter((p) => !p.sex || p.sex === sex) : on;
+    // Prefer a default image for automatic selection.
+    return matching.find((p) => p.images && p.images.default) || matching[0] || null;
   }
 
   /** the character's portrait: { src, emotions, facing, scale, hidden, pack }, or null when there is nothing to show */
-  function entry(id) {
-    const p = pick(cache[id], settings, id);
+  function entry(id, female) {
+    const p = pick(cache[id], settings, id, female);
     if (!p) return null;
     const c = (settings.characters || {})[id] || {};
     const emotions = {};

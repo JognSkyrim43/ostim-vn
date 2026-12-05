@@ -294,13 +294,15 @@ namespace OSV::Characters
 				images[Lower(f.path().stem().string())] = "/portraits/" + f.path().lexically_relative(PortraitRoot()).generic_string();
 			}
 			if (images.empty()) continue;
-			auto facing = info["facing"], scale = info["scale"];
+			json portrait = { { "pack", info["id"] }, { "name", info["name"] }, { "editable", info["editable"] },
+				{ "facing", info["facing"] }, { "scale", info["scale"] }, { "images", std::move(images) } };
 			if (info.contains("characters") && info["characters"].contains(a_id)) {
 				const auto& c = info["characters"][a_id];
-				if (c.contains("facing")) facing = c["facing"];
-				if (c.contains("scale")) scale = c["scale"];
+				if (c.contains("facing")) portrait["facing"] = c["facing"];
+				if (c.contains("scale")) portrait["scale"] = c["scale"];
+				if (const auto sex = c.find("sex"); sex != c.end() && (*sex == "F" || *sex == "M")) portrait["sex"] = *sex;
 			}
-			out.push_back({ { "pack", info["id"] }, { "name", info["name"] }, { "editable", info["editable"] }, { "facing", facing }, { "scale", scale }, { "images", images } });
+			out.push_back(std::move(portrait));
 		}
 		return out;
 	}

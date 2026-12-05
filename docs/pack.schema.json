@@ -25,6 +25,7 @@
           "folder": { "type": "string", "pattern": "^[^\\\\:*?\"<>|]+$", "description": "The character's folder, relative to the pack (no \"..\")." },
           "name": { "type": "string", "maxLength": 80, "description": "For people browsing the pack; the game's name is shown in play." },
           "facing": { "enum": ["left", "right"] },
+          "sex": { "enum": ["F", "M"], "description": "Matches the character's sex for automatic pack selection. Omit for any sex." },
           "scale": { "type": "number", "minimum": 0.3, "maximum": 2 }
         }
       }

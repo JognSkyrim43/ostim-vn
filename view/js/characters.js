@@ -54,7 +54,7 @@
     document.querySelectorAll(".row").forEach((b) => b.classList.toggle("on", b.dataset.id === c.id));
     try { await loadSettings(); have = await Api.portraits(c.id); }
     catch (e) { have = []; status(noGame(e), true); }
-    const used = Portraits.pick(have, settings, c.id);
+    const used = Portraits.pick(have, settings, c.id, c.female);
     viewing = used ? used.pack : "";
     renderChar();
   }
@@ -71,7 +71,7 @@
     const d = $("detail");
     d.innerHTML = $("tplDetail").innerHTML;
     const s = settings.characters[current.id] || {};
-    const used = Portraits.pick(have, settings, current.id);
+    const used = Portraits.pick(have, settings, current.id, current.female);
     d.querySelector(".name").textContent = current.name || current.id;
     d.querySelector(".meta").textContent = current.id === "player" ? "The main character" :
       [current.race, current.female ? "female" : "male", current.plugin + " " + current.formId].filter(Boolean).join(", ");
@@ -87,7 +87,7 @@
       `<button type="button" class="pk auto${!s.pack ? " on" : ""}" data-pick=""><span class="pn">Automatic</span><span class="pm">${used ? "now: " + esc(used.name) : "no pack has this character"}</span></button>` +
       packs.map((p) => `<button type="button" class="pk${s.pack === p.pack ? " on" : ""}${viewing === p.pack ? " view" : ""}${off.has(p.pack) ? " off" : ""}" data-pick="${esc(p.pack)}">
         <span class="pt">${p.images.default ? `<img src="${esc(Api.url(p.images.default))}" alt="">` : ""}</span>
-        <span class="pn">${esc(p.name)}</span>
+        <span class="pn">${esc(p.name)}${p.sex === "F" ? " (female)" : p.sex === "M" ? " (male)" : ""}</span>
         <span class="pm">${off.has(p.pack) ? "turned off" : p.editable ? (p.has ? "yours" : "yours, empty") : "from a mod"}${used && used.pack === p.pack ? ", in use" : ""}</span>
       </button>`).join("");
 
@@ -193,7 +193,7 @@
     const f = e.target.closest("[data-facing]");
     if (f) return saveChar({ facing: f.dataset.facing });
     const pk = e.target.closest("[data-pick]");
-    if (pk) { viewing = pk.dataset.pick || ((Portraits.pick(have, { ...settings, characters: {} }, current.id) || {}).pack || ""); return saveChar({ pack: pk.dataset.pick }); }
+    if (pk) { viewing = pk.dataset.pick || ((Portraits.pick(have, { ...settings, characters: {} }, current.id, current.female) || {}).pack || ""); return saveChar({ pack: pk.dataset.pick }); }
     if (e.target.classList.contains("rm")) {
       const k = e.target.closest(".card").dataset.emotion;
       try { await Api.remove(viewing, current.id, k); await refreshHave(); status("Removed " + k + "."); changed(); }
