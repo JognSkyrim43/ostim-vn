@@ -247,6 +247,39 @@ const STORY = {
     T.st.sceneId = "S2"; T.push();
     ok(T.D.beatId === "c", "... and on arrival goes to onClimax's beat", T.D.beatId);
   }
+  for (const climax of ["now", "allow"]) {
+    const T = sandbox();
+    T.st.sceneEpoch = 42;
+    T.ctx.OSV_SCRIPTS = { t: { start: "release", sets: { result: 1 }, onClimax: { player: "after" }, beats: {
+      release: { climax: { player: climax }, next: "after" },
+      after: { say: [{ text: "After." }], end: true },
+    } } };
+    T.D.begin(T.st, { name: "t" });
+    const start = T.ops("event").find((c) => c.args.kind === "start");
+    ok(start?.args.sceneEpoch === 42 && T.calls.indexOf(start) < T.calls.indexOf(T.ops("actors")[0]),
+      `story lifetime starts before climax "${climax}" reaches the DLL`);
+    if (climax === "allow") T.st.actors[0].climaxes++;
+    T.push();
+    T.tick(5000);
+    ok(T.D.active && T.D.beatId === "after" && !T.ops("stop").length && !T.flags.result,
+      `climax "${climax}" reaches the afterglow before ending`);
+    T.D.forward();
+    const end = T.ops("event").find((c) => c.args.kind === "end");
+    ok(end?.args.completed === true && end.args.sceneEpoch === 42 && T.flags.result === 1 &&
+      T.calls.indexOf(T.ops("sets")[0]) < T.calls.indexOf(end) && T.calls.indexOf(end) < T.calls.indexOf(T.ops("stop")[0]),
+      `climax "${climax}" still applies the ending flags, reports completion and stops the scene in order`);
+  }
+  {
+    const T = sandbox();
+    T.st.sceneEpoch = 42;
+    T.ctx.OSV_SCRIPTS = { t: STORY };
+    T.D.begin(T.st, { name: "t" });
+    T.st.sceneEpoch = 43;
+    T.push();
+    T.D.stop();
+    const end = T.ops("event").find((c) => c.args.kind === "end");
+    ok(end?.args.sceneEpoch === 42 && end.args.completed === false, "an interrupted story ends its original thread's lifetime");
+  }
   {
     const T = sandbox(), settle = () => new Promise(setImmediate);
     const memory = { flags: { visits: ">=2" } };
