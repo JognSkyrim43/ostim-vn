@@ -727,7 +727,7 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       if (a.prompt != null) b.prompt = a.prompt;
       if (a.sets != null) b.sets = sets(a.sets, ex);
       if (a.hold != null) b.hold = a.hold;
-      if ("noBack" in a) {
+      if (a.noBack != null) {
         if (typeof a.noBack !== "boolean") throw new UserError("noBack must be true or false", NO_BACK.description, Object.assign({}, ex, { noBack: true }));
         b.noBack = a.noBack;
       }

@@ -262,9 +262,9 @@ cast role, or `everyone`), like clothes (section 9c). They run when the beat sho
   excitement on Back to what it was when that beat was entered.
 - OStim takes equip objects off, unmutes and ends held climaxes when the scene ends.
 - `sequence`: OStim navigates to the sequence's first scene (or jumps there) and plays its scenes with their timings.
-  Next and Back between beats wait while it runs. A matching `onClimax` jumps to its destination immediately and
-  takes priority if the same update also reports the sequence ending. Otherwise the sequence ending takes the
-  beat's normal route (`next` or `end`).
+  Next and Back between beats wait while it runs. A matching `onClimax` stops the sequence before going to its
+  destination. It also takes priority if the same update reports the sequence ending. Otherwise the sequence ending
+  takes the beat's normal route (`next` or `end`).
   When it doesn't start within 5 seconds (not installed, or it doesn't fit these actors), the log says so and Next
   goes on. A beat with `sequence` has no `scene` (the sequence moves the scene) and no `choices`.
 - A climax `"now"` with an `onClimax` for that person goes to that beat.

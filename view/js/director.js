@@ -225,9 +225,19 @@
     if (!target || target === D.beatId) return;
     if (!beat(target)) return log(D.name + ": onClimax names no beat '" + target + "'", "error");
     log(D.name + ": climax -> " + target);
+    const stopSequence = st.sequence || (seq && !seq.seen);
     seq = null;
     clearHistory();
-    go(target, false);
+    if (!stopSequence) { go(target, false); return; }
+
+    // OStim's queue must be clear before moving, including when the destination keeps the current scene.
+    D.moving = true;
+    const my = token;
+    Bridge.call("stopSequence").then(() => {
+      if (my === token) go(target, false);
+    }).catch((e) => {
+      if (my === token) fail(target, "stopSequence: " + e.message);
+    });
   }
   /** a forward step the player can undo */
   function advance(id) {
@@ -252,8 +262,8 @@
     const playing = seq;
     // a transition scene (OStim's undressing scenes): it plays once and OStim moves on to where it leads; the beat
     // shows there
-    if (D.active && D.moving && same(st.sceneId, want) && st.transition) sawWant = true;
-    const landed = D.active && D.moving && !st.transition && (same(st.sceneId, want) || (sawWant && !same(st.sceneId, want)));
+    if (D.active && pending && same(st.sceneId, want) && st.transition) sawWant = true;
+    const landed = D.active && pending && !st.transition && (same(st.sceneId, want) || (sawWant && !same(st.sceneId, want)));
     if (landed) {
       clearTimeout(moveT);
       log(D.name + ": " + pending.id + " ok (" + (Date.now() - moveAt) + " ms)");

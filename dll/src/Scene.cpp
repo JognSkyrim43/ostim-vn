@@ -129,6 +129,23 @@ namespace OSV::Scene
 			std::function<void(bool, std::vector<std::string>)> _then;
 		};
 
+		class SequenceStopCallback : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			SequenceStopCallback(std::uint64_t a_epoch, std::function<void()> a_done) : _epoch(a_epoch), _done(std::move(a_done)) {}
+			void operator()(RE::BSScript::Variable) override
+			{
+				SKSE::GetTaskInterface()->AddTask([epoch = _epoch, done = _done]() {
+					if (g_epoch.load() == epoch) done();
+				});
+			}
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+		private:
+			std::uint64_t         _epoch;
+			std::function<void()> _done;
+		};
+
 		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta);
 		void ChainOnNode();   // the chain step (Chain, below)
 		void ChainClear();
@@ -625,6 +642,31 @@ namespace OSV::Scene
 			return false;
 		}
 		logger::info("sequence -> {}", a_id);
+		return true;
+	}
+
+	bool StopSequence(std::function<void()> a_done, std::string& a_err)
+	{
+		if (!Ready(a_err)) return false;
+		const auto id = g_threadId.load();
+		const auto scene = Str(g_thread->GetCurrentSceneID(id));
+		if (scene.empty()) {
+			a_err = "stopSequence: no current OStim scene";
+			return false;
+		}
+		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		if (!vm) {
+			a_err = "no Papyrus VM";
+			return false;
+		}
+		// WarpTo clears OStim's node queue even when the scene stays the same.
+		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new SequenceStopCallback(g_epoch.load(), std::move(a_done)) };
+		auto args = RE::MakeFunctionArguments(static_cast<std::int32_t>(id), RE::BSFixedString(scene), bool{ false });
+		if (!vm->DispatchStaticCall("OThread", "WarpTo", args, cb)) {
+			a_err = "OThread.WarpTo could not be called";
+			return false;
+		}
+		logger::info("stop sequence -> {}", scene);
 		return true;
 	}
 

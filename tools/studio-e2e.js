@@ -314,6 +314,13 @@ async function actorsRow(B) {
   await B.eval(`(() => { [...${sec}.querySelectorAll(".pp-row button.x")].forEach((x) => x.click()); return true; })()`);
   ok(await B.eval(`(() => { const b = Store.script().beats[Store.script().start]; return b.excitement === undefined && b.onClimax === undefined; })()`), "× removes them again");
   ok(await B.eval(`!!document.querySelector('section.beat input[aria-label="Face of line 1"]')`), "each line has a Face field");
+  const options = `document.querySelector("section.beat .bopts:last-child")`;
+  await B.eval(`(() => { const d = ${options}; d.open = true; d.querySelector('input[type="checkbox"]').click(); return true; })()`);
+  ok(await B.eval(`Store.script().beats[Store.script().start].noBack === true && /Back stops here/.test(${options}.querySelector("summary").textContent)`), "Back stops here sets noBack and appears in the scene step summary");
+  await B.eval(`(() => { ${options}.scrollIntoView({ block: "center" }); return true; })()`);
+  log("  shot " + path.relative(ROOT, await B.shot("06e-back-option")));
+  await B.eval(`(${options}.querySelector('input[type="checkbox"]').click(), true)`);
+  ok(await B.eval(`Store.script().beats[Store.script().start].noBack === undefined`), "unchecking the Back option removes noBack");
 }
 
 async function handPath(B, stamp) {
@@ -890,7 +897,7 @@ async function playAndLayout(B, stamp) {
           say: [{ who: "partner", text: "Closer.", expression: "moan" }], next: "b" },
         b: { noBack: true, sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }, { who: "player", text: "I see." }], next: "c", sets: { "e2e.result": 2 } },
         c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true, sets: { "e2e.result": "+1" } },
-        after: { scene: "fx_stand", say: [{ who: "partner", text: "That was something." }], end: true } } },
+        after: { noBack: true, say: [{ who: "partner", text: "That was something." }], end: true } } },
       // for the Who switch: two women on a bench, a woman and a creature
       "e2e-ff": { title: "Two on a bench", pairing: "FF", setup: { furniture: { type: "bench" } }, start: "a", beats: { a: { scene: "mk_ff_sit", say: [{ who: "partner", text: "Sit." }], end: true } } },
       "e2e-wolf": { title: "The wolf", pairing: [{ sex: "F" }, { type: "mockwolf", sex: "M" }], start: "a", beats: { a: { scene: "mk_wolf_greet", say: [{ who: "narrator", text: "It sniffs the air." }], end: true } } } },
@@ -957,6 +964,14 @@ async function playAndLayout(B, stamp) {
   ok(/\w+: takes off top, hands/.test(fx) && /Face: kiss/.test(fx) && /Excitement: \w+ 40, Player 30/.test(fx) && /Climax held for Player/.test(fx) && /When \w+ climaxes: goes to after \(any scene step\)/.test(fx),
     "Play shows the step's effects under the scene (clothes, face, excitement, held climax, onClimax)", fx);
   ok(/Face \(\w+\): moan/.test(fx), "and a line's face when the line shows", fx);
+  const flags = await B.eval(`PlayMode.frame().contentWindow.Bridge.call("sets", { sets: {
+    "e2e.result": 10, "e2e.bool": 3, "e2e.string": 7, "e2e.float": 9
+  } }).then(() => PlayMode.frame().contentWindow.Bridge.call("sets", { sets: {
+    "e2e.result": "+2", "e2e.bool": true, "e2e.string": "invalid", "e2e.float": 4.5
+  } })).then((r) => ({ before: r.before, flags: { ...PlayMode.host.flags } }))`);
+  ok(Object.keys(flags.before).length === 1 && flags.before["e2e.result"] === 10 && flags.flags["e2e.result"] === 12 &&
+    flags.flags["e2e.bool"] === 3 && flags.flags["e2e.string"] === 7 && flags.flags["e2e.float"] === 9,
+  "Play's flag undo includes only valid integer changes", flags);
   const btns = await B.eval(`[...document.querySelectorAll('.pl-fx [data-fx="climax"]')].map((b) => b.textContent)`);
   ok(btns.length === 2 && btns.includes("Climax: Player"), "a Climax button per actor (the story has onClimax)", btns);
   log("  shot " + path.relative(ROOT, await B.shot("24b-play-effects")));
@@ -967,7 +982,7 @@ async function playAndLayout(B, stamp) {
   await B.eval(`(${D}.forward(), true)`);
   await waitFor(() => B.eval(`${D}.beatId === "b" && !!document.querySelector('.pl-fx [data-fx="seq"]')`), 8000, "the sequence step");
   fx = await B.eval(fxText);
-  ok(/Plays the sequence e2e-seq \(continues by itself\)/.test(fx) && !(await B.eval(`${D}.canForward()`)), "a sequence step shows as playing, and Next waits for it", fx);
+  ok(/Plays the sequence e2e-seq \(continues by itself\)/.test(fx) && /Back stops here/.test(fx) && !(await B.eval(`${D}.canForward()`)), "Play shows the sequence and the Back limit, and Next waits for sequence end", fx);
   await B.click('.pl-fx [data-fx="seq"]', "Sequence ends");
   await waitFor(() => B.eval(`${D}.beatId === "c"`), 8000, "the story to go on after the sequence").then(() => ok(true, "Sequence ends: the story goes on by itself"), () => ok(false, "Sequence ends: the story goes on by itself"));
   await waitFor(() => B.eval(`PlayMode.host.flags["e2e.result"] === 3 && ${D}.canBack()`), 5000, "the last beat's flags");
@@ -988,7 +1003,7 @@ async function playAndLayout(B, stamp) {
   await waitFor(() => B.eval(`${D}.beatId === "after"`), 8000, "onClimax during the sequence");
   fx = await B.eval(fxText);
   ok(/\w+ climaxes/.test(fx), "and says who climaxed", fx);
-  await B.click('.pl-fx [data-fx="seq"]', "Sequence ends");
+  ok(await B.eval(`!PlayMode.host.st.sequence && !document.querySelector('.pl-fx [data-fx="seq"]')`), "a climax stops the sequence even when its destination keeps the same scene");
   await B.eval(`(${D}.back(), true)`);
   ok(await B.eval(`${D}.beatId === "after" && !${D}.canBack()`), "the partner's Climax branches during the sequence, and Back cannot undo it");
 

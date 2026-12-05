@@ -394,8 +394,8 @@ async function noBack() {
   ok(good(r) && r.json.story.some((l) => /\[result\].*noBack true/.test(l)), "add_beat saves noBack true", r.text);
   r = await call("edit_beat", { ...a, beat: "result", set: { noBack: false } });
   ok(good(r) && r.json.story.some((l) => /\[result\].*noBack false/.test(l)), "edit_beat saves noBack false", r.text);
-  r = await call("add_beat", { ...a, id: "bad", after: "result", noBack: null });
-  ok(r.isError && /noBack must be true or false/.test(r.text), "add_beat rejects explicit null for noBack", r.text);
+  r = await call("add_beat", { ...a, id: "later", after: "result", noBack: null, lines: [{ who: "narrator", text: "Later." }] });
+  ok(good(r) && r.json.story.some((l) => /\[later\]/.test(l) && !/noBack/.test(l)), "add_beat treats noBack null as absent", r.text);
   r = await call("edit_beat", { ...a, beat: "result", set: { noBack: "true" }, allow_errors: true });
   ok(r.isError && /noBack must be true or false/.test(r.text), "edit_beat rejects a string for noBack", r.text);
   r = await call("edit_beat", { ...a, beat: "a", set: { noBack: true } });

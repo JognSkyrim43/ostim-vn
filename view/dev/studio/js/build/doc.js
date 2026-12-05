@@ -266,12 +266,19 @@
       return row;
     }
 
-    // ------------------------------------------------------------ beat options (flags, dev test)
+    // ------------------------------------------------------------ beat options (flags, Back, dev test)
     function optionsBlock(b) {
       const n = (b.sets ? Object.keys(b.sets).length : 0) + (b.test != null ? 1 : 0) + (b.hold != null ? 1 : 0);
+      const summary = () => `Flags, Back and dev-test options${n ? ` (${n})` : ""}${b.noBack === true ? " · Back stops here" : ""}`;
+      const sum = h("summary", { text: summary() });
       const num = (k, step, label) => h("label", { class: "set-row" }, h("span", { class: "set-lbl", text: label }),
         h("input", { type: "number", min: 0, step, class: "num", value: b[k] == null ? "" : b[k], oninput: (e) => { if (e.target.value === "") delete b[k]; else b[k] = Number(e.target.value); ctx.changed(); } }));
-      return h("details", { class: "bopts" }, h("summary", { text: n ? `Flags and dev-test options (${n})` : "Flags and dev-test options" }),
+      return h("details", { class: "bopts" }, sum,
+        h("label", { class: "chk", title: "This becomes the earliest scene step Back can reach" },
+          h("input", { type: "checkbox", checked: b.noBack === true, onchange: (e) => {
+            if (e.target.checked) b.noBack = true; else delete b.noBack;
+            sum.textContent = summary(); ctx.changed();
+          } }), "Back stops here"),
         h("div", { class: "set-lbl", text: "Flags this scene step changes" }),
         BuildUtil.mapEditor({ get: () => b.sets, make: () => (b.sets = {}), drop: () => delete b.sets, sets: true, keyPh: "flag", valPh: "+1", addLabel: "Add flag",
           fresh: (o) => { let k = 1; while (("flag" + k) in o) k++; return ["flag" + k, "+1"]; }, onChange: () => ctx.changed() }),

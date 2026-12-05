@@ -37,7 +37,7 @@ function ok(cond, what, detail) {
 // ---------------------------------------------------------------- the Director in a sandbox
 function sandbox() {
   const calls = [], timers = [], flags = {};
-  let now = 1000;
+  let now = 1000, stopSequenceDone;
   const st = { sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
     actors: [{ formId: 20, player: true, excitement: 10, climaxes: 0 }, { formId: 0x1234, excitement: 25, climaxes: 0 }], options: [] };
   const ctx = {
@@ -54,6 +54,7 @@ function sandbox() {
         calls.push({ op, args: JSON.parse(JSON.stringify(args || {})) });
         if (op === "actors") (args.list || []).forEach((e) => { const a = st.actors.find((x) => x.formId === e.formId); if (a && e.act === "excitement") a.excitement = e.value; if (a && e.act === "climax") a.climaxes++; });
         if (op === "jump" || op === "navigate") st.sceneId = args.sceneId;
+        if (op === "stopSequence") return new Promise((resolve) => { stopSequenceDone = resolve; });
         if (op === "sets") {
           const before = {};
           for (const [k, v] of Object.entries(args.sets)) {
@@ -75,7 +76,8 @@ function sandbox() {
   const push = () => D.onState(JSON.parse(JSON.stringify(st)));
   const tick = (ms) => { now += ms; timers.filter((t) => t.at <= now).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); }); };
   const ops = (op) => calls.filter((c) => c.op === op);
-  return { ctx, D, st, flags, calls, push, tick, ops, clear: () => { calls.length = 0; } };
+  const finishStop = () => { st.sequence = false; push(); stopSequenceDone({}); };
+  return { ctx, D, st, flags, calls, push, tick, ops, finishStop, clear: () => { calls.length = 0; } };
 }
 
 const STORY = {
@@ -131,6 +133,15 @@ const STORY = {
   }
   {
     const T = sandbox();
+    T.ctx.OSV_SCRIPTS = { t: { start: "a", beats: {
+      a: { next: "b" }, b: { next: "c" }, c: { noBack: true, next: "d" }, d: { end: true },
+    } } };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
+    T.D.forward(); T.D.forward(); T.D.forward(); T.D.back(); T.D.back();
+    ok(T.D.beatId === "c" && !T.D.canBack() && !T.D.path.length, "a noBack beat reached by next cuts the earlier history");
+  }
+  {
+    const T = sandbox();
     const say = [{ who: "player", text: "One." }, { who: "player", text: "Two." }];
     T.ctx.OSV_SCRIPTS = { t: { start: "a", beats: {
       a: { scene: "S1", next: "b", sets: { result: 1 } },
@@ -169,21 +180,35 @@ const STORY = {
     T.st.sequence = false; T.push();
     ok(T.D.beatId === "after", "when the sequence ends the story goes on by itself", T.D.beatId);
   }
-  for (const ended of [false, true]) {
+  for (const [ended, scene] of [[false, undefined], [false, "S1"], [false, "S2"], [true, undefined]]) {
     const T = sandbox();
     const s = JSON.parse(JSON.stringify(STORY));
     s.beats.seq.onClimax = { lydia: "fail" };
-    s.beats.fail = { sets: { result: 1 }, next: "after" };
+    s.beats.fail = { noBack: true, scene, sets: { result: 1 }, next: "after" };
     T.ctx.OSV_SCRIPTS = { t: s };
     T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
     T.D.forward(); T.D.forward(); T.D.forward();
     T.st.sequence = true; T.push();
     T.st.sequence = !ended; T.st.actors[1].climaxes++; T.push();
+    if (!ended) {
+      ok(T.ops("stopSequence").length === 1 && T.D.beatId === "seq" && T.D.busy() && !T.ops("jump").length && !T.D.canForward() && !T.D.canBack(),
+        `climax waits for OStim to stop the sequence before going to ${scene || "a beat without a scene"}`);
+      T.finishStop();
+      await null;
+      if (scene === "S2") {
+        ok(T.ops("jump").length === 1 && T.D.moving, "the scene jump is sent only after the sequence stop is acknowledged");
+        T.push();
+      }
+    } else {
+      ok(!T.ops("stopSequence").length, "a sequence that already ended needs no stop call");
+    }
     ok(T.D.beatId === "fail" && !T.D.canBack() && T.flags.result === 1, ended
       ? "onClimax takes priority when the same update reports the sequence ending"
-      : "onClimax jumps and cuts history while a sequence is still playing");
+      : "onClimax enters a noBack beat after stopping the sequence");
     T.st.sequence = false; T.push();
     ok(T.D.beatId === "fail" && T.D.canForward(), "the abandoned sequence cannot advance the climax destination");
+    T.D.forward(); T.D.back();
+    ok(T.D.beatId === "fail" && !T.D.canBack(), "Back from later beats reaches the noBack climax target");
   }
   {
     const T = sandbox();
