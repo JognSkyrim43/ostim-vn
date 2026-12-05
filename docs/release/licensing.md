@@ -54,7 +54,7 @@ Not legal advice. Findings checked on 2026-12-03 against the local checkouts and
 | Embeddable Python | Studio zip (planned) | PSF License 2.0 | Studio zip | include Python's LICENSE.txt (the embeddable zip already has it) |
 | frontend-design skill | `.claude/skills/frontend-design` (anthropics/skills @6e83444) | Apache-2.0 | no | if kept in the public repo: keep LICENSE.txt, note changes; recommended to leave `.claude/` out of the public repo |
 | unslop-ui skill | `.claude/skills/unslop-ui` (@78cf65d) | MIT | no | same: keep LICENSE if published |
-| Scene preview output | `out/anim*`, `out/skeletons` | **other authors' animation data** | **never** | never redistribute, not even "for convenience" |
+| Scene preview data | `out/anim*`, `out/skeletons` (the decoded clip and skeleton files) | other authors' animation data | no | don't ship the decoded files themselves; each user decodes their own installed packs. Pictures and recordings made from them are fine, like any gameplay media: screenshots, stick-figure stills or videos, GIFs, on Nexus pages, docs or demo sites. Name the animation packs shown. |
 
 ## 3. THIRD-PARTY-NOTICES.txt (to assemble)
 

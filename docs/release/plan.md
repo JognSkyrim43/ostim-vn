@@ -281,7 +281,7 @@ plus `.claude/`, `CLAUDE.md`, `docs/reviews/`, `docs/ux/` (internal review notes
 - **Cinematic OStim Camera** is a young mod (v3.0); if it changes its bars the layout needs work.
 - **Port 8790** (Characters page) may collide with other local tools; it is configurable and 127.0.0.1-only.
 - **Prism coupling** depends on another author's ini.
-- **Preview data:** someone may ask for previews "included"; the answer is always no (other authors' animations).
+- **Preview data:** the decoded clip files stay out of downloads (other authors' animations; users decode their own packs). Screenshots, stick-figure stills and videos made from them are fine, with the packs named.
 
 ## 9. Checklist
 
