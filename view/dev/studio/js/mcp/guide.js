@@ -21,8 +21,8 @@ lines. The game moves OStim to each beat's scene by itself, so beats don't need 
 That is a whole story. Everything else (clothes, faces, furniture, chains, versions, quests) is optional.
 
 Topics: guide {"topic": "workflow"} (the steps), "features" (everything you can use, with examples), "quests" (quest
-starts in detail), "checklist" (ideas to go over before you finish), "rules" (the format), "session" (a worked
-session), "example" (a finished story).`;
+starts in detail), "checklist" (ideas to go over before you finish), "critic" (the last review), "rules" (the format),
+"session" (a worked session), "example" (a finished story).`;
 
 const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 1. Plan. Who is in it (pairing; a named partner or anyone), where (mostly no furniture; each place the user names),
@@ -51,7 +51,10 @@ const WORKFLOW = `## Workflow (use the tools; never hand-write the whole JSON)
 7. Check. check {"pack", "story"}; every item has a FIX. Then would_play for the actors you have in mind.
 8. Fix and check again until check reports no errors. guide {"topic": "checklist"} has the must-dos and ideas for a
    last pass.
-9. Before you reply: list each ask of the user's latest message and the call that built it (check says "no edits
+9. The critic, the last step: critic {"pack", "story", "request": "<what the user asked for, in their words>"} when
+   check and would_play are clean (guide {"topic": "critic"} has its rules). Tell the user what it found; the user
+   decides what to change.
+10. Before you reply: list each ask of the user's latest message and the call that built it (check says "no edits
    since the last check" when nothing was written). Tell the user how the story starts in game (would_play names the
    route, e.g. the overlay's Play button). The replies already showed the outline: no need to read it back.`;
 
@@ -380,7 +383,48 @@ set_choice {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk",
 check     {"pack": "my-stories", "story": "mymod-evening-walk"}
 would_play {"pack": "my-stories", "story": "mymod-evening-walk", "player_sex": "M", "actors": [{"name": "Lydia", "sex": "F"}]}`;
 
-const TOPICS = ["all", "workflow", "features", "quests", "checklist", "rules", "session", "example"];
+const CRITIC = `## The critic: the last review before you reply
+Call critic {"pack", "story", "request"} when check and would_play are clean. It returns these rules, the story as a
+reader sees it (every line in full, each scene's description and roles) and the checker's items. Review it with fresh
+eyes: if your app has subagents, give the reply to a fresh critic agent instead of marking your own work.
+
+The content is adult fiction for an adult game mod. Explicit scenes are in scope and are judged like any other
+feature: don't mark spice down when the user asked for it, and do mark it down when they asked for it and it is thin
+or watered down.
+
+The user decides. Rule one: what the user asked for comes first and overrides every default below (voice, lore,
+length, pace, how explicit). The critic recommends; it never overrules the user. If the user told you to keep, add or
+drop something the critic flags, do it their way and say so. Show the user the findings and what you would change,
+and let them pick. Only a broken mechanic (a check error, a branch nobody can reach) is fixed without asking.
+
+Judge what generalizes. "AI tells" (stock phrases, a too-tidy rhythm) are minor. Don't nitpick what the writer
+invented (a name, a place) unless it breaks the request, the lore or the story's own logic. One odd line is not a
+finding; the same kind of mistake in several beats is.
+
+Score each from 1 to 5, with one line of why:
+- dialogue: voice, rhythm, no filler or repetition, each character sounds like themselves.
+- lore: the people and places as in Skyrim (check named characters with list_characters).
+- coherence: the lines match what each beat's scene shows (positions, furniture, who does what); the beats, choices
+  and quest stages make one story.
+- requests: every ask is built, including each follow-up, not only described.
+- spice: explicit content as and when the user asked; with no length given, a build-up, foreplay, more than one
+  position, a climax and an afterglow where they talk.
+
+Must fix (a miss is a bug):
+1. The lines match what the beat's scene shows.
+2. Effects (sets, stage, affection, undress) come after the choice that leads to them, not before; a climax "allow"
+   has an earlier "hold".
+3. Every gated start, branch and ending can happen (try them with would_play "choices" or preview_quest).
+4. A start's conditions match its text (indoors or outdoors, time of day, place).
+5. Every ask in the request is delivered.
+
+Suggest, only when the request didn't ask for something else: choices of a few words, lines from both people in
+intimate beats, the mod's own affection and quest stages instead of invented flags.
+
+Answer the user with the scores, then the findings in order of importance, each with the beat it is in and the change
+you would make. Change nothing the user told you to leave as it is.`;
+
+const TOPICS = ["all", "workflow", "features", "quests", "checklist", "critic", "rules", "session", "example"];
 function guideText(topic) {
   const ex = "## The finished story as JSON\n```json\n" + JSON.stringify(EXAMPLE, null, 2) + "\n```";
   if (topic === "example") return ex;
@@ -389,8 +433,9 @@ function guideText(topic) {
   if (topic === "features") return FEATURES;
   if (topic === "quests") return QUESTS;
   if (topic === "checklist") return CHECKLIST;
+  if (topic === "critic") return CRITIC;
   if (topic === "rules") return RULES;
-  return [INTRO, WORKFLOW, FEATURES, QUESTS, CHECKLIST, RULES, SESSION, ex].join("\n\n");
+  return [INTRO, WORKFLOW, FEATURES, QUESTS, CHECKLIST, CRITIC, RULES, SESSION, ex].join("\n\n");
 }
 
 return { guideText, EXAMPLE, TOPICS };

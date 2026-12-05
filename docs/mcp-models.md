@@ -9,8 +9,8 @@ How to read it: "check" is the Studio's checker, "critic" is the Opus review wit
 ## Which model to use
 
 For adult stories:
-1. **Claude Opus 5.5** writes, and the critic rules review the result (`tools/mcp-bench/judge-rubric.md`; the agent
-   guide has a short version as the `story-critic` agent, `docs/make-a-mod-with-an-agent.md`).
+1. **Claude Opus 5.5** writes, and the critic rules review the result: the Studio MCP's `critic` tool (`docs/mcp.md`;
+   the benchmark's full version is `tools/mcp-bench/judge-rubric.md`). The user can overrule the critic.
 2. If Opus 5.5 refuses a scene or tones it down: **Grok 4.7** writes, with the same critic rules.
 3. **DeepSeek V4 on OpenCode Go does not work for adult scenes** (its content filter refuses or cuts them). Don't use
    it for them.

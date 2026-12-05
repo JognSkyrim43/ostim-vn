@@ -191,8 +191,8 @@ the mock game, and writes the tool calls, errors, check results and cost to `out
 - **Replies point to the next useful call** (`next_step`, or `tip` on `find_scenes`): after `new_story` and
   `add_beat`, `next_scenes` from the beat's scene; when the story's one sex step ends it (`add_beat`, `edit_beat`,
   `check`), what can follow (another position, a climax, an afterglow where they talk); after `set_choice`, how to go
-  on with the branch; after a `check` with no errors, `would_play` (and `preview_quest` when the pack has quests), and the checklist in short in
-  `before_you_finish`; after a `would_play` that plays, versions for other actors.
+  on with the branch; after a `check` with no errors, `would_play` (and `preview_quest` when the pack has quests), the `critic` as the last step,
+  and the checklist in short in `before_you_finish`; after a `would_play` that plays, versions for other actors.
 - **Forgiving input**: a line can be `{ "who", "text", "emotion" }` or `"lydia (shy): Hello."`; `who` in any case;
   scene ids in any case; objects sent as JSON strings are parsed.
 - `pack` is a repo folder (`"out/studio/my-stories"`) or a pack id / folder name (`"my-stories"`).
@@ -475,6 +475,20 @@ to a bed (story <id>)"), the lines' `faces`, the `choice` taken, `climax` result
 its index (0 = the first), its text or the beat it goes to; `{"climax": who}` makes that person climax at the beat
 reached (or at `"at"`): the beat's `onClimax`, then the story's, unless the story holds their climax. At a choice with
 none left the walk takes the first and says so in `notes`.
+
+### critic
+
+The last step, when `check` and `would_play` are clean: a review brief for a finished story. Reply: Markdown with the
+critic rules (the same text as `guide {"topic": "critic"}`), what the user asked for (`request`), the story as a reader
+sees it (every line in full, each beat's scene with its description and roles, the effects, the choices and where they
+lead) and the checker's items. The tool makes no model call: the AI reads the brief, best a fresh agent (a subagent)
+rather than the one that wrote the story, and tells the user what it found. Adult content is in scope and is judged
+like any other feature. **The user decides**: what they asked for overrides the critic, and the AI changes nothing they
+told it to keep. Only a broken mechanic (a check error, a branch nobody can reach) is fixed without asking.
+
+`{"pack": "my-stories", "story": "mymod-evening-walk", "request": "a slow romantic night with Lydia, explicit at the end"}`.
+Leave out `story` for the first six stories of the pack. An unknown pack or story is refused with the fix. The full
+benchmark version of the rules is `tools/mcp-bench/judge-rubric.md`.
 
 ### export_text / import_text
 ```json

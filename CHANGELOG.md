@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+Added
+- Studio MCP: a `critic` tool, the last step after `check` and `would_play`. It returns the critic rules, what the user
+  asked for, the story as a reader sees it (every line in full, each scene's description and roles) and the checker's
+  items, for the AI (best a fresh agent) to review. Adult content is judged like any other feature. The user decides:
+  what they asked for overrides the critic. `guide {"topic": "critic"}` has the rules; a passing `check` points to the
+  tool.
+
 Changed
 - Which model to use for adult stories: Claude Opus 5.5, reviewed with the critic rules; Grok 4.7 if Opus 5.5
   refuses. DeepSeek V4 on OpenCode Go does not work for adult scenes. The agent guide has a critic agent and one model

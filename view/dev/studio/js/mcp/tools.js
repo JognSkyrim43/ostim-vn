@@ -10,7 +10,7 @@
 })(typeof self !== "undefined" ? self : this, function makeTools(D, deps) {
 "use strict";
 const { guideText, installQuestTools } = deps;
-const TOPICS = ["all", "workflow", "features", "quests", "checklist", "rules", "session", "example"];
+const TOPICS = ["all", "workflow", "features", "quests", "checklist", "critic", "rules", "session", "example"];
 // each pack's contents at its last check (the check tool says when nothing changed since)
 const lastCheck = new Map();
 /** the checklist in short, for a passing check's reply */
@@ -398,8 +398,8 @@ function tool(name, description, properties, required, handler) {
 }
 
 tool("guide", "The writing guide. Read it first. It has the workflow (plan, find scenes, build beats, choices, extras, check, fix), every feature with an example call (scene search, descriptions, natural scene order, furniture and chains, clothes, choices, emotions, versions, creatures, quests, extending another mod), a checklist to go over before you finish, the format rules, a worked session and a finished story.\n" +
-  'Example: {"topic": "all"}. Topics: "all" (default), "workflow", "features", "quests", "checklist", "rules", "session", "example".',
-  { topic: { type: "string", enum: TOPICS, description: '"all" (default) or one part: "workflow", "features", "quests", "checklist", "rules", "session", "example"' } }, [],
+  'Example: {"topic": "all"}. Topics: "all" (default), "workflow", "features", "quests", "checklist", "critic", "rules", "session", "example".',
+  { topic: { type: "string", enum: TOPICS, description: '"all" (default) or one part: "workflow", "features", "quests", "checklist", "critic", "rules", "session", "example"' } }, [],
   async (a) => ({ text: guideText(a.topic || "all") }));
 
 tool("list_packs", "List the story packs and the stories in each (id, title, who it is for, versions, file).\n" +
@@ -987,7 +987,7 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     const ref = a.story ? `"pack": "${pack.rel}", "story": "${a.story}"` : `"pack": "${pack.rel}", "story": "<story>"`;
     const more = its.find((x) => /^(the sex is a single scene step|only one sex position|no build-up before the first sex step)/.test(x.msg));
     const next_step = errors ? "fix each item with its FIX, then check again"
-      : (more ? `the night could have more (a hint; the user's request wins): ${withFix(more).fix}. Then ` : "") + `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Ideas for a last pass: guide {"topic": "checklist"}`;
+      : (more ? `the night could have more (a hint; the user's request wins): ${withFix(more).fix}. Then ` : "") + `would_play {${ref}, "player_sex": "<M or F>", "actors": [{"name": "<partner>", "sex": "<M or F>"}]} with the people you have in mind` + (await D.hasQuests(dir) ? `; preview_quest {"pack": "${pack.rel}", "talk": [...]} for the quest starts` : "") + `. Last step: critic {${ref}, "request": "<what the user asked for, in their words>"} (the user decides what to change). Ideas for a last pass: guide {"topic": "checklist"}`;
     // a passing check: the checklist in short, in the reply (the whole one: guide {"topic": "checklist"})
     const before_you_finish = errors ? undefined : CHECKLIST_SHORT;
     // nothing written since this pack's last check: said, so a turn that built nothing doesn't pass for done
@@ -997,6 +997,57 @@ tool("check", "Check a pack (or one story) with the same checker the Studio and 
     lastCheck.set(pack.rel, fp);
     const since_last_check = same ? "no edits since the last check of this pack: anything the user asked for since then is not built yet. List each ask of their latest message and the call that builds it" : undefined;
     return { text: j({ ok: !errors, pack: pack.rel, since_last_check, errors, warnings: its.length - errors, scene_data: S.source, items: its.map(withFix), before_you_finish, next_step }, null, 1) };
+  });
+
+// ---------------------------------------------------------------- critic
+const SCENE_FX = ["speed", "dress", "undress", "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack", "requires", "sets"];
+/** a scene's description and roles (the scene_info reply), or null when it is not installed here */
+async function sceneBits(id) {
+  const t = TOOLS.find((x) => x.name === "scene_info");
+  try { return JSON.parse((await t.handler({ scene: id })).text); } catch (e) { return null; }
+}
+/** one story as a reader sees it: every line in full, each beat's scene with its description and roles */
+async function criticStory(pack, id, main) {
+  const cc = D.CheckCore(), scripts = pack.scripts, s0 = scripts[id], s = cc.effective(scripts, s0) || {};
+  const out = [`### Story '${id}': "${txt(s.title, main)}", for ${cc.pairingName(s.pairing)}${s.setup && s.setup.furniture ? ", furniture: " + (s.setup.furniture.type || "none") : ""}`];
+  const cast = Object.entries(s.cast || {}).map(([r, c]) => r + (c && c.id ? "=" + c.id : ""));
+  if (cast.length) out.push(`cast: ${cast.join(", ")}`);
+  const versions = Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id);
+  if (versions.length) out.push(`versions for other pairings (not shown here, read_story has them): ${versions.join(", ")}`);
+  out.push(`start: ${s.start}`);
+  for (const [bid, b] of Object.entries(s.beats || {})) {
+    if (!isObj(b)) continue;
+    const bits = b.scene ? await sceneBits(b.scene) : null;
+    out.push("", `[${bid}] scene ${b.scene || "(stays as it is)"}${bits && bits.description ? ": " + bits.description : ""}`);
+    if (bits && bits.roles) out.push(`  scene roles: ${[].concat(bits.roles).map((r) => (typeof r === "string" ? r : j(r))).join("; ")}`);
+    const fx = SCENE_FX.filter((k) => b[k] != null).map((k) => `${k} ${j(b[k])}`);
+    if (fx.length) out.push(`  effects: ${fx.join(", ")}`);
+    for (const l of b.say || []) out.push(`  ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}: ${txt(l && l.text, main)}`);
+    if (b.prompt) out.push(`  prompt: ${txt(b.prompt, main)}`);
+    if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`  choice ${i}: "${txt(c && c.text, main)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}${c && c.requires ? " requires " + j(c.requires) : ""}`));
+    else if (b.next) out.push(`  -> ${nextText(b.next)}`);
+    else if (b.end) out.push("  -> END" + (b.then && b.then.story ? `, then ${b.then.story}${b.then.furniture ? " on a " + b.then.furniture : ""}` : ""));
+  }
+  return out;
+}
+
+tool("critic", "The last step: a review brief for the finished story, to run when check and would_play are clean. It has the critic rules (also guide {\"topic\": \"critic\"}), the story as a reader sees it (every line in full, each scene's description and roles) and the checker's items. Adult content is in scope and judged like any other feature. Review it, preferably with a fresh agent, and tell the user what you found. The user decides: what they asked for overrides the critic.\n" +
+  'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "request": "a slow romantic night with Lydia, two choices, explicit at the end"}. Leave out "story" for every story of the pack (the first six). "request": what the user asked for, in their words (their latest messages too).',
+  { pack: P, story: STORY, request: { type: "string", description: "what the user asked for, in their words, including follow-ups. The critic puts it first" } }, ["pack"],
+  async (a) => {
+    const ex = { pack: "my-stories", story: "mymod-evening-walk", request: "a slow romantic night with Lydia, two choices, explicit at the end" };
+    const S = await D.scenes();
+    const dir = await packDir(a, ex), pack = await D.loadPack(dir), main = mainOf(pack);
+    const ids = a.story ? [groupIds(pack.scripts, storyOf(pack, a, ex))[0]] : Object.keys(pack.scripts).filter((k) => !(pack.scripts[k] && typeof pack.scripts[k].versionOf === "string"));
+    if (!ids.length) throw new UserError("the pack has no stories to review", "build one with new_story first", ex);
+    const shown = ids.slice(0, 6), body = [];
+    for (const id of shown) body.push(...await criticStory(pack, id, main), "");
+    let its = runCheck(S, pack, pack.scripts).items;
+    if (a.story) its = mine(its, groupIds(pack.scripts, shown[0]));
+    const checker = its.length ? its.map(withFix).map((x) => `- ${x.level}: ${x.msg}${x.fix ? " (FIX: " + x.fix + ")" : ""}`) : ["- nothing: the checker passes with no warnings"];
+    const request = a.request && String(a.request).trim() ? String(a.request).trim() : "(not given: ask the user what they asked for, or use the conversation, before you judge 'requests' and 'spice')";
+    return { text: [`# Critic brief: ${pack.rel}${a.story ? "/" + shown[0] : ""}`, "", guideText("critic"), "", "## What the user asked for", request, "",
+      "## The story", ...body, ids.length > shown.length ? `(${ids.length - shown.length} more stories: call critic with "story")` : "", "## What the checker says", ...checker].join("\n") };
   });
 
 tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions, a short description and the roles (who sits, lies or kneels, who is on whom, who sets the pace; actor 0 is the first slot), and the total count. " +
