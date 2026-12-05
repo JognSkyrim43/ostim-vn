@@ -274,9 +274,8 @@ namespace OSV::Quests
 			const auto ui = RE::UI::GetSingleton();
 			if (!pc || !pc->Get3D() || !ui || g_pending || g_menu || Scene::PlayerThreadRunning() ||
 				ui->GameIsPaused() || RE::MessageBoxMenu::GetQueueSize() != 0) return false;
-			const auto hud = ui->GetMenu<RE::HUDMenu>();
-			return std::ranges::none_of(ui->menuStack, [&hud](const auto& menu) {
-				return menu && menu.get() != hud.get();
+			return std::ranges::none_of(ui->menuStack, [](const auto& menu) {
+				return menu && (menu->PausesGame() || menu->UsesCursor() || menu->UsesMenuContext() || menu->Modal());
 			});
 		}
 
