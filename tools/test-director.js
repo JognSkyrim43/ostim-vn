@@ -275,20 +275,26 @@ const STORY = {
   for (const climax of ["now", "allow"]) {
     const T = sandbox();
     T.st.sceneEpoch = 42;
-    T.ctx.OSV_SCRIPTS = { t: { start: "release", sets: { result: 1 }, onClimax: { player: "after" }, beats: {
+    T.st.script = "t-version";
+    T.ctx.OSV_SCRIPTS = { "t-version": { versionOf: "t", start: "release", sets: { result: 1 }, onClimax: { player: "after" }, beats: {
       release: { climax: { player: climax }, next: "after" },
       after: { say: [{ text: "After." }], end: true },
     } } };
-    T.D.begin(T.st, { name: "t" });
+    T.D.begin(T.st);
     const start = T.ops("event").find((c) => c.args.kind === "start");
+    const firstBeat = T.ops("event").find((c) => c.args.kind === "beat");
     ok(start?.args.sceneEpoch === 42 && T.calls.indexOf(start) < T.calls.indexOf(T.ops("actors")[0]),
       `story lifetime starts before climax "${climax}" reaches the DLL`);
+    ok(start?.args.script === "t-version" && firstBeat?.args.script === "t-version" && T.calls.indexOf(start) < T.calls.indexOf(firstBeat),
+      "the playing version is sent to the DLL before its first beat");
     if (climax === "allow") T.st.actors[0].climaxes++;
     T.push();
     T.tick(5000);
     ok(T.D.active && T.D.beatId === "after" && !T.ops("stop").length && !T.flags.result,
       `climax "${climax}" reaches the afterglow before ending`);
     T.D.forward();
+    ok(T.ops("event").filter((c) => c.args.kind === "start").length === 1,
+      "subsequent beats do not send another start");
     const end = T.ops("event").find((c) => c.args.kind === "end");
     ok(end?.args.completed === true && end.args.sceneEpoch === 42 && T.flags.result === 1 &&
       T.calls.indexOf(T.ops("sets")[0]) < T.calls.indexOf(end) && T.calls.indexOf(end) < T.calls.indexOf(T.ops("stop")[0]),

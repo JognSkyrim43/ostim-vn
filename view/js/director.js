@@ -9,7 +9,7 @@
    - Without a script: Next past the last line moves the scene one step (the speed goes up; at the top speed, a next
      scene it hasn't just played), and the trigger lines (data/lines.js) answer.
    - auto (dev tests): reading is timed, each beat's `test` choice is taken, and every beat goes to OStimVN.log.
-   - Mods hear the story through the DLL: "event" calls become ModEvents (OSV_Beat, OSV_Choice, OSV_Back, OSV_ScriptEnd),
+   - Mods hear the story through the DLL: "event" calls become ModEvents (OSV_ScriptStart, OSV_Beat, OSV_Choice, OSV_Back, OSV_ScriptEnd),
      and `sets` on beats, choices and the script go to the flags saved with the game. Back undoes the step it leaves:
      the flags the choice and the beat after it changed get their old values back (the DLL's "sets" reply has them),
      and OSV_Back tells quests; so going back and choosing again applies a choice's sets once, not twice.

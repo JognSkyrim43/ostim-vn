@@ -77,7 +77,7 @@ nothing about pairings goes inside a beat. Authors write the versions they want;
 - **Check reasons:** new `"actors"` (wrong number of actors for every version) and `"sexes"` (no version fits the
   sexes). `"busy"` and the rest stay. OStim's "intended sex only" setting is no longer what makes a mismatch fail:
   versions are checked against the scenes' slot sexes regardless.
-- **Events and saves:** `OSV_Beat` / `OSV_Choice` / `OSV_Back` / `OSV_ScriptEnd` send the id of the version that
+- **Events and saves:** `OSV_ScriptStart` / `OSV_Beat` / `OSV_Choice` / `OSV_Back` / `OSV_ScriptEnd` send the id of the version that
   plays; `GetScriptVersion(id)` / `OSVCall` can tell which one. The last choice is per story (versions share it);
   flags are global, shared by every script (`docs/reference.md` section 13).
 - **Checker and Studio:** `check-core` checks `pairing` letters, `versionOf` targets (exists, same pack, not itself

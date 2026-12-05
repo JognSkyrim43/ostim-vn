@@ -145,7 +145,7 @@ beats; the main script is the story's id, and the versions name it with `version
   checks once a game has loaded and they are read, logs each mismatch (`script X (pack P): beat B: scene S has 2 actors
   (MF), the pairing is FF: the version is off`) and turns that version off (`"scenes"`). Until the check has run, a
   version with a `pairing` is `"pending"` (normally only for a moment after the first load).
-- **Events and flags.** `OSV_Beat` / `OSV_Choice` / `OSV_Back` / `OSV_ScriptEnd` carry the id of the version that
+- **Events and flags.** `OSV_ScriptStart` / `OSV_Beat` / `OSV_Choice` / `OSV_Back` / `OSV_ScriptEnd` carry the id of the version that
   plays; `GetScriptStory(id)` gives its story, `GetScriptVersion(storyId)` the version playing now. The last choice
   (`GetLastChoice`) is per story: versions share it. Flags are global: every script and mod reads the same flag by its
   name (`docs/reference.md` section 13).
@@ -198,6 +198,8 @@ ObjectReference Function FindFurnitureNear(string type, Actor[] actors, float ra
 Actor[] Function NearbyCharacters(string[] characterIds, float radius = 2000.0) global native
 string  Function CharacterId(Actor akActor) global native
 bool    Function HasScript(string scriptId) global native
+string  Function ScriptStatus(string scriptId) global native
+string  Function MissingAnimations(string scriptId = "") global native
 string  Function GetPlayingScript() global native        ; the player's running scene's script (the version), or ""
 string  Function GetScriptVersion(string scriptId) global native   ; the version of this story playing now, or ""
 string  Function GetScriptStory(string scriptId) global native     ; a version's story id (a main script: itself)
@@ -205,6 +207,21 @@ string  Function PickVersion(string scriptId, Actor[] actors, bool includePlayer
 string  Function PickVersionExcept(string scriptId, Actor[] actors, bool includePlayer, string exceptIds) global native   ; the same, leaving out the versions in exceptIds (comma separated)
         Function Log(string msg) global native             ; one line in OStimVN.log
 ```
+
+`ScriptStatus` checks animation availability for the exact id you pass. Pass the creature version's id if you
+need to decide whether to summon its actor. This check needs no actors and ignores cast, quest and nearby furniture
+requirements. A main story id checks the main script itself. Check a solo alternative by passing its own id.
+
+| Result | Meaning |
+|---|---|
+| `""` | The script is enabled, its slot check has run, an opening scene resolved, and every beat that asks for a scene has an installed scene or fallback. |
+| `pending` | The scene slot check is still pending. |
+| `unknown-script` | The id was not found. |
+| `scenes`, `invalid`, `newer-api` | The script is disabled by the slot check, has invalid data, or belongs to a pack that needs a newer API. |
+| `missing:<names>` | At least one beat has no installed scene or fallback, or no opening scene resolved. Names are comma-separated animation sources as in `MissingAnimations`. If there are no sources to name, the result is `missing:opening-scene`. |
+
+`MissingAnimations` also reports original scenes that have installed fallbacks. Those substitutions alone allow
+`ScriptStatus` to return `""`.
 
 The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `BindScript`, `CheckScriptGame`,
 `OrderActors`, `DominantActors`, `StartSceneOf`, `FurnitureType`, `FurnitureRadius`, `RequiredFurniture`, `SetupFlag`,
@@ -412,13 +429,21 @@ script.
 
 | Event | strArg | numArg |
 |---|---|---|
+| `OSV_ScriptStart` | the script id | 0 |
 | `OSV_Beat` | `script:beat` | 0 |
 | `OSV_Choice` | `script:beat:choice index` | the choice index |
 | `OSV_Back` | `script:beat` (the beat the player went back to) | 0 |
 | `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started (OStim didn't start that thread: another player thread started first, or the actors OStim started don't fit) |
 
-  The script id is the version that plays (section 3). `sets` are applied before the event, so a handler reads the
-  new flags.
+  The script id is the version that plays (section 3). `OSV_ScriptStart` fires once when the Director begins a
+  story, before its first `OSV_Beat`. This includes stories started within a running thread by Play or a chain.
+  Beat, choice and completion events follow their corresponding `sets`, so a handler reads the new flags.
+
+```papyrus
+Event OnScriptStart(string eventName, string scriptId, float numArg, Form sender)
+    ; scriptId identifies the version that started
+EndEvent
+```
 - **Back** undoes the step it leaves: the flags that the choice (or Next) and the next beat's `sets` changed get their
   values from before that step, and `OSV_Back` is sent. So Back and the same choice again change a flag once, not
   twice. `OSV_Beat` / `OSV_Choice` are sent again when the player goes forward again: a quest that counts them should
