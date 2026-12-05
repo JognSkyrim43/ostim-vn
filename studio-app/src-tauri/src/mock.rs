@@ -3,9 +3,13 @@
 //! `<mock>/portraits`, and fixture packs standing in for mod packs) and the overlay's settings, kept in memory.
 
 use crate::layout::Layout;
+use crate::studio::{portrait_links, story_name, story_packs, API_VERSION};
 use crate::util::{pretty, read_json};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 pub fn fixture() -> Value {
     json!([
@@ -27,30 +31,44 @@ pub fn default_settings() -> Value {
     json!({"portraits": true, "psize": 72, "size": "m", "textBg": true, "labels": null, "lang": "auto", "starts": 0, "cursorKey": 56, "cursorKeyName": "Left Alt"})
 }
 
-const PLACEHOLDER: &str = "packs/ostimvn-placeholders";
-
-/// MOCK fixture packs standing in for MO2 mods; their images reuse the placeholder files.
-fn mock_packs() -> Vec<(&'static str, Value, Vec<(&'static str, String)>)> {
-    vec![
-        (
-            "mock-lydia-alt",
-            json!({"name": "Lydia, another look (mock mod)", "author": "mock", "facing": "left", "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia"}}}),
-            vec![("lydia/default.png", format!("{PLACEHOLDER}/main-character/default.png"))],
-        ),
-        (
-            "mock-whiterun",
-            json!({"name": "Whiterun portraits (mock mod)", "author": "mock", "facing": "left", "characters": {
-                "Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia"}, "Skyrim.esm|013BAB": {"folder": "ysolda", "name": "Ysolda"}, "Skyrim.esm|035533": {"folder": "hilde", "name": "Hilde"}}}),
-            vec![
-                ("lydia/default.png", format!("{PLACEHOLDER}/lydia/default.png")),
-                ("ysolda/default.png", format!("{PLACEHOLDER}/lydia/default.png")),
-                ("hilde/default.png", format!("{PLACEHOLDER}/main-character/default.png")),
-            ],
-        ),
-    ]
+#[derive(Deserialize)]
+struct FixturePack {
+    manifest: Map<String, Value>,
+    files: BTreeMap<String, String>,
 }
 
-fn safe_id(s: &str) -> bool {
+#[derive(Deserialize)]
+struct PortraitFixture {
+    packs: BTreeMap<String, FixturePack>,
+    story: FixtureStory,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FixtureStory {
+    portrait_story: String,
+    portrait_packs: Vec<String>,
+}
+
+const FIXTURE_JSON: &str = include_str!("../../../tests/fixtures/portrait-mock.json");
+static PORTRAIT_FIXTURE: LazyLock<PortraitFixture> = LazyLock::new(|| {
+    serde_json::from_str(FIXTURE_JSON).expect("valid mock portrait fixture")
+});
+
+fn portrait_stories(l: &Layout) -> BTreeMap<String, String> {
+    let fixture = &PORTRAIT_FIXTURE.story;
+    let mut stories: BTreeMap<_, _> = fixture.portrait_packs.iter().map(|id| (id.clone(), fixture.portrait_story.clone())).collect();
+    let mut packs: Vec<_> = story_packs(l).collect();
+    packs.sort_by(|a, b| a.0.cmp(&b.0));
+    for (pack, _, meta) in packs {
+        for id in portrait_links(&meta) {
+            stories.entry(id.to_owned()).or_insert_with(|| story_name(&pack, &meta).to_owned());
+        }
+    }
+    stories
+}
+
+pub(crate) fn safe_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
 }
 
@@ -69,7 +87,7 @@ struct Pack {
     id: String,
     manifest: Map<String, Value>,
     dir: Option<PathBuf>,
-    files: Option<Vec<(&'static str, String)>>,
+    files: Option<&'static BTreeMap<String, String>>,
 }
 
 fn portraits_rw(l: &Layout) -> PathBuf {
@@ -85,13 +103,13 @@ fn all_packs(l: &Layout) -> Vec<Pack> {
             out.push(Pack { id: d.file_name().unwrap().to_string_lossy().into_owned(), manifest: read_json(&d.join("pack.json")), dir: Some(d), files: None });
         }
     }
-    for (id, m, files) in mock_packs() {
-        out.push(Pack { id: id.into(), manifest: m.as_object().cloned().unwrap(), dir: None, files: Some(files) });
+    for (id, pack) in &PORTRAIT_FIXTURE.packs {
+        out.push(Pack { id: id.clone(), manifest: pack.manifest.clone(), dir: None, files: Some(&pack.files) });
     }
     out
 }
 
-fn info(p: &Pack) -> Map<String, Value> {
+fn info(p: &Pack, stories: &BTreeMap<String, String>) -> Map<String, Value> {
     let m = &p.manifest;
     let g = |k: &str, d: Value| m.get(k).cloned().unwrap_or(d);
     let mut o = Map::new();
@@ -102,7 +120,14 @@ fn info(p: &Pack) -> Map<String, Value> {
     o.insert("description".into(), g("description", json!("")));
     o.insert("facing".into(), json!(if m.get("facing").and_then(Value::as_str) == Some("right") { "right" } else { "left" }));
     o.insert("scale".into(), g("scale", json!(1.0)));
-    o.insert("editable".into(), json!(m.get("editable").is_some_and(|v| v.as_bool().unwrap_or(!v.is_null()))));
+    o.insert("editable".into(), json!(m.get("editable").and_then(Value::as_bool) == Some(true)));
+    o.insert("priority".into(), json!(m.get("priority").and_then(Value::as_f64).unwrap_or(0.0).clamp(-1000.0, 1000.0)));
+    if m.get("role").and_then(Value::as_str) == Some("fallback") {
+        o.insert("role".into(), json!("fallback"));
+    }
+    if let Some(story) = stories.get(&p.id) {
+        o.insert("story".into(), json!(story));
+    }
     o
 }
 
@@ -120,8 +145,8 @@ fn quote(s: &str) -> String {
 
 fn images_of(p: &Pack, folder: &str) -> Map<String, Value> {
     let mut out = Map::new();
-    if let Some(files) = &p.files {
-        for (rel, _) in files {
+    if let Some(files) = p.files {
+        for rel in files.keys() {
             let (dir, base) = rel.rsplit_once('/').unwrap_or(("", rel));
             if dir == folder {
                 let stem = base.rsplit_once('.').map_or(base, |x| x.0).to_lowercase();
@@ -148,6 +173,7 @@ fn settings_file(l: &Layout) -> PathBuf {
 
 fn read_settings(l: &Layout) -> Map<String, Value> {
     let mut j = read_json(&settings_file(l));
+    j.remove("playingStory");
     j.entry("characters").or_insert(json!({}));
     j.entry("packOrder").or_insert(json!([]));
     j.entry("disabled").or_insert(json!([]));
@@ -194,7 +220,7 @@ fn bad(s: &str) -> MockReply {
 pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn(&str) -> String, body: &[u8], port: u16) -> Option<MockReply> {
     let body_json = || serde_json::from_slice::<Value>(if body.is_empty() { b"{}" } else { body });
     Some(match (p, method) {
-        ("/api/info", _) => MockReply::Json(200, json!({"version": "mock", "api": 2, "port": port})),
+        ("/api/info", _) => MockReply::Json(200, json!({"version": "mock", "api": API_VERSION, "port": port})),
         ("/api/settings", "POST") => {
             let Ok(j) = body_json() else { return Some(bad("the body is not JSON")) };
             let Some(o) = j.as_object() else { return Some(bad("an object is needed")) };
@@ -235,6 +261,7 @@ pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn
         ("/api/apply", "POST") => ok(),
         ("/api/packs", "GET") => {
             let mut out = Vec::new();
+            let stories = portrait_stories(l);
             for pk in all_packs(l) {
                 let mut ids: Vec<String> = pk.manifest.get("characters").and_then(Value::as_object).map(|m| m.keys().cloned().collect()).unwrap_or_default();
                 if let Some(d) = &pk.dir {
@@ -252,7 +279,7 @@ pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn
                 }
                 ids.sort();
                 ids.dedup();
-                let mut o = info(&pk);
+                let mut o = info(&pk, &stories);
                 o.insert("characters".into(), json!(ids));
                 out.push(Value::Object(o));
             }
@@ -273,9 +300,8 @@ pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn
             if base.is_empty() {
                 base = "my-portraits".into();
             }
-            let mocks: Vec<&str> = mock_packs().iter().map(|m| m.0).collect();
             let (mut pid, mut n) = (base.clone(), 2);
-            while portraits_rw(l).join(&pid).exists() || mocks.contains(&pid.as_str()) {
+            while portraits_rw(l).join(&pid).exists() || PORTRAIT_FIXTURE.packs.contains_key(&pid) {
                 pid = format!("{base}-{n}");
                 n += 1;
             }
@@ -287,21 +313,38 @@ pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn
         ("/api/portraits", _) => {
             let cid = q("id");
             let mut out = Vec::new();
+            let stories = portrait_stories(l);
             for pk in all_packs(l) {
                 let Some(folder) = char_folder(&pk.manifest, &cid) else { continue };
                 let imgs = images_of(&pk, &folder);
                 if imgs.is_empty() {
                     continue;
                 }
-                let i = info(&pk);
-                let c = pk.manifest.get("characters").and_then(|c| c.get(&cid)).cloned().unwrap_or(json!({}));
-                out.push(json!({"pack": pk.id, "name": i["name"], "editable": i["editable"],
+                let i = info(&pk, &stories);
+                let c = pk.manifest.get("characters").and_then(|c| c.get(&cid)).unwrap_or(&Value::Null);
+                let mut portrait = json!({"pack": pk.id, "name": i["name"], "editable": i["editable"], "priority": i["priority"],
                     "facing": c.get("facing").cloned().unwrap_or(i["facing"].clone()),
-                    "scale": c.get("scale").cloned().unwrap_or(i["scale"].clone()), "images": imgs}));
+                    "scale": c.get("scale").cloned().unwrap_or(i["scale"].clone()), "images": imgs});
+                for key in ["role", "story"] {
+                    if let Some(value) = i.get(key) {
+                        portrait[key] = value.clone();
+                    }
+                }
+                if let Some(sex @ ("F" | "M")) = c.get("sex").and_then(Value::as_str) {
+                    portrait["sex"] = json!(sex);
+                }
+                out.push(portrait);
             }
             MockReply::Json(200, Value::Array(out))
         }
-        ("/api/portrait-settings", "GET") => MockReply::Json(200, Value::Object(read_settings(l))),
+        ("/api/portrait-settings", "GET") => {
+            let mut s = read_settings(l);
+            // The Studio preview's Director plays inside the page. There is no active game story on this server.
+            if q("playing") == "1" {
+                s.insert("playingStory".into(), Value::Null);
+            }
+            MockReply::Json(200, Value::Object(s))
+        }
         ("/api/portrait-settings", "POST") => {
             let cid = q("id");
             if rel_of(&cid).is_none() {
@@ -372,10 +415,8 @@ pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn
             let rel = percent_encoding::percent_decode_str(&p["/portraits/".len()..]).decode_utf8_lossy().into_owned();
             let (pid, inner) = rel.split_once('/').unwrap_or((&rel, ""));
             let mut path: Option<PathBuf> = None;
-            if let Some((_, _, files)) = mock_packs().into_iter().find(|m| m.0 == pid) {
-                if let Some((_, src)) = files.iter().find(|f| f.0 == inner) {
-                    path = Some(l.root.join(src));
-                }
+            if let Some(pack) = PORTRAIT_FIXTURE.packs.get(pid) {
+                path = pack.files.get(inner).map(|src| l.root.join(src));
             } else if !rel.contains("..") && !rel.contains('\\') && !rel.contains(':') {
                 for root in [l.portraits_ro.clone(), portraits_rw(l)] {
                     let cand = rel.split('/').fold(root.clone(), |a, b| a.join(b));
@@ -395,4 +436,67 @@ pub fn route(l: &Layout, settings: &mut Value, method: &str, p: &str, q: &dyn Fn
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portrait_routes_match_the_shared_fixture() {
+        let fixture: Value = serde_json::from_str(FIXTURE_JSON).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let layout = Layout::dev(tmp.path());
+        let future = tmp.path().join("scripts/future");
+        std::fs::create_dir_all(&future).unwrap();
+        std::fs::write(future.join("pack.json"), pretty(&fixture["futureManifest"])).unwrap();
+        std::fs::write(future.join("story.json"), r#"{"future-story": {}}"#).unwrap();
+        assert!(crate::studio::all_scripts(&layout).get("future-story").is_none());
+
+        let malformed = portraits_rw(&layout).join("malformed");
+        std::fs::create_dir_all(&malformed).unwrap();
+        std::fs::write(malformed.join("pack.json"), pretty(&fixture["packs"]["mock-whiterun"]["manifest"])).unwrap();
+        write_settings(&layout, json!({"playingStory": fixture["story"]}).as_object().unwrap());
+
+        let request = |method, path, playing| {
+            let query = |k: &str| match k {
+                "id" => "Skyrim.esm|0A2C8E",
+                "playing" => playing,
+                "pack" => "malformed",
+                "emotion" => "default",
+                _ => "",
+            }.to_owned();
+            match route(&layout, &mut Value::Null, method, path, &query, b"", 0) {
+                Some(MockReply::Json(status, data)) => (status, data),
+                _ => panic!("expected JSON for {method} {path}"),
+            }
+        };
+
+        let (status, rows) = request("GET", "/api/portraits", "");
+        assert_eq!(status, 200);
+        let keys = ["pack", "editable", "priority", "role", "sex", "story"];
+        let mut actual: Vec<Value> = rows.as_array().unwrap().iter().map(|row| {
+            Value::Object(keys.iter().filter_map(|key| row.get(*key).map(|v| (key.to_string(), v.clone()))).collect())
+        }).collect();
+        actual.sort_by(|a, b| a["pack"].as_str().cmp(&b["pack"].as_str()));
+        assert_eq!(Value::Array(actual), fixture["lydiaPortraits"]);
+
+        let (_, packs) = request("GET", "/api/packs", "");
+        let malformed = packs.as_array().unwrap().iter().find(|pack| pack["id"] == "malformed").unwrap();
+        assert_eq!(malformed["editable"], false);
+        for method in ["PUT", "DELETE"] {
+            let (status, reply) = request(method, "/api/portrait", "");
+            assert_eq!(status, 400);
+            assert!(reply["error"].as_str().unwrap().contains("read-only"));
+        }
+        assert!(request("GET", "/api/portrait-settings", "").1.get("playingStory").is_none());
+        assert_eq!(request("GET", "/api/portrait-settings", "1").1.get("playingStory"), Some(&Value::Null));
+
+        // The same manifest starts supplying links once its minimum API is supported.
+        let mut manifest = fixture["futureManifest"].clone();
+        manifest["api"] = json!(API_VERSION);
+        std::fs::write(future.join("pack.json"), pretty(&manifest)).unwrap();
+        assert_eq!(crate::studio::all_scripts(&layout)["future-story"]["portraitPacks"], json!(["mock-whiterun"]));
+        assert_eq!(portrait_stories(&layout)["mock-whiterun"], manifest["name"].as_str().unwrap());
+    }
 }

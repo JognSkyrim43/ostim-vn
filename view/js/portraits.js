@@ -1,38 +1,59 @@
 /* Portraits for the stage (js/vn.js), from portrait packs (docs/packs.md) served by the DLL's local web server.
    A character (id "player" or "<plugin>|<local form id>") may be in several packs. One pack is used at a time:
-     the pack the player picked for the character (Characters page), else an enabled pack matching the character's sex.
+     the pack the player picked for the character (Characters page), else by the priority in docs/packs.md.
    Then the image: the emotion's, else "default", else no portrait. Facing and size: the player's setting for the
    character, else the pack's. Portraits.pick() is shared with the Characters page (js/characters.js). */
 (function () {
   "use strict";
   const cache = {};                                          // id -> [{ pack, name, editable, facing, scale, sex?, images }]
   let settings = { characters: {}, packOrder: [], disabled: [] };
+  let cacheVersion = 0;
 
-  /** the packs in the player's order: listed ones first, then "user", then the rest by name, the built-in placeholders last */
-  function rank(list, s) {
-    const order = (s && s.packOrder) || [];
-    const at = (p) => {
-      const id = p.pack || p.id, i = order.indexOf(id);
-      return i >= 0 ? i : id === "user" ? order.length : id === "ostimvn-placeholders" ? order.length + 2 : order.length + 1;
-    };
-    return list.slice().sort((a, b) => at(a) - at(b) || String(a.name).localeCompare(String(b.name)));
+  function canOrder(p) {
+    const id = p.pack || p.id;
+    return id !== "user" && id !== "ostimvn-placeholders" && p.editable !== true;
   }
-  /** the pack used for a character: its picked pack if available and enabled, else an enabled pack matching its sex */
-  function pick(list, s, id, female) {
-    const off = new Set((s && s.disabled) || []);
-    const on = rank((list || []).filter((p) => !off.has(p.pack)), s);
-    const want = s && s.characters && s.characters[id] && s.characters[id].pack;
-    const picked = on.find((p) => p.pack === want);
-    if (picked) return picked;
+
+  /** Resolve one character and order its pack list. Without a character, order the installed packs. */
+  function pick(list, s = {}, id, female, story) {
+    const c = (s.characters || {})[id] || {};
+    const off = new Set(s.disabled || []);
+    const order = s.packOrder || [];
+    const storyOrder = (story && story.portraitPacks) || [];
     const sex = typeof female === "boolean" ? (female ? "F" : "M") : "";
-    const matching = sex ? on.filter((p) => !p.sex || p.sex === sex) : on;
-    // Prefer a default image for automatic selection.
-    return matching.find((p) => p.images && p.images.default) || matching[0] || null;
+    const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+    const ordered = (list || []).map((p) => {
+      const packId = p.pack || p.id;
+      const disabled = off.has(packId);
+      const hasImages = !!p.images && Object.keys(p.images).length > 0;
+      const explicit = !disabled && hasImages && c.pack === packId;
+      const matches = !sex || (p.sex !== "F" && p.sex !== "M") || p.sex === sex;
+      const eligible = !disabled && hasImages && (explicit || matches);
+      const listed = order.indexOf(packId);
+      const linked = storyOrder.indexOf(packId);
+      let tier, reason, index = 0, priority = 0;
+      if (explicit) { tier = 0; reason = "Your pick"; }
+      else if (packId === "ostimvn-placeholders") { tier = 6; reason = "Placeholder"; }
+      else if (!canOrder(p)) { tier = 1; reason = "Your portraits"; }
+      else if (listed >= 0) { tier = 2; reason = "Your pack order"; index = listed; }
+      else if (linked >= 0) {
+        tier = 3; reason = "Story pack: " + story.portraitStory; index = linked;
+      } else if (p.role === "fallback") { tier = 5; reason = "Fallback"; }
+      else { tier = 4; reason = "Mod pack"; }
+      if (tier >= 3 && tier <= 5 && Number.isFinite(p.priority)) priority = Math.max(-1000, Math.min(1000, p.priority));
+      // Keep unavailable choices visible after eligible ones and prefer a default within each tier.
+      const group = id === undefined || eligible ? 0 : disabled ? 2 : 1;
+      const lacksDefault = eligible && !p.images.default ? 1 : 0;
+      return { pack: p, packId, disabled, eligible, reason, group, tier, lacksDefault, index, priority };
+    }).sort((a, b) => a.group - b.group || a.tier - b.tier || a.lacksDefault - b.lacksDefault || a.index - b.index || b.priority - a.priority ||
+      compare(String(a.pack.name).toLowerCase(), String(b.pack.name).toLowerCase()) || compare(a.packId, b.packId));
+    const first = ordered.find((p) => p.eligible);
+    return { pack: c.hidden ? null : first?.pack || null, reason: c.hidden ? "Hidden by you" : first?.reason || "", ordered };
   }
 
   /** the character's portrait: { src, emotions, facing, scale, hidden, pack }, or null when there is nothing to show */
-  function entry(id, female) {
-    const p = pick(cache[id], settings, id, female);
+  function entry(id, female, story) {
+    const { pack: p } = pick(cache[id], settings, id, female, story);
     if (!p) return null;
     const c = (settings.characters || {})[id] || {};
     const emotions = {};
@@ -48,17 +69,24 @@
 
   /** fetch the packs' images and the settings for these characters, then redraw the stage */
   async function load(ids) {
+    const version = cacheVersion;
     const todo = (ids || []).filter((id) => id && !(id in cache));
     try {
       const [s, ...lists] = await Promise.all([Api.settings()].concat(todo.map((id) => Api.portraits(id))));
+      if (version !== cacheVersion) return;
       settings = { characters: {}, packOrder: [], disabled: [], ...(s || {}) };
       todo.forEach((id, i) => { cache[id] = Array.isArray(lists[i]) ? lists[i] : []; });
     } catch (e) {
+      if (version !== cacheVersion) return;
       todo.forEach((id) => { cache[id] = cache[id] || []; });   // no server: no portraits
     }
     if (window.VN) VN.refreshStage();
   }
-  function reload(ids) { Object.keys(cache).forEach((k) => delete cache[k]); return load(ids).then(() => Bridge.log("portraits: reloaded; hidden " + Object.keys(settings.characters || {}).filter((k) => settings.characters[k].hidden).join(", "))); }
+  function reload(ids) {
+    cacheVersion++;
+    Object.keys(cache).forEach((k) => delete cache[k]);
+    return load(ids).then(() => Bridge.log("portraits: reloaded; hidden " + Object.keys(settings.characters || {}).filter((k) => settings.characters[k].hidden).join(", ")));
+  }
 
-  window.Portraits = { entry, src, load, reload, pick, rank };
+  window.Portraits = { entry, src, load, reload, pick, canOrder };
 })();

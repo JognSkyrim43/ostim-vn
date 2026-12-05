@@ -14,6 +14,8 @@
     "facing": { "enum": ["left", "right"], "default": "left", "description": "The way the figures in this pack look." },
     "scale": { "type": "number", "minimum": 0.3, "maximum": 2, "default": 1, "description": "A size correction for this pack's art." },
     "editable": { "type": "boolean", "default": false, "description": "True only for packs made on the Characters page." },
+    "priority": { "type": "number", "minimum": -1000, "maximum": 1000, "default": 0, "description": "Higher first within an automatically ordered group of mod packs." },
+    "role": { "const": "fallback", "description": "Reserve this pack for characters without other mod portraits." },
     "characters": {
       "type": "object",
       "description": "The characters in the pack, by character id: \"player\" or \"<plugin>|<local form id, 6 hex>\".",

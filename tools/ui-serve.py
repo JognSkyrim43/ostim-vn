@@ -10,6 +10,7 @@ import functools
 import hashlib
 import http.server
 import json
+import math
 import os
 import re
 import shutil
@@ -70,39 +71,65 @@ ANIM_TYPES = {".json": "application/json; charset=utf-8", ".bin": "application/o
 # examples/<mod>/OStimVN/scripts/<pack>/ (the real DLL reads Data/OStimVN/scripts/<pack>/)
 # the .json files of a pack that hold no scripts: its manifest and its quests (docs/quests.md)
 NOT_SCRIPTS = ("pack.json", "quests.json")
+API_VERSION = 2  # dll/src/OSV.h kApiVersion
 SCRIPT_DIRS = [os.path.join(ROOT, "scripts")] + sorted(
     os.path.join(ROOT, "examples", m, "OStimVN", "scripts") for m in (os.listdir(os.path.join(ROOT, "examples")) if os.path.isdir(os.path.join(ROOT, "examples")) else []))
 
 
-def all_scripts():
-    """every script by id, as the DLL's 'scripts' op returns them: { id: { ...script, pack, language } } (language: the
-    pack's main language, pack.json "language", default "en"); a later pack wins"""
-    out = {}
+def script_packs():
+    """Story pack metadata, in folder order like the DLL."""
     for base in SCRIPT_DIRS:
         if not os.path.isdir(base):
             continue
         for pack in sorted(os.listdir(base)):
             d = os.path.join(base, pack)
-            if not os.path.isdir(d):
+            manifest = os.path.join(d, "pack.json")
+            if not os.path.isfile(manifest):
                 continue
-            language = "en"
+            meta = read_json(manifest, encoding="utf-8-sig")
+            api = meta.get("api")
+            if type(api) is int and api > API_VERSION:
+                continue
+            yield pack, d, meta
+
+
+def portrait_links(meta):
+    ids = meta.get("portraits")
+    return [pid for pid in ids if isinstance(pid, str) and SAFE.fullmatch(pid)] if isinstance(ids, list) else []
+
+
+def all_scripts():
+    """Every script by id, with its pack's metadata. A later pack wins."""
+    out = {}
+    for pack, d, meta in script_packs():
+        lang = meta.get("language")
+        language = lang if isinstance(lang, str) and re.fullmatch(r"[a-z]{2}", lang) else "en"
+        for f in sorted(os.listdir(d)):
+            if not f.endswith(".json") or f in NOT_SCRIPTS:
+                continue
             try:
-                with open(os.path.join(d, "pack.json"), encoding="utf-8-sig") as fh:
-                    lang = json.load(fh).get("language")
-                if isinstance(lang, str) and re.fullmatch(r"[a-z]{2}", lang):
-                    language = lang
-            except Exception:
-                pass
-            for f in sorted(os.listdir(d)):
-                if not f.endswith(".json") or f in NOT_SCRIPTS:
-                    continue
-                try:
-                    with open(os.path.join(d, f), encoding="utf-8-sig") as fh:
-                        for sid, sc in json.load(fh).items():
-                            out[sid] = dict(sc, pack=pack, language=language)
-                except Exception as e:
-                    print("script pack", pack, f, "does not load:", e)
+                with open(os.path.join(d, f), encoding="utf-8-sig") as fh:
+                    for sid, sc in json.load(fh).items():
+                        out[sid] = dict(sc, pack=pack, language=language, portraitPacks=portrait_links(meta),
+                                        portraitStory=story_name(pack, meta))
+            except Exception as e:
+                print("script pack", pack, f, "does not load:", e)
     return out
+
+
+def story_name(pack, meta):
+    name = meta.get("name")
+    return name if isinstance(name, str) and name else pack
+
+
+def portrait_stories():
+    # An installed story fixture for testing the Characters page outside a story.
+    fixture = PORTRAIT_FIXTURE["story"]
+    stories = dict.fromkeys(fixture["portraitPacks"], fixture["portraitStory"])
+    for pack, _, meta in sorted(script_packs(), key=lambda p: p[0]):
+        for pid in portrait_links(meta):
+            stories.setdefault(pid, story_name(pack, meta))
+    return stories
 
 # MOCK fixture: what /api/characters and /api/nearby return in the real game, for a few characters
 FIXTURE = [
@@ -126,33 +153,10 @@ MOCK_SETTINGS = {"portraits": True, "psize": 72, "size": "m", "textBg": True, "l
 
 
 PACK_ROOTS = [os.path.join(ROOT, "packs"), PORTRAITS]   # read-only built-ins (like MO2 mods), then editable packs
-PLACEHOLDER = "packs/ostimvn-placeholders"
-# MOCK fixture packs standing in for MO2 mods; their images reuse the placeholder files (dev only)
-MOCK_PACKS = {
-    "mock-player-female": {
-        "manifest": {"name": "Player portrait A (mock mod)",
-                     "characters": {"player": {"folder": "main-character", "sex": "F"}}},
-        "files": {"main-character/default.png": PLACEHOLDER + "/lydia/default.png"},
-    },
-    "mock-player-male": {
-        "manifest": {"name": "Player portrait B (mock mod)",
-                     "characters": {"player": {"folder": "main-character", "sex": "M"}}},
-        "files": {"main-character/default.png": PLACEHOLDER + "/main-character/default.png"},
-    },
-    "mock-lydia-alt": {
-        "manifest": {"name": "Lydia, another look (mock mod)", "author": "mock", "facing": "left",
-                     "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia"}}},
-        "files": {"lydia/default.png": PLACEHOLDER + "/main-character/default.png"},
-    },
-    "mock-whiterun": {
-        "manifest": {"name": "Whiterun portraits (mock mod)", "author": "mock", "facing": "left",
-                     "characters": {"Skyrim.esm|0A2C8E": {"folder": "lydia", "name": "Lydia"},
-                                    "Skyrim.esm|013BAB": {"folder": "ysolda", "name": "Ysolda"},
-                                    "Skyrim.esm|035533": {"folder": "hilde", "name": "Hilde"}}},
-        "files": {"lydia/default.png": PLACEHOLDER + "/lydia/default.png", "ysolda/default.png": PLACEHOLDER + "/lydia/default.png",
-                  "hilde/default.png": PLACEHOLDER + "/main-character/default.png"},
-    },
-}
+# Fixture packs stand in for MO2 mods and reuse the dev placeholder images.
+with open(os.path.join(ROOT, "tests", "fixtures", "portrait-mock.json"), encoding="utf-8") as f:
+    PORTRAIT_FIXTURE = json.load(f)
+MOCK_PACKS = PORTRAIT_FIXTURE["packs"]
 SAFE = re.compile(r"[a-z0-9_-]{1,64}")
 
 
@@ -163,9 +167,9 @@ def rel_of(cid):
     return m.group(1) + "/" + m.group(2) if m and ".." not in m.group(1) else None
 
 
-def read_json(path):
+def read_json(path, encoding="utf-8"):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding=encoding) as f:
             j = json.load(f)
         return j if isinstance(j, dict) else {}
     except Exception:
@@ -185,10 +189,19 @@ def packs():
     return out
 
 
-def info(pid, m):
-    return {"id": pid, "name": m.get("name", pid), "author": m.get("author", ""), "version": m.get("version", ""),
-            "description": m.get("description", ""), "facing": "right" if m.get("facing") == "right" else "left",
-            "scale": m.get("scale", 1.0), "editable": bool(m.get("editable"))}
+def info(pid, m, stories):
+    priority = m.get("priority")
+    if type(priority) not in (int, float) or (type(priority) is float and not math.isfinite(priority)):
+        priority = 0
+    out = {"id": pid, "name": m.get("name", pid), "author": m.get("author", ""), "version": m.get("version", ""),
+           "description": m.get("description", ""), "facing": "right" if m.get("facing") == "right" else "left",
+           "scale": m.get("scale", 1.0), "editable": m.get("editable") is True,
+           "priority": max(-1000, min(1000, priority))}
+    if m.get("role") == "fallback":
+        out["role"] = "fallback"
+    if pid in stories:
+        out["story"] = stories[pid]
+    return out
 
 
 def char_folder(m, cid):
@@ -215,6 +228,7 @@ def images_of(pid, m, d, files, folder_):
 
 def read_settings():
     j = read_json(SETTINGS)
+    j.pop("playingStory", None)
     j.setdefault("characters", {})
     j.setdefault("packOrder", [])
     j.setdefault("disabled", [])
@@ -240,7 +254,7 @@ def writable(pack, cid):
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "pack.json"), "w", encoding="utf-8") as f:
             json.dump({"name": "My portraits", "editable": True, "facing": "left"}, f, indent=2)
-    if not read_json(os.path.join(d, "pack.json")).get("editable"):
+    if read_json(os.path.join(d, "pack.json")).get("editable") is not True:
         return None, "this pack comes from a mod and is read-only"
     return os.path.join(d, rel), None
 
@@ -1343,7 +1357,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if p == "/api/scripts":
             return self.send_json(all_scripts())
         if p == "/api/info":
-            return self.send_json({"version": "mock", "api": 2, "port": self.server.server_port})
+            return self.send_json({"version": "mock", "api": API_VERSION, "port": self.server.server_port})
         if p == "/api/settings":   # the overlay's own settings (dll/src/Web.cpp, Settings.cpp PageSettings); kept in memory
             if method == "POST":
                 try:
@@ -1365,6 +1379,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json({"ok": True})   # the real DLL tells the overlay to reload portraits
         if p == "/api/packs" and method == "GET":
             out = []
+            stories = portrait_stories()
             for pid, m, d, files in packs():
                 ids = set((m.get("characters") or {}).keys())
                 if d:
@@ -1373,7 +1388,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                             ids.add("player")
                         elif os.path.splitext(a)[1].lower() in (".esm", ".esp", ".esl") and os.path.isdir(os.path.join(d, a)):
                             ids.update(a + "|" + b for b in os.listdir(os.path.join(d, a)))
-                out.append(dict(info(pid, m), characters=sorted(ids)))
+                out.append(dict(info(pid, m, stories), characters=sorted(ids)))
             return self.send_json(out)
         if p == "/api/packs" and method == "POST":
             name = (json.loads(self.body() or b"{}").get("name") or "My portraits")[:80]
@@ -1388,6 +1403,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if p == "/api/portraits":
             cid = q.get("id", "")
             out = []
+            stories = portrait_stories()
             for pid, m, d, files in packs():
                 folder_ = char_folder(m, cid)
                 if not folder_:
@@ -1395,16 +1411,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 imgs = images_of(pid, m, d, files, folder_)
                 if not imgs:
                     continue
-                i_ = info(pid, m)
+                i_ = info(pid, m, stories)
                 c = (m.get("characters") or {}).get(cid) or {}
                 portrait = {"pack": pid, "name": i_["name"], "editable": i_["editable"], "facing": c.get("facing", i_["facing"]),
-                            "scale": c.get("scale", i_["scale"]), "images": imgs}
+                            "scale": c.get("scale", i_["scale"]), "priority": i_["priority"], "images": imgs}
+                for key in ("role", "story"):
+                    if key in i_:
+                        portrait[key] = i_[key]
                 if c.get("sex") in ("F", "M"):
                     portrait["sex"] = c["sex"]
                 out.append(portrait)
             return self.send_json(out)
         if p == "/api/portrait-settings" and method == "GET":
-            return self.send_json(read_settings())
+            s = read_settings()
+            if q.get("playing") == "1":
+                s["playingStory"] = None
+            return self.send_json(s)
         if p == "/api/portrait-settings" and method == "POST":
             cid = q.get("id", "")
             if not rel_of(cid):
@@ -1500,16 +1522,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
 
-port = int(sys.argv[1]) if len(sys.argv) > 1 else 8777
-handler = functools.partial(Handler, directory=VIEW)
-print(f"UI harness: http://127.0.0.1:{port}/dev/harness.html   Characters page: http://127.0.0.1:{port}/characters.html", flush=True)
-print("Scene previews (/anim/): " + ANIM_DIR, flush=True)
-
-
 class Server(http.server.ThreadingHTTPServer):
     # the Studio loads ~50 scripts at once; the default backlog (5) drops some on Windows, and the page then fails
     request_queue_size = 128
     daemon_threads = True
 
 
-Server(("127.0.0.1", port), handler).serve_forever()
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8777
+    handler = functools.partial(Handler, directory=VIEW)
+    with Server(("127.0.0.1", port), handler) as server:
+        port = server.server_port
+        print(f"UI harness: http://127.0.0.1:{port}/dev/harness.html   Characters page: http://127.0.0.1:{port}/characters.html", flush=True)
+        print("Scene previews (/anim/): " + ANIM_DIR, flush=True)
+        server.serve_forever()

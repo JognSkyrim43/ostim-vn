@@ -66,6 +66,9 @@
     Bridge.log("portraits: reloading for " + ["player"].concat(VN.cast.ids || []).join(", "));
     Portraits.reload(["player"].concat(VN.cast.ids || []));
   });
+  Bridge.on("scripts", (scripts) => {
+    if (scripts && last && last.active) Portraits.reload(["player"].concat(VN.cast.ids || []));
+  });
   Bridge.on("cursor", (d) => {
     const note = document.getElementById("pNote");
     if (d && !d.on) { const k = Panel.settings && Panel.settings.cursorKeyName; note.textContent = "The mouse turns the camera now." + (k ? " " + k + " brings the cursor back." : ""); note.hidden = false; setTimeout(() => { note.hidden = true; }, 3000); }

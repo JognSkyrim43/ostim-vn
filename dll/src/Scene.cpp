@@ -35,6 +35,8 @@ namespace OSV::Scene
 		std::string           g_test;                // the running thread is this dev test ("" = none; game thread only)
 		std::string           g_pendingTest;         // a dev test asked OStim for a thread (game thread only)
 		std::string           g_script;              // the script the page plays in the running thread ("" = none; game thread only)
+		std::string           g_playingScript;       // the story the Director has started (game thread only)
+		std::uint64_t         g_playingEpoch = 0;
 		json                  g_offers = json::array();   // scripts with trigger "manual" the player may start (game thread only)
 		bool                  g_pendingOwn = false;  // OStimVN.Start asked OStim for a thread that hasn't started yet (game thread only)
 		std::string           g_pendingScript;       // ... with this script ("" = none yet)
@@ -760,10 +762,22 @@ namespace OSV::Scene
 
 	std::string CurrentScript() { return g_script; }
 
+	std::string PlayingScript()
+	{
+		return g_active.load() && g_epoch.load() == g_playingEpoch && g_playingScript == g_script ? g_playingScript : std::string();
+	}
+
 	void StoryPlaying(const std::string& a_script, std::uint64_t a_epoch, bool a_playing)
 	{
-		if (g_active.load() && g_epoch.load() == a_epoch && (!a_playing || (!g_script.empty() && g_script == a_script)))
+		if (g_active.load() && g_epoch.load() == a_epoch && (!a_playing || (!g_script.empty() && g_script == a_script))) {
+			if (a_playing) {
+				g_playingScript = a_script;
+				g_playingEpoch = a_epoch;
+			} else if (g_playingScript == a_script) {
+				g_playingScript.clear();
+			}
 			Climax::StoryPlaying(g_climaxThread, a_playing);
+		}
 	}
 
 	bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err)

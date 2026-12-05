@@ -101,7 +101,10 @@
     return [{ who: "player", id: "player", female: playerActor && playerActor.female }]
       .concat(partnerActors.map((a, i) => ({ who: i ? "partner" + (i + 1) : "partner", id: a.id, female: a.female })));
   }
-  function entryFor(a) { return a.id ? Portraits.entry(a.id, a.female) : null; }
+  function entryFor(a) {
+    const story = scripted() ? (window.OSV_SCRIPTS[D().name] || { portraitPacks: [] }) : null;
+    return a.id ? Portraits.entry(a.id, a.female, story) : null;
+  }
   /** one cut-out per actor: the player on the left, the others on the right; each turned to face the middle */
   /** a figure: the portrait image, and over it the same image darkened, shown while someone else speaks (opacity would
       let the scene show through). In game the darkened copy comes from the DLL (/portraits-dim/...): Magelight draws

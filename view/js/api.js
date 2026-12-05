@@ -24,7 +24,7 @@
     characters: (query, limit) => req("GET", "/api/characters?" + q({ q: query || "", limit: limit || 300 })),
     nearby: (radius) => req("GET", "/api/nearby?" + q({ radius: radius || 3000 })),
     portraits: (id) => req("GET", "/api/portraits?" + q({ id })),
-    settings: () => req("GET", "/api/portrait-settings"),
+    settings: (playing) => req("GET", "/api/portrait-settings" + (playing ? "?playing=1" : "")),
     saveSettings: (id, s) => req("POST", "/api/portrait-settings?" + q({ id }), JSON.stringify(s || {}), "application/json"),
     packs: () => req("GET", "/api/packs"),
     createPack: (name) => req("POST", "/api/packs", JSON.stringify({ name }), "application/json"),

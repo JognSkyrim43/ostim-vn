@@ -24,7 +24,7 @@
   };
   window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
   async function loadSettings() {
-    const [s, p] = await Promise.all([Api.settings(), Api.packs()]);
+    const [s, p] = await Promise.all([Api.settings(true), Api.packs()]);
     settings = { characters: {}, packOrder: [], disabled: [], ...(s || {}) };
     allPacks = Array.isArray(p) ? p : [];
   }
@@ -54,8 +54,8 @@
     document.querySelectorAll(".row").forEach((b) => b.classList.toggle("on", b.dataset.id === c.id));
     try { await loadSettings(); have = await Api.portraits(c.id); }
     catch (e) { have = []; status(noGame(e), true); }
-    const used = Portraits.pick(have, settings, c.id, c.female);
-    viewing = used ? used.pack : "";
+    const used = resolve(have).ordered.find((p) => p.eligible);
+    viewing = used ? used.packId : "";
     renderChar();
   }
 
@@ -64,14 +64,22 @@
     const list = have.map((p) => ({ ...p, has: true }));
     allPacks.filter((p) => p.editable && !list.find((x) => x.pack === p.id)).forEach((p) => list.push({ pack: p.id, name: p.name, editable: true, images: {}, has: false }));
     if (!list.find((x) => x.pack === "user")) list.push({ pack: "user", name: "My portraits", editable: true, images: {}, has: false });
-    return Portraits.rank(list, settings);
+    return list;
+  }
+
+  function resolve(list, s = settings) {
+    return Portraits.pick(list, s, current.id, current.female, s.playingStory);
+  }
+
+  function installedPacks() {
+    return Portraits.pick(allPacks, settings).ordered.map((p) => p.pack);
   }
 
   function renderChar() {
     const d = $("detail");
     d.innerHTML = $("tplDetail").innerHTML;
     const s = settings.characters[current.id] || {};
-    const used = Portraits.pick(have, settings, current.id, current.female);
+    const { pack: used, reason, ordered } = resolve(offered());
     d.querySelector(".name").textContent = current.name || current.id;
     d.querySelector(".meta").textContent = current.id === "player" ? "The main character" :
       [current.race, current.female ? "female" : "male", current.plugin + " " + current.formId].filter(Boolean).join(", ");
@@ -81,17 +89,16 @@
     const scale = s.scale || (used && used.scale) || 1;
     const sc = d.querySelector('[data-set="scale"]'); sc.value = scale; sc.nextElementSibling.textContent = Math.round(scale * 100) + "%";
 
-    const off = new Set(settings.disabled || []);
-    const packs = offered();
+    d.querySelector(".pack-status").textContent = used ? used.name + " · " + reason : reason || "No matching portrait pack";
     d.querySelector(".packs-pick").innerHTML =
-      `<button type="button" class="pk auto${!s.pack ? " on" : ""}" data-pick=""><span class="pn">Automatic</span><span class="pm">${used ? "now: " + esc(used.name) : "no pack has this character"}</span></button>` +
-      packs.map((p) => `<button type="button" class="pk${s.pack === p.pack ? " on" : ""}${viewing === p.pack ? " view" : ""}${off.has(p.pack) ? " off" : ""}" data-pick="${esc(p.pack)}">
+      `<button type="button" class="pk auto${!s.pack ? " on" : ""}" data-pick=""><span class="pn">Automatic</span></button>` +
+      ordered.map(({ pack: p, disabled, reason }) => `<button type="button" class="pk${s.pack === p.pack ? " on" : ""}${viewing === p.pack ? " view" : ""}${disabled ? " off" : ""}" data-pick="${esc(p.pack)}"${disabled ? " disabled" : ""}>
         <span class="pt">${p.images.default ? `<img src="${esc(Api.url(p.images.default))}" alt="">` : ""}</span>
         <span class="pn">${esc(p.name)}${p.sex === "F" ? " (female)" : p.sex === "M" ? " (male)" : ""}</span>
-        <span class="pm">${off.has(p.pack) ? "turned off" : p.editable ? (p.has ? "yours" : "yours, empty") : "from a mod"}${used && used.pack === p.pack ? ", in use" : ""}</span>
+        <span class="pm">${used?.pack === p.pack ? "In use" : disabled ? "Turned off" : !p.has ? "Your portraits, empty" : esc(reason)}${p.story ? " · linked by story " + esc(p.story) : ""}</span>
       </button>`).join("");
 
-    const v = packs.find((p) => p.pack === viewing) || null;
+    const v = ordered.find((p) => p.packId === viewing)?.pack || null;
     d.querySelector(".images-title").textContent = v ? "Images in " + v.name : "Images";
     d.querySelector(".hint").textContent = !v ? "No pack has images for this character yet. Pick one of your packs above to add some." :
       v.editable ? "PNG with a transparent background, the figure looking left. Drop a file on a card or use Upload. An emotion with no image shows the default." :
@@ -136,19 +143,25 @@
     const d = $("detail");
     d.innerHTML = $("tplPacks").innerHTML;
     const off = new Set(settings.disabled || []);
-    const list = Portraits.rank(allPacks.map((p) => ({ ...p, pack: p.id })), settings);
-    d.querySelector(".pack-list").innerHTML = list.length ? list.map((p, i) => `<div class="pack${off.has(p.id) ? " off" : ""}" data-pack="${esc(p.id)}">
+    const list = installedPacks();
+    const order = list.filter((p) => Portraits.canOrder(p) && settings.packOrder.includes(p.id));
+    d.querySelector(".pack-list").innerHTML = list.length ? list.map((p) => {
+      const i = order.indexOf(p);
+      return `<div class="pack${off.has(p.id) ? " off" : ""}" data-pack="${esc(p.id)}">
         <div class="pack-main">
           <div class="pn">${esc(p.name)}</div>
           <div class="pm">${esc([p.author && "by " + p.author, p.version, (p.characters || []).length + " character" + ((p.characters || []).length === 1 ? "" : "s"), p.editable ? "yours" : "from a mod"].filter(Boolean).join(", "))}</div>
           ${p.description ? `<div class="pd">${esc(p.description)}</div>` : ""}
+          ${p.story ? `<div class="pm">linked by story ${esc(p.story)}</div>` : ""}
         </div>
         <div class="pack-acts">
           <label class="opt"><input type="checkbox" data-on${off.has(p.id) ? "" : " checked"}> On</label>
-          <button type="button" class="btn" data-move="-1"${i === 0 ? " disabled" : ""} title="Earlier in the order">Up</button>
-          <button type="button" class="btn" data-move="1"${i === list.length - 1 ? " disabled" : ""} title="Later in the order">Down</button>
+          ${Portraits.canOrder(p) ? `<button type="button" class="btn" data-order>${i < 0 ? "Add to my order" : "Use automatic order"}</button>` : ""}
+          ${i < 0 ? "" : `<button type="button" class="btn" data-move="-1"${i === 0 ? " disabled" : ""} title="Earlier in your order">Up</button>
+          <button type="button" class="btn" data-move="1"${i === order.length - 1 ? " disabled" : ""} title="Later in your order">Down</button>`}
         </div>
-      </div>`).join("") : `<p class="none">No packs installed.</p>`;
+      </div>`;
+    }).join("") : `<p class="none">No packs installed.</p>`;
   }
   async function savePacks(patch) {
     try { await Api.savePacks(patch); Object.assign(settings, patch); status("Saved."); changed(); }
@@ -184,16 +197,29 @@
   d.addEventListener("click", async (e) => {
     const mv = e.target.closest("[data-move]");
     if (mv) {
-      const order = Portraits.rank(allPacks.map((p) => ({ ...p, pack: p.id })), settings).map((p) => p.id);
+      const order = settings.packOrder.slice();
       const id = mv.closest("[data-pack]").dataset.pack, i = order.indexOf(id), j = i + (+mv.dataset.move);
-      if (j < 0 || j >= order.length) return;
-      [order[i], order[j]] = [order[j], order[i]];
+      const installed = new Set(allPacks.filter(Portraits.canOrder).map((p) => p.id));
+      let target = j;
+      while (target >= 0 && target < order.length && !installed.has(order[target])) target += +mv.dataset.move;
+      if (i < 0 || target < 0 || target >= order.length) return;
+      [order[i], order[target]] = [order[target], order[i]];
       return savePacks({ packOrder: order });
+    }
+    const orderButton = e.target.closest("[data-order]");
+    if (orderButton) {
+      const id = orderButton.closest("[data-pack]").dataset.pack;
+      const order = settings.packOrder;
+      return savePacks({ packOrder: order.includes(id) ? order.filter((p) => p !== id) : [...order, id] });
     }
     const f = e.target.closest("[data-facing]");
     if (f) return saveChar({ facing: f.dataset.facing });
     const pk = e.target.closest("[data-pick]");
-    if (pk) { viewing = pk.dataset.pick || ((Portraits.pick(have, { ...settings, characters: {} }, current.id, current.female) || {}).pack || ""); return saveChar({ pack: pk.dataset.pick }); }
+    if (pk) {
+      const automatic = resolve(have, { ...settings, characters: {} }).pack;
+      viewing = pk.dataset.pick || automatic?.pack || "";
+      return saveChar({ pack: pk.dataset.pick });
+    }
     if (e.target.classList.contains("rm")) {
       const k = e.target.closest(".card").dataset.emotion;
       try { await Api.remove(viewing, current.id, k); await refreshHave(); status("Removed " + k + "."); changed(); }

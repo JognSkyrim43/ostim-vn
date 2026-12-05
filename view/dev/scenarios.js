@@ -83,6 +83,16 @@
         },
       },
     },
+    "portrait-story": {
+      title: "A story's portrait takes priority while it plays",
+      script: "scenario-portrait",
+      beat: "meet",
+      story: {
+        title: "A Walk with Lydia", start: "meet",
+        portraitPacks: ["mock-lydia-alt"], portraitStory: "A Walk with Lydia",
+        beats: { meet: { scene: "OStim2PStandingApartMF", say: [talk[1]], end: true } },
+      },
+    },
     "narrator-line": {
       title: "Narration",
       state: { sceneId: "OStim2PStandingApartMF", name: "Standing Apart [MF]", options: holdingOptions.slice(2) },
