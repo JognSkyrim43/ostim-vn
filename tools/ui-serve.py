@@ -759,7 +759,7 @@ def _lower_strings(v):
 def installed_scenes():
     """every installed scene (each enabled mod's SKSE/Plugins/OStim/scenes, MO2 priority: modlist.txt is top = wins), in
     the /api/scenes shape, like the DLL's list in game (dll/src/Scenes.cpp; pack = the top folder under scenes/).
-    Metadata only (slots, furniture, moves, length), no actions or tags. Read once."""
+    Includes tags for opening selection and action metadata for scene search. Read once."""
     global _INSTALLED_SCENES
     if _INSTALLED_SCENES is not None:
         return _INSTALLED_SCENES
@@ -791,10 +791,11 @@ def installed_scenes():
                     "navigations": [n.get("destination") for n in j.get("navigations") or [] if isinstance(n, dict) and n.get("destination")],
                     "destination": j.get("destination"), "furniture": j.get("furniture"),
                     "length": j.get("length") or 0, "speeds": len(j.get("speeds") or []),
-                    # not in the DLL's list: the Studio's live MCP searches scenes by them (find_scenes)
+                    # the Studio's live MCP searches by actions (find_scenes)
                     "actions": [{"type": a["type"].lower(), "actor": a.get("actor"), "target": a.get("target")}
                                 for a in j.get("actions") or [] if isinstance(a, dict) and isinstance(a.get("type"), str)],
                     "tags": _lower_strings(j.get("tags")),
+                    "noRandomSelection": j.get("noRandomSelection") is True,
                     "actorTags": [_lower_strings(a.get("tags")) for a in j.get("actors") or [] if isinstance(a, dict)],
                     # the first speed's animation: a scene without an OStimNet description takes the one of a scene
                     # that plays the same (view/dev/studio/js/scene-desc.js)

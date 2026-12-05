@@ -29,6 +29,7 @@ function record(id, j, pack, mod) {
     length: j.length || 0, speeds: Array.isArray(j.speeds) ? j.speeds.length : j.speeds || 0,
     actions: (j.actions || []).filter((a) => a && typeof a.type === "string").map((a) => Object.assign({ type: a.type.toLowerCase(), actor: a.actor, target: a.target }, Number.isInteger(a.performer) ? { performer: a.performer } : {})),
     tags: strs(j.tags),
+    noRandomSelection: j.noRandomSelection === true,
     actorTags: Array.isArray(j.actorTags) ? j.actorTags.map(strs) : acts.map((a) => strs(a.tags)),
     // the first speed's animation (a scene without an OStimNet description takes the one of the scene it shares it with)
     anim0: typeof j.anim0 === "string" ? j.anim0.toLowerCase() : Array.isArray(j.speeds) && j.speeds[0] && typeof j.speeds[0].animation === "string" ? j.speeds[0].animation.toLowerCase() : "",
@@ -46,7 +47,8 @@ function index(records, base, source) {
   // the map check-core takes: { id: { actors, destination, furniture, navigations, actions } } (actions: their types;
   // none when the scene list had none: then the checker's story hints leave the scene alone)
   const checkMap = {};
-  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture, navigations: s.navigations, speeds: s.speeds || undefined, actions: s.noActions ? undefined : s.actions.map((a) => a.type) };
+  for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture, tags: s.tags, noRandomSelection: s.noRandomSelection,
+    navigations: s.navigations, speeds: s.speeds || undefined, actions: s.noActions ? undefined : s.actions.map((a) => a.type) };
   return { list, byLower, base: base || new Set(), incoming, checkMap, source, ids: list.map((s) => s.id) };
 }
 const sceneOf = (S, id) => (typeof id === "string" ? S.byLower.get(id.toLowerCase()) || null : null);

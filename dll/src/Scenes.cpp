@@ -88,12 +88,18 @@ namespace OSV::Scenes
 					if (n.is_object() && n.contains("destination") && n["destination"].is_string()) navs.push_back(n["destination"]);
 			const auto len = a_j.find("length");
 			const auto speeds = a_j.find("speeds");
+			json tags = json::array();
+			if (const auto it = a_j.find("tags"); it != a_j.end() && it->is_array())
+				for (const auto& tag : *it)
+					if (tag.is_string()) tags.push_back(Lower(tag.get<std::string>()));
 			return {
 				{ "id", a_id },
 				{ "name", name },
 				{ "pack", a_j.contains("modpack") && a_j["modpack"].is_string() ? a_j["modpack"] : a_pack },
 				{ "actors", std::move(actors) },
 				{ "navigations", std::move(navs) },
+				{ "tags", std::move(tags) },
+				{ "noRandomSelection", a_j.contains("noRandomSelection") && a_j["noRandomSelection"] == true },
 				{ "destination", StrOrNull(a_j, "destination") },
 				{ "furniture", StrOrNull(a_j, "furniture") },
 				{ "length", len != a_j.end() && len->is_number() ? len->get<double>() : 0.0 },

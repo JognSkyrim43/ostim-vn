@@ -83,25 +83,32 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 	endif
 	ObjectReference furnitureRef = None
 	string useType = FurnitureType(version)
+	string actualType = ""
 	if useType != ""
 		furnitureRef = FindFurnitureNear(useType, ordered, FurnitureRadius(version))
 	endif
 	if furnitureRef
 		OThreadBuilder.SetFurniture(b, furnitureRef)
+		actualType = OFurniture.GetFurnitureType(furnitureRef)
 	else
 		OThreadBuilder.NoFurniture(b)   ; no "use bed?" question
 	endif
 	; Always a starting scene: without one OStim asks who the player plays and offers to add nearby actors (its "add
 	; actors at start" option), and a third actor breaks a two-person story. OStim's own setting is left alone.
 	string startScene = StartSceneOf(version)
-	if startScene == ""
+	if startScene == "" || !StartSceneFitsFurniture(startScene, actualType)
 		startScene = FallbackStartScene(ordered, furnitureRef)
 	endif
-	if startScene != ""
-		OThreadBuilder.SetStartingAnimation(b, startScene)
-	else
-		Log("OStimVN.StartScript(" + version + "): no start scene; OStim picks one and may ask its own questions")
+	if startScene == "" || (useType != "" && RequiredFurniture(version) != "" && !furnitureRef)
+		OThreadBuilder.Cancel(b)
+		Log("OStimVN.StartScript(" + version + "): no compatible opening for the ordered actors and furniture")
+		string missing = MissingAnimations(version)
+		if missing != ""
+			Debug.Notification("No starting animation. Check " + missing + ".")
+		endif
+		return -1
 	endif
+	OThreadBuilder.SetStartingAnimation(b, startScene)
 	if !SetupFlag(version, "undress", true)
 		OThreadBuilder.NoUndressing(b)
 	elseif SetupFlag(version, "undress", false)
@@ -113,14 +120,7 @@ int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = t
 	if !SetupFlag(version, "postDialogue", true)
 		OThreadBuilder.NoPostDialogue(b)
 	endif
-	int threadId = Start(b, version)
-	if threadId < 0 && startScene == ""
-		string missing = MissingAnimations(version)
-		if missing != ""
-			Debug.Notification("No starting animation. Check " + missing + ".")
-		endif
-	endif
-	return threadId
+	return Start(b, version)
 EndFunction
 
 ; A start scene for a script whose beats name none: what OStim itself would pick (an "intro", else an "idle" scene for
@@ -323,6 +323,7 @@ string Function CheckScriptGame(string scriptId, Actor[] actors) global native
 Actor[] Function OrderActors(string scriptId, Actor[] actors, bool includePlayer) global native
 Actor[] Function DominantActors(string scriptId, Actor[] actors) global native
 string Function StartSceneOf(string scriptId) global native
+bool Function StartSceneFitsFurniture(string sceneId, string furnitureType) global native
 string Function FurnitureType(string scriptId) global native
 float Function FurnitureRadius(string scriptId) global native
 string Function RequiredFurniture(string scriptId) global native

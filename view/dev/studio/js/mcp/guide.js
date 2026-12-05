@@ -70,10 +70,10 @@ Scenes
 - Natural order: next_scenes {"scene": "<id>"} lists OStim's own moves from a scene. Following them gives smooth
   transitions; a story may also jump to any scene with the same actors and furniture. A story often builds step by
   step (apart, holding, kissing, ...), but any order works.
-- Fallback: a scene from an animation pack (not base OStim) needs "fallback", a base OStim scene, so the story still
-  plays for players without that pack. find_scenes {"pack": "base", "fits_story": {...}} finds one. When base OStim
-  has none for that furniture, a base scene with the same actors on other furniture or standing still works as a
-  stand-in (check warns about the furniture), or keep the warning: players without the pack don't get the story.
+- Fallback: use a compatible base OStim scene as "fallback" for an animation-pack scene. Use
+  find_scenes {"pack": "base", "fits_story": {...}}. If the main scene and all fallbacks are missing, the beat keeps
+  the current scene, its lines and choices still play, and the player sees which animation sources are missing.
+  Installed scenes and fallbacks still need to fit the version's actor slots.
 - Speed: "speed": 1 on a beat sets OStim's speed when the beat shows.
 - Steps between: next_scenes {"scene": "<from>", "to": "<to>"} gives OStim's own way between two scenes; each step
   can be a beat.
@@ -336,9 +336,12 @@ const RULES = `## Format rules (check refuses or warns about these)
 - All beats of one story use scenes with the same actor slots and the same furniture (a chain with "then" moves to
   other furniture). A bench or bed scene needs setup.furniture; mixing furniture kinds in one story is an error.
 - Flags: "<your prefix>.<name>" ("mymod.trust"), with your pack's own prefix; not "osvn." or another mod's.
-- A scene from an animation pack (not base OStim) needs a "fallback" base OStim scene, or the story is off for
-  players without that pack.
-- The first beat's scene can't be a transition (an undressing scene); a later beat's can.
+- Give animation-pack scenes a base OStim "fallback" that fits. An unavailable scene with no installed fallback
+  keeps the current scene and names the missing source to the player. An installed scene with incompatible slots
+  disables a version with a pairing.
+- Use a stable scene on the first beat. If that opening is missing and has no usable fallback, a later compatible
+  intro or idle can serve as the opening. For a new thread, OStim VN can also look up an intro or idle for the
+  ordered actors and furniture. If none fits, the story cannot start a new thread. Transitions can play on later beats.
 - A beat with "sequence" has no "scene" and no "choices".
 - trigger: "manual" (default), "quest", "scene", "test" (dev tests only).
 

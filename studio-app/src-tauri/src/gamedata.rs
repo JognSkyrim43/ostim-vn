@@ -163,9 +163,10 @@ impl GameData {
                         "furniture": j.get("furniture").cloned().unwrap_or(Value::Null),
                         "length": length(&j),
                         "speeds": speeds(&j),
-                        // not in the DLL's list: the Studio's live MCP searches scenes by them (find_scenes)
+                        // the Studio's live MCP searches by actions (find_scenes)
                         "actions": actions(&j),
                         "tags": lower_strings(j.get("tags")),
+                        "noRandomSelection": j.get("noRandomSelection").and_then(Value::as_bool).unwrap_or(false),
                         "actorTags": j.get("actors").and_then(Value::as_array).into_iter().flatten().filter(|a| a.is_object()).map(|a| lower_strings(a.get("tags"))).collect::<Vec<_>>(),
                         // the first speed's animation: a scene without an OStimNet description takes the one of a
                         // scene that plays the same (view/dev/studio/js/scene-desc.js)

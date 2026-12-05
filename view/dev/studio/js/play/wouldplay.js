@@ -104,7 +104,7 @@
       if (bad) return { why: "invalid", detail: `versionOf '${s.versionOf}' ${bad}` };
     }
     // the pairing seated in the first scene's slot order (any order fits that one), as the DLL does at load
-    const e = effective(scripts, id), p = e.pairing == null ? null : CC().seatedSlots(scripts, scripts[id], o.scenes);
+    const e = effective(scripts, id), p = e.pairing == null ? null : CC().seatedSlots(scripts, scripts[id], o.scenes, undefined, o.known);
     if (!p) return null;
     for (const [bid, b] of Object.entries(e.beats || {})) {
       if (!b || typeof b !== "object" || !b.scene) continue;
@@ -200,7 +200,7 @@
     const s = effective(scripts, id), off = offOf(scripts, id, o);
     if (off && off.why === "invalid") return Object.assign({ stage: 3 }, off);
     const all = [{ player: true, role: "player", id: "player", sex: o.playerSex, type: o.playerType }].concat(o.actors);
-    const p = s.pairing == null ? null : CC().seatedSlots(scripts, scripts[id], o.scenes);
+    const p = s.pairing == null ? null : CC().seatedSlots(scripts, scripts[id], o.scenes, undefined, o.known);
     const st = CC().startScene(s, o.scenes, o.known), sd = st ? CC().findScene(o.scenes, st) : null, sl = sd ? CC().sceneSlots(sd[1]) : [];
     const r = CC().seatOrder(s, all, { pairing: p, start: sl.length ? sl : null, newThread });
     if (r.why === "cast") return { why: "cast", stage: 0, detail: r.detail };
@@ -225,12 +225,13 @@
       the next), leaving out `except` (versions whose furniture is missing); else the reason of the one that got furthest
       (the first of those in file order): a version that fits the actors but fails a requirement (flags, hour...) beats
       one whose actors don't fit. `versions`: each version tried, with its first failing check ({ id, why, detail }) */
-  function choose(scripts, id, o, newThread, except) {
+  function choose(scripts, id, o, newThread, except, eligible = () => true) {
     if (!scripts[id]) return { id: "", why: "unknown-script", detail: `no script '${id}'`, stage: 0, versions: [] };
     const cands = (scripts[id].versionOf != null ? [id] : [id].concat(Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id))).filter((c) => (!o.onlyVersion || c === o.onlyVersion) && !(except && except.has(c)));
     let best = { stage: -1 };
     const versions = [];
     for (const c of cands) {
+      if (!eligible(c)) continue;
       const e = evaluate(scripts, c, o, newThread);
       versions.push({ id: c, why: e.why, detail: e.detail });
       if (!e.why) return { id: c, why: "", detail: "", stage: 4, order: e.order, roles: e.roles, versions };
@@ -260,13 +261,15 @@
     const s = effective(scripts, main);
     if (!s) return { ok: false, reason: "unknown-script", detail: `no script '${id}'`, routes: [], version: "" };
     const tr = triggersOf(s), testOnly = tr.length > 0 && tr.every((t) => t === "test");
-    const route = (key, label, on, newThread, extra, furniture) => {
+    const route = (key, label, on, newThread, extra, furniture, eligible) => {
       // a version whose required furniture is not near: the next one that plays is tried (OStimVN.psc FurnishedVersion)
       const except = new Set();
-      let c = choose(scripts, main, o, newThread, except), miss = null;
+      let c = choose(scripts, main, o, newThread, except, eligible), miss = null;
+      if (eligible && !c.versions.length) c = { ...c, why: "scenes", detail: "trigger \"scene\" needs an available scene to match", stage: 3 };
       while (furniture && !c.why && (miss = furnitureCheck(c.id))) { except.add(c.id); const n = choose(scripts, main, o, newThread, except); if (n.why) break; c = n; miss = null; }
       // version: the one that plays, else the one the reason is about; versions: each version's first failing check
-      let r = { key, label, on, roles: c.roles, ok: !c.why, reason: c.why, detail: c.detail, version: c.id || c.version || "", stage: c.stage, versions: c.versions || [] };
+      const version = c.id || c.version || "";
+      let r = { key, label: typeof label === "function" ? label(version) : label, on, roles: c.roles, ok: !c.why, reason: c.why, detail: c.detail, version, stage: c.stage, versions: c.versions || [] };
       if (r.ok && extra) { const x = extra(c.id); if (x) r = Object.assign(r, { ok: false, reason: x.why, detail: x.detail, stage: 3 }); }
       if (r.ok && miss) r = Object.assign(r, { ok: false, reason: miss.why, detail: miss.detail, stage: 3 });
       return r;
@@ -274,11 +277,12 @@
     // the version's own required furniture (requires.furniture, or setup.furniture with required)
     const furnitureCheck = (vid) => { const f = furnitureOf(effective(scripts, vid)); return f && !passes(o.game || W.game, "furniture|" + f) ? { why: "no-" + f, detail: `no ${f} near (game state)` } : null; };
     const startOf = (id) => CC().startScene(effective(scripts, id), o.scenes, o.known);
-    const start = startOf(main);
+    const sceneTrigger = (id) => triggersOf(effective(scripts, id)).includes("scene");
+    const versions = [main, ...Object.keys(scripts).filter((id) => scripts[id]?.versionOf === main)];
     const routes = [
       route("manual", "Play list (the overlay's Play button)", tr.includes("manual"), false),
-      route("scene", start ? `Starts by itself in ${start}` : "Starts by itself (needs a start scene)", tr.includes("scene"), false,
-        (id) => (startOf(id) ? null : { why: "scenes", detail: "trigger \"scene\" needs an available scene to match" })),
+      route("scene", (id) => id ? `Starts by itself in ${startOf(id)}` : "Starts by itself (needs a start scene)",
+        versions.some(sceneTrigger), false, null, false, (id) => sceneTrigger(id) && !!startOf(id)),
       route("quest", "A mod starts it (StartScript / CheckScript)", true, true,
         () => (testOnly ? { why: "test", detail: "a dev test script: only OSVTest / OSVCall start it" } : null), true),
       route("test", "Dev test (OSVTest / OSVCall)", tr.includes("test"), true, null, true),
