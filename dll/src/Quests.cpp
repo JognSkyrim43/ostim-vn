@@ -39,6 +39,7 @@
 #include "OSV.h"
 #include "IdIndex.h"
 #include "QuestActors.h"
+#include "QuestCast.h"
 #include "QuestEventQueue.h"
 #include "QuestEvents.h"
 #include "QuestFollow.h"
@@ -731,26 +732,14 @@ namespace OSV::Quests
 			return (p.is_string() && p.get<std::string>().size() == 1) || (p.is_array() && p.size() == 1);
 		}
 
-		// the actors a story plays with: the start's actor, then the story's other named cast found near the player
-		// (requires.nearby gives the distance, else 2000 units), so a three-person story brings Aela along
 		std::vector<RE::Actor*> CastWith(const std::string& a_story, RE::Actor* a_actor)
 		{
-			std::vector<RE::Actor*> out;
-			if (!a_actor) return out;
-			out.push_back(a_actor);
-			const auto sc = Scripts::Get(Scripts::Story(a_story));
-			if (!sc.is_object() || !sc.contains("cast") || !sc["cast"].is_object()) return out;
-			const auto mine = Characters::IdOf(a_actor);
-			const json nearby = sc.contains("requires") && sc["requires"].is_object() && sc["requires"].contains("nearby") && sc["requires"]["nearby"].is_object() ? sc["requires"]["nearby"] : json::object();
-			for (auto& [role, r] : sc["cast"].items()) {
-				if (!r.is_object() || !r.contains("id") || !r["id"].is_string() || r.value("optional", false)) continue;
-				const auto id = r["id"].get<std::string>();
-				if (id == "player" || _stricmp(id.c_str(), mine.c_str()) == 0 || out.size() >= 4) continue;
-				const float radius = nearby.contains(role) && nearby[role].is_number() ? nearby[role].get<float>() : 2000.0f;
-				for (const auto a : Scripts::NearbyCharacters({ id }, radius))
-					if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
-			}
-			return out;
+			if (!a_actor) return {};
+			return ResolveQuestCast(Scripts::Get(Scripts::Story(a_story)), a_actor, Characters::IdOf(a_actor),
+				[](const std::string& a_id, float a_radius) -> RE::Actor* {
+					const auto found = Scripts::NearbyCharacters({ a_id }, a_radius);
+					return found.empty() ? nullptr : found.front();
+				});
 		}
 
 		// plays one story with the actor (and the rest of its cast near) or alone: OStimVN.StartScript; its end applies
@@ -837,11 +826,14 @@ namespace OSV::Quests
 		std::optional<std::vector<RE::Actor*>> MeetingActors(const Meeting& a_meeting)
 		{
 			std::vector<RE::Actor*> actors;
-			const auto player = RE::PlayerCharacter::GetSingleton();
+			if (a_meeting.actors.empty()) return actors;  // solo story
+			const auto speaker = a_meeting.speaker.get();
+			const auto available = CastWith(a_meeting.story, speaker.get());
+			// Recheck the remembered cast at the current place. Keep their original order and references.
 			for (const auto& handle : a_meeting.actors) {
 				const auto actor = handle.get();
 				if (!actor || actor->IsDead() || actor->IsDisabled() || actor->IsInCombat() ||
-					!player || !Within(actor.get(), player, Follow::kReadyDistance)) return std::nullopt;
+					std::ranges::find(available, actor.get()) == available.end()) return std::nullopt;
 				actors.push_back(actor.get());
 			}
 			return actors;

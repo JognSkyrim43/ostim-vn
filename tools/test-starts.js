@@ -114,6 +114,15 @@ ok("INFO end queues the remaining effects without applying relative flags twice"
 ok("preflight validates that generation before opening a menu or allocating a run",
   /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*PlayOrOfferFollow\([^;]*a_generation, launch\)/.test(checks) &&
   /g_events\.Accept\(g_menu->generation\)/.test(quests) && /PlayOrOfferFollow\([^;]*m\.generation, launch\)/.test(quests));
+const meetingCast = quests.slice(quests.indexOf(" MeetingActors(const Meeting&"), quests.indexOf("void BeginFollowing("));
+const locationChoice = quests.slice(quests.indexOf("void ShowWhere()"), quests.indexOf("void PlayOrOfferFollow("));
+const placeChoice = quests.slice(quests.indexOf("void TryPlace()"), quests.indexOf("void CheckFollowing()"));
+ok("Here, Follow me and This is the place use normal quest cast resolution to recheck the remembered actors",
+  /CastWith\(a_meeting\.story, speaker\.get\(\)\)/.test(meetingCast) &&
+  /find\(available, actor\.get\(\)\)/.test(meetingCast) &&
+  /const auto actors = MeetingActors\(meeting\)/.test(locationChoice) &&
+  /BeginFollowing\(meeting, \*actors\)/.test(locationChoice) &&
+  (placeChoice.match(/MeetingActors\(meeting\)/g) || []).length === 2);
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

@@ -1,3 +1,4 @@
+#include "QuestCast.h"
 #include "QuestFollow.h"
 
 using namespace OSV::Follow;
@@ -19,4 +20,22 @@ int main()
 	if (follow.Separated(true, now) || follow.Separated(true, now + 19s) || !follow.Separated(true, now + 20s)) return 2;
 	if (follow.Separated(false, now + 21s) || follow.Separated(true, now + 22s) ||
 		!follow.Separated(true, now + 42s)) return 3;
+
+	struct Actor { float distance; };
+	Actor lydia{50.0f}, aela{2500.0f};
+	auto story = nlohmann::json::parse(R"({
+		"cast": {"lydia": {"id": "Lydia"}, "aela": {"id": "Aela"}},
+		"requires": {"nearby": {"aela": 3000}}
+	})");
+	const auto cast = [&]() {
+		return OSV::ResolveQuestCast(story, &lydia, "Lydia", [&](const std::string& id, float radius) -> Actor* {
+			return id == "Aela" && aela.distance <= radius ? &aela : nullptr;
+		});
+	};
+	if (cast() != std::vector{ &lydia, &aela }) return 4;
+	aela.distance = 3001.0f;
+	if (cast() != std::vector{ &lydia }) return 5;
+	aela.distance = 2500.0f;
+	story.erase("requires");
+	if (cast() != std::vector{ &lydia }) return 6;
 }

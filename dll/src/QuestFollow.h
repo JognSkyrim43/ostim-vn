@@ -6,7 +6,6 @@
 
 namespace OSV::Follow
 {
-	inline constexpr float kReadyDistance = 2000.0f;
 	inline constexpr float kLostDistance = 4096.0f;
 	inline constexpr auto kLostGrace = std::chrono::seconds(20);
 
