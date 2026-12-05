@@ -122,6 +122,7 @@ endif()
 
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(httplib CONFIG REQUIRED)   # cpp-httplib (MIT), header-only: the local web server (Web.cpp)
+find_package(xbyak CONFIG REQUIRED)
 
 add_commonlibsse_plugin(${PROJECT_NAME}
 	NAME "OStimVN"
@@ -131,6 +132,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 		src/Settings.cpp
 		src/View.cpp
 		src/Scene.cpp
+		src/Climax.cpp
 		src/Camera.cpp
 		src/Dispatcher.cpp
 		src/Test.cpp
@@ -149,4 +151,4 @@ target_compile_definitions(${PROJECT_NAME} PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX 
 target_compile_options(${PROJECT_NAME} PRIVATE /Zc:preprocessor /permissive- /EHsc /utf-8 /W4 /wd4100)
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include" "${OSV_MAGELIGHT_INCLUDE}")
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
-target_link_libraries(${PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json httplib::httplib)
+target_link_libraries(${PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json httplib::httplib xbyak::xbyak)

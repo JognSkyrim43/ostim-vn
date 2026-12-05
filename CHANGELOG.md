@@ -58,6 +58,8 @@ Changed
   version for the player (add a version).
 
 Fixed
+- In OStim Standalone 7.5.2a, a forced or natural climax during a story no longer triggers OStim's end-on-orgasm
+  timer. The story can reach its ending and apply its end effects with the player's OStim settings preserved.
 - Quest conditions: an hour window that ends at midnight (`[21, 0]`) is one condition, "between 21:00 and midnight",
   not an "or" pair that read as always true.
 - Studio MCP: `add_start` dropped the `cooldown` of an event start.

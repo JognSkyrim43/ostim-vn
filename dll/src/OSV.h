@@ -103,6 +103,7 @@ namespace OSV
 		bool PlayerThreadRunning();                       // OStim runs a player thread (ours or not)
 		std::vector<RE::Actor*> Actors();                 // the running thread's actors, in OStim's position order
 		std::string CurrentScript();
+		void StoryPlaying(const std::string& a_script, std::uint64_t a_epoch, bool a_playing);
 		bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err);
 		void Bind(std::int32_t a_thread, const std::string& a_script);   // that thread plays the script (OStimVN.Start)
 		// OStimVN.Start calls it before OThreadBuilder.Start. Ownership comes from the thread's metadata (`osv`,

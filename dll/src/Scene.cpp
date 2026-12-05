@@ -9,6 +9,7 @@
 // only copies the event and queues the work onto the game thread (SKSE task queue).
 #include "OSV.h"
 
+#include "Climax.h"
 #include "OStimVN_OStimAPI.h"
 
 namespace OSV::Scene
@@ -29,6 +30,7 @@ namespace OSV::Scene
 		std::atomic<bool>     g_active{ false };
 		std::atomic<std::uint32_t> g_threadId{ 0 };
 		std::atomic<std::uint64_t> g_epoch{ 0 };   // bumps on every start / end, so a stale poller stops
+		std::uint64_t         g_climaxThread = 0;    // generation from OStim's player-thread start callback
 		std::string           g_lastSent;            // last state JSON sent (game thread only)
 		std::string           g_test;                // the running thread is this dev test ("" = none; game thread only)
 		std::string           g_pendingTest;         // a dev test asked OStim for a thread (game thread only)
@@ -151,8 +153,9 @@ namespace OSV::Scene
 		void ChainClear();
 
 		// the start event: ask OStim for the thread's metadata, decide when it answers
-		void OnStart(std::uint32_t a_id)
+		void OnStart(std::uint32_t a_id, std::uint64_t a_climaxThread)
 		{
+			g_climaxThread = a_climaxThread;
 			const auto seq = ++g_startSeq;
 			const auto then = [a_id, seq](bool a_ok, const std::vector<std::string>& a_meta) {
 				if (g_startSeq != seq) {
@@ -304,9 +307,11 @@ namespace OSV::Scene
 		void OnThreadEvent(TA::ThreadEvent a_type, std::uint32_t a_id, void*)
 		{
 			// OStim's callback mutex is held here: queue the work, call nothing back into OStim
-			SKSE::GetTaskInterface()->AddTask([a_type, a_id]() {
+			const auto climaxThread = a_type == TA::ThreadEvent::ThreadStarted || a_type == TA::ThreadEvent::ThreadEnded
+				? Climax::ThreadBoundary() : 0;
+			SKSE::GetTaskInterface()->AddTask([a_type, a_id, climaxThread]() {
 				switch (a_type) {
-				case TA::ThreadEvent::ThreadStarted: OnStart(a_id); break;
+				case TA::ThreadEvent::ThreadStarted: OnStart(a_id, climaxThread); break;
 				case TA::ThreadEvent::ThreadEnded: OnEnd(a_id); break;
 				case TA::ThreadEvent::NodeChanged:
 					if (g_active.load()) {
@@ -351,6 +356,7 @@ namespace OSV::Scene
 			logger::error("OStim thread API missing (OStim Standalone 7.4a+ is needed); OStim VN does nothing");
 			return;
 		}
+		Climax::Install(ostim);   // kPostLoad, before OStim starts threads
 		g_thread->RegisterEventCallback(&OnThreadEvent, nullptr);
 		logger::info("OStim thread events registered");
 		// OStim's plugin interface: its own check whether actors in an order fulfil a scene (Scripts' start order)
@@ -377,6 +383,7 @@ namespace OSV::Scene
 		s["canAuto"] = g_scene != nullptr;
 		s["test"] = g_test;
 		s["script"] = g_script;   // the version that plays (docs/versions.md)
+		s["sceneEpoch"] = g_epoch.load();
 		// the cast bound to the actors, role -> FormID (once, when the story was picked: a role keeps its actor in any slot)
 		s["roles"] = json::object();
 		for (const auto& [r, f] : g_roles) s["roles"][r] = f;
@@ -753,6 +760,12 @@ namespace OSV::Scene
 
 	std::string CurrentScript() { return g_script; }
 
+	void StoryPlaying(const std::string& a_script, std::uint64_t a_epoch, bool a_playing)
+	{
+		if (g_active.load() && g_epoch.load() == a_epoch && (!a_playing || (!g_script.empty() && g_script == a_script)))
+			Climax::StoryPlaying(g_climaxThread, a_playing);
+	}
+
 	bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err)
 	{
 		if (g_script.empty() || a_script != g_script || !a_list.is_array()) {
@@ -1058,6 +1071,7 @@ namespace OSV::Scene
 
 	void OnPreLoad()
 	{
+		Climax::ThreadBoundary();
 		ChainClear();
 		Camera::SceneEnd();
 		g_test.clear();

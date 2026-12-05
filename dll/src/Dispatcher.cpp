@@ -20,7 +20,7 @@
 //   requirements {script, list} -> one boolean per requires object, evaluated for the running story
 //   sets {sets}               -> change OStim VN flags (saved in the SKSE co-save); returns {before: {key: old value}}
 //                                (the Director undoes a step with them on Back)
-//   event {script, kind, beat, choice, completed} -> ModEvents OSV_Beat / OSV_Choice / OSV_Back / OSV_ScriptEnd
+//   event {script, kind, beat, choice, completed, sceneEpoch} -> story lifetime and quest ModEvents
 //   log {level, msg}          -> one line in OStimVN.log
 //   menu {token, story}       -> the story menu of a quest start (Quests.cpp): the story the player picked, "" = closed
 //   settings {set?}           -> the overlay's own settings (Settings.cpp PageSettings); with `set` (a partial object)
@@ -94,7 +94,9 @@ namespace OSV::Dispatcher
 				const auto script = args.value("script", std::string());
 				const auto kind = args.value("kind", std::string());
 				const auto beat = args.value("beat", std::string());
-				if (kind == "beat") {
+				if (kind == "start") {
+					Scene::StoryPlaying(script, args.value("sceneEpoch", std::uint64_t{ 0 }), true);
+				} else if (kind == "beat") {
 					Scripts::SendEvent("OSV_Beat", script + ":" + beat, 0.0f);
 				} else if (kind == "choice") {
 					const auto choice = args.value("choice", 0);
@@ -103,6 +105,7 @@ namespace OSV::Dispatcher
 				} else if (kind == "back") {
 					Scripts::SendEvent("OSV_Back", script + ":" + beat, 0.0f);   // the player went back to this beat
 				} else if (kind == "end") {
+					Scene::StoryPlaying(script, args.value("sceneEpoch", std::uint64_t{ 0 }), false);
 					if (args.value("completed", false)) Quests::NoteEndBeat(script, beat);   // before OSV_ScriptEnd: a start's endings
 					Scripts::SendEvent("OSV_ScriptEnd", script, args.value("completed", false) ? 1.0f : 0.0f);
 				}

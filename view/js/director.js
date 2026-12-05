@@ -24,6 +24,7 @@
   const MOVE_MS = 20000;
   const D = window.Director = { name: "", script: null, beatId: "", path: [], moving: false, active: false, auto: false, st: null, visited: 0, lastScript: "" };
   let finished = false, token = 0, moveT = 0, autoT = 0, readAt = 0, t0 = 0, moveAt = 0, want = "", pending = null;
+  let sceneEpoch = 0;   // the thread this run began on, even if later state updates belong to another one
   let roles = {};  // { role: slot key } of the story that plays (bindCast), for a beat's undress / dress
   let sawWant = false;   // a beat's scene is a transition (an undressing scene): it was on screen, OStim moves on by itself
   let undo = [];   // one entry per D.path step: { flag: value before the step } to restore on Back
@@ -94,7 +95,7 @@
     }).catch((e) => { if (my === token && D.beatId === id) fail(id, "requirements: " + e.message); });
   }
 
-  function event(args) { Bridge.call("event", Object.assign({ script: D.name }, args)).catch(() => {}); }
+  function event(args) { Bridge.call("event", Object.assign({ script: D.name, sceneEpoch }, args)).catch(() => {}); }
   /** apply sets; with a step, remember each flag's value before it (the first one wins) so Back can restore it */
   function sets(obj, step) {
     if (!obj || !Object.keys(obj).length) return;
@@ -123,6 +124,8 @@
     roles = bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null);   // the DLL's binding is the bound script's
     if (window.VN && VN.setRoles) VN.setRoles(roles);
     D.active = true; D.auto = !!opts.auto; D.visited = 0;
+    sceneEpoch = (st && st.sceneEpoch) || 0;
+    event({ kind: "start" });   // arm the thread guard before any actor actions in this story
     climaxes = {}; ((st && st.actors) || []).forEach((a) => { climaxes[a.formId] = a.climaxes | 0; });
     if (D.script.mute != null) actorOps({ mute: D.script.mute });   // the story's moans
     if (window.Panel && Panel.st) Panel.render(Panel.st);   // the "Story:" hint
