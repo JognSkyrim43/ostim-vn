@@ -115,7 +115,9 @@ starts it again). In the Studio a pack is called a **mod** and a beat a **scene 
   the flags and the game state you set in the panel (hour, a busy actor, and a pass/fail toggle for each quest, global,
   rank, item, distance, perk or furniture requirement). The toolbar shows "Would play" or the reason the game gives
   (`cast`, `actors`, `sexes`, `scenes`, `flags`, `hour`, `test`, ...), the panel lists the Play list, auto start, a
-  mod's StartScript and the dev test each with their answer, and a script the game wouldn't play waits for **Play anyway**.
+  mod's StartScript and the dev test each with their answer. **Set it and play** adjusts preview flags, the hour, and
+  pass/fail switches as needed. The preview shows what changed. Use **Always set the game state to fit** under
+  **More** to apply these fixes on each Play. **Play anyway** and **Game state** remain available when Play stops.
 - **Export text / Import text:** the story as plain text to rewrite or translate (`docs/script-text.md`). An English
   import can change the story; an import in another language is a translation and changes only that language's words
   (a changed structure is refused). **Check** shows what Apply would change (scripts and beats added, removed or

@@ -911,6 +911,20 @@ async function playAndLayout(B, stamp) {
         remember: { say: [{ who: "partner", text: "That was the night it snowed." }], end: true },
         end: { say: [{ who: "partner", text: "Good night." }], end: true },
       } },
+      "e2e-fit": { title: "Preview requirements", pairing: "MF", start: "start",
+        requires: { flags: { "e2e.route": 1 }, hour: [20, 5] },
+        beats: {
+          start: { scene: "fx_stand", say: [{ who: "partner", text: "Right on time." }], next: "jump" },
+          jump: { sets: { "e2e.entry": "+1" }, say: [
+            { who: "partner", text: "We can go through now.", requires: { flags: { "e2e.entry": 3 } } },
+          ], next: [{ beat: "done", requires: { flags: { "e2e.exit": ">1" } } }] },
+          done: { say: [{ who: "partner", text: "Here we are." }], end: true },
+        },
+      },
+      "e2e-no-fit": { title: "Missing bed", trigger: "test", pairing: "MF", start: "start",
+        requires: { furniture: "bed", flags: { "e2e.blocked": 1 } },
+        beats: { start: { scene: "fx_stand", say: [{ who: "partner", text: "Hello." }], end: true } },
+      },
       // for the Who switch: two women on a bench, a woman and a creature
       "e2e-ff": { title: "Two on a bench", pairing: "FF", setup: { furniture: { type: "bench" } }, start: "a", beats: { a: { scene: "mk_ff_sit", say: [{ who: "partner", text: "Sit." }], end: true } } },
       "e2e-wolf": { title: "The wolf", pairing: [{ sex: "F" }, { type: "mockwolf", sex: "M" }], start: "a", beats: { a: { scene: "mk_wolf_greet", say: [{ who: "narrator", text: "It sniffs the air." }], end: true } } } },
@@ -1028,6 +1042,58 @@ async function playAndLayout(B, stamp) {
   await B.eval(`(${D}.choose(0), ${D}.forward(), true)`);
   await waitFor(() => B.eval(`${D}.beatId === "remember" && !${D}.moving`), 10000, "the remembered route");
   ok(await B.eval(`PlayMode.host.flags["e2e.visits"] === 3`), "Studio Play resolves the conditional next after the choice has set flags");
+
+  const playControl = (key) => `#play [data-k="${key}"]`;
+  const control = (key) => `document.querySelector(${JSON.stringify(playControl(key))})`;
+  const fitText = control("fitText");
+  const startedAt = (beat) => waitFor(() => B.eval(`!!PlayMode.frame() && !!${D} && ${D}.name === "e2e-fit" &&
+    ${D}.beatId === "${beat}" && !${D}.moving`), 15000, "the preview requirements story to play");
+  await B.eval(`(PlayMode.restart("e2e-fit"), true)`);
+  await waitFor(() => B.eval(`!${control("fitPlay")}.hidden`), 10000, "Set it and play");
+  ok(await B.eval(`!${control("anyway")}.hidden && !${control("whyBtn")}.hidden &&
+    PlayMode.host.flags["e2e.route"] === undefined`), "the block offers a fix, Play anyway and Game state without editing flags");
+  for (const [w, hgt] of [[2560, 1440], [1920, 1080]]) {
+    await B.size(w, hgt);
+    log("  shot " + path.relative(ROOT, await B.shot(`play-fit-blocked-${w}`)));
+  }
+  await B.click(playControl("fitPlay"));
+  await startedAt("start");
+  ok(await B.eval(`PlayMode.host.flags["e2e.route"] === 1 && (WouldPlay.game.hour >= 20 || WouldPlay.game.hour < 5) &&
+    ${fitText}.textContent.includes("Preview: set") && ${fitText}.textContent.includes("e2e.route = 1")`),
+    "Set it and play changes the necessary preview flags and hour and shows a note");
+  log("  shot " + path.relative(ROOT, await B.shot("play-fit-note-1920")));
+  await B.size(2560, 1440);
+  log("  shot " + path.relative(ROOT, await B.shot("play-fit-note-2560")));
+  await B.size(1280, 720);
+  await B.click(playControl("fitDismiss"));
+  ok(await B.eval(`${control("fitNote")}.hidden && !Store.state.dirty && Store.scripts()["e2e-fit"].requires.flags["e2e.route"] === 1`),
+    "the preview note dismisses and the pack stays clean");
+
+  await B.eval(`(() => { const s = ${control("beat")}; s.value = "jump"; s.onchange(); return true; })()`);
+  await waitFor(() => B.eval(`!${control("fitPlay")}.hidden && ${control("endedWhy")}.textContent.includes("Start at 'jump'")`),
+    10000, "the Start at block");
+  await B.click(playControl("fitPlay"));
+  await startedAt("jump");
+  ok(await B.eval(`PlayMode.host.flags["e2e.entry"] === 3 && PlayMode.host.flags["e2e.exit"] === 2 &&
+    ${fitText}.textContent.includes("e2e.entry = 2") &&
+    PlayMode.frame().contentDocument.querySelector("#vnText").textContent === "We can go through now."`),
+    "Start at preserves the beat, accounts for its sets and fits both the line and route");
+  await B.eval(`(${D}.forward(), true)`);
+  await startedAt("done");
+
+  await B.eval(`(() => { const input = ${control("fitState")}; input.checked = true; return input.onchange(); })()`);
+  await B.go(base() + "/dev/studio/");
+  await waitFor(() => B.eval(`!!${control("fitState")}`), 10000, "Play controls after reload");
+  ok(await B.eval(`${control("fitState")}.checked`), "the automatic fit preference survives a reload");
+  await open(full, "play");
+  await B.eval(`(PlayMode.restart("e2e-fit"), true)`);
+  await startedAt("start");
+  ok(await B.eval(`${control("ended")}.hidden && !${control("fitNote")}.hidden && PlayMode.host.flags["e2e.route"] === 1`),
+    "automatic fit plays and reports its changes without the block");
+  await B.eval(`(WouldPlay.game.pass["furniture|bed"] = false, PlayMode.restart("e2e-no-fit"), true)`);
+  await waitFor(() => B.eval(`!${control("ended")}.hidden && !${control("anyway")}.hidden`), 10000, "the blocked story");
+  ok(await B.eval(`${control("fitPlay")}.hidden && ${control("fitNote")}.hidden && PlayMode.host.flags["e2e.blocked"] === undefined`),
+    "an unavailable bed still blocks Play without applying a partial fix");
 
   // the Who switch follows a story picked while another plays: the first pairing the story fits, a creature's too
   for (const [id, want] of [["e2e-ff", /^Woman \+ Woman$/], ["e2e-wolf", /wolf/i], ["e2e-fire", /^Man \+ Woman$/]]) {

@@ -11,6 +11,10 @@
 .pl-bar button[aria-pressed="true"] { border-color: var(--acc); color: var(--acc); }
 
 .pl-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pl-fit-note { display: flex; align-items: start; justify-content: space-between; gap: 8px; padding: 5px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
+.pl-fit-note[hidden] { display: none; }
+.pl-fit-note span { max-height: 5em; overflow: auto; overflow-wrap: anywhere; }
+.pl-fit-note button { padding: 0 6px; }
 /* what the scene step does in game, under the scene */
 .pl-fx { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; padding: 5px 12px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; }
 .pl-fx[hidden] { display: none; }
@@ -84,8 +88,8 @@
 .pl-flagadd { display: flex; gap: 6px; margin-top: 6px; }
 .pl-flagadd input:first-child { flex: 1; min-width: 0; padding: 3px 6px; }
 .pl-flagadd input[type="number"] { width: 4.5em; padding: 3px 6px; }
-.pl-check-foot { margin-top: 14px; }
-.pl-check button.primary, .pl-ended button[data-k="anyway"] { background: var(--acc); color: #1b1d22; border-color: var(--acc); }
+.pl-check-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.pl-check button.primary, .pl-ended button.primary { background: var(--acc); color: #1b1d22; border-color: var(--acc); }
 .pl-ended { max-width: min(560px, 90%); }
 .pl-ended .pl-why { color: var(--dim); overflow-wrap: anywhere; }
 .pl-ended button[hidden] { display: none; }

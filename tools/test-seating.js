@@ -212,5 +212,39 @@ const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", t
   eq("flags met: plays", W.check(Object.assign({ flags: { "test.met": 1 } }, o)).ok, true);
 }
 
+// Preview state fitting shares the verdict checks without touching live state during planning.
+{
+  const scenes = { TestStandMF: { actors: [slot("M"), slot("F")] } };
+  const scripts = { s: { title: "t", trigger: "test", pairing: "MF", cast: { lydia: { id: LYDIA } },
+    requires: { flags: { route: "!=0", keep: 4 }, quest: { Q: ">=10" }, global: { G: 2 }, follower: "lydia",
+      rank: { lydia: ">=1" }, item: { I: 2 }, nearby: { lydia: 256 }, where: { indoors: true, weather: "rain" }, hour: [22, 5] },
+    start: "a", beats: { a: beat("TestStandMF") } } };
+  const { W } = studio(scripts, scenes);
+  const keys = ["quest|Q", "global|G", "follower|lydia", "rank|lydia", "item|I", "nearby|lydia", "where"];
+  const game = { hour: 12, pass: Object.fromEntries(keys.concat("unused").map((key) => [key, false])) };
+  const flags = { keep: 4, untouched: 9 };
+  const o = { scripts, storyId: "s", actors: [{ role: "lydia", id: LYDIA, sex: "F" }], playerSex: "M", scenes, game, flags };
+  const v = W.preview(o);
+  eq("fit plan leaves the state untouched", [flags, game.hour, Object.values(game.pass).every((x) => !x)], [{ keep: 4, untouched: 9 }, 12, true]);
+  eq("fit changes only failing simulated checks", v.changes.map((x) => x.key).sort(),
+    [...keys.map((key) => "pass|" + key), "flag|route", "hour"].sort());
+  W.applyChanges(v.changes, flags, game);
+  eq("fit plan passes and preserves unrelated state", [W.preview(o).ok, Math.abs(flags.route), flags.untouched, game.pass.unused], [true, 1, 9, false]);
+
+  scripts.s.beats.jump = { say: [
+    { text: "First", requires: { flags: { route: 0 } } },
+    { text: "Second", requires: { flags: { route: "<1" } } },
+  ], next: [{ beat: "a", requires: { flags: { route: ">=-2" } } }] };
+  flags.route = 3;
+  const jump = { ...o, beatId: "jump" };
+  eq("Start at keeps passing story requirements and chooses a compatible line and route", W.preview(jump).changes,
+    [{ key: "flag|route", value: -1 }]);
+  scripts.s.beats.jump.sets = { route: 3 };
+  eq("Start at cannot change a flag overwritten on entry", W.preview(jump).changes, null);
+  scripts.s.beats.jump.sets = {};
+  scripts.s.requires.follower = "missing";
+  eq("a missing actor cannot be set by preview", [W.preview(jump).reason, W.preview(jump).changes], ["not-follower", null]);
+}
+
 console.log(failed ? `${failed} failed, ${passed} passed` : `OK (${passed} passed)`);
 process.exit(failed ? 1 : 0);

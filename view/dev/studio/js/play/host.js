@@ -307,15 +307,7 @@
     },
     sets(a) {
       const s = a.sets || {};
-      const before = Object.create(null);
-      for (const [k, v] of Object.entries(s)) {
-        // ApplySets parses strings with std::stoi and adds when the string starts with a sign.
-        const m = typeof v === "string" && /^\s*[+-]?\d+/.exec(v);
-        const value = m ? Number(m[0]) : v;
-        if (!Number.isInteger(value) || (m && (value < -2147483648 || value > 2147483647))) continue;
-        before[k] = H.flags[k] | 0;
-        H.flags[k] = (m && /^[+-]/.test(v) ? before[k] + value : value) | 0;
-      }
+      const before = WouldPlay.applySets(H.flags, s);
       log("sets: " + Object.keys(before).map((k) => `${k}=${JSON.stringify(s[k])} → ${H.flags[k]}`).join(", "), "event");
       return { before };
     },
@@ -487,21 +479,22 @@
   // ---------------------------------------------------------------- a session: start, stop
   /** starts a script as the DLL does when its thread starts: state first, then the page loads and asks "ready".
       force: play even when no version fits the sexes ("Play anyway"): the asked script plays */
-  H.start = async function (scriptId, beatId, force) {
+  H.start = async function (scriptId, beatId, force, version) {
     H.stopTimers();
     session++; moveTok++;
     const my = session;
     await loadCharNames();
     if (my !== session) return null;
     // the version that plays for the pairing switch's sexes, as in game
-    let pick = { id: scriptId || "", order: null, reason: "" };
+    const selected = version || scriptId;
+    let pick = { id: selected || "", order: null, reason: "" };
     const pairWords = H.slotsName(H.sexes) || "these actors";
-    if (scriptId && H.toSlots(H.sexes)) pick = H.pickVersion(scriptId, H.sexes);
+    if (scriptId && H.toSlots(H.sexes)) pick = H.pickVersion(selected, H.sexes);
     else if (scriptId) {
       // "as the scene's slots say": actors of any sex, still seated as in game (setup.dominant on the dominant slots,
       // then positions); when even that doesn't fit, the given order plays as before
-      const s0 = scripts()[scriptId], n = s0 ? H.order(s0).length : 0;
-      const p = n ? H.pickVersion(scriptId, "*".repeat(n)) : null;
+      const s0 = scripts()[selected], n = s0 ? H.order(s0).length : 0;
+      const p = n ? H.pickVersion(selected, "*".repeat(n)) : null;
       if (p && !p.reason) pick = p;
     }
     if (pick.reason && force) { log(`no version of '${scriptId}' fits ${pairWords} ("${pick.reason}"): playing '${scriptId}' anyway`, "error"); pick = { id: scriptId, order: null, reason: "" }; }

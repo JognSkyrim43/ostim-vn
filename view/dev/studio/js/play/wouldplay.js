@@ -28,13 +28,16 @@
   const pairWords = (p) => CC().pairingName(p, spelledNow);
 
   /** the DLL's Compare: "[op]number", a bare number is == */
-  function compare(v, cond) {
+  function comparison(cond) {
     let s = typeof cond === "string" ? cond : JSON.stringify(cond);
     s = String(s).replace(/\s+/g, "");
     let op = "==";
     for (const o of [">=", "<=", "==", "!=", ">", "<"]) if (s.startsWith(o)) { op = o; s = s.slice(o.length); break; }
-    const n = parseFloat(s);
-    if (!isFinite(n)) return false;
+    return { op, n: parseFloat(s) };
+  }
+  function compare(v, cond) {
+    const { op, n } = comparison(cond);
+    if (!Number.isFinite(n)) return false;
     return op === ">=" ? v >= n : op === "<=" ? v <= n : op === ">" ? v > n : op === "<" ? v < n : op === "!=" ? v !== n : v === n;
   }
   W.compare = compare;
@@ -80,7 +83,6 @@
     if (typeof rq.furniture === "string" && rq.furniture) return rq.furniture;
     return f && typeof f === "object" && f.required && typeof f.type === "string" ? f.type : "";
   }
-  const passes = (key) => W.game.pass[key] !== false;
 
   function effective(scripts, id) {
     const s = scripts[id];
@@ -124,35 +126,76 @@
     return null;
   }
 
-  function requiresWhy(s, roles, o) {
-    const rq = s.requires;
-    if (rq === undefined) return null;
-    if (!rq || typeof rq !== "object" || Array.isArray(rq)) return { why: "invalid", detail: "requires must be an object" };
+  const passes = (game, key) => game.pass[key] !== false;
+  const inHours = (h, from, to) => from <= to ? h >= from && h < to : h >= from || h < to;
+
+  function requirementChecks(rq, roles, o, inline = false) {
+    if (rq === undefined) return [];
+    const checks = [];
+    const add = (ok, why, detail, key, accepts, values) => checks.push({ ok, why, detail, key, accepts, values });
+    if (!rq || typeof rq !== "object" || Array.isArray(rq)) {
+      add(false, "invalid", "requires must be an object");
+      return checks;
+    }
     const game = o.game || W.game;
-    const passes = (key) => game.pass[key] !== false;
-    for (const [f, c] of Object.entries(rq.quest || {})) if (!passes("quest|" + f)) return { why: "quest", detail: `quest ${f}: its stage is not ${c} (game state)` };
-    for (const [f, c] of Object.entries(rq.global || {})) if (!passes("global|" + f)) return { why: "global", detail: `global ${f} is not ${c} (game state)` };
-    if (rq.follower != null) for (const r of [].concat(rq.follower)) if (!roles[r] || !passes("follower|" + r)) return { why: "not-follower", detail: roles[r] ? `${r} is not a follower (game state)` : `'${r}' is not in the scene` };
-    for (const [r, c] of Object.entries(rq.rank || {})) if (!roles[r] || !passes("rank|" + r)) return { why: "rank", detail: roles[r] ? `${r}'s relationship rank is not ${c} (game state)` : `'${r}' is not in the scene` };
-    for (const [f, n] of Object.entries(rq.item || {})) if (!passes("item|" + f)) return { why: "item", detail: `the player doesn't carry ${n} × ${f} (game state)` };
+    const toggle = (key, why, detail) => add(passes(game, key), why, detail, "pass|" + key, (v) => v === true, [true]);
+    for (const [f, c] of Object.entries(rq.quest || {})) toggle("quest|" + f, "quest", `quest ${f}: its stage is not ${c} (game state)`);
+    for (const [f, c] of Object.entries(rq.global || {})) toggle("global|" + f, "global", `global ${f} is not ${c} (game state)`);
+    for (const r of [].concat(rq.follower ?? [])) {
+      if (roles[r]) toggle("follower|" + r, "not-follower", `${r} is not a follower (game state)`);
+      else add(false, "not-follower", `'${r}' is not in the scene`);
+    }
+    for (const [r, c] of Object.entries(rq.rank || {})) {
+      if (roles[r]) toggle("rank|" + r, "rank", `${r}'s relationship rank is not ${c} (game state)`);
+      else add(false, "rank", `'${r}' is not in the scene`);
+    }
+    for (const [f, n] of Object.entries(rq.item || {})) toggle("item|" + f, "item", `the player doesn't carry ${n} × ${f} (game state)`);
     if (Array.isArray(rq.hour) && rq.hour.length === 2 && rq.hour.every((x) => typeof x === "number")) {
       const [from, to] = rq.hour, h = +game.hour;
-      const inside = from <= to ? h >= from && h < to : h >= from || h < to;
-      if (!inside) return { why: "hour", detail: `the hour is ${h}; the script wants [${from}, ${to})` };
+      const accepts = (v) => inHours(v, from, to);
+      add(accepts(h), "hour", `the hour is ${h}; the script wants [${from}, ${to})`, "hour", accepts, [from, 0]);
     }
     for (const [k, c] of Object.entries(rq.flags || {})) {
-      const v = +(o.flags[k] || 0);
-      if (!compare(v, c)) return { why: "flags", detail: `flag '${k}' is ${v}; the script wants ${typeof c === "string" ? c : "== " + c}` };
+      const map = (v) => o.flagAfter ? o.flagAfter(k, v) : v;
+      const v = map(+(o.flags[k] || 0)), accepts = (n) => compare(map(n), c);
+      const { n } = comparison(c);
+      const values = [Math.floor(n), Math.ceil(n), Math.floor(n) - 1, Math.ceil(n) + 1, -2147483648, 2147483647]
+        .filter((x) => Number.isInteger(x) && x >= -2147483648 && x <= 2147483647)
+        .map((x) => o.flagBefore ? o.flagBefore(k, x) : x);
+      add(accepts(+(o.flags[k] || 0)), "flags", `flag '${k}' is ${v}; the script wants ${typeof c === "string" ? c : "== " + c}`, "flag|" + k, accepts, values);
     }
-    for (const [r] of Object.entries(rq.nearby || {})) if (!passes("nearby|" + r)) return { why: "nearby", detail: `${r} is not near (game state)` };
-    if (rq.where != null && typeof rq.where === "object" && !(o.whereFits ? o.whereFits(rq.where) : passes("where"))) return { why: "where", detail: `the player is not ${whereLabel(rq.where)} (game state)` };
-    if (rq.condition != null && !passes("condition|" + rq.condition)) return { why: "condition", detail: `the conditions of perk ${rq.condition} fail (game state)` };
-    return null;
+    for (const r of Object.keys(rq.nearby || {})) toggle("nearby|" + r, "nearby", `${r} is not near (game state)`);
+    if (rq.where != null && typeof rq.where === "object") {
+      const detail = `the player is not ${whereLabel(rq.where)} (game state)`;
+      if (o.whereFits) add(o.whereFits(rq.where), "where", detail);
+      else toggle("where", "where", detail);
+    }
+    if (rq.condition != null) toggle("condition|" + rq.condition, "condition", `the conditions of perk ${rq.condition} fail (game state)`);
+    if (inline && Object.hasOwn(rq, "furniture")) add(false, "no-" + rq.furniture, "furniture is only checked when the story starts");
+    return checks;
   }
 
+  const firstFailure = (checks) => checks.find((c) => !c.ok);
   W.requirementsPass = (requires, roles, flags, context) =>
-    (!requires || !Object.hasOwn(requires, "furniture")) &&
-    !requiresWhy({ requires }, roles, Object.assign({}, context, { flags }));
+    !firstFailure(requirementChecks(requires, roles, { ...context, flags }, true));
+
+  // ApplySets parses strings with std::stoi and adds when the string starts with a sign.
+  function flagWrite(v) {
+    const m = typeof v === "string" && /^\s*[+-]?\d+/.exec(v);
+    const value = m ? Number(m[0]) : v;
+    if (!Number.isInteger(value) || (m && (value < -2147483648 || value > 2147483647))) return null;
+    return { value, add: m && /^[+-]/.test(v) };
+  }
+  W.applySets = function (flags, sets) {
+    const before = Object.create(null);
+    for (const [k, v] of Object.entries(sets || {})) {
+      const write = flagWrite(v);
+      if (!write) continue;
+      before[k] = flags[k] | 0;
+      flags[k] = (write.value + (write.add ? before[k] : 0)) | 0;
+    }
+    return before;
+  };
 
   /** one version against the actors (the DLL's Evaluate): { why, stage, detail, order, roles }. The actors are the player
       and o.actors, in that order (as a mod passes them); for a new thread CheckCore.seatOrder seats them as the DLL does
@@ -179,9 +222,9 @@
     const roles = {};
     for (const [k, i] of Object.entries(r.roles)) roles[k] = i >= 0 ? all[i] : { player: true };
     if (off) return Object.assign({ stage: 3 }, off);
-    if (newThread && W.game.busy) return { why: "busy", stage: 3, detail: "an actor is already in an OStim scene (game state)" };
-    const rq = requiresWhy(s, roles, o);
-    if (rq) return Object.assign({ stage: 3 }, rq);
+    if (newThread && (o.game || W.game).busy) return { why: "busy", stage: 3, detail: "an actor is already in an OStim scene (game state)" };
+    const rq = !o.skipRequires && firstFailure(requirementChecks(s.requires, roles, o));
+    if (rq) return { stage: 3, why: rq.why, detail: rq.detail };
     return { why: "", stage: 4, detail: "", order: r.order.map((i) => all[i]), roles };
   }
   /** a story or one version (the DLL's Choose): the first version, in file order, that passes (each tried in full before
@@ -190,7 +233,7 @@
       one whose actors don't fit. `versions`: each version tried, with its first failing check ({ id, why, detail }) */
   function choose(scripts, id, o, newThread, except) {
     if (!scripts[id]) return { id: "", why: "unknown-script", detail: `no script '${id}'`, stage: 0, versions: [] };
-    const cands = (scripts[id].versionOf != null ? [id] : [id].concat(Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id))).filter((c) => !(except && except.has(c)));
+    const cands = (scripts[id].versionOf != null ? [id] : [id].concat(Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id))).filter((c) => (!o.onlyVersion || c === o.onlyVersion) && !(except && except.has(c)));
     let best = { stage: -1 };
     const versions = [];
     for (const c of cands) {
@@ -235,7 +278,7 @@
       return r;
     };
     // the version's own required furniture (requires.furniture, or setup.furniture with required)
-    const furnitureCheck = (vid) => { const f = furnitureOf(effective(scripts, vid)); return f && !passes("furniture|" + f) ? { why: "no-" + f, detail: `no ${f} near (game state)` } : null; };
+    const furnitureCheck = (vid) => { const f = furnitureOf(effective(scripts, vid)); return f && !passes(o.game || W.game, "furniture|" + f) ? { why: "no-" + f, detail: `no ${f} near (game state)` } : null; };
     const start = s.beats && s.start && s.beats[s.start] && s.beats[s.start].scene;   // trigger "scene" matches the start beat's own
     const routes = [
       route("manual", "Play list (the overlay's Play button)", tr.includes("manual"), false),
@@ -250,5 +293,100 @@
     const pick = mine.find((r) => r.ok) || mine.reduce((a, r) => (!a || r.stage > a.stage ? r : a), null) ||
       { key: "", label: "", ok: false, reason: "trigger", detail: `trigger ${JSON.stringify(s.trigger)}: no known trigger`, version: "" };
     return { ok: pick.ok, reason: pick.reason, detail: pick.detail, route: pick.key, routeLabel: pick.label, version: pick.version, roles: pick.roles, routes, triggers: tr, toggles: togglesOf(scripts, main) };
+  };
+  // A direct jump should show at least one authored line and leave an available choice or next route.
+  // Alternatives within each group are intentional. Normal playback keeps filtering them in the overlay.
+  function beatChecks(s, beatId, roles, o) {
+    const b = beatId && s.beats && s.beats[beatId];
+    if (!b) return [];
+    const writes = Object.fromEntries(Object.entries(b.sets || {}).map(([k, v]) => [k, flagWrite(v)]));
+    const after = {
+      ...o,
+      flagAfter(k, v) {
+        const w = Object.hasOwn(writes, k) && writes[k];
+        return w ? (w.value + (w.add ? v : 0)) | 0 : v;
+      },
+      flagBefore(k, v) {
+        const w = Object.hasOwn(writes, k) && writes[k];
+        return w && w.add ? (v - w.value) | 0 : v;
+      },
+    };
+    const lines = (Array.isArray(b.say) ? b.say : []).filter((l) => l && l.text != null &&
+      [].concat(typeof l.text === "object" ? Object.values(l.text) : l.text).some((v) => String(v ?? "").trim()));
+    const exits = Array.isArray(b.choices) ? b.choices : !b.end && Array.isArray(b.next) ? b.next : [];
+    return [lines, exits.filter(Boolean)].filter((list) => list.length).map((list) =>
+      list.map((entry) => requirementChecks(entry.requires, roles, after, true)));
+  }
+
+  function previewVerdict(o) {
+    const v = W.check(o);
+    if (!v.ok || !o.beatId) return v;
+    for (const group of beatChecks(effective(o.scripts, v.version), o.beatId, v.roles, o)) {
+      if (group.some((checks) => !firstFailure(checks))) continue;
+      const c = firstFailure(group[0]);
+      return { ...v, ok: false, reason: c.why, detail: `Start at '${o.beatId}': ${c.detail}` };
+    }
+    return v;
+  }
+
+  function changesFor(checks, o) {
+    if (checks.some((c) => !c.ok && !c.key)) return null;
+    const fields = new Map();
+    for (const c of checks) {
+      if (!c.key) continue;
+      if (!fields.has(c.key)) fields.set(c.key, []);
+      fields.get(c.key).push(c);
+    }
+    const changes = [];
+    for (const [key, tests] of fields) {
+      if (!firstFailure(tests)) continue;
+      const candidates = tests.flatMap((t) => t.values);
+      if (key.startsWith("flag|")) {
+        const prev = +(o.flags[key.slice(5)] || 0);
+        candidates.sort((a, b) => Math.abs(a - prev) - Math.abs(b - prev) || b - a);   // a tie (e.g. "!=0" from 0): the positive value
+      }
+      const value = candidates.find((v) => (key !== "hour" || (v >= 0 && v < 24)) && tests.every((t) => t.accepts(v)));
+      if (value === undefined) return null;
+      changes.push({ key, value });
+    }
+    return changes;
+  }
+
+  W.applyChanges = function (changes, flags, game) {
+    for (const { key, value } of changes) {
+      if (key === "hour") game.hour = value;
+      else if (key.startsWith("flag|")) Object.defineProperty(flags, key.slice(5), { value, writable: true, configurable: true, enumerable: true });
+      else game.pass[key.slice(5)] = value;
+    }
+  };
+
+  W.preview = function (o) {
+    o = { flags: {}, game: W.game, ...o };
+    const v = previewVerdict(o);
+    if (v.ok) return v;
+    let best = null, obstacle;
+    const versions = [o.storyId, ...Object.keys(o.scripts).filter((id) => o.scripts[id]?.versionOf === o.storyId)];
+    for (const id of versions) {
+      const seated = W.check({ ...o, onlyVersion: id, skipRequires: true });
+      if (!seated.ok) {
+        if (id === v.version && seated.reason !== v.reason) obstacle = seated.detail;
+        continue;
+      }
+      const s = effective(o.scripts, id), reqs = requirementChecks(s.requires, seated.roles, o);
+      const [first = [[]], second = [[]]] = beatChecks(s, o.beatId, seated.roles, o);
+      for (const a of first) for (const b of second) {
+        const changes = changesFor(reqs.concat(a, b), o);
+        if (!changes || !changes.length || (best && changes.length >= best.length)) continue;
+        const flags = { ...o.flags }, game = { ...o.game, pass: { ...o.game.pass } };
+        W.applyChanges(changes, flags, game);
+        const fitted = previewVerdict({ ...o, flags, game });
+        if (!fitted.ok || (o.beatId && s.beats?.[o.beatId] && !effective(o.scripts, fitted.version).beats?.[o.beatId])) continue;
+        const played = effective(o.scripts, fitted.version);
+        const labels = new Map(W.requirementsOf(played).flatMap((requires) => W.toggles({ requires }).map((t) => [t.key, t.label])));
+        best = changes.map((c) => c.key.startsWith("pass|") ? { ...c, label: labels.get(c.key.slice(5)) || c.key.slice(5) } : c);
+      }
+    }
+    const detail = !best && obstacle ? v.detail + ". " + obstacle : v.detail;
+    return { ...v, detail, changes: best };
   };
 })();
