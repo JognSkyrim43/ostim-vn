@@ -213,17 +213,18 @@ The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `B
 Reason keys: `unknown-script`, `invalid` (a broken `versionOf` or `pairing`), `cast`, `actors` (no version takes this
 many actors; without a `pairing`, the start scene has another count: a solo story with a partner), `sexes` (the actors don't fit any version, or its start scene's slots: their types or sexes, even reordered), `requirements` (OStim's own start check refuses every fitting order: an actor lacks what a slot requires), `pending` (the version has a `pairing` and the
 load-time scene check hasn't run yet), `busy`, `scenes`, `test`, `quest`, `global`, `not-follower`, `rank`, `item`, `hour`, `flags`,
-`nearby`, `condition`, `no-bed` (or `no-<furniture type>`). `scenes` means a beat's scene is not installed and it has
-no installed `fallback`, or a beat's scene doesn't fit the version's `pairing`: a script built on another mod's animations stays off, with no Play button and no auto start,
-until that mod is installed. `busy` means an actor (the player included) is already in an OStim thread, so a new
+`nearby`, `condition`, `no-bed` (or `no-<furniture type>`). `scenes` means a scene doesn't fit the version's `pairing`.
+`busy` means an actor (the player included) is already in an OStim thread, so a new
 scene can't take them (OStim's `IsActorInAnyThread`); it is only checked by `CheckScript`, not for the running scene's
 own Play button. For a story with versions the reason is the one of the version that got furthest (cast, then actor
 count, then sexes, then the rest). OStim's "intended sex only" setting no longer decides: versions are checked against
 the scenes' slots either way. Every failure is also logged to `OStimVN.log`. Compare reasons with `==` (Papyrus ignores case; the game may hand back `"Scenes"`).
 
 **Another mod's animations.** A beat can use any pack's scene. Give it a `fallback` (a base OStim scene, or a list) for
-players without that pack: on the first game load the DLL swaps in the first installed fallback, logs a warning, and the
-overlay tells the player the story plays stand-ins. Example `open-animations-walk` (Open Animations RE). Dialogue can answer each one in character.
+players without that pack. On the first game load the DLL swaps in the first installed fallback. A beat without one
+keeps the current scene. A new thread starts with the first available story scene or lets OStim pick its opening
+scene. The overlay and the MCM Stories page name the unavailable animation sources. See the `open-animations-walk`
+example and [the script manifest reference](reference.md#2-packjson-script-pack).
 
 **State**
 

@@ -24,8 +24,8 @@ and the player must be male (the DLL checks the scenes' slots whatever OStim's "
 
 From [Open Animations RE for OStim Standalone](https://www.nexusmods.com/skyrimspecialedition/mods/98732) (installed in
 this list), used by the example `open-animations-walk`. Two actors of any sex, standing, no furniture, so they work
-with "intended sex only" on for any pairing. A script that uses them needs that pack (`CheckScript` says `"scenes"`
-without it).
+with "intended sex only" on for any pairing. Without the pack the story uses its available fallbacks or keeps the
+current scene.
 
 | Scene id | What it is | OStim moves to |
 |---|---|---|

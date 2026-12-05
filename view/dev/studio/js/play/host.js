@@ -108,12 +108,7 @@
       s.portraitPacks = portraitPacks;
       s.portraitStory = typeof meta.name === "string" && meta.name ? meta.name : pid;
       if (!H.standIns) continue;
-      for (const b of Object.values(s.beats || {})) {
-        if (!b || !b.scene || b.fallback == null || known(b.scene)) continue;
-        const alts = [].concat(b.fallback);
-        b.sceneMissing = b.scene;
-        b.scene = alts.find(known) || alts[0];
-      }
+      OsvStandIns.resolve(s, meta, (id) => known(id) || !!CheckCore.findScene(Store.state.scenes, id));
     }
     const s = all[H.scriptId];
     if (s && H.startBeat && s.beats && s.beats[H.startBeat]) s.start = H.startBeat;   // play from the picked beat

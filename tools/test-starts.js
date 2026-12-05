@@ -29,7 +29,11 @@ if (startScript) {
   ok("StartScript falls back to OStim's own pick when the story names no start scene",
     /if startScene == ""\s*\n\s*startScene = FallbackStartScene\(/.test(startScript));
   ok("StartScript sets furniture or turns it off", /SetFurniture\(/.test(startScript) && /NoFurniture\(/.test(startScript));
-  ok("StartScript starts through Start", /return Start\(b, version\)/.test(startScript));
+  ok("StartScript starts through Start and returns its thread ID",
+    /int threadId = Start\(b, version\)/.test(startScript) && /return threadId/.test(startScript));
+  ok("StartScript names unavailable animations when OStim cannot start without an opening scene",
+    /if threadId < 0 && startScene == ""\s+string missing = MissingAnimations\(version\)/.test(startScript)
+    && /Debug\.Notification\("No starting animation\. Check " \+ missing/.test(startScript));
 }
 const fallback = papyrusFn(psc, "FallbackStartScene");
 ok("FallbackStartScene asks OStim's library for an intro, then an idle scene",

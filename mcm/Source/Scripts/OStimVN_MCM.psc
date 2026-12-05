@@ -44,6 +44,11 @@ EndEvent
 ; the read-only lines on the "Stories" and "Developer" pages
 Function FillInfo()
 	SetModSettingString("sStoriesInfo:Stories", OStimVN.StoriesInfo())
+	string missing = OStimVN.MissingAnimations()
+	if missing == ""
+		missing = "None detected"
+	endif
+	SetModSettingString("sMissingAnimations:Stories", missing)
 	string playing = OStimVN.PlayingStory()
 	if playing == ""
 		playing = "None"

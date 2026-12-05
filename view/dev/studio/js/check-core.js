@@ -360,7 +360,15 @@
   /** the scene a story's thread starts in (the DLL's StartScene; Papyrus StartScript sets it): the start beat's scene;
       when it has none, the scene of the beat that holds the first scene (firstScene), else the first beat's in file
       order that has one. "" when no beat has a scene. */
-  function startScene(s, sceneData) {
+  function startScene(s, sceneData, known) {
+    if (known && s) {
+      const beats = Object.fromEntries(Object.entries(s.beats || {}).map(([id, b]) => {
+        if (!b || !b.scene || known(b.scene)) return [id, b];
+        const scene = [].concat(b.fallback || []).find((x) => typeof x === "string" && x && known(x));
+        return [id, { ...b, scene }];
+      }));
+      return startScene({ ...s, beats }, sceneData);
+    }
     const beats = (s && s.beats) || {}, sc = (b) => (b && typeof b === "object" && typeof b.scene === "string" ? b.scene : "");
     if (sc(beats[s && s.start])) return sc(beats[s.start]);
     const f = firstScene(s, sceneData);
@@ -952,7 +960,7 @@
         // an id that looks like base OStim's but is not one of its scenes: most likely a typo (C2)
         const typoOf = (sid) => (typeof sid === "string" && sid && opts.typo ? opts.typo(sid) : null);
         const typoMsg = (what, sid, near) => `${what} '${sid}' looks like a base OStim id but base OStim has no such scene: a typo?` +
-          (near.length ? ` Closest: ${near.join(", ")}.` : "") + " In game the script is off (\"scenes\") unless an animation pack has it";
+          (near.length ? ` Closest: ${near.join(", ")}.` : "");
         const sceneTypo = b.scene ? typoOf(b.scene) : null;
         if (sceneTypo) warn(B, typoMsg("scene", b.scene, sceneTypo));
         if (b.fallback != null) {
@@ -962,10 +970,10 @@
           else {
             const typos = fb.map((x) => [x, typoOf(x)]).filter(([, t]) => t);
             typos.forEach(([x, t]) => warn(B, typoMsg("fallback", x, t)));
-            if (!typos.length && !fb.some(isBase) && baseCanFit) warn(B, `no fallback is a base OStim scene (${fb.join(", ")}): without those packs the script is off`);
+            if (!typos.length && !fb.some(isBase) && baseCanFit) warn(B, `no fallback is a base OStim scene (${fb.join(", ")}): without those packs this beat keeps the current scene`);
           }
         } else if (b.scene && !sceneTypo && !isBase(b.scene) && baseCanFit) {
-          warn(B, `scene '${b.scene}' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack`);
+          warn(B, `scene '${b.scene}' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack`);
         }
         // a speed above the scene's top one plays as the top one (OStim's speeds count from 0; the DLL clamps)
         if (typeof b.speed === "number" && b.scene && sceneData) {

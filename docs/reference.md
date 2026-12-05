@@ -44,10 +44,15 @@ game. Words in **bold** are defined in the glossary in `docs/README.md`.
 | `category` | string | none | `"Recipes"` | The Studio's home page groups the examples by it under Start from an example (`Showcase`, `Tutorials`, `Recipes`, `Examples`, `For modders`). The DLL does not read it |
 | `summary` | string | none | `"Choices that branch and meet again."` | One line under the example's name on the Studio's home page. The DLL does not read it |
 | `order` | integer | none | `5` | The order within its category on the home page (smaller first; simple before advanced). The DLL does not read it |
-| `requires` | list | none | `[{ "name": "OCreatures", "link": "https://www.loverslab.com/files/file/49059-ocreatures/", "detect": { "plugin": "OCreatures.esp", "type": "canine", "scene": "OCr" }, "for": "the dog scenes" }]` | What the mod needs besides OStim VN. `detect` is how the Studio finds it in the scene scan: a plugin name, an actor type, or a scene id prefix (any one found counts). `optional: true` when a fallback plays without it. The Studio shows "Needs OCreatures (not detected)" under Start from an example and warns when a story uses a scene of a pack that isn't detected. The DLL does not read it |
+| `requires` | list | none | `[{ "name": "OCreatures", "link": "https://www.loverslab.com/files/file/49059-ocreatures/", "detect": { "plugin": "OCreatures.esp", "type": "canine", "scene": "OCr" }, "for": "the dog scenes" }]` | What the mod needs besides OStim VN. `detect` is how the Studio finds it in the scene scan: a plugin name, an actor type, or a scene id prefix (any one found counts). `optional: true` when a fallback plays without it. The Studio shows dependency status under Start from an example. For missing story scenes, the runtime and the Studio use the name of the longest matching `detect.scene` prefix. Prefixes are case-insensitive and can be a string or a list. The runtime checks scene availability in OStim and reads the name and scene prefixes for the warning |
 | `id` | string | the folder name | `"my-lydia-story"` | Only `tools/check-scripts.js` reads it (for the "same pack" rule of versions). The DLL always uses the folder name. Leave it out |
 | `language` | two-letter code | `"en"` | `"de"` | The main language: every text of the pack is written in it (section 12). A text with no translation for the player's language shows in it. The Studio asks for it when a mod is made (Mod settings changes it). The DLL hands it to the page with each script (`language`). The checker errors on a value that is not two lower-case letters |
 | `translatedFrom` | object | none | `{ "en": ["1a2b3c4d", ...] }` | Written by the Studio's Translate screen, `set_translations` / `import_text` (MCP) and `tools/script-text.js import`: per language, a short hash of each main-language text a translation was made from. A translation whose main text no longer matches is shown as outdated (section 12). Leave it to the tools. The DLL does not read it |
+
+For an animation pack with its own scene prefix, add an entry such as
+`{ "name": "My Animation Pack", "detect": { "scene": ["MyPack_"] }, "optional": true }` to the manifest's `requires` list.
+Use a specific prefix when providers share an ID stem. The game can name common packs from their prefixes and shows
+the scene ID when the source is unknown. A pack may be present with an individual scene missing from its installed modules.
 
 ## 3. Pack file
 
@@ -169,7 +174,7 @@ Named roles. Keys are role names; values are role entries.
 | Field | Type | Default | Example | Behaviour |
 |---|---|---|---|---|
 | `scene` | OStim scene id | none | `"OStim2PStandingHugMF"` | The Director moves OStim there before the lines show: OStim's own move when one lands there, else a jump. No `scene`: the OStim scene stays as it is. A transition scene (one of OStim's undressing scenes, section 9c) plays once; the lines show where it leads. Not for the start beat |
-| `fallback` | scene id, or a list | none | `"OStim2PStandingHandHoldingLowMF"` | Used when `scene` is not installed. The first installed one wins. Needs `scene`. Use base OStim scenes |
+| `fallback` | scene id, or a list | none | `"OStim2PStandingHandHoldingLowMF"` | Used when `scene` is unavailable. The first installed one wins. With none available, the beat keeps the current scene and still plays its lines and choices. Needs `scene`. Prefer base OStim scenes |
 | `say` | list of lines (section 9a) | required | `[ { "who": "player", "text": "Hello." } ]` | The lines, in order. An empty list is allowed (warning `no lines`) |
 | `next` | beat id or ordered list of routes | none | `"walk"` | After the last line, Next goes there. For routes, the first passing entry wins (section 11) |
 | `choices` | list of choices (section 9b), at least 1 | none | see below | After the last line, the choices show |

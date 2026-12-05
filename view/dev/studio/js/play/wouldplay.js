@@ -5,7 +5,7 @@
    state toggles (WouldPlay.game). Requirements the Studio can't see (quest stages, globals, ranks, items, distance,
    perk conditions, furniture) are toggles that pass by default.
    WouldPlay.check({ scripts, storyId, actors: [{ role, name, id, sex, type }], playerSex, playerType, flags, known(sceneId) -> bool,
-                     sceneNote(id), scenes, spelled })
+                     scenes, spelled })
      An actor's `type` is OStim's actor type in lower case (default "npc"); `sex` is "M", "F" or "" (unknown, fits both).
      Pairings (docs/versions.md sections 2 and 3) are compared slot by slot on type and sex (CheckCore.slotFits); details
      name them in words ("Woman + Troll"). `spelled` (optional): lower-case type -> file spelling, for those words.
@@ -93,8 +93,7 @@
     return out;
   }
 
-  /** the load-time "off" mark of a script, as the DLL sets it: invalid (pairing, versionOf) or scenes (a beat's scene
-      not installed with no installed fallback, or a scene that doesn't fit the pairing) */
+  /** The load-time "off" mark of a script, as in the DLL: invalid pairing/versionOf, or incompatible installed scenes. */
   function offOf(scripts, id, o) {
     const s = scripts[id];
     const perr = CC().pairingError(s.pairing);
@@ -106,18 +105,13 @@
     }
     // the pairing seated in the first scene's slot order (any order fits that one), as the DLL does at load
     const e = effective(scripts, id), p = e.pairing == null ? null : CC().seatedSlots(scripts, scripts[id], o.scenes);
+    if (!p) return null;
     for (const [bid, b] of Object.entries(e.beats || {})) {
       if (!b || typeof b !== "object" || !b.scene) continue;
       const alts = b.fallback == null ? [] : [].concat(b.fallback).filter((x) => typeof x === "string");
-      let scene = b.scene;
-      if (!o.known(scene)) {
-        const fb = alts.find(o.known);
-        if (!fb) return { why: "scenes", detail: `beat '${bid}': scene '${b.scene}' ${o.sceneNote(b.scene)}` + (alts.length ? `, and no stand-in (${alts.join(", ")}) is` : ", and it has no stand-in") };
-        scene = fb;
-      }
-      if (!p) continue;
-      for (const x of [b.scene].concat(alts)) {
-        const sl = CC().sceneSlots(o.scenes[x]);
+      for (const x of [b.scene].concat(alts).filter(o.known)) {
+        const hit = CC().findScene(o.scenes, x);
+        const sl = CC().sceneSlots(hit && hit[1]);
         if (!sl.length) continue;
         if (sl.length !== p.length) return { why: "scenes", detail: `beat '${bid}': scene '${x}' has ${sl.length} actors; this version is for ${pairWords(p)}` };
         if (!p.every((w, i) => CC().slotFits(w, sl[i]))) return { why: "scenes", detail: `beat '${bid}': scene '${x}' takes ${words(sl)}; this version is for ${pairWords(p)}` };
@@ -207,7 +201,7 @@
     if (off && off.why === "invalid") return Object.assign({ stage: 3 }, off);
     const all = [{ player: true, role: "player", id: "player", sex: o.playerSex, type: o.playerType }].concat(o.actors);
     const p = s.pairing == null ? null : CC().seatedSlots(scripts, scripts[id], o.scenes);
-    const st = CC().startScene(s, o.scenes), sd = st ? CC().findScene(o.scenes, st) : null, sl = sd ? CC().sceneSlots(sd[1]) : [];
+    const st = CC().startScene(s, o.scenes, o.known), sd = st ? CC().findScene(o.scenes, st) : null, sl = sd ? CC().sceneSlots(sd[1]) : [];
     const r = CC().seatOrder(s, all, { pairing: p, start: sl.length ? sl : null, newThread });
     if (r.why === "cast") return { why: "cast", stage: 0, detail: r.detail };
     if (r.why === "actors") return { why: "actors", stage: 1, detail: p ? `${pairWords(p)} needs ${p.length} actors; the scene has ${all.length}` : `the start scene '${st}' is for ${sl.length} actor${sl.length > 1 ? "s" : ""}; there are ${all.length}` };
@@ -259,7 +253,7 @@
   W.choose = choose;
 
   W.check = function (o) {
-    o = Object.assign({ flags: {}, actors: [], scenes: {}, playerType: "npc", known: () => true, sceneNote: () => "is not installed" }, o);
+    o = Object.assign({ flags: {}, actors: [], scenes: {}, playerType: "npc", known: () => true }, o);
     spelledNow = o.spelled;
     const scripts = o.scripts, id = o.storyId;
     const main = id;   // a story id tries its versions; a version id only that version (as in game)
@@ -273,16 +267,18 @@
       while (furniture && !c.why && (miss = furnitureCheck(c.id))) { except.add(c.id); const n = choose(scripts, main, o, newThread, except); if (n.why) break; c = n; miss = null; }
       // version: the one that plays, else the one the reason is about; versions: each version's first failing check
       let r = { key, label, on, roles: c.roles, ok: !c.why, reason: c.why, detail: c.detail, version: c.id || c.version || "", stage: c.stage, versions: c.versions || [] };
-      if (r.ok && extra) { const x = extra(); if (x) r = Object.assign(r, { ok: false, reason: x.why, detail: x.detail, stage: 3 }); }
+      if (r.ok && extra) { const x = extra(c.id); if (x) r = Object.assign(r, { ok: false, reason: x.why, detail: x.detail, stage: 3 }); }
       if (r.ok && miss) r = Object.assign(r, { ok: false, reason: miss.why, detail: miss.detail, stage: 3 });
       return r;
     };
     // the version's own required furniture (requires.furniture, or setup.furniture with required)
     const furnitureCheck = (vid) => { const f = furnitureOf(effective(scripts, vid)); return f && !passes(o.game || W.game, "furniture|" + f) ? { why: "no-" + f, detail: `no ${f} near (game state)` } : null; };
-    const start = s.beats && s.start && s.beats[s.start] && s.beats[s.start].scene;   // trigger "scene" matches the start beat's own
+    const startOf = (id) => CC().startScene(effective(scripts, id), o.scenes, o.known);
+    const start = startOf(main);
     const routes = [
       route("manual", "Play list (the overlay's Play button)", tr.includes("manual"), false),
-      route("scene", start ? `Starts by itself in ${start}` : "Starts by itself (needs a start scene)", tr.includes("scene"), false, () => (start ? null : { why: "scenes", detail: "trigger \"scene\" needs a scene on the start beat" })),
+      route("scene", start ? `Starts by itself in ${start}` : "Starts by itself (needs a start scene)", tr.includes("scene"), false,
+        (id) => (startOf(id) ? null : { why: "scenes", detail: "trigger \"scene\" needs an available scene to match" })),
       route("quest", "A mod starts it (StartScript / CheckScript)", true, true,
         () => (testOnly ? { why: "test", detail: "a dev test script: only OSVTest / OSVCall start it" } : null), true),
       route("test", "Dev test (OSVTest / OSVCall)", tr.includes("test"), true, null, true),

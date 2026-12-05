@@ -216,6 +216,7 @@ namespace OSV::Scripts
 			std::map<std::string, Slots>                    firstSlots;   // script -> that scene's slots (type, sex, dom)
 			std::map<std::string, std::vector<bool>>        domSlots;     // script -> its first scene's dominant slots
 			std::vector<std::string>                        newerApi;     // packs left out: pack.json "api" > kApiVersion
+			std::map<std::string, json>                     animationRequirements;  // story pack folder -> its manifest's requires
 			json                                            portraitStories = json::object();  // portrait pack id -> first linking story pack's name
 		};
 		std::shared_ptr<const Loaded> g_state = std::make_shared<const Loaded>();
@@ -484,6 +485,7 @@ namespace OSV::Scripts
 					}
 				}
 				if (const auto name = StrOf(meta, "name"); !name.empty()) portraitStory = name;
+				if (const auto r = meta.find("requires"); r != meta.end() && r->is_array()) st->animationRequirements[pack] = *r;
 				if (const auto ids = meta.find("portraits"); ids != meta.end() && ids->is_array()) {
 					for (const auto& id : *ids) {
 						if (!id.is_string()) continue;
@@ -619,10 +621,42 @@ namespace OSV::Scripts
 			return out;
 		}
 
-		// A beat's scene from an animation pack that is not installed: take the first installed `fallback` instead and
-		// keep the original id as `sceneMissing` (the page warns). Done once, as soon as OStim's scenes can be asked.
-		// Without any installed choice the beat keeps its scene and Check says "scenes". Every installed id is written as
-		// OStim spells it (OStim finds an id in any case but reports its own spelling; the page compares the two).
+		std::string AnimationPack(const std::string& a_scene, const json& a_requirements)
+		{
+			const auto id = Lower(a_scene);
+			std::string name;
+			std::size_t longest = 0;
+			for (const auto& req : a_requirements) {
+				const auto candidate = StrOf(req, "name");
+				if (candidate.empty() || !req.contains("detect") || !req["detect"].is_object() || !req["detect"].contains("scene")) continue;
+				const auto& prefixes = req["detect"]["scene"];
+				const auto match = [&](const json& a_prefix) {
+					if (!a_prefix.is_string()) return;
+					const auto& p = a_prefix.get_ref<const std::string&>();
+					if (p.size() > longest && id.starts_with(Lower(p))) {
+						longest = p.size();
+						name = candidate;
+					}
+				};
+				if (prefixes.is_array()) for (const auto& prefix : prefixes) match(prefix);
+				else match(prefixes);
+			}
+			if (!name.empty()) return name;
+			constexpr std::pair<std::string_view, std::string_view> packs[] = {
+				{ "oare_", "Open Animations RE" }, { "mlc", "Lovemaking Compendium" }, { "bdg_", "Bloo's BDG" },
+				{ "billyychair", "Billyy Chair and Bench Pack" }, { "billyytable", "Billyy Table Pack" },
+				{ "billyywall", "Billyy Wall Pack" }, { "billyy", "Billyy's animations" },
+				{ "oa3pp_", "Open Animations 3P Plus" }, { "mnbv", "Night-blooming Violets" },
+				{ "ocr_", "OStim Community Resource" }, { "ocr", "OCreatures" }, { "anubs", "Anub's animations" },
+				{ "leito", "Leito's animations" }, { "nibbles", "Nibbles' animations" }, { "ostim", "OStim Standalone" }
+			};
+			for (const auto& [prefix, pack] : packs)
+				if (id.starts_with(prefix)) return std::string(pack);
+			return "scene " + a_scene;
+		}
+
+		// Resolve scene IDs once OStim's registry is ready. A missing beat with no installed fallback behaves
+		// like a beat with no scene. A new thread can still use the first resolved scene or OStim's default start.
 		void PairLocked();
 
 		void ResolveLocked()
@@ -632,7 +666,7 @@ namespace OSV::Scripts
 			g_resolved = true;
 			auto st = std::make_shared<Loaded>(*g_state);
 			auto& all = st->all;
-			std::size_t swapped = 0, off = 0, respelled = 0;
+			std::size_t swapped = 0, kept = 0, respelled = 0;
 			const auto spell = [&](json& a_v) {
 				if (!a_v.is_string()) return;
 				const auto s = Scene::SceneSpelling(a_v.get<std::string>());
@@ -643,33 +677,43 @@ namespace OSV::Scripts
 			};
 			for (auto& [id, sc] : all.items()) {
 				if (!sc.is_object() || !sc.contains("beats") || !sc["beats"].is_object()) continue;
-				bool scriptOff = false;
+				if (st->off.contains(id)) continue;
+				const auto pack = StrOf(sc, "pack");
+				const auto req = st->animationRequirements.find(pack);
+				const json empty;
+				const auto& requirements = req == st->animationRequirements.end() ? empty : req->second;
+				std::set<std::string> missing;
+				sc.erase("missingAnimationPacks");
 				for (auto& [b, beat] : sc["beats"].items()) {
 					if (!beat.is_object()) continue;
+					beat.erase("sceneMissing");
 					if (beat.contains("scene")) spell(beat["scene"]);
 					if (beat.contains("fallback") && beat["fallback"].is_array())
 						for (auto& f : beat["fallback"]) spell(f);
 					else if (beat.contains("fallback")) spell(beat["fallback"]);
 					const auto scene = StrOf(beat, "scene");
 					if (scene.empty() || Scene::SceneExists(scene)) continue;
+					const auto source = AnimationPack(scene, requirements);
+					missing.insert(source);
+					beat["sceneMissing"] = scene;
 					std::vector<std::string> alts;
 					if (beat.contains("fallback") && beat["fallback"].is_string()) alts.push_back(beat["fallback"].get<std::string>());
 					else if (beat.contains("fallback") && beat["fallback"].is_array())
 						for (const auto& f : beat["fallback"]) if (f.is_string()) alts.push_back(f.get<std::string>());
 					const auto it = std::find_if(alts.begin(), alts.end(), [](const std::string& s) { return Scene::SceneExists(s); });
 					if (it != alts.end()) {
-						logger::warn("script {} (pack {}): beat {}: scene {} is not installed, using the fallback {}", id, StrOf(sc, "pack"), b, scene, *it);
-						beat["sceneMissing"] = scene;
+						logger::warn("script {} (pack {}): beat {}: scene {} ({}) is unavailable, using fallback {}", id, pack, b, scene, source, *it);
 						beat["scene"] = *it;
 						++swapped;
 					} else {
-						logger::warn("script {} (pack {}): beat {}: scene {} is not installed and has no installed fallback: the script is off", id, StrOf(sc, "pack"), b, scene);
-						scriptOff = true;
+						logger::warn("script {} (pack {}): beat {}: scene {} ({}) is unavailable, keeping the current scene", id, pack, b, scene, source);
+						beat.erase("scene");
+						++kept;
 					}
 				}
-				if (scriptOff) ++off;
+				if (!missing.empty()) sc["missingAnimationPacks"] = missing;
 			}
-			if (swapped || off) logger::warn("scripts: {} beats use a fallback scene, {} scripts are off (their animation packs are missing)", swapped, off);
+			if (swapped || kept) logger::warn("scripts: {} beats use a fallback scene, {} keep the current scene", swapped, kept);
 			if (respelled) logger::warn("scripts: {} scene ids were written in another letter case than OStim's: now OStim's", respelled);
 			g_state = std::move(st);
 			PairLocked();
@@ -713,12 +757,11 @@ namespace OSV::Scripts
 			for (const auto& t : Scenes::ActorTypes())
 				if (t.is_string()) known.insert(t.get<std::string>());
 			std::size_t pairOff = 0, seated = 0;
-			// a beat's scenes: its scene (or the one it misses) and its fallbacks
+			// A beat's effective scene and installed fallback candidates, with the original slot checks.
 			const auto beatScenes = [](const json& beat) {
 				std::vector<std::string> list;
 				if (!beat.is_object()) return list;
-				if (beat.contains("sceneMissing") && beat["sceneMissing"].is_string()) list.push_back(beat["sceneMissing"].get<std::string>());
-				else if (beat.contains("scene") && beat["scene"].is_string()) list.push_back(beat["scene"].get<std::string>());
+				if (beat.contains("scene") && beat["scene"].is_string()) list.push_back(beat["scene"].get<std::string>());
 				if (beat.contains("fallback") && beat["fallback"].is_string()) list.push_back(beat["fallback"].get<std::string>());
 				else if (beat.contains("fallback") && beat["fallback"].is_array())
 					for (const auto& f : beat["fallback"]) if (f.is_string()) list.push_back(f.get<std::string>());
@@ -734,7 +777,7 @@ namespace OSV::Scripts
 					const auto look = [&](const std::string& b) {
 						if (first || !sc["beats"].contains(b)) return;
 						for (const auto& scene : beatScenes(sc["beats"][b]))
-							if (const auto s = slotsOf(scene); s && !s->empty()) {
+							if (const auto s = slotsOf(scene); s && !s->empty() && Scene::SceneExists(scene)) {
 								first = s;
 								st->firstBeat[id] = b;
 								st->firstScene[id] = scene;
@@ -756,7 +799,7 @@ namespace OSV::Scripts
 					for (const auto& b : ids) {
 						auto& list = beats.emplace_back();
 						for (const auto& scene : beatScenes(sc["beats"][b]))
-							if (const auto s = slotsOf(scene); s && !s->empty()) list.push_back(s);
+							if (const auto s = slotsOf(scene); s && !s->empty() && Scene::SceneExists(scene)) list.push_back(s);
 					}
 					if (auto q = Seat(p, *first, beats); !q.empty() && !SameSlots(q, p)) {
 						logger::info("script {}: pairing {} seated as {} (the slot order of scene {})", id, SlotsText(p), SlotsText(q), st->firstScene[id]);
@@ -772,7 +815,7 @@ namespace OSV::Scripts
 				for (const auto& b : ids) {
 					for (const auto& scene : beatScenes(sc["beats"][b])) {
 						const auto s = slotsOf(scene);
-						if (!s) continue;   // no scene file (not installed): the installed check handles it
+						if (!s || !Scene::SceneExists(scene)) continue;
 						if (SlotsFit(p, *s)) continue;
 						why = "beat " + b + ": scene " + scene + " has " + std::to_string(s->size()) + " actors (" + SlotsText(*s) + "), the story's actors sit as " + SlotsText(p) +
 						      (!Seat(p, *s, {}).empty() ? " (the same people in other slots: OStim keeps each actor in their slot for the whole scene)" : "");
@@ -1268,12 +1311,6 @@ namespace OSV::Scripts
 			if (a_newThread)
 				for (const auto a : a_actors)
 					if (Scene::InAnyThread(a)) return { "busy", 3, {}, {} };
-			// every beat's scene (or its fallback, ResolveLocked) must be installed: a script built on another mod's animations
-			// with no installed fallback stays off without that mod
-			for (const auto& [b, beat] : sc["beats"].items()) {
-				const auto scene = StrOf(beat, "scene");
-				if (!scene.empty() && !Scene::SceneExists(scene)) return { "scenes", 3, {}, {} };
-			}
 			if (auto why = RequiresWhy(sc.value("requires", json()), sc.value("cast", json::object()), roles); !why.empty()) return { why, 3, {}, {} };
 			return { "", 4, std::move(ordered), std::move(roles) };
 		}

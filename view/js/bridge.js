@@ -213,16 +213,15 @@
     };
   }
 
-  /** browser mock of missing animation packs (?missing=1, or a scenario with standIns): every beat with a `fallback`
-      plays it, as the DLL does when the beat's scene is not installed */
+  /** Browser mock of a missing animation pack. A scenario can name missing scene prefixes. */
   function mockStandIns(all) {
     const q = new URLSearchParams(location.search);
     const sc = (window.OSV_SCENARIOS || {})[q.get("scenario")];
     if (q.get("missing") !== "1" && !(sc && sc.standIns)) return all;
-    for (const s of Object.values(all)) for (const b of Object.values(s.beats || {})) {
-      if (!b.scene || b.fallback == null) continue;
-      b.sceneMissing = b.scene;
-      b.scene = [].concat(b.fallback)[0];
+    for (const s of Object.values(all)) {
+      const missing = Array.isArray(sc?.standIns) ? (id) => sc.standIns.some((p) => id.startsWith(p))
+        : (id) => Object.values(s.beats || {}).some((b) => b.scene === id && b.fallback != null);
+      OsvStandIns.resolve(s, null, (id) => !missing(id));
     }
     return all;
   }

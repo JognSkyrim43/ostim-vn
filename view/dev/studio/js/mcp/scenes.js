@@ -73,7 +73,7 @@ function notInstalled(S, scripts) {
       if (!isObj(b)) continue;
       const ids = [b.scene].concat(b.fallback == null ? [] : [].concat(b.fallback)).filter((x) => typeof x === "string" && x);
       if (ids.length && !ids.some((x) => sceneOf(S, x)))
-        items.push({ level: "warn", where: `script '${id}' beat '${bid}'`, msg: `scene '${b.scene}' is not installed in this load order` + (b.fallback ? " (nor its fallback)" : "") + `: in this game the story is off ("scenes")`, scriptId: id, beatId: bid, source: "mcp" });
+        items.push({ level: "warn", where: `script '${id}' beat '${bid}'`, msg: `scene '${b.scene}' is not installed in this load order` + (b.fallback ? " (nor its fallback)" : "") + `. This beat keeps the current scene.`, scriptId: id, beatId: bid, source: "mcp" });
     }
   }
   return items;

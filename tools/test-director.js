@@ -11,6 +11,7 @@
 const fs = require("fs"), path = require("path"), vm = require("vm");
 const ROOT = path.join(__dirname, "..");
 const A = require(path.join(ROOT, "view/js/actions.js"));
+const StandIns = require(path.join(ROOT, "view/js/stand-ins.js"));
 
 let passed = 0, failed = 0;
 function ok(cond, what, detail) {
@@ -36,7 +37,7 @@ function ok(cond, what, detail) {
 
 // ---------------------------------------------------------------- the Director in a sandbox
 function sandbox() {
-  const calls = [], timers = [], flags = {};
+  const calls = [], timers = [], flags = {}, toasts = [];
   let lines = [];
   let now = 1000, stopSequenceDone;
   const st = { sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
@@ -49,7 +50,7 @@ function sandbox() {
     clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     I18n: { text: (t) => t },
     VN: { load(say) { lines = say; }, setRoles() {}, setAuto() {}, refresh() {}, caughtUp: () => true },
-    Panel: { canStep: () => false, progress() {}, render() {}, toast() {} },
+    Panel: { canStep: () => false, progress() {}, render() {}, toast: (msg) => toasts.push(msg) },
     Bridge: {
       call(op, args) {
         calls.push({ op, args: JSON.parse(JSON.stringify(args || {})) });
@@ -80,7 +81,7 @@ function sandbox() {
   const tick = (ms) => { now += ms; timers.filter((t) => t.at <= now).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); }); };
   const ops = (op) => calls.filter((c) => c.op === op);
   const finishStop = () => { st.sequence = false; push(); stopSequenceDone({}); };
-  return { ctx, D, st, flags, calls, push, tick, ops, finishStop, lines: () => lines.map((l) => l.text).join(", "), clear: () => { calls.length = 0; } };
+  return { ctx, D, st, flags, calls, toasts, push, tick, ops, finishStop, lines: () => lines.map((l) => l.text).join(", "), clear: () => { calls.length = 0; } };
 }
 
 const STORY = {
@@ -95,6 +96,30 @@ const STORY = {
 };
 
 (async () => {
+  {
+    const T = sandbox();
+    const s = { title: "Evening walk", start: "a", beats: {
+      a: { scene: "OARE_Missing", fallback: ["S-missing", "S1", "S2"], next: "b", say: [{ text: "First line." }] },
+      b: { scene: "custom_missing", fallback: "S-missing", next: "c", say: [{ text: "Still here." }] },
+      c: { scene: "OARE_AlsoMissing", say: [{ text: "Last line." }], end: true },
+    } };
+    const pack = { requires: [{ name: "Custom Pack", detect: { scene: ["custom_"] } }] };
+    StandIns.resolve(s, pack, (id) => ["S1", "S2", "OARE_Installed"].includes(id));
+    ok(s.beats.a.scene === "S1" && s.beats.a.sceneMissing === "OARE_Missing", "the first installed fallback wins, even in a partial pack install");
+    ok(!s.beats.b.scene && !s.beats.c.scene, "a missing or uninstalled fallback leaves the beat without a scene move");
+    T.ctx.OSV_SCRIPTS = { t: s };
+    T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "t" });
+    ok(T.lines() === "First line.", "the substituted scene keeps the original dialogue");
+    T.D.forward(); T.push();
+    ok(T.lines() === "Still here." && T.st.sceneId === "S1" && !T.ops("jump").length && !T.ops("navigate").length,
+      "the next beat keeps the scene and reads its original dialogue");
+    T.D.forward();
+    ok(T.D.beatId === "c" && T.lines() === "Last line.", "the story advances through both missing beats");
+    ok(T.toasts.length === 1 && /Custom Pack, Open Animations RE/.test(T.toasts[0]) && /keeps the current scene/.test(T.toasts[0]),
+      "the story shows one toast naming both missing sources", T.toasts);
+    const unknown = StandIns.missing({ beats: { a: { scene: "UncataloguedScene" } } }, {}, () => false);
+    ok(unknown[0].source === "scene UncataloguedScene", "an unknown pack reports the actual scene ID");
+  }
   {
     const T = sandbox();
     T.ctx.OSV_SCRIPTS = { t: JSON.parse(JSON.stringify(STORY)) };

@@ -185,6 +185,11 @@
       title: "A story on an animation pack that is not installed: stand-in scenes and the warning",
       script: "oare-evening-walk", beat: "both", standIns: true,
     },
+    "missing-without-stand-in": {
+      title: "A missing scene without an available stand-in keeps the current scene",
+      script: "oare-evening-walk", beat: "both",
+      standIns: ["OARE_", "OStim2PStandingHandHoldingHighMF"],
+    },
     "labels": {
       title: "Button labels under the top icons (the first scenes)",
       state: { sceneId: "OStim2PStandingHugMF", name: "Standing Hug [MF]", options: holdingOptions },

@@ -100,11 +100,11 @@ command line knows only base OStim's folder, or just the `OStim` prefix.
 | `warn  ... beat '<b>': scene '<s>' has no furniture, but the story uses a <type>` | Same, with `required: true` | Same |
 | `warn  ... beat '<b>': scene '<s>' is on a <a>, but the story uses a <b>` | Different furniture types | Use the scene's type in `setup.furniture` |
 | `warn  ... beat '<b>': fallback '<s>' ...` | Any of the scene messages above, for a fallback | Same fixes, for the fallback |
-| `warn  ... beat '<b>': scene '<s>' is from an animation pack, not base OStim: add a "fallback" base scene, or the script is off for players without that pack` | The scene is not in base OStim | Add `"fallback": "<base scene>"` with the same people. Not shown when no base OStim scene can take the version's people at all (see below) |
-| `warn  ... beat '<b>': scene '<s>' looks like a base OStim id but base OStim has no such scene: a typo? Closest: <ids>. In game the script is off ("scenes") unless an animation pack has it` | A scene id that starts with `OStim` but doesn't exist | Copy one of the closest ids |
+| `warn  ... beat '<b>': scene '<s>' is from an animation pack, not base OStim: add a "fallback" base scene so this beat can change scenes without the pack` | The scene is not in base OStim | Add `"fallback": "<base scene>"` with the same people. Not shown when no base OStim scene can take the version's people at all (see below) |
+| `warn  ... beat '<b>': scene '<s>' looks like a base OStim id but base OStim has no such scene: a typo? Closest: <ids>.` | A scene id that starts with `OStim` but doesn't exist | Copy one of the closest ids |
 | `warn  ... beat '<b>': fallback '<s>' looks like a base OStim id but ...` | Same, for a fallback | Same |
-| `warn  ... beat '<b>': no fallback is a base OStim scene (<ids>): without those packs the script is off` | Every fallback is from a pack | Add a base OStim fallback |
-| `warn  ... beat '<b>': scene '<s>' is not installed in this load order (nor its fallback): in this game the story is off ("scenes")` | Neither the scene nor any fallback is in the installed scenes | Install the pack, or add a fallback that is installed |
+| `warn  ... beat '<b>': no fallback is a base OStim scene (<ids>): without those packs this beat keeps the current scene` | Every fallback is from a pack | Add a base OStim fallback |
+| `warn  ... beat '<b>': scene '<s>' is not installed in this load order (nor its fallback). This beat keeps the current scene.` | Neither the scene nor any fallback is in the installed scenes | Install the pack, or add a fallback that is installed |
 | `ERROR ... beat '<b>': has a fallback but no scene` | `fallback` without `scene` | Add `scene`, or remove `fallback` |
 | `ERROR ... beat '<b>': fallback must be a scene id or a list of scene ids` | Empty list, or a non-string | `"fallback": "OStim2PStandingHugMF"` |
 
