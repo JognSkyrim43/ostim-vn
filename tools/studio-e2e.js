@@ -409,7 +409,7 @@ async function handPath(B, stamp) {
     q.starts[0].onEnd = { stage: 20 }; Store.questsChanged({ structural: true }); QuestMode.render(); return true; })()`);
   await atStep(B, "Play: try it as in game");
   log("  shot " + path.relative(ROOT, await B.shot("08-hand-quest-linked")));
-  ok(await B.eval(`/: "Sit with me\\?"/.test(document.querySelector("#quest svg") ? document.querySelector("#quest svg").textContent : "")`), "the flow shows the start's line");
+  ok(await B.eval(`/: "Sit with me\\?"/.test(document.querySelector("#quest .qm-flowbox") ? document.querySelector("#quest .qm-flowbox").textContent : "")`), "the flow shows the start's line");
   await B.click(".qm-start button", "Try it in Play");
   await B.click(".pl-qline button", "Talk");
   ok(await notDone(B) && (await B.step()).title === "Play: try it as in game", "Talk alone doesn't finish the Play step");
@@ -438,7 +438,7 @@ async function handPath(B, stamp) {
   await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(); c.scrollIntoView({ block: "center" }); return true; })()`);
   log("  shot " + path.relative(ROOT, await B.shot("11b-quest-creature")));
   ok(await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(), t = [...c.querySelectorAll(".qm-how button")].find((b) => b.textContent === "Talk to");
-    return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest svg").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
+    return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest .qm-flowbox").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
 
   // Again (a cooldown) and affection on Lydia's start, through the card's own controls
   await B.eval(`(() => { const c = document.querySelector(".qm-start"), s = c.querySelector('select[aria-label="Again"]');
@@ -448,7 +448,7 @@ async function handPath(B, stamp) {
     cb.checked = true; cb.dispatchEvent(new Event("change")); return true; })()`);
   const st0 = await B.eval(`JSON.stringify(Object.values(Store.quests(false).quests)[0].starts[0])`);
   ok(/"cooldown":24/.test(st0) && /"affection":\{"lydia":"\+1"\}/.test(st0) && /"affection":">=3"/.test(st0), "Again: Once a day, + Affection (Lydia goes up by 1) and \"Only if Lydia's affection is at least 3\" write the start", st0);
-  ok(await B.eval(`/once a day/.test(document.querySelector("#quest svg").textContent)`), "the flow says once a day");
+  ok(await B.eval(`/once a day/.test(document.querySelector("#quest .qm-flowbox").textContent)`), "the flow says once a day");
   await B.click(".qm-aff", "Affection");
   await waitFor(() => B.eval(`!!document.querySelector(".md")`), 3000, "the affection dialog");
   log("  shot " + path.relative(ROOT, await B.shot("11c-quest-affection")));
@@ -471,7 +471,7 @@ async function handPath(B, stamp) {
   log("  shot " + path.relative(ROOT, await B.shot("11c-quest-event")));
   ok(await B.eval(`(() => { const st = Object.values(Store.quests(false).quests)[0].starts.find((s) => s.id === "inn");
     return st.on === "arrive" && st.spell == null && JSON.stringify(st.when.where) === JSON.stringify({ places: ["inn"], sneaking: false }); })()`), "the start is saved as on: arrive with where: an inn, not sneaking");
-  ok(await B.eval(`/Arrives at an inn/.test(document.querySelector("#quest svg").textContent) && /an inn/.test(${lastStart}.querySelector(".qm-chips").textContent)`), "the flow says Arrives at an inn; the place shows as a chip");
+  ok(await B.eval(`/Arrives at an inn/.test(document.querySelector("#quest .qm-flowbox").textContent) && /an inn/.test(${lastStart}.querySelector(".qm-chips").textContent)`), "the flow says Arrives at an inn; the place shows as a chip");
 
   // the actor search: Enter picks the first one found, also when pressed before the search has answered
   await B.click(".qm-actors button.add, button.add", "+ Add actor");

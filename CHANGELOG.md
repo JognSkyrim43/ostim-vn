@@ -15,6 +15,9 @@ Added
   tool.
 
 Changed
+- Studio, Quests: the Flow view is one block per stage with its starts as rows (start, story, then) instead of
+  crossing wires. A strip of stage buttons at the top jumps to a stage, a "Stage 30" button in a row jumps to that
+  stage, blocks fold, and starts from earlier stages that still show are small chips.
 - Which model to use for adult stories: Claude Opus 5.5, reviewed with the critic rules; Grok 4.7 if Opus 5.5
   refuses. DeepSeek V4 on OpenCode Go does not work for adult scenes. The agent guide has a critic agent and one model
   for all three agents; the Studio's Connect window says the same.

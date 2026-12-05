@@ -804,60 +804,163 @@
     return box;
   }
 
-  // ---------------------------------------------------------------- the flow: stages -> starts -> stories -> stages
+  // ---------------------------------------------------------------- the flow: one block per stage, its starts under it
+  // A start is a row under the first stage it shows at; each later stage it shows at lists it as "Still open" (a chip).
+  // A start with no stage condition goes under "Any stage", one whose condition no stage meets under "Never shows".
+  // Each row reads left to right: the start, the story it plays, what changes after. The strip on top and the
+  // "Stage 30" buttons in the rows jump to a stage's block. flowShut keeps the hidden blocks across re-renders.
+  const flowShut = new Set(), flowChips = new Set();
   function flow(m, qk, q) {
-    const NS = "http://www.w3.org/2000/svg";
-    const sv = (tag, attrs, txt) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
+    const stages = QC.stagesOf(q), first = QC.firstStage(q);
+    const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
     const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-    const st = QC.stagesOf(q), rows = Math.max(st.length, q.starts.length, 1);
-    const W = 178, NH = 40, GAP = 12, COLX = [0, 230, 460, 690], TOP = 24;
-    const y = (i) => TOP + i * (NH + GAP);
-    const svg = sv("svg", { class: "qm-flow", width: COLX[3] + W + 4, height: TOP + rows * (NH + GAP) + 4, role: "img", "aria-label": "How the quest flows" });
-    const defs = sv("defs"), marker = sv("marker", { id: "qm-arr", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
-    marker.append(sv("path", { d: "M0,0 L10,5 L0,10 z", class: "arrow" }));
-    defs.append(marker); svg.append(defs);
-    ["Stage", "Start (talk, spell, prompt, event)", "Story", "Then"].forEach((t, i) => svg.append(sv("text", { x: COLX[i], y: 14, class: "qm-fhead" }, t)));
-    const node = (x, yy, cls, a, b, title, onclick) => {
-      const g = sv("g", { class: "qm-node " + cls, transform: `translate(${x},${yy})` });
-      g.append(sv("rect", { width: W, height: NH, rx: 6 }), sv("text", { x: 8, y: 16, class: "a" }, cut(a, 27)), sv("text", { x: 8, y: 32, class: "b" }, cut(b || "", 30)));
-      if (title) g.append(sv("title", {}, title));
-      if (onclick) { g.setAttribute("tabindex", "0"); g.setAttribute("role", "button"); g.addEventListener("click", onclick); g.addEventListener("keydown", (e) => { if (e.key === "Enter") onclick(); }); }
-      return g;
-    };
-    const edge = (x1, y1, x2, y2, cls) => svg.append(sv("path", { d: `M${x1},${y1} C${x1 + 30},${y1} ${x2 - 30},${y2} ${x2},${y2}`, class: "qm-edge " + (cls || ""), "marker-end": "url(#qm-arr)" }));
-    const stY = {};
-    st.forEach((s, i) => { stY[s.stage] = y(i); });
-    q.starts.forEach((s, i) => {
-      const yy = y(i);
+    const cap = (s) => s.replace(/^./, (c) => c.toUpperCase());
+    const endsOf = (s) => [s.onEnd].concat(isObj(s.endings) ? Object.values(s.endings) : []).filter(isObj);
+    const groups = stages.map((x) => ({ key: x.stage, stage: x, rows: [], open: [] }));
+    const any = { key: "any", rows: [], open: [] }, stray = { key: "never", rows: [], open: [] };
+    const gOf = (n) => groups.find((g) => g.key === n);
+    for (const s of q.starts) {
       const cmps = s.when.stage == null ? [] : (Array.isArray(s.when.stage) ? s.when.stage : [s.when.stage]).map(QC.parseCmp);
-      for (const x of st) if (cmps.every((c) => QC.compare(x.stage, c.op, c.value))) edge(COLX[0] + W, stY[x.stage] + NH / 2, COLX[1], yy + NH / 2, cmps.length ? "" : "any");
-      const open = () => { sel.start = s.id; const c = document.getElementById("qm-start-" + s.id); if (c) { toCard(c); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 900); } };
-      const who = s.npc ? QC.npcName(m, s.npc) : "(nobody yet)";
-      if (QC.isEvent(s)) svg.append(node(COLX[1], yy, "start", QC.eventWords(s).replace(/^the player /, "").replace(/^./, (c) => c.toUpperCase()), s.npc ? `${who} near` : "on its own", QC.describe(m, qk, s), open));
-      else if (QC.isInteract(s)) svg.append(node(COLX[1], yy, "start", `${who}: [${s.interact || "no word yet"}]`, "a prompt on the actor", QC.describe(m, qk, s), open));
-      else if (QC.isSpell(s)) svg.append(node(COLX[1], yy, "start", `${who}: cast ${s.spell || "(no name yet)"}`, "a spell at the actor", QC.describe(m, qk, s), open));
-      else svg.append(node(COLX[1], yy, "start", `${who}: ${s.say ? `"${s.say}"` : "(no line yet)"}`, s.reply ? `"${s.reply}"` : "", QC.describe(m, qk, s), open));
-      const ss = QC.storiesOf(s), story = ss.length ? scripts()[ss[0]] : null;
-      const sub = ss.length > 1 ? (QC.pickOf(s) === "menu" ? `the player picks 1 of ${ss.length}` : `or ${ss.length - 1} more, in order`) : ss[0] || "the reply only";
-      svg.append(node(COLX[2], yy, ss.length ? (ss.every((x) => scripts()[x]) ? "story" : "story bad") : "none", ss.length ? (story && U().textIn(story.title, U().mainLang())) || ss[0] : "No story", sub, ss.join(", "), null));
-      edge(COLX[1] + W, yy + NH / 2, COLX[2], yy + NH / 2);
-      const e = s.onEnd, then = [];
-      if (e.stage != null) then.push("stage " + e.stage);
-      if (e.complete) then.push("completes");
-      if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) then.push(`${(m.quests[k] && m.quests[k].title) || (window.QuestExtend && QuestExtend.label(k)) || k} ${n}`);
-      if (isObj(s.endings)) for (const b of Object.keys(s.endings)) then.push(`on "${b}": more`);
-      if (isObj(e.flags)) then.push(Object.keys(e.flags).length + " flag(s)");
-      if (isObj(e.transform)) then.push(`${QC.npcName(m, e.transform.npc)} turns`);
-      if (e.turnBack) then.push(`${QC.npcName(m, e.turnBack)} turns back`);
-      if (isObj(e.affection)) then.push("affection");
-      if (QC.cooldownOf(s)) then.push(QC.cooldownWords(s));
-      svg.append(node(COLX[3], yy, "then" + (e.complete || (stageOfN(q, e.stage) || {}).complete ? " done" : ""), then.length ? cut(then.join(", "), 27) : "nothing changes", e.stage != null && stageOfN(q, e.stage) ? cut(stageOfN(q, e.stage).journal || "", 30) : "", null, null));
-      edge(COLX[2] + W, yy + NH / 2, COLX[3], yy + NH / 2, then.length ? "" : "any");
-    });
-    st.forEach((s) => svg.append(node(COLX[0], stY[s.stage], "stage" + (s.complete ? " done" : ""), `Stage ${s.stage}` + (s.complete ? " (completes)" : ""), s.journal || "(no journal text)", s.journal, null)));
-    return h("section", { class: "qm-card" }, h("div", { class: "qm-cardhead" }, h("h3", { text: "Flow" }),
-      h("span", { class: "qm-help", text: "Which stages show each start's line, the story it plays, and where the quest goes after. Dashed: at any stage / nothing changes. Click a start to edit it." })),
-      h("div", { class: "qm-flowbox" }, svg));
+      const at = cmps.length ? stages.filter((x) => cmps.every((c) => QC.compare(x.stage, c.op, c.value))) : [];
+      if (!cmps.length) any.rows.push({ s, at: [] });
+      else if (!at.length) stray.rows.push({ s, at: [] });
+      else { gOf(at[0].stage).rows.push({ s, at }); for (const x of at.slice(1)) gOf(x.stage).open.push({ s, from: at[0].stage }); }
+    }
+    // the stages something in this mod moves the quest to (the first stage is where it starts)
+    const led = new Set(first != null ? [first] : []);
+    for (const q2 of Object.values(m.quests)) for (const s of (isObj(q2) && q2.starts) || []) for (const e of endsOf(s)) {
+      if (q2 === q && e.stage != null) led.add(Number(e.stage));
+      if (isObj(e.quests) && e.quests[qk] != null) led.add(Number(e.quests[qk]));
+    }
+    const card = h("section", { class: "qm-card qm-flowcard" });
+    const flash = (el) => { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1200); };
+    const open = (s) => () => { sel.start = s.id; const c = document.getElementById("qm-start-" + s.id); if (c) { toCard(c); c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 900); } };
+    const jump = (key) => {
+      const b = card.querySelector(`.qm-fblock[data-stage="${key}"]`); if (!b) return;
+      if (b.classList.contains("shut")) b.querySelector(".qm-fhead").click();
+      // below the sticky strip
+      const main = root.querySelector(".qm-main"), strip = card.querySelector(".qm-fstrip");
+      if (main) main.scrollTop += b.getBoundingClientRect().top - main.getBoundingClientRect().top - (strip ? strip.offsetHeight : 0) - 8;
+      flash(b); b.querySelector(".qm-fhead").focus({ preventScroll: true });
+    };
+    const press = (el, fn) => {
+      el.tabIndex = 0; el.setAttribute("role", "button"); el.addEventListener("click", fn);
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } });
+      return el;
+    };
+    const cell = (cls, a, b, title) => h("div", { class: "qm-fcell " + cls, title: title || null },
+      h("div", { class: "a", text: a }), b ? h("div", { class: "b", text: b }) : null);
+
+    const who = (s) => (s.npc ? QC.npcName(m, s.npc) : "");
+    const what = (s) => QC.isEvent(s) ? cap(QC.eventWords(s).replace(/^the player /, ""))
+      : QC.isInteract(s) ? `[${s.interact || "no word yet"}]`
+        : QC.isSpell(s) ? `cast ${s.spell || "(no name yet)"}`
+          : s.say ? `"${s.say}"` : "(no line yet)";
+    const startName = (s) => (QC.isEvent(s) ? what(s) : `${who(s) || "(nobody yet)"}: ${what(s)}`);
+    const startCell = (s, at) => {
+      const sub = QC.isEvent(s) ? (s.npc ? `${who(s)} near` : "on its own") : QC.isInteract(s) ? "a prompt on the actor"
+        : QC.isSpell(s) ? "a spell at the actor" : s.reply ? `"${s.reply}"` : "";
+      const el = press(cell("start", startName(s), sub, QC.describe(m, qk, s) + "\n\nClick to edit."), open(s));
+      if (spanOf(at)) el.append(h("div", { class: "qm-falso", text: spanOf(at) }));
+      return el;
+    };
+    // the later stages a start also shows at: "stages 30 to 60" when they run on, else "also at stage 10, 40"
+    const spanOf = (at) => {
+      if (at.length < 2) return null;
+      const i = stages.indexOf(at[0]), runs = at.every((x, k) => stages[i + k] === x);
+      return runs ? `Shows at stages ${at[0].stage} to ${at[at.length - 1].stage}` : `Also at stage ${at.slice(1).map((x) => x.stage).join(", ")}`;
+    };
+    const storyCell = (s) => {
+      const ss = QC.storiesOf(s);
+      if (!ss.length) return cell("none", QC.isEvent(s) || QC.isSpell(s) || QC.isInteract(s) ? "No story" : "Reply only");
+      const titleOf = (x) => (scripts()[x] && U().textIn(scripts()[x].title, U().mainLang())) || x;
+      const missing = ss.filter((x) => !scripts()[x]);
+      const sub = missing.length ? `missing: ${missing.join(", ")}`
+        : ss.length > 1 ? (QC.pickOf(s) === "menu" ? `the player picks 1 of ${ss.length}` : `or ${ss.length - 1} more, in order`) : ss[0];
+      return cell(missing.length ? "story bad" : "story", titleOf(ss[0]), sub, ss.map((x) => `${titleOf(x)} (${x}${scripts()[x] ? "" : ", missing"})`).join("\n"));
+    };
+    // what one set of end effects changes, as short pieces; a stage is a button to its block
+    const effects = (e) => {
+      const out = [];
+      if (e.stage != null) {
+        const to = stageOfN(q, e.stage);
+        out.push(to ? h("button", { type: "button", class: "qm-fgo" + (to.complete ? " done" : ""), text: `Stage ${to.stage}`, title: `Go to stage ${to.stage}` + (to.journal ? `: ${to.journal}` : ""), onclick: (ev) => { ev.stopPropagation(); jump(to.stage); } })
+          : h("span", { class: "bad", text: `stage ${e.stage} (no such stage)` }));
+      }
+      if (e.complete) out.push(h("span", { class: "okc", text: "completes the quest" }));
+      if (isObj(e.quests)) for (const [k, n] of Object.entries(e.quests)) out.push(`${(m.quests[k] && m.quests[k].title) || (window.QuestExtend && QuestExtend.label(k)) || k}: stage ${n}`);
+      if (isObj(e.affection)) for (const [k, v] of Object.entries(e.affection)) out.push(`${QC.npcName(m, k)}'s affection ${typeof v === "number" ? "= " + v : v}`);
+      if (isObj(e.flags)) out.push(h("span", { text: plural(Object.keys(e.flags).length, "flag"), title: Object.entries(e.flags).map(([k, v]) => `${k} ${v}`).join("\n") }));
+      if (isObj(e.globals)) out.push(h("span", { text: plural(Object.keys(e.globals).length, "global"), title: Object.keys(e.globals).join("\n") }));
+      if (isObj(e.transform)) out.push(`${QC.npcName(m, e.transform.npc)} turns`);
+      if (e.turnBack) out.push(`${QC.npcName(m, e.turnBack)} turns back`);
+      return out;
+    };
+    const joined = (parts) => parts.flatMap((p, i) => (i ? [", ", p] : [p]));
+    const thenCell = (s) => {
+      const main = effects(s.onEnd), branches = isObj(s.endings) ? Object.entries(s.endings).filter(([, e]) => isObj(e)) : [];
+      const cd = QC.cooldownOf(s) ? QC.cooldownWords(s) : "";
+      const done = endsOf(s).some((e) => e.complete || (stageOfN(q, e.stage) || {}).complete);
+      if (!main.length && !branches.length) return cell("then none" + (done ? " done" : ""), "No change", cd || "the quest stays at this stage");
+      const lines = [];
+      if (main.length) lines.push(h("div", { class: "a" }, joined(main)));
+      for (const [b, e] of branches) { const x = effects(e); lines.push(h("div", { class: "a" }, h("span", { class: "qm-fif", text: `Ends at "${b}": ` }), x.length ? joined(x) : "no change")); }
+      return h("div", { class: "qm-fcell then" + (done ? " done" : "") }, lines, cd ? h("div", { class: "b", text: cd }) : null);
+    };
+    const row = ({ s, at }) => h("div", { class: "qm-frow" },
+      h("div", { class: "qm-fcol" }, startCell(s, at)),
+      h("span", { class: "qm-farrow", text: "→", "aria-hidden": "true" }), storyCell(s),
+      h("span", { class: "qm-farrow", text: "→", "aria-hidden": "true" }), thenCell(s));
+
+    const allBtn = h("button", { type: "button", class: "x qm-fall" });
+    const syncAll = () => { allBtn.textContent = blocks.every((b) => b.classList.contains("shut")) ? "Show all" : "Hide all"; };
+    const countOf = (g) => g.rows.length + g.open.length;
+    const lost = (g) => g.stage && !led.has(g.stage.stage);
+    const block = (g) => {
+      if (!countOf(g) && !g.stage) return null;
+      const key = qk + ":" + g.key, id = "qm-fb-" + String(g.key).replace(/\W/g, "_");
+      const name = g.stage ? `Stage ${g.stage.stage}` : g.key === "any" ? "Any stage" : "Never shows";
+      const note = g.stage ? g.stage.journal || "(no journal text)" : g.key === "any" ? "These starts have no stage condition." : "No stage meets the stage condition of these starts.";
+      const head = h("button", { type: "button", class: "qm-fhead", "aria-expanded": String(!flowShut.has(key)), "aria-controls": id },
+        h("span", { class: "qm-fname" }, name),
+        g.stage && g.stage.complete ? h("span", { class: "qm-tag ok", text: "completes the quest" }) : null,
+        lost(g) ? h("span", { class: "qm-tag wn", text: "nothing moves the quest here", title: "No start in this mod sets this stage, so the player never reaches it." }) : null,
+        h("span", { class: "qm-fcount", text: plural(countOf(g), "start") }),
+        h("span", { class: "qm-fj", text: note, title: g.stage && g.stage.journal ? g.stage.journal : null }));
+      // the starts still open from an earlier stage: chips, folded away when there are many
+      let chips = null;
+      if (g.open.length) {
+        const list = h("div", { class: "qm-fopen" }, g.open.map(({ s, from }) => h("button", { type: "button", class: "qm-fchip", text: cut(startName(s), 46), title: `${startName(s)}\nFirst shows at stage ${from}. Click to edit.`, onclick: open(s) })));
+        const froms = [...new Set(g.open.map((x) => x.from))].sort((a, b) => a - b);
+        const sum = `Still open from stage ${froms.join(", ")}`;
+        if (g.open.length <= 6) chips = h("div", { class: "qm-fopenrow" }, h("span", { class: "qm-flbl", text: sum + ":" }), list);
+        else {
+          chips = h("details", { class: "qm-fopenrow", open: flowChips.has(key) }, h("summary", { class: "qm-flbl", text: `${sum}: ${plural(g.open.length, "start")}` }), list);
+          chips.addEventListener("toggle", () => { if (chips.open) flowChips.add(key); else flowChips.delete(key); });
+        }
+      }
+      const body = h("div", { class: "qm-fbody", id }, chips, g.rows.map(row),
+        !countOf(g) ? h("p", { class: "qm-fnone", text: "No start shows at this stage." }) : null);
+      const el = h("div", { class: "qm-fblock" + (g.stage && g.stage.complete ? " done" : "") + (g.key === "never" ? " bad" : "") + (flowShut.has(key) ? " shut" : ""), "data-stage": g.key }, head, body);
+      head.onclick = () => { const shut = !flowShut.has(key); if (shut) flowShut.add(key); else flowShut.delete(key); el.classList.toggle("shut", shut); head.setAttribute("aria-expanded", String(!shut)); syncAll(); };
+      return el;
+    };
+    const all = groups.concat(any.rows.length ? [any] : [], stray.rows.length ? [stray] : []);
+    const blocks = all.map(block).filter(Boolean);
+    const pill = (g) => h("button", { type: "button", class: "qm-fpill" + (g.stage && g.stage.complete ? " done" : "") + (lost(g) ? " wn" : "") + (g.key === "never" ? " bad" : ""),
+      title: (g.stage ? `Stage ${g.stage.stage}` + (g.stage.complete ? ", completes the quest" : "") + (lost(g) ? ", nothing moves the quest here" : "") + (g.stage.journal ? `\n${g.stage.journal}` : "") : g.key === "any" ? "Starts with no stage condition" : "Starts that never show"),
+      onclick: () => jump(g.key) },
+      h("b", { text: g.stage ? String(g.stage.stage) : g.key === "any" ? "Any" : "Never" }), h("span", { text: String(countOf(g)) }));
+    const shown = all.filter((g) => g.stage || countOf(g));
+    const strip = shown.length > 1 ? h("nav", { class: "qm-fstrip", "aria-label": "Stages" }, h("span", { class: "qm-flbl", text: "Stage / starts" }), shown.map(pill),
+      h("span", { class: "grow" }),
+      allBtn) : null;
+    allBtn.onclick = () => { const open = blocks.some((b) => !b.classList.contains("shut")); for (const b of blocks) if (b.classList.contains("shut") !== open) b.querySelector(".qm-fhead").click(); };
+    syncAll();
+    card.append(h("div", { class: "qm-cardhead" }, h("h3", { text: "Flow" }),
+      h("span", { class: "qm-help", text: "Each block is a stage and the starts the player can use at it: the start, the story it plays, and what changes after. Click a start to edit it, a stage to go to it." })),
+    strip, h("div", { class: "qm-flowbox" }, blocks.length ? blocks : h("p", { class: "qm-fnone", text: "No stages or starts yet." })));
+    return card;
   }
   // scrolls the main column only (scrollIntoView would also move the page, whose top bar is fixed in place)
   function toCard(c) {
