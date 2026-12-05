@@ -1,0 +1,100 @@
+name: Publish Nexus file versions
+description: Prepare Nexus uploads from local archives or a published GitHub release
+inputs:
+  tag:
+    description: Published GitHub release tag. Leave empty for local archives.
+  dry_run:
+    description: Read Nexus file versions and print the upload plan
+    default: 'true'
+  player:
+    description: Include the player archive
+    default: 'true'
+  studio:
+    description: Include the Studio archive
+    default: 'true'
+  jenassa:
+    description: Include the Jenassa archive
+    default: 'true'
+  api_key:
+    description: Nexus Mods API key
+  game_domain:
+    description: Nexus game domain
+  mod_id:
+    description: Nexus mod number from the mod page URL
+  player_file_id:
+    description: Nexus player file group ID
+  studio_file_id:
+    description: Nexus Studio file group ID
+  jenassa_file_id:
+    description: Nexus Jenassa file group ID
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Download and verify published assets
+      if: inputs.tag != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NEXUS_RELEASE_TAG: ${{ inputs.tag }}
+        NEXUS_UPLOAD_PLAYER: ${{ inputs.player }}
+        NEXUS_UPLOAD_STUDIO: ${{ inputs.studio }}
+        NEXUS_UPLOAD_JENASSA: ${{ inputs.jenassa }}
+      run: node tools/nexus-release.js --download
+    - name: Prepare Nexus releases
+      id: nexus
+      shell: bash
+      env:
+        NEXUS_RELEASE_TAG: ${{ inputs.tag }}
+        NEXUS_DRY_RUN: ${{ inputs.dry_run }}
+        NEXUS_UPLOAD_PLAYER: ${{ inputs.player }}
+        NEXUS_UPLOAD_STUDIO: ${{ inputs.studio }}
+        NEXUS_UPLOAD_JENASSA: ${{ inputs.jenassa }}
+        NEXUS_API_KEY: ${{ inputs.api_key }}
+        NEXUS_GAME_DOMAIN: ${{ inputs.game_domain }}
+        NEXUS_MOD_ID: ${{ inputs.mod_id }}
+        NEXUS_PLAYER_FILE_ID: ${{ inputs.player_file_id }}
+        NEXUS_STUDIO_FILE_ID: ${{ inputs.studio_file_id }}
+        NEXUS_JENASSA_FILE_ID: ${{ inputs.jenassa_file_id }}
+      run: node tools/nexus-release.js
+    - name: Upload the player archive to Nexus Mods
+      if: inputs.dry_run == 'false' && steps.nexus.outputs.player_archive != ''
+      uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
+      with:
+        api_key: ${{ inputs.api_key }}
+        file_id: ${{ inputs.player_file_id }}
+        filename: ${{ steps.nexus.outputs.player_archive }}
+        version: ${{ steps.nexus.outputs.version }}
+        display_name: OStim VN
+        description: ${{ steps.nexus.outputs.description }}
+        category: main
+        archive_existing_version: 'true'
+        update_mod_version: 'true'
+        mod_id: ${{ steps.nexus.outputs.mod_id }}
+        changelog: ${{ steps.nexus.outputs.changelog }}
+    - name: Upload the Studio archive to Nexus Mods
+      if: inputs.dry_run == 'false' && steps.nexus.outputs.studio_archive != ''
+      uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
+      with:
+        api_key: ${{ inputs.api_key }}
+        file_id: ${{ inputs.studio_file_id }}
+        filename: ${{ steps.nexus.outputs.studio_archive }}
+        version: ${{ steps.nexus.outputs.version }}
+        display_name: OStim VN Studio
+        description: ${{ steps.nexus.outputs.description }}
+        category: miscellaneous
+        archive_existing_version: 'true'
+    - name: Upload the Jenassa archive to Nexus Mods
+      if: inputs.dry_run == 'false' && steps.nexus.outputs.jenassa_archive != ''
+      uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
+      with:
+        api_key: ${{ inputs.api_key }}
+        file_id: ${{ inputs.jenassa_file_id }}
+        filename: ${{ steps.nexus.outputs.jenassa_archive }}
+        version: ${{ steps.nexus.outputs.version }}
+        display_name: Jenassa - Coin and Company
+        description: ${{ steps.nexus.outputs.description }}
+        category: optional
+        archive_existing_version: 'true'
