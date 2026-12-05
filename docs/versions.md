@@ -18,12 +18,9 @@ in `docs/recipes.md`.
   OStim VN owns that has no script yet (`OStimVN.Start` without a script), or with `Show = all`.
 - The dev test scripts (`scripts/ostimvn/osvdev-basic`, `tests/packs/*`; ids `osvdev-...`) get `"trigger": "test"`: only `OSVTest` /
   `OSVCall` start them, never the Play list.
-- **How a thread is known as ours** (2026-12-03, replaces the 30 s window): by its OStim thread metadata, which every
-  API start sets on the builder: `osv` (no script) or `osv:script=<id>` (OStim lower-cases it), plus `osv:test` for
-  `OSVTest`. At the player thread's start event the DLL reads it with OStim's Papyrus `OThread.GetMetadata` (the C++ mod API has no
-  metadata call) and decides when that answers. No time limit. Only if that call can't be made does the DLL fall back
-  to the last API start that hasn't started yet. A pending start is dropped (`OSV_ScriptEnd` -1) when a different
-  player thread starts or the next `Start` replaces it; a thread's script ends with that thread.
+- **How a thread is known as ours.** Every API start sets `osv:run=<run id>` on the OStim builder.
+  The thread must report that same ID through `OThread.GetMetadata` to claim the pending request.
+  See [Papyrus API](api.md#4-papyrus-script-ostimvn) for the runtime behavior.
 
 ## 2. Pairing versions
 

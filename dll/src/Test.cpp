@@ -63,34 +63,34 @@ namespace OSV::Test
 			if (const auto con = RE::ConsoleLog::GetSingleton()) con->Print("OSVTest: %s", a_msg.c_str());
 		}
 
-		void Fail(const std::string& a_name, const std::string& a_why)
+		void Fail(const std::string& a_name, const std::string& a_why, const std::string& a_run = {})
 		{
-			Scene::SetPendingTest({});
+			Scene::ClearPendingScript(a_run);
 			Say(a_name + " did not start: " + a_why);
 		}
 
 		// Create -> SetStartingAnimation -> SetMetadataCSV -> NoFurniture -> NoUndressing -> NoAutoMode -> NoPostDialogue -> Start.
 		// Each call waits for the one before (each is its own Papyrus stack, so their order is not otherwise kept).
-		void Chain(std::string a_name, std::int32_t a_builder, std::vector<std::string> a_flags, std::string a_start)
+		void Chain(std::string a_name, std::int32_t a_builder, std::vector<std::string> a_flags, std::string a_run)
 		{
 			if (!a_flags.empty()) {
 				const auto fn = a_flags.front();
 				a_flags.erase(a_flags.begin());
-				const bool ok = Builder(fn.c_str(), [a_name, a_builder, a_flags, a_start](const Var&) { Chain(a_name, a_builder, a_flags, a_start); },
+				const bool ok = Builder(fn.c_str(), [a_name, a_builder, a_flags, a_run](const Var&) { Chain(a_name, a_builder, a_flags, a_run); },
 					std::int32_t{ a_builder });
-				if (!ok) Fail(a_name, "OThreadBuilder." + fn + " could not be called");
+				if (!ok) Fail(a_name, "OThreadBuilder." + fn + " could not be called", a_run);
 				return;
 			}
-			const bool ok = Builder("Start", [a_name](const Var& r) {
+			const bool ok = Builder("Start", [a_name, a_run](const Var& r) {
 				const auto thread = r.IsInt() ? r.GetSInt() : -1;
-				if (thread < 0) return Fail(a_name, "OStim refused to start the thread");
+				if (thread < 0) return Fail(a_name, "OStim refused to start the thread", a_run);
 				Say(a_name + " started (thread " + std::to_string(thread) + ")");
 			},
 				std::int32_t{ a_builder });
-			if (!ok) Fail(a_name, "OThreadBuilder.Start could not be called");
+			if (!ok) Fail(a_name, "OThreadBuilder.Start could not be called", a_run);
 		}
 
-		void Launch(std::string name, std::string start, RE::ActorHandle a_partner, std::vector<RE::Actor*> actors, int a_try);
+		void Launch(std::string name, std::string start, std::string run, RE::ActorHandle a_partner, std::vector<RE::Actor*> actors, int a_try);
 
 		void Start(const Def& a_def, RE::Actor* a_partner)
 		{
@@ -121,40 +121,40 @@ namespace OSV::Test
 
 			if (a_partner->GetPosition().GetDistance(player->GetPosition()) > 600.0f) a_partner->MoveTo(player);
 
-			Scene::SetPendingTest(name);
+			const auto run = Scene::SetPendingScript(name, {});
 			Say(name + ": starting with " + std::string(a_partner->GetDisplayFullName()) + " at " + start);
-			Launch(name, start, a_partner->GetHandle(), std::move(actors), 0);
+			Launch(name, start, run, a_partner->GetHandle(), std::move(actors), 0);
 		}
 
 		// OStim refuses an actor whose 3D is not loaded (a partner just enabled or moved): wait up to 10 s for it
-		void Launch(std::string name, std::string start, RE::ActorHandle a_partner, std::vector<RE::Actor*> actors, int a_try)
+		void Launch(std::string name, std::string start, std::string run, RE::ActorHandle a_partner, std::vector<RE::Actor*> actors, int a_try)
 		{
 			const auto partner = a_partner.get();
-			if (!partner) return Fail(name, "the partner is gone");
+			if (!partner) return Fail(name, "the partner is gone", run);
 			if (!partner->Is3DLoaded()) {
-				if (a_try >= 40) return Fail(name, "the partner's 3D did not load within 10 s");
+				if (a_try >= 40) return Fail(name, "the partner's 3D did not load within 10 s", run);
 				std::thread([=]() {
 					std::this_thread::sleep_for(std::chrono::milliseconds(250));
-					SKSE::GetTaskInterface()->AddTask([=]() { Launch(name, start, a_partner, actors, a_try + 1); });
+					SKSE::GetTaskInterface()->AddTask([=]() { Launch(name, start, run, a_partner, actors, a_try + 1); });
 				}).detach();
 				return;
 			}
-			const bool ok = Builder("Create", [name, start](const Var& r) {
+			const bool ok = Builder("Create", [name, start, run](const Var& r) {
 				const auto builder = r.IsInt() ? r.GetSInt() : -1;
-				if (builder < 0) return Fail(name, "an actor is not eligible for OStim");
-				const bool ok2 = Builder("SetStartingAnimation", [name, builder, start](const Var&) {
+				if (builder < 0) return Fail(name, "an actor is not eligible for OStim", run);
+				const bool ok2 = Builder("SetStartingAnimation", [name, builder, run](const Var&) {
 					// the same thread metadata OStimVN.Start sets, plus osv:test: Scene.cpp knows the thread by it
-					const bool ok3 = Builder("SetMetadataCSV", [name, builder, start](const Var&) {
-						Chain(name, builder, { "NoFurniture", "NoUndressing", "NoAutoMode", "NoPostDialogue" }, start);
+					const bool ok3 = Builder("SetMetadataCSV", [name, builder, run](const Var&) {
+						Chain(name, builder, { "NoFurniture", "NoUndressing", "NoAutoMode", "NoPostDialogue" }, run);
 					},
-						std::int32_t{ builder }, RE::BSFixedString("osv:script=" + name + ",osv:test,ostimnet:ignore"));
-					if (!ok3) Fail(name, "OThreadBuilder.SetMetadataCSV could not be called");
+						std::int32_t{ builder }, RE::BSFixedString("osv:script=" + name + ",osv:test,ostimnet:ignore,osv:run=" + run));
+					if (!ok3) Fail(name, "OThreadBuilder.SetMetadataCSV could not be called", run);
 				},
 					std::int32_t{ builder }, RE::BSFixedString(start));
-				if (!ok2) Fail(name, "OThreadBuilder.SetStartingAnimation could not be called");
+				if (!ok2) Fail(name, "OThreadBuilder.SetStartingAnimation could not be called", run);
 			},
 				std::move(actors));
-			if (!ok) Fail(name, "OThreadBuilder.Create could not be called (OStim's scripts missing?)");
+			if (!ok) Fail(name, "OThreadBuilder.Create could not be called (OStim's scripts missing?)", run);
 		}
 
 		bool Exec(const RE::SCRIPT_PARAMETER*, RE::SCRIPT_FUNCTION::ScriptData*, RE::TESObjectREFR* a_thisObj, RE::TESObjectREFR*, RE::Script*,

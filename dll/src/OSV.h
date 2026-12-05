@@ -86,7 +86,6 @@ namespace OSV
 		bool StopSequence(std::function<void()> a_done, std::string& a_err);
 		bool Stop(std::string& a_err);
 		void OnPreLoad();
-		void SetPendingTest(const std::string& a_name);   // OSVTest asked for a thread (fallback when OStim's thread metadata can't be read)
 		bool IntendedSexOnly();                           // OStim's MCM setting: actors only take slots of their own sex
 		// the actor's sex as OStim fills slots (Trait/Condition.cpp ActorCondition::create): 'M', 'F', or 'B' (both: a
 		// female with a schlong while OStim's "futa uses male role" is on). In the running player thread from OStim's own

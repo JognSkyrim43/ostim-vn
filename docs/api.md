@@ -279,17 +279,15 @@ OStimVN.Start(b, "lydia-aela-campfire")
 OStimVN.StartScriptWith("lydia-aela-campfire", akSpeaker, AelaRef)
 ```
 
-`Start` marks the thread as OStim VN's by setting the builder's OStim thread metadata to `osv:script=<id>` (`osv` with no
-script; `OSVTest` adds `osv:test`) and `ostimnet:ignore` (section 5) before `OThreadBuilder.Start`. That metadata is how OStim VN knows its threads: when
-the player's thread starts it reads it (`OThread.GetMetadata`), with no time limit, so dialogue or OStim's own questions
-before the scene starts can take as long as they like. Other mods can see it with `OThread.HasMetadata`; OStim stores
-metadata in lower case (script ids match in any case). `OThreadBuilder.SetMetadataCSV` replaces the builder's list and the builder can't be read back, so pass
-your own metadata as `extraMetadata` (comma-separated) instead of setting it on the builder.
+`Start` writes `osv:run=<run id>`, `osv:script=<id>` (`osv` with no script), and `ostimnet:ignore` (section 5) to
+the builder before `OThreadBuilder.Start`. `OSVTest` also adds `osv:test`. When the player's thread starts,
+OStim VN reads that thread's metadata using `OThread.GetMetadata` and claims a pending request only if its run ID
+matches. A thread with missing or unreadable metadata leaves pending requests alone. Pass your own metadata as
+`extraMetadata` (comma-separated), since `OThreadBuilder.SetMetadataCSV` replaces the builder's list.
 
-If the thread never starts (OStim refused after `Start` returned: another player scene runs, no start scene fits), the
-script is dropped when the next player thread that isn't it starts, or the next `Start` replaces it: `OStimVN.log` says
-so and `OSV_ScriptEnd` comes with -1. When the thread starts, the version is checked again with the actors OStim really
-started; if it no longer fits, the scene runs without it (also `OSV_ScriptEnd` -1).
+There is no time limit while waiting for OStim's dialogue or questions. A pending request can be replaced by another
+start or dropped on load. When the matching thread starts, OStim VN checks the version again against the actors OStim
+actually started. If it no longer fits, the scene runs without it and ends the story run with status `-1`.
 
 **Jumps.** To reach a beat's scene the Director uses OStim's own move when one lands there, else a jump, which OStim
 doesn't check. The DLL refuses a jump to a scene with another actor count than the running scene, or whose slot types
