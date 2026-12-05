@@ -343,7 +343,7 @@
       const candidates = tests.flatMap((t) => t.values);
       if (key.startsWith("flag|")) {
         const prev = +(o.flags[key.slice(5)] || 0);
-        candidates.sort((a, b) => Math.abs(a - prev) - Math.abs(b - prev));
+        candidates.sort((a, b) => Math.abs(a - prev) - Math.abs(b - prev) || b - a);   // a tie (e.g. "!=0" from 0): the positive value
       }
       const value = candidates.find((v) => (key !== "hour" || (v >= 0 && v < 24)) && tests.every((t) => t.accepts(v)));
       if (value === undefined) return null;

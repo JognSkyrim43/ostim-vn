@@ -51,7 +51,7 @@
             <div class="pl-more-cast"><span class="pl-more-h">Actors</span><span class="pl-cast" data-k="cast" title="The actors in the scene, by cast role. Clear a name to leave that actor out; type another character's name to test the cast check."></span></div>
             <button type="button" class="pl-verdict" data-k="check" aria-pressed="false" title="Would the game play this script with these actors and this game state? (the DLL's checks)">Would it play?</button>
             <label title="A scene step whose scene is not in the scene list plays its fallback, as the DLL does when the animation pack is missing"><input type="checkbox" data-k="standins"> Use stand-in scenes</label>
-            <label><input type="checkbox" data-k="fitState"> Always set the game state to fit</label>
+            <label title="When a story would not play in this preview game state, set the flags, hour and switches it needs (preview only, never the pack) and play it"><input type="checkbox" data-k="fitState"> Always set the game state to fit</label>
             <div class="pl-more-row">
               <button type="button" data-k="flagsbtn" aria-pressed="false" title="OStim VN flags written by sets in this session; they carry over to the next play">Flags</button>
               <button type="button" data-k="cam" title="Reset the camera">Camera</button>
@@ -478,7 +478,7 @@
       else if (key.startsWith("flag|")) values.push(`${key.slice(5)} = ${value}`);
       else matched.push(label);
     }
-    $.fitText.textContent = "Preview: " + [values.length && "set " + values.join(", "), matched.length && "matched " + matched.join(", ")].filter(Boolean).join(". ");
+    $.fitText.textContent = "Preview: " + [values.length && "set " + values.join(", "), matched.length && "matched " + matched.join(", ")].filter(Boolean).join("; ");
     $.fitNote.hidden = false;
     renderFlags();
   }
