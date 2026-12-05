@@ -50,3 +50,8 @@ jobs:
           studio: ${{ inputs.studio }}
           jenassa: ${{ inputs.jenassa }}
           api_key: ${{ secrets.NEXUS_API_KEY }}
+          game_domain: ${{ vars.NEXUS_GAME_DOMAIN }}
+          mod_id: ${{ vars.NEXUS_MOD_ID }}
+          player_file_id: ${{ vars.NEXUS_PLAYER_FILE_ID }}
+          studio_file_id: ${{ vars.NEXUS_STUDIO_FILE_ID }}
+          jenassa_file_id: ${{ vars.NEXUS_JENASSA_FILE_ID }}

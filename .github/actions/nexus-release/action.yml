@@ -17,6 +17,16 @@ inputs:
     default: 'true'
   api_key:
     description: Nexus Mods API key
+  game_domain:
+    description: Nexus game domain
+  mod_id:
+    description: Nexus mod number from the mod page URL
+  player_file_id:
+    description: Nexus player file group ID
+  studio_file_id:
+    description: Nexus Studio file group ID
+  jenassa_file_id:
+    description: Nexus Jenassa file group ID
 runs:
   using: composite
   steps:
@@ -43,18 +53,18 @@ runs:
         NEXUS_UPLOAD_STUDIO: ${{ inputs.studio }}
         NEXUS_UPLOAD_JENASSA: ${{ inputs.jenassa }}
         NEXUS_API_KEY: ${{ inputs.api_key }}
-        NEXUS_GAME_DOMAIN: ${{ vars.NEXUS_GAME_DOMAIN }}
-        NEXUS_MOD_ID: ${{ vars.NEXUS_MOD_ID }}
-        NEXUS_PLAYER_FILE_ID: ${{ vars.NEXUS_PLAYER_FILE_ID }}
-        NEXUS_STUDIO_FILE_ID: ${{ vars.NEXUS_STUDIO_FILE_ID }}
-        NEXUS_JENASSA_FILE_ID: ${{ vars.NEXUS_JENASSA_FILE_ID }}
+        NEXUS_GAME_DOMAIN: ${{ inputs.game_domain }}
+        NEXUS_MOD_ID: ${{ inputs.mod_id }}
+        NEXUS_PLAYER_FILE_ID: ${{ inputs.player_file_id }}
+        NEXUS_STUDIO_FILE_ID: ${{ inputs.studio_file_id }}
+        NEXUS_JENASSA_FILE_ID: ${{ inputs.jenassa_file_id }}
       run: node tools/nexus-release.js
     - name: Upload the player archive to Nexus Mods
       if: inputs.dry_run == 'false' && steps.nexus.outputs.player_archive != ''
       uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
       with:
         api_key: ${{ inputs.api_key }}
-        file_id: ${{ vars.NEXUS_PLAYER_FILE_ID }}
+        file_id: ${{ inputs.player_file_id }}
         filename: ${{ steps.nexus.outputs.player_archive }}
         version: ${{ steps.nexus.outputs.version }}
         display_name: OStim VN
@@ -69,7 +79,7 @@ runs:
       uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
       with:
         api_key: ${{ inputs.api_key }}
-        file_id: ${{ vars.NEXUS_STUDIO_FILE_ID }}
+        file_id: ${{ inputs.studio_file_id }}
         filename: ${{ steps.nexus.outputs.studio_archive }}
         version: ${{ steps.nexus.outputs.version }}
         display_name: OStim VN Studio
@@ -81,7 +91,7 @@ runs:
       uses: Nexus-Mods/upload-action@98532f7670c27cbecc78fae03fa3e278147827e2 # v1.0.0-beta.11
       with:
         api_key: ${{ inputs.api_key }}
-        file_id: ${{ vars.NEXUS_JENASSA_FILE_ID }}
+        file_id: ${{ inputs.jenassa_file_id }}
         filename: ${{ steps.nexus.outputs.jenassa_archive }}
         version: ${{ steps.nexus.outputs.version }}
         display_name: Jenassa - Coin and Company
