@@ -270,6 +270,12 @@ run `tools\ui-serve.ps1` and open http://127.0.0.1:8777/characters.html (the moc
 `out/mock/portraits/` like the DLL serves `Data/OStimVN/portraits`). Size and facing per character are set on the
 Characters page; a pack-wide correction is `scale` in `pack.json`.
 
+For story-specific player art, add the portrait pack's folder ID to `portraits` in the **story** pack's
+`pack.json`. The link makes the portrait available for automatic selection while that story plays. For generic
+player art, set `"role": "fallback"` in the **portrait** pack's `pack.json` and set `sex` to `"M"` or `"F"`
+on `characters.player` if the art is sex-specific. See [Which image shows](packs.md#which-image-shows) for
+the selection order and player overrides.
+
 ## Prompt reference
 
 The script builds these; this is what they say, so you can write a `prompt` or an `emotions` entry in the same form.

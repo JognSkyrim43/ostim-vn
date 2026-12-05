@@ -83,12 +83,15 @@ The Characters page shows the pack in use and why it won. OStim VN resolves each
    regardless of its sex tag or whether it has a default image.
 2. **Your portraits.** The `user` pack and packs made on the Characters page (`editable: true`), by name.
 3. **Your pack order.** Mod packs you added to your order in the Packs tab, in that order.
-4. **Story pack.** While a story plays, its story pack's `portraits` list, in the listed order. Outside a story, a
-   linked pack ranks by its usual tier, priority and name. The Characters page shows “linked by story” with the name
-   of the first linking story pack by folder ID.
-5. **Mod pack.** Other mod packs, higher `priority` first, then by name.
+4. **Story pack.** While a story plays, its story pack's `portraits` list, in the listed order.
+   The Characters page shows “linked by story” with the name of the first linking story pack by folder ID.
+5. **Mod pack.** Other mod packs, higher `priority` first, then by name. The player skips this tier.
 6. **Fallback.** Mod packs marked `"role": "fallback"`, higher `priority` first, then by name.
 7. **Placeholder.** The built-in `ostimvn-placeholders` pack comes last in automatic selection.
+
+For `player`, a regular mod portrait can win automatically through the playing story's `portraits` list or your
+pack order. With neither in effect, the picker uses your own portraits, an eligible fallback, or a placeholder.
+You can also explicitly pick any enabled pack with player images.
 
 Name ties use the pack folder ID. Disabled packs are skipped. During automatic selection a sex tag must match the
 actor's known sex. OStim VN picks the highest eligible tier first, then prefers packs with a `default` within that

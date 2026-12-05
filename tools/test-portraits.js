@@ -36,15 +36,15 @@ test("automatic selection resolves all tiers in order with the same reasons and 
     [linked, "Story pack: Guild College"], [mod, "Mod pack"], [fallback, "Fallback"], [placeholder, "Placeholder"],
   ];
   let disabled = [];
-  const result = pick(packs, settings, "player", false, story);
+  const result = pick(packs, settings, lydia, false, story);
   assert.deepEqual(Array.from(result.ordered, (row) => row.pack), expected.map(([pack]) => pack));
   for (const [pack, reason] of expected) {
-    const actual = pick(packs, { ...settings, disabled }, "player", false, story);
+    const actual = pick(packs, { ...settings, disabled }, lydia, false, story);
     assert.equal(actual.pack, pack);
     assert.equal(actual.reason, reason);
     disabled.push(pack.pack);
   }
-  assert.equal(pick(packs, { disabled }, "player").pack, null);
+  assert.equal(pick(packs, { disabled }, lydia).pack, null);
 });
 
 test("explicit choice overrides tiers, sex, and missing default for just that character", () => {
@@ -76,11 +76,41 @@ test("pack order applies only to listed mod packs and uses their list order", ()
 test("only the playing story's links are promoted, in manifest order", () => {
   const alt = portraits("guild-alt", { story: "Other Guild", priority: 80 });
   const aStory = { ...story, portraitPacks: ["missing", linked.pack, alt.pack] };
-  assert.equal(pick([alt, mod, linked], {}, "player", false, aStory).pack, linked);
-  assert.equal(pick([mod, linked], {}, "player", false, { portraitPacks: [] }).pack, mod);
-  const outside = pick([linked, mod], {}, "player", false);
+  assert.equal(pick([alt, mod, linked], {}, lydia, false, aStory).pack, linked);
+  assert.equal(pick([mod, linked], {}, lydia, false, { portraitPacks: [] }).pack, mod);
+  const outside = pick([linked, mod], {}, lydia, false);
   assert.equal(outside.pack, mod);
   assert.equal(outside.reason, "Mod pack");
+});
+
+test("the showcase player portrait is automatic only during linked playback", async () => {
+  const showcase = require("../examples/jenassa-showcase/OStimVN/scripts/jenassa-showcase/pack.json");
+  const manifest = require("../examples/jenassa-showcase/OStimVN/portraits/jenassa-showcase/pack.json");
+  const jenassa = portraits("jenassa-showcase", { sex: manifest.characters.player.sex });
+  const male = portraits("mc-male", { role: "fallback", sex: "M" });
+  const female = portraits("mc-female", { role: "fallback", sex: "F" });
+  const list = [jenassa, male, female, placeholder];
+  const window = { addEventListener() {} };
+  const Api = { ...api, portraits: async () => list };
+  const preview = vm.createContext({ window, Api, BuildUtil: { mainLang: () => "en" } });
+  const host = fs.readFileSync(path.join(__dirname, "../view/dev/studio/js/play/host.js"), "utf8");
+  vm.runInContext(host, preview);
+  vm.runInContext(picker, preview);
+  window.PlayHost.standIns = false;
+  window.PlayHost.init({ scripts: () => ({ example: {} }), state: { pack: { meta: showcase } } });
+  const jenassaStory = window.PlayHost.scripts().example;
+  await window.Portraits.load(["player"]);
+
+  const playerPack = (isFemale, playingStory) => window.Portraits.entry("player", isFemale, playingStory).pack;
+  assert.equal(playerPack(false), male.pack);
+  assert.equal(playerPack(false, story), male.pack);
+  assert.equal(playerPack(false, jenassaStory), jenassa.pack);
+  assert.equal(playerPack(false), male.pack);
+  assert.equal(playerPack(true), female.pack);
+  assert.equal(playerPack(true, story), female.pack);
+  assert.equal(pick([jenassa, placeholder], {}, "player", false).pack, placeholder);
+  assert.equal(pick([jenassa], {}, "player", false).pack, null);
+  assert.equal(pick(list, { packOrder: [jenassa.pack] }, "player", false).pack, jenassa);
 });
 
 test("mod and fallback tiers use descending numeric priority, then case-insensitive name and ID", () => {
@@ -88,9 +118,9 @@ test("mod and fallback tiers use descending numeric priority, then case-insensit
   const zero = portraits("zero", { name: "A", priority: "100", role: "unknown" });
   const first = portraits("a", { name: "SAME", priority: 2000 });
   const second = portraits("b", { name: "same", priority: 3000 });
-  assert.equal(pick([zero, high], {}, "player").pack, high);
-  assert.equal(pick([second, first], {}, "player").pack, first);
-  assert.equal(pick([fallback, zero], {}, "player").pack, zero);
+  assert.equal(pick([zero, high], {}, lydia).pack, high);
+  assert.equal(pick([second, first], {}, lydia).pack, first);
+  assert.equal(pick([fallback, zero], {}, lydia).pack, zero);
   const other = portraits("other", { role: "fallback", priority: 90 });
   assert.equal(pick([fallback, other], {}, "player").pack, fallback);
 });
@@ -98,9 +128,9 @@ test("mod and fallback tiers use descending numeric priority, then case-insensit
 test("known sex is checked in every automatic tier; unknown sex keeps all entries eligible", () => {
   for (const p of packs) {
     const female = { ...p, sex: "F" };
-    assert.equal(pick([female], settings, "player", false, story).pack, null, p.pack);
-    assert.equal(pick([female], settings, "player", true, story).pack, female, p.pack);
-    assert.equal(pick([female], settings, "player", undefined, story).pack, female, p.pack);
+    assert.equal(pick([female], settings, lydia, false, story).pack, null, p.pack);
+    assert.equal(pick([female], settings, lydia, true, story).pack, female, p.pack);
+    assert.equal(pick([female], settings, lydia, undefined, story).pack, female, p.pack);
   }
   const male = { ...mod, sex: "M" };
   const female = { ...linked, sex: "F" };
@@ -116,7 +146,7 @@ test("the winning tier comes first, then the default preference within that tier
   assert.equal(result.pack, onlyEmotions);
   assert.equal(result.ordered[0].pack, onlyEmotions);
   assert.equal(pick([onlyEmotions, editable, placeholder], {}, "player").pack, editable);
-  assert.equal(pick([{ ...mod, images: { happy: "/happy.png" } }, linked], {}, "player").pack, linked);
+  assert.equal(pick([{ ...mod, images: { happy: "/happy.png" } }, linked], {}, lydia).pack, linked);
   assert.equal(pick([{ ...user, images: {} }, fallback], {}, "player").pack, fallback);
 });
 
