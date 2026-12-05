@@ -30,7 +30,7 @@ const picker = fs.readFileSync(path.join(__dirname, "../view/js/portraits.js"), 
 vm.runInNewContext(picker, { window, Api: api });
 const { pick, entry, src, load } = window.Portraits;
 
-test("dialogue applies portrait emotions to live actors and keeps them until another line changes them", () => {
+function overlay() {
   const elements = Object.fromEntries(["vn", "vnBox", "vnName", "vnText", "vnBack", "vnNext", "stage", "vnDlg"].map((id) =>
     [id, { classList: { toggle() {} }, addEventListener() {}, getBoundingClientRect: () => ({}) }]));
   const figures = new Map();
@@ -46,18 +46,26 @@ test("dialogue applies portrait emotions to live actors and keeps them until ano
     }
   } });
   const art = {
-    player: { src: "/player/default.png", emotions: { happy: "/player/happy.png" } },
+    player: { src: "/player/default.png", emotions: { happy: "/player/happy.png", shy: "/player/shy.png" } },
     lydia: { src: "/lydia/default.png", emotions: { shy: "/lydia/shy.png", happy: "/lydia/happy.png" } },
     aela: { emotions: { happy: "/aela/happy.png" } },
   };
   const ctx = { document: { getElementById: (id) => elements[id] }, I18n: { text: (s) => s, word: (s) => s, list: (names) => names.join(", ") },
-    location: { protocol: "http:" }, Portraits: { src, entry: (id) => art[id], load() {} }, addEventListener() {}, clearTimeout() {} };
+    location: { protocol: "http:", search: "" }, Portraits: { src, entry: (id) => art[id], load() {} },
+    URLSearchParams, addEventListener() {}, clearTimeout() {}, clearInterval() {}, setTimeout() {},
+    Panel: { progress() {}, canStep: () => false }, Bridge: { call: async () => ({}), log() {} } };
   ctx.window = ctx;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../view/js/vn.js"), "utf8"), ctx);
   const { VN } = ctx;
-  VN.setCast({ actors: [{ player: true }, { id: "lydia" }, { id: "aela" }] });
-  VN.setRoles({ companion: "partner", optional: null });
+  const actors = [{ player: true, formId: 20 }, { id: "lydia", formId: 100 }, { id: "aela", formId: 101 }];
+  VN.setCast({ actors });
   const image = (who) => figures.get(who)?.querySelector("img.lit").src;
+  return { ctx, VN, actors, image, figures, next: elements.vnNext.onclick, back: elements.vnBack.onclick };
+}
+
+test("dialogue applies portrait emotions to live actors and keeps them until another line changes them", () => {
+  const { VN, image, figures, back } = overlay();
+  VN.setRoles({ companion: "partner", optional: null });
   VN.load([
     { who: "narrator", text: "They smile.", emotions: { player: "happy", companion: "shy", partner2: "happy", optional: "happy" } },
     { who: "player", text: "Welcome." },
@@ -76,11 +84,54 @@ test("dialogue applies portrait emotions to live actors and keeps them until ano
   assert.equal(image("partner"), "/lydia/happy.png");
   assert.equal(image("player"), "/player/default.png");
   assert.equal(image("partner2"), undefined);
+  back();
+  assert.equal(image("partner"), "/lydia/shy.png");
+  assert.equal(image("player"), "/player/happy.png");
+  assert.equal(image("partner2"), "/aela/happy.png");
   VN.show(3);
   assert.equal(image("partner"), "/lydia/default.png");
   assert.equal(image("partner2"), "/aela/happy.png");
   VN.reset();
   assert.equal(image("partner2"), undefined);
+});
+
+test("Director Back restores both portrait fields across beats and scene moves", () => {
+  const { ctx, actors, image, next, back } = overlay();
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../view/js/director.js"), "utf8"), ctx);
+  ctx.OSV_SCRIPTS = { story: { title: "Portraits", cast: { lydia: { id: "lydia" } }, start: "first", beats: {
+    first: { scene: "S1", say: [
+      { who: "narrator", text: "Lydia looks away.", emotions: { lydia: "shy" } },
+      { who: "player", text: "I can wait.", emotion: "shy" },
+    ], next: "second" },
+    second: { scene: "S2", say: [{ who: "narrator", text: "They wait." }], next: "third" },
+    third: { say: [{ who: "player", text: "Let's go.", emotion: "happy", emotions: { lydia: "happy" } }], end: true },
+  } } };
+  const state = { sceneId: "S1", script: "story", actors };
+  const D = ctx.Director;
+  const faces = () => [image("partner"), image("player")];
+  const shy = ["/lydia/shy.png", "/player/shy.png"];
+
+  assert.equal(D.begin(state), true);
+  assert.deepEqual(faces(), ["/lydia/shy.png", "/player/default.png"]);
+  next();
+  assert.deepEqual(faces(), shy);
+  next();
+  D.onState({ ...state, sceneId: "S2" });
+  assert.deepEqual(faces(), shy);
+  next();
+  assert.deepEqual(faces(), ["/lydia/happy.png", "/player/happy.png"]);
+
+  back();
+  assert.equal(D.beatId, "second");
+  assert.deepEqual(faces(), shy);
+  back();
+  D.onState(state);
+  assert.equal(D.beatId, "first");
+  assert.deepEqual(faces(), shy);
+  back();
+  assert.deepEqual(faces(), ["/lydia/shy.png", "/player/default.png"]);
+  next();
+  assert.deepEqual(faces(), shy);
 });
 
 test("automatic selection resolves all tiers in order with the same reasons and order the page displays", () => {

@@ -49,7 +49,7 @@ function sandbox() {
     setTimeout: (fn, ms) => { timers.push({ at: now + (ms || 0), fn }); return timers.length; },
     clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     I18n: { text: (t) => t },
-    VN: { load(say) { lines = say; }, setRoles() {}, setAuto() {}, refresh() {}, caughtUp: () => true },
+    VN: { load(say) { lines = say; }, setRoles() {}, setAuto() {}, refresh() {}, portraitState: () => ({}), caughtUp: () => true },
     Panel: { canStep: () => false, progress() {}, render() {}, toast: (msg) => toasts.push(msg) },
     Bridge: {
       call(op, args) {
