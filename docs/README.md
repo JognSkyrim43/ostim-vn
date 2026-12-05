@@ -6,6 +6,7 @@ Start here. Find what you want to do, then read that one file.
 
 | I want to… | Read |
 |---|---|
+| Install OStim VN Studio and start its guide (new to the Studio? start here) | `studio-getting-started.md` |
 | Make a story mod with an AI agent, no coding | `make-a-mod-with-an-agent.md` |
 | Write my first story, step by step | `writing-stories.md` |
 | Write a story with an AI assistant (Studio MCP: `find_scenes`, `new_story`, `add_beat`, `check`, ...) | `mcp.md`, then `writing-stories.md` ("With an AI assistant") |
