@@ -28,7 +28,6 @@
       const hasImages = !!p.images && Object.keys(p.images).length > 0;
       const explicit = !disabled && hasImages && c.pack === packId;
       const matches = !sex || (p.sex !== "F" && p.sex !== "M") || p.sex === sex;
-      const eligible = !disabled && hasImages && (explicit || matches);
       const listed = order.indexOf(packId);
       const linked = storyOrder.indexOf(packId);
       let tier, reason, index = 0, priority = 0;
@@ -40,6 +39,9 @@
         tier = 3; reason = "Story pack: " + story.portraitStory; index = linked;
       } else if (p.role === "fallback") { tier = 5; reason = "Fallback"; }
       else { tier = 4; reason = "Mod pack"; }
+      const storyOnly = id === "player" && tier === 4;
+      if (storyOnly) reason = "Requires a linked story";
+      const eligible = !storyOnly && !disabled && hasImages && (explicit || matches);
       if (tier >= 3 && tier <= 5 && Number.isFinite(p.priority)) priority = Math.max(-1000, Math.min(1000, p.priority));
       // Keep unavailable choices visible after eligible ones and prefer a default within each tier.
       const group = id === undefined || eligible ? 0 : disabled ? 2 : 1;

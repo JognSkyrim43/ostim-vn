@@ -6,6 +6,7 @@
   "category": "Showcase",
   "summary": "Two chapters with Jenassa: choices, emotions, flags, a bench with a fallback, pairing versions.",
   "order": 1,
+  "portraits": ["jenassa-showcase"],
   "requires": [
     {
       "name": "Open Animations RE",
