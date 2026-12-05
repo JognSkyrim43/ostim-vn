@@ -469,6 +469,7 @@ async function quests() {
     { stage: 10, journal: "Lydia wants a word.", objectives: [{ text: "Talk to Lydia", target: "Lydia" }] },
     { stage: 20, journal: "We talked.", complete: true }] });
   ok(good(r) && r.json.ok && r.json.actors[0].key === "lydia" && r.json.actors[0].ref === "Skyrim.esm|0A2C94" && r.json.actors[0].kind === "human", "new_quest: quests.json with Lydia (id and placed ref)", r.text);
+  ok(good(r) && r.json.actors[0].nearby_key === path.basename(QPACK_ABS) + ":lydia", "quest actor summaries show the pack-qualified Papyrus lookup key", r.text);
   ok(JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "pack.json"), "utf8")).api === 2, "new_quest sets pack.json \"api\": 2");
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
     when: { stage: 10, hour: "18-4", pairing: "mf", flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20, flags: { "osvtest.done": 1 } } });

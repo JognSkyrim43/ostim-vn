@@ -37,6 +37,7 @@
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
 #include "IdIndex.h"
+#include "QuestActors.h"
 
 // windows.h macros that clash with names below (GetObject -> GetObjectW)
 #ifdef GetObject
@@ -97,7 +98,7 @@ namespace OSV::Quests
 			std::map<RE::FormID, StartDef>  starts;   // by the runtime form id of the INFO (Talk to) or the MGEF (Interact)
 			std::map<RE::FormID, QuestDef>  quests;   // by the quest's runtime form id
 			std::map<std::string, RE::FormID> keys;   // "<pack>|<quest key>" -> quest form id
-			std::map<std::string, std::string> npcs;  // "<pack>|<actor key>" -> its character id ("Skyrim.esm|01A692")
+			QuestActors npcs;                       // "<pack>:<actor key>" -> its base and placed reference
 			std::map<std::string, AffectionDef> affection;   // "<pack>|<actor key>" -> its affection faction
 			std::map<RE::FormID, std::vector<RE::FormID>> watch;   // another mod's quest -> our quests that start after it
 		};
@@ -382,11 +383,12 @@ namespace OSV::Quests
 		RE::Actor* ActorOf(const std::string& a_pack, const std::string& a_key)
 		{
 			const auto d = Snapshot();
-			const auto it = d->npcs.find(a_pack + "|" + a_key);
-			if (it == d->npcs.end()) return nullptr;
-			const auto bar = it->second.find('|');
+			const auto npcDef = d->npcs.Find(a_pack + ":" + a_key);
+			if (!npcDef) return nullptr;
+			const auto& id = npcDef->ref.empty() ? npcDef->id : npcDef->ref;
+			const auto bar = id.find('|');
 			if (bar == std::string::npos) return nullptr;
-			const auto base = RE::TESForm::LookupByID(Resolve(it->second.substr(bar + 1), it->second.substr(0, bar)));
+			const auto base = RE::TESForm::LookupByID(Resolve(id.substr(bar + 1), id.substr(0, bar)));
 			if (!base) return nullptr;
 			if (const auto a = base->As<RE::Actor>()) return a;
 			const auto npc = base->As<RE::TESNPC>();
@@ -1011,7 +1013,7 @@ namespace OSV::Quests
 			if (!m.contains("quests") || !m["quests"].is_object()) continue;
 			if (m.contains("npcs") && m["npcs"].is_object())
 				for (const auto& [k, n] : m["npcs"].items()) {
-					if (const auto id = StrOf(n, "id"); !id.empty()) d->npcs[pack + "|" + k] = StrOf(n, "ref").empty() ? id : StrOf(n, "ref");
+					if (const auto id = StrOf(n, "id"); !id.empty()) d->npcs.Add(pack + ":" + k, { id, StrOf(n, "ref") });
 					LoadAffection(d->affection, pack, plugin, k, n);
 				}
 			std::size_t nq = 0, ns = 0;
@@ -1166,6 +1168,11 @@ namespace OSV::Quests
 		if (g_gatesQueued.exchange(true)) return;
 		if (const auto t = SKSE::GetTaskInterface()) t->AddTask([]() { RefreshGates(); });
 		else g_gatesQueued = false;
+	}
+
+	std::string ResolveNearbyId(const std::string& a_id)
+	{
+		return Snapshot()->npcs.ResolveNearbyId(a_id);
 	}
 
 	void OnScriptEnd(const std::string& a_script, float a_finished)

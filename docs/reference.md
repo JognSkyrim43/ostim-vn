@@ -420,6 +420,15 @@ any Papyrus script can read any flag by its name. Prefix flag names with your mo
 6. When a move does not arrive within 20 seconds, or OStim refuses a jump (wrong actor count, slot types or
    furniture), the story stops with "The scene could not move on" and the log says why (`director: ...`).
 
+### Nearby quest actors in Papyrus
+
+`OStimVN.NearbyCharacters(ids, radius)` accepts a key from `quests.json` under `npcs` as
+`"pack-folder:npc-key"`, for example `"guild-college:nirya"`. Lookup accepts ASCII case differences.
+If two configured keys differ only by case, an exact match wins and other spellings use the first loaded key.
+The engine resolves the key to the actor's base `id` and uses the usual live-actor and distance checks.
+You can mix these keys with ordinary character IDs such as `"Skyrim.esm|01C194"` in the same array.
+Unknown keys and actors outside the radius are omitted.
+
 ## 15. Where the checker, schema and DLL differ
 
 | Topic | Schema | Checker | DLL (what happens in game) |

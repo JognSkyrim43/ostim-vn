@@ -130,9 +130,10 @@ function keepIndexes(oldStages, stages) {
 
 function summary(pack, model) {
   const m = QC.normalize(model);
+  const folder = pack.rel.split("/").at(-1);
   return {
     pack: pack.rel, plugin: m.plugin,
-    actors: Object.entries(m.npcs).map(([k, n]) => ({ key: k, name: n.name, id: n.id, ref: n.ref, female: n.female, kind: QC.isCreature(n) ? QC.actorType(n) : "human", match: n.match })),
+    actors: Object.entries(m.npcs).map(([k, n]) => ({ key: k, name: n.name, id: n.id, ref: n.ref, nearby_key: n.id && !n.match ? `${folder}:${k}` : undefined, female: n.female, kind: QC.isCreature(n) ? QC.actorType(n) : "human", match: n.match })),
     quests: Object.entries(m.quests).map(([qk, q]) => ({
       quest: qk, title: q.title, type: q.type || "side", starts_with_game: q.startsWithGame !== false,
       stages: QC.stagesOf(q).map((s) => ({ stage: s.stage, journal: s.journal, complete: s.complete || undefined, objectives: s.objectives.length ? s.objectives.map((o) => o.text + (o.target ? ` (${QC.npcName(m, o.target)})` : "")) : undefined })),

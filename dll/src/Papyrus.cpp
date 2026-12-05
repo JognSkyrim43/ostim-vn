@@ -184,7 +184,8 @@ namespace OSV::Papyrus
 		std::vector<RE::Actor*> NearbyCharacters(Tag*, std::vector<RE::BSFixedString> a_ids, float a_radius)
 		{
 			std::vector<std::string> ids;
-			for (const auto& s : a_ids) ids.emplace_back(s.c_str());
+			for (const auto& s : a_ids)
+				if (auto id = Quests::ResolveNearbyId(s.c_str()); !id.empty()) ids.push_back(std::move(id));
 			return Scripts::NearbyCharacters(ids, a_radius > 0 ? a_radius : 2000.0f);
 		}
 
