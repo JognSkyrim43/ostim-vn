@@ -194,6 +194,7 @@ namespace OSV
 		void Register();                                                    // kDataLoaded: the dialogue, magic effect (prompts), quest stage and quest start events
 		void OnGameLoaded();                                                // kPostLoadGame / kNewGame: the quests' perks, gates and objectives in step
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
+		std::string ResolveNearbyId(const std::string& a_id);                // Papyrus: expand a "pack:npc" key to its base ID
 		void OnScriptEnd(const std::string& a_script, float a_finished);   // OSV_ScriptEnd: the playing start's end effects. Game thread
 		void NoteEndBeat(const std::string& a_script, const std::string& a_beat);   // the Director's "end" event: the beat a story ended on (a start's endings). Game thread
 		void OnMenu(std::uint64_t a_token, const std::string& a_story);    // the page's story menu: the player picked a story ("" = closed). Game thread

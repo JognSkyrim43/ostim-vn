@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `NearbyCharacters` accepts pack-qualified quest actor keys alongside plugin and form IDs.
+
 ## 0.10.1 (beta)
 
 Removed

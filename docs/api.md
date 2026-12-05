@@ -208,6 +208,10 @@ string  Function PickVersionExcept(string scriptId, Actor[] actors, bool include
         Function Log(string msg) global native             ; one line in OStimVN.log
 ```
 
+`NearbyCharacters` also accepts `"pack-folder:npc-key"` from a pack's `quests.json` alongside ordinary
+character IDs. Studio MCP's `list_quests` reports the qualified value in `nearby_key`.
+[Nearby quest actors in Papyrus](reference.md#nearby-quest-actors-in-papyrus).
+
 `ScriptStatus` checks animation availability for the exact id you pass. Pass the creature version's id if you
 need to decide whether to summon its actor. This check needs no actors and ignores cast, quest and nearby furniture
 requirements. A main story id checks the main script itself. Check a solo alternative by passing its own id.
