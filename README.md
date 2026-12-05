@@ -34,6 +34,9 @@ the file you need:
 
 Older versions are on the [releases page](https://github.com/JognSkyrim43/ostim-vn/releases).
 
+New to the Studio? **[Get started with OStim VN Studio](docs/studio-getting-started.md)**: download, install in MO2,
+and the guide inside the app, step by step.
+
 ## Requirements
 
 - Skyrim SE or AE with [SKSE](https://skse.silverlock.org/) and
@@ -60,6 +63,8 @@ If OStim or Magelight UI is missing or too old, a message in the top-left corner
    character, talk to Jenassa in the Drunken Huntsman in Whiterun.
 
 ### OStim VN Studio (for story writers)
+
+Every click, with pictures: [Get started with OStim VN Studio](docs/studio-getting-started.md).
 
 1. Install `OStimVN-Studio-<version>.7z` in MO2 like any mod and tick it (it has no plugin).
 2. In MO2, open the executables menu (the gears next to **Run**) > **Edit Executables** > **+** > **Add from file**,
