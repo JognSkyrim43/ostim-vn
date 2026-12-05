@@ -434,7 +434,7 @@ the payload values appear in the quest log. In MCP `preview_quest`, they appear 
 
 `OSV_ScriptRunStart` and `OSV_ScriptRunEnd` carry `run` and `script` for any story run.
 The co-save stores the run counter. Loading an older co-save in the same Skyrim process preserves the highest
-counter already seen, and a new process uses a fresh ID prefix. End status `-2` identifies a run dropped from
+counter already seen, and a new process uses a fresh ID prefix. On `OSV_ScriptRunEnd`, status `-2` identifies a run dropped from
 the game state that was left. See [ModEvents and save loading](api.md#7-state-in-the-save-and-talking-back-to-quests).
 
 ## 14. How a story plays

@@ -50,8 +50,9 @@ for (const fn of ["StartScriptWith", "StartScriptNearby"]) {
 const managed = papyrusFn(psc, "StartManaged") || "";
 ok("only StartManaged calls OThreadBuilder.Start", (code.match(/OThreadBuilder\.Start\(/g) || []).length === 1 &&
   /OThreadBuilder\.Start\(/.test(managed) && /return StartManaged\(builderID, scriptId, extraMetadata, ""\)/.test(papyrusFn(psc, "Start") || ""));
-ok("StartManaged tags every thread ostimnet:ignore and carries a quest launch token", /meta \+= ",ostimnet:ignore"/.test(managed) &&
-  /",osv:quest-run=" \+ questRun/.test(managed) && /SetPendingScript\(scriptId, questRun\)/.test(managed));
+ok("StartManaged tags every thread ostimnet:ignore and uses the registered request ID for metadata and cancellation",
+  /meta \+= ",ostimnet:ignore"/.test(managed) && /string runId = SetPendingScript\(scriptId, questRun\)/.test(managed) &&
+  /SetMetadataCSV\(builderID, meta \+ ",osv:run=" \+ runId\)/.test(managed) && /ClearPendingScript\(runId\)/.test(managed));
 ok("OSVTest tags its thread ostimnet:ignore", /osv:test,ostimnet:ignore/.test(read("dll/src/Test.cpp")));
 ok("OStimVN.psc changes no GlobalVariable", !/\.(SetValue|SetValueInt|Mod)\(/i.test(code) && !/GlobalVariable/i.test(code));
 ok("OStimVN.psc does not claim threads for OStimNet", !/OStimNet\./.test(code));
@@ -65,6 +66,17 @@ ok("quest events check OStim's player thread even when its overlay is inactive",
 ok("Quests.cpp starts stories through the shared OStimVN builder with its quest token", /CallStatic\("OStimVN", "StartQuestScript"/.test(quests));
 ok("Quests.cpp builds no thread of its own", !/OThreadBuilder|"Create"|createThreadBuilder/.test(quests));
 const scene = read("dll/src/Scene.cpp");
+ok("direct starts allocate a fresh ID and end the replaced run by its own ID",
+  /const auto run = a_questRun.empty\(\) \? Scripts::NewRunId\(\) : a_questRun/.test(scene) &&
+  /SendRunEnd\(g_pendingScript, g_pendingRun, -1.0f,[^\n]*\);[\s\S]*?g_pendingRun = run/.test(scene));
+ok("a stale builder or its failure cannot claim or clear a newer request for the same script",
+  /apiStart = .*request == g_pendingRun/.test(scene) &&
+  /if \(apiStart \|\| unrelatedThread\) ClearPendingScript\(g_pendingRun\)/.test(scene) &&
+  /if \(a_run.empty\(\) \|\| a_run != g_pendingRun\) return/.test(scene));
+const scripts = read("dll/src/Scripts.cpp");
+ok("load drops notify only listeners of the run-aware event",
+  /if \(a_legacy\) SendEvent\("OSV_ScriptEnd"/.test(scripts) &&
+  /SendRunEnd\(script, run, -2.0f, false\)/.test(scripts));
 ok("a refused quest scene reports its metadata version, preserving the run token",
   /FailRun\(questRun, g_script\)/.test(scene) && /CanStartRun\(a_questRun, script\)/.test(scene));
 const selected = startScript?.indexOf("FurnishedVersion(scriptId, actors)") ?? -1;
@@ -81,6 +93,12 @@ ok("preflight validates that generation before opening a menu or allocating a ru
   /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*Play\([^;]*a_generation, launch\)/.test(checks) &&
   /g_events\.Accept\(g_menu->generation\)/.test(quests) && /Play\([^;]*m\.generation, launch\)/.test(quests));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
+const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
+ok("the shipped PEX records the pending request before setting metadata and starting",
+  compiledManaged.indexOf("SetPendingScript") >= 0 &&
+  compiledManaged.indexOf("SetPendingScript") < compiledManaged.indexOf("SetMetadataCSV") &&
+  compiledManaged.indexOf("SetMetadataCSV") < compiledManaged.indexOf("Start") &&
+  compiledManaged.indexOf("ClearPendingScript") > compiledManaged.indexOf("Start"));
 const compiledStart = compiled.functions.startquestscript?.calls.map((call) => call.name) || [];
 const recordVersion = compiledStart.indexOf("RememberQuestVersion");
 ok("the shipped PEX records the chosen version before builder creation and opening-scene lookup",
@@ -91,6 +109,7 @@ for (const [name, returns, types] of [
   ["getrunresultflag", "Int", ["String", "String", "Int"]],
   ["getrunresultinfo", "String", ["String", "String"]],
   ["rememberquestversion", "Bool", ["String", "String"]],
+  ["setpendingscript", "String", ["String", "String"]],
 ]) {
   const f = compiled.functions[name];
   ok(`the shipped PEX declares native ${name} with the expected signature`,

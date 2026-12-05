@@ -107,12 +107,9 @@ namespace OSV
 		void StoryStarted(const std::string& a_script, std::uint64_t a_epoch);
 		void StoryEnded(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed);
 		bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err);
-		void Bind(std::int32_t a_thread, const std::string& a_script);   // that thread plays the script (OStimVN.Start)
-		// OStimVN.Start calls it before OThreadBuilder.Start. Ownership comes from the thread's metadata (`osv`,
-		// `osv:script=<id>`); the pending script is only the fallback when the metadata can't be read, and tells a quest
-		// (OSV_ScriptEnd -1) when the next player thread turns out not to be this one. No time limit.
-		bool SetPendingScript(const std::string& a_script, const std::string& a_questRun = {});
-		void ClearPendingScript(const std::string& a_questRun = {});
+		// The returned run ID travels with the OStim builder and identifies this pending request.
+		std::string SetPendingScript(const std::string& a_script, const std::string& a_questRun);
+		void ClearPendingScript(const std::string& a_run);
 		bool Play(const std::string& a_script, std::string& a_err);      // the running thread plays it (the page's Play button)
 		// a story reached an end beat with `then` (docs/api.md section 5, "Then"): the same thread moves to that furniture
 		// (OStim's ChangeFurniture, via Papyrus OStimVN.ChainMove) and plays the next story, else its fallback, else stops
@@ -185,7 +182,7 @@ namespace OSV
 		void        SendEvent(const std::string& a_name, const std::string& a_str, float a_num);   // SKSE ModEvent
 		std::string NewRunId();
 		void        SendRunStart(const std::string& a_script, const std::string& a_run);
-		void        SendRunEnd(const std::string& a_script, const std::string& a_run, float a_num);
+		void        SendRunEnd(const std::string& a_script, const std::string& a_run, float a_num, bool a_legacy = true);
 		void        CaptureDroppedRun(const std::string& a_script, const std::string& a_run);
 		void        FlushDroppedRuns(bool a_notify);
 		void        RegisterSerialization();         // at plugin load

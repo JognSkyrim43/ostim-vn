@@ -1759,9 +1759,9 @@ namespace OSV::Scripts
 		SendEvent("OSV_ScriptRunStart", RunResult::Identity(a_run, a_script).dump(), 0.0f);
 	}
 
-	void SendRunEnd(const std::string& a_script, const std::string& a_run, float a_num)
+	void SendRunEnd(const std::string& a_script, const std::string& a_run, float a_num, bool a_legacy)
 	{
-		SendEvent("OSV_ScriptEnd", a_script, a_num);
+		if (a_legacy) SendEvent("OSV_ScriptEnd", a_script, a_num);
 		SendEvent("OSV_ScriptRunEnd", RunResult::Identity(a_run, a_script).dump(), a_num);
 	}
 
@@ -1774,7 +1774,7 @@ namespace OSV::Scripts
 	{
 		const auto dropped = g_droppedRuns.Take();
 		if (a_notify)
-			for (const auto& [run, script] : dropped) SendRunEnd(script, run, -2.0f);
+			for (const auto& [run, script] : dropped) SendRunEnd(script, run, -2.0f, false);
 	}
 
 	void RegisterSerialization()

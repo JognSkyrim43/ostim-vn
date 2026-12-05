@@ -228,7 +228,7 @@ requirements. A main story id checks the main script itself. Check a solo altern
 `MissingAnimations` also reports original scenes that have installed fallbacks. Those substitutions alone allow
 `ScriptStatus` to return `""`.
 
-The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `BindScript`, `CheckScriptGame`,
+The other natives in `OStimVN.psc` (`SetPendingScript`, `ClearPendingScript`, `CheckScriptGame`,
 `OrderActors`, `DominantActors`, `StartSceneOf`, `FurnitureType`, `FurnitureRadius`, `RequiredFurniture`, `SetupFlag`,
 `CastIds`) are the parts the functions above are built from. Call those functions instead.
 
@@ -454,8 +454,8 @@ Use `RegisterForModEvent("OSV_ScriptResult", "OnOSVScriptResult")` to bind the c
 | `OSV_Beat` | `script:beat` | 0 |
 | `OSV_Choice` | `script:beat:choice index` | the choice index |
 | `OSV_Back` | `script:beat` (the beat the player went back to) | 0 |
-| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started, -2 = dropped by loading a save |
-| `OSV_ScriptRunEnd` | run payload | same status as `OSV_ScriptEnd` |
+| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started |
+| `OSV_ScriptRunEnd` | run payload | 1 = reached its end, 0 = the scene ended first, -1 = never started, -2 = dropped by loading a save |
 | `OSV_ScriptResult` | quest result payload | 1 |
 
   The script ID is the version that plays (section 3). A failed quest launch reports the selected version in
@@ -468,7 +468,10 @@ Use `RegisterForModEvent("OSV_ScriptResult", "OnOSVScriptResult")` to bind the c
   `OStimVN.GetRunResultInfo(payload, "run")` and `OStimVN.GetRunResultInfo(payload, "script")`.
   A quest result for that run carries the same `run` value. Treat IDs as opaque strings.
 
-  On the next successful save load in the same Skyrim process, both end events fire once with `-2` for any running
+  Every accepted `Start` request gets its own ID, including repeat requests for the same script. Replacing a pending
+  request for the same script with another direct start reports `-1` for the replaced ID through `OSV_ScriptRunEnd`.
+
+  On the next successful save load in the same Skyrim process, `OSV_ScriptRunEnd` fires once with `-2` for any running
   or pending story that OStim VN dropped when leaving the previous game state. The ID belongs to that outgoing run.
   The callbacks run in the loaded save and require a registration already present in its co-save. Compare the ID
   with the one your script is tracking before clearing any state. A pending story may have an end without a start.

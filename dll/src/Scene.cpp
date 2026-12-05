@@ -25,7 +25,7 @@ namespace OSV::Scene
 		constexpr int         kEndLingerMs = 4000;   // the page stays up this long after the scene ends
 		constexpr const char* kMetaOwn = "osv";            // thread metadata: started through OStim VN
 		constexpr const char* kMetaScript = "osv:script=";   // ... playing this script (lower case)
-		constexpr const char* kMetaQuestRun = "osv:quest-run=";
+		constexpr const char* kMetaRun = "osv:run=";
 		constexpr const char* kMetaTest = "osv:test";      // ... as a dev test (OSVTest)
 
 		TA::IThreadInterface* g_thread = nullptr;
@@ -43,9 +43,8 @@ namespace OSV::Scene
 		std::string           g_playingRun;          // the Director has started this run
 		StoryLifetime         g_storyLifetime;
 		json                  g_offers = json::array();   // scripts with trigger "manual" the player may start (game thread only)
-		bool                  g_pendingOwn = false;  // OStimVN.Start asked OStim for a thread that hasn't started yet (game thread only)
-		std::string           g_pendingScript;       // ... with this script ("" = none yet)
-		std::string           g_pendingRun;
+		std::string           g_pendingScript;       // OStimVN.Start asked OStim to play this script
+		std::string           g_pendingRun;          // the request's ID ("" = no pending request)
 		std::string           g_pendingQuestRun;     // request made just before the builder starts
 		std::string           g_startQuestRun;       // request observed at the current OStim start boundary
 		std::uint64_t         g_startSeq = 0;        // bumps on every start / end event: a late metadata answer for an old one is dropped
@@ -161,7 +160,7 @@ namespace OSV::Scene
 			std::function<void()> _done;
 		};
 
-		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta);
+		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta, const std::string& a_pendingAtStart);
 		void ChainOnNode();   // the chain step (Chain, below)
 		void ChainClear();
 
@@ -173,23 +172,23 @@ namespace OSV::Scene
 			g_startQuestRun = g_pendingQuestRun;
 			const auto seq = ++g_startSeq;
 			if (!Climax::CurrentThread(a_climaxThread)) return;
-			const auto then = [a_id, seq, a_climaxThread](bool a_ok, const std::vector<std::string>& a_meta) {
+			const auto then = [a_id, seq, a_climaxThread, pendingAtStart = g_pendingRun](bool a_ok, const std::vector<std::string>& a_meta) {
 				if (g_startSeq != seq || !Climax::CurrentThread(a_climaxThread)) {
 					logger::info("scene start (thread {}): ended before its metadata came back; ignored", a_id);
 					return;
 				}
-				Decide(a_id, a_ok, a_meta);
+				Decide(a_id, a_ok, a_meta, pendingAtStart);
 			};
 			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new MetaCallback(then) };
 			const auto args = RE::MakeFunctionArguments(static_cast<std::int32_t>(a_id));
 			if (!vm || !vm->DispatchStaticCall("OThread", "GetMetadata", args, cb)) {
-				logger::warn("scene start (thread {}): OThread.GetMetadata could not be called (OStim's scripts?); using the last API start instead", a_id);
+				logger::warn("scene start (thread {}): OThread.GetMetadata could not be called (OStim's scripts?); checking the pending API start", a_id);
 				then(false, {});
 			}
 		}
 
-		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta)
+		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta, const std::string& a_pendingAtStart)
 		{
 			g_threadId = a_id;
 			g_active = true;
@@ -198,51 +197,53 @@ namespace OSV::Scene
 			g_test.clear();
 			// whose thread, and which script: the thread's metadata (OStimVN.Start / OSVTest set it on the builder)
 			bool        own = false, test = false;
-			std::string script, questRun;
+			std::string script, request;
 			if (a_metaOk) {
 				for (const auto& m : a_meta) {
 					const auto key = FoldId(m);
 					if (key == kMetaOwn) own = true;
 					else if (key == kMetaTest) test = true;
-					else if (key.starts_with(kMetaQuestRun)) questRun = key.substr(std::strlen(kMetaQuestRun));
+					else if (key.starts_with(kMetaRun)) request = key.substr(std::strlen(kMetaRun));
 					else if (key.starts_with(kMetaScript)) {
 						own = true;
 						script = ScriptFromMeta(m.substr(std::strlen(kMetaScript)));
 					}
 				}
 				test = test && own && !script.empty();
-				// an API start that this thread is not (OStim refused it after Start returned, or another one won): drop it
-				const bool wasOurs = own && !test && g_pendingScript == script && g_pendingQuestRun == questRun;
-				if (g_pendingOwn && !g_pendingScript.empty() && !wasOurs) {
-					logger::warn("scene start (thread {}): not the thread OStimVN.Start asked for; script {} dropped", a_id, g_pendingScript);
-					if (g_pendingQuestRun.empty()) Scripts::SendRunEnd(g_pendingScript, g_pendingRun, -1.0f);
-					else Quests::FailRun(g_pendingQuestRun);
-				}
-				if (g_startQuestRun != questRun) Quests::FailRun(g_startQuestRun);
 			} else {
-				// fallback: the last API start that hasn't started yet
+				// With no metadata, use the request observed at the start boundary if it is still pending.
 				test = !g_pendingTest.empty();
-				own = test || g_pendingOwn;
-				script = test ? g_pendingTest : g_pendingScript;
-				questRun = g_pendingQuestRun;
+				request = a_pendingAtStart;
+				own = test || (!request.empty() && request == g_pendingRun);
+				if (test) script = g_pendingTest;
+				else if (own) script = g_pendingScript;
 			}
-			const bool apiStart = own && !test && !g_pendingScript.empty() && g_pendingScript == script && g_pendingQuestRun == questRun;
+			const bool apiStart = own && !test && !request.empty() && request == g_pendingRun;
+			const auto questRun = apiStart ? g_pendingQuestRun : std::string();
+			const bool unrelatedThread = a_metaOk && request.empty();
+			if (!g_pendingScript.empty() && unrelatedThread) {
+				logger::warn("scene start (thread {}): not the thread OStimVN.Start asked for; script {} dropped", a_id, g_pendingScript);
+				if (g_pendingQuestRun.empty()) {
+					// The legacy event cannot distinguish two requests for the same script.
+					Scripts::SendRunEnd(g_pendingScript, g_pendingRun, -1.0f, !own || test || g_pendingScript != script);
+				} else Quests::FailRun(g_pendingQuestRun);
+			}
+			if (unrelatedThread) Quests::FailRun(g_startQuestRun);
+			const bool retiredRequest = !test && !request.empty() && !apiStart;
+			if (retiredRequest) script.clear();
 			std::string run;
-			if (apiStart) run = g_pendingRun;
+			if (apiStart) {
+				script = g_pendingScript;
+				if (!script.empty()) run = request;
+			}
 			else if (test && script == g_pendingTest) run = g_pendingTestRun;
 			const auto pendingRoles = g_pendingRoles;
 			const auto pendingActors = g_pendingActors;
 			const auto pendingStart = g_pendingStart;
 			g_pendingTest.clear();
 			g_pendingTestRun.clear();
-			g_pendingScript.clear();
-			g_pendingRun.clear();
-			g_pendingQuestRun.clear();
+			if (apiStart || unrelatedThread) ClearPendingScript(g_pendingRun);
 			g_startQuestRun = questRun;
-			g_pendingRoles.clear();
-			g_pendingActors.clear();
-			g_pendingStart.clear();
-			g_pendingOwn = false;
 			g_roles.clear();
 			g_owned = own;
 			if (test) g_test = script;
@@ -291,7 +292,7 @@ namespace OSV::Scene
 			}
 			if (!g_script.empty() && Quests::BindRun(questRun, epoch, g_script))
 				g_scriptRun = questRun;
-			if (g_script.empty() && g_thread) {
+			if (g_script.empty() && g_thread && !retiredRequest) {
 				const auto pick = Scripts::AutoFor(sceneNow, actors);
 				SelectStory(pick.id);
 				g_roles = FormIds(pick.roles);
@@ -843,46 +844,19 @@ namespace OSV::Scene
 		return true;
 	}
 
-	void Bind(std::int32_t a_thread, const std::string& a_script)
-	{
-		if (a_thread < 0) return;
-		const auto id = static_cast<std::uint32_t>(a_thread);
-		if (g_active.load() && g_threadId.load() == id) {
-			// the start event came first: Decide picked the version of this story already
-			if (g_script == a_script || (!g_script.empty() && Scripts::Story(g_script) == Scripts::Story(a_script))) return;
-			const auto pick = Scripts::Choose(a_script, Actors(), false);
-			if (!pick.why.empty()) {
-				logger::warn("thread {}: script {} can't play with these actors ({})", id, a_script, pick.why);
-				return;
-			}
-			SelectStory(pick.id);
-			g_roles = FormIds(pick.roles);
-			g_offers = json::array();
-			logger::info("thread {} plays script {}", id, a_script);
-			Push("script bound", true);
-		} else {
-			// the thread's start event has not come yet (OStim may still ask questions): the script rides on the thread's
-			// metadata (osv:script=<id>), so there is nothing to keep here
-			logger::debug("thread {}: script {} bound before its start (by its metadata)", id, a_script);
-		}
-	}
-
-	bool SetPendingScript(const std::string& a_id, const std::string& a_questRun)
+	std::string SetPendingScript(const std::string& a_id, const std::string& a_questRun)
 	{
 		const auto script = Scripts::CanonicalId(a_id);
-		if (!a_questRun.empty() && !Quests::CanStartRun(a_questRun, script)) return false;
-		const bool sameRun = g_pendingOwn && g_pendingScript == script && g_pendingQuestRun == a_questRun;
-		if (!g_pendingScript.empty() && !sameRun) {
+		if (!a_questRun.empty() && (!Quests::CanStartRun(a_questRun, script) || a_questRun == g_pendingRun)) return {};
+		const auto run = a_questRun.empty() ? Scripts::NewRunId() : a_questRun;
+		if (!g_pendingScript.empty()) {
 			logger::warn("OStimVN.Start: script {} never started; replaced by {}", g_pendingScript, script);
-			if (g_pendingQuestRun.empty()) Scripts::SendRunEnd(g_pendingScript, g_pendingRun, -1.0f);
+			if (g_pendingQuestRun.empty())
+				Scripts::SendRunEnd(g_pendingScript, g_pendingRun, -1.0f, g_pendingScript != script || !a_questRun.empty());
 			else Quests::FailRun(g_pendingQuestRun);
 		}
-		g_pendingOwn = true;
 		g_pendingScript = script;
-		if (!sameRun) {
-			g_pendingRun = a_questRun;
-			if (!script.empty() && g_pendingRun.empty()) g_pendingRun = Scripts::NewRunId();
-		}
+		g_pendingRun = run;
 		g_pendingQuestRun = a_questRun;
 		// the cast as StartScript bound it (OrderActors), checked against the actors OStim really starts (Decide)
 		g_pendingRoles.clear();
@@ -892,13 +866,12 @@ namespace OSV::Scene
 			for (const auto a : last->actors) g_pendingActors.push_back(a->GetFormID());
 		}
 		g_pendingStart = Scripts::StartScene(script);
-		return true;
+		return run;
 	}
 
-	void ClearPendingScript(const std::string& a_questRun)
+	void ClearPendingScript(const std::string& a_run)
 	{
-		if (a_questRun != g_pendingQuestRun) return;
-		g_pendingOwn = false;
+		if (a_run.empty() || a_run != g_pendingRun) return;
 		g_pendingScript.clear();
 		g_pendingRun.clear();
 		g_pendingQuestRun.clear();
@@ -1175,14 +1148,8 @@ namespace OSV::Scene
 		g_pendingTest.clear();
 		g_pendingTestRun.clear();
 		SelectStory({});
-		g_pendingScript.clear();
-		g_pendingRun.clear();
-		g_pendingQuestRun.clear();
+		ClearPendingScript(g_pendingRun);
 		g_startQuestRun.clear();
-		g_pendingOwn = false;
-		g_pendingRoles.clear();
-		g_pendingActors.clear();
-		g_pendingStart.clear();
 		g_roles.clear();
 		g_owned = false;
 		++g_startSeq;

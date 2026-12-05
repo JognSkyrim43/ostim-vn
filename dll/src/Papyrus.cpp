@@ -42,7 +42,12 @@ namespace OSV::Papyrus
 			return Quests::SelectRunScript(a_run.c_str(), Scripts::CanonicalId(a_version.c_str()));
 		}
 
-		bool SetPendingScript(Tag*, RE::BSFixedString a_id, RE::BSFixedString a_run) { return Scene::SetPendingScript(a_id.c_str(), a_run.c_str()); }
+		RE::BSFixedString SetPendingScript(Tag*, RE::BSFixedString a_id, RE::BSFixedString a_run)
+		{
+			return Safe("SetPendingScript", RE::BSFixedString(""), [&]() -> RE::BSFixedString {
+				return Scene::SetPendingScript(a_id.c_str(), a_run.c_str());
+			});
+		}
 		void ClearPendingScript(Tag*, RE::BSFixedString a_run) { Scene::ClearPendingScript(a_run.c_str()); }
 
 		void Log(Tag*, RE::BSFixedString a_msg) { logger::info("papyrus: {}", std::string_view(a_msg.c_str()).substr(0, 2000)); }
@@ -53,16 +58,6 @@ namespace OSV::Papyrus
 			if (const auto pc = RE::PlayerCharacter::GetSingleton(); a_includePlayer && pc && std::ranges::find(actors, pc) == actors.end())
 				actors.insert(actors.begin(), pc);
 			return actors;
-		}
-
-		void BindScript(Tag*, std::int32_t a_thread, RE::BSFixedString a_id)
-		{
-			logger::info("papyrus: thread {} plays script {}", a_thread, a_id.c_str());
-			try {
-				Scene::Bind(a_thread, a_id.c_str());
-			} catch (const std::exception& e) {
-				logger::error("papyrus: BindScript: {}", e.what());
-			}
 		}
 
 		// the requirements the DLL checks (all but furniture, which OStimVN.psc checks with OFurniture)
@@ -239,7 +234,6 @@ namespace OSV::Papyrus
 			a_vm->RegisterFunction("PickVersionExcept", c, PickVersionExcept);
 			a_vm->RegisterFunction("GetScriptVersion", c, GetScriptVersion);
 			a_vm->RegisterFunction("GetScriptStory", c, GetScriptStory);
-			a_vm->RegisterFunction("BindScript", c, BindScript);
 			a_vm->RegisterFunction("CheckScriptGame", c, CheckScriptGame);
 			a_vm->RegisterFunction("OrderActors", c, OrderActors);
 			a_vm->RegisterFunction("DominantActors", c, DominantActors);
