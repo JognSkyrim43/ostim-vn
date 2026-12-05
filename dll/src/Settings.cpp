@@ -139,6 +139,7 @@ namespace OSV
 			if (key == "page") return set(s.page, a_val);
 			if (key == "webport" || key == "swebport") return set(s.webPort, std::min(ParseUInt(a_val, s.webPort), 65535u));
 			if (key == "loglevel") return set(s.logLevel, a_val);
+			if (key == "bfollowme") return set(s.followMe, ParseBool(a_val, s.followMe));
 			if (key == "commands") return set(s.devCommands, ParseBool(a_val, s.devCommands));   // [Dev]
 			// the MCM
 			if (key == "ishow") {

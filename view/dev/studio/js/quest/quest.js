@@ -751,12 +751,15 @@
           `The player has this power while the quest runs (Magic, Powers) and casts it at ${who}. It works only when the conditions below pass.`)]
         : [field("The player says", text(st.say, (v) => { st.say = v; changed(false); }, { placeholder: "A short line for the dialogue menu", max: 200 })),
           field("They reply", text(st.reply, (v) => { st.reply = v; changed(false); }, { area: true, placeholder: "What the actor answers", max: 1000 }))];
+    const follow = h("input", { type: "checkbox", checked: st.follow !== false });
+    follow.onchange = () => { if (follow.checked) delete st.follow; else st.follow = false; changedStart(st); };
     card.append(
       h("div", { class: "qm-cardhead" }, h("h3", {}, how, " ", actorSelect(st.npc || "", (v) => { if (v) st.npc = v; else delete st.npc; fitStart(m, st); changed(true); }, kind === "event" ? "Nobody (the player alone)" : "")), h("span", { class: "grow" }), showKeys ? idIn : null, preview, rm),
       // Element.append writes a null as the text "null"
       ...(creature && kind !== "event" ? [h("p", { class: "qm-help qm-why", text: `${QC.isCreature(m.npcs[st.npc]) ? QC.actorLabel(m, st.npc) + " is a creature" : who + " is in a creature form here"}. Creatures can't talk in Skyrim (and someone in beast form can't either), so this start is a spell the player casts at them, or a prompt on them.` })] : []),
       h("div", { class: "qm-grid" },
         ...words,
+        kind === "talk" && QC.storiesOf(st).length ? h("label", { class: "qm-check" }, follow, " Offer Follow me before the story") : null,
         storyPicker(m, st),
         QC.storiesOf(st).length && kind !== "event" ? field(interact ? "If no story can play now, a notice says" : "If no story can play now, they say", text(st.refuse, (v) => { if (v) st.refuse = v; else delete st.refuse; changed(false); }, { placeholder: "Not now." })) : null),
       h("div", { class: "qm-cols" },

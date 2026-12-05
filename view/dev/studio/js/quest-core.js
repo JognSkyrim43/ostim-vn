@@ -752,10 +752,11 @@
         if (!plays.length && endEffects(st).some((e) => e.resultFlags != null))
           add("error", wst, "resultFlags needs a story that can reach a completed ending", qk, st.id);
         if (!plays.length && e.stage == null && !e.complete && !e.quests && !e.flags && !e.transform && e.turnBack == null && !e.affection && !e.globals) add("warn", wst, isEvent(st) ? "has no story and changes nothing: the event does nothing" : interact ? "has no story and changes nothing: the prompt does nothing" : "has no story and changes nothing: the actor only answers", qk, st.id);
+        if (Object.hasOwn(st, "follow") && typeof st.follow !== "boolean") add("error", wst, "follow must be true or false", qk, st.id);
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
         if (st.parallelStages != null && (typeof st.parallelStages !== "boolean" || (st.parallelStages && !isStageOnlyEvent(st))))
           add("error", wst, "parallelStages needs an event with no story and only stage or quests end effects", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "event", "parallelStages", "story", "stories", "pick", "refuse", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "event", "parallelStages", "story", "stories", "pick", "refuse", "follow", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st)) for (const en of [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : [])) if (isObj(en) && isObj(en.quests) && en.quests[qk] != null) setBy.add(en.quests[qk]);

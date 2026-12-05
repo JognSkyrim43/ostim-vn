@@ -112,8 +112,8 @@ ok("storyless dialogue applies flags and refreshes gates at INFO begin in the ca
 ok("INFO end queues the remaining effects without applying relative flags twice",
   /kTopicEnd[\s\S]*if \(flagsAtTopicBegin\) start\.onEnd\.erase\("flags"\)[\s\S]*AddTask\(g_events\.Guard\(\*generation,[\s\S]*OnStart\(start, h\.get\(\)\.get\(\), generation\)/.test(topic));
 ok("preflight validates that generation before opening a menu or allocating a run",
-  /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*Play\([^;]*a_generation, launch\)/.test(checks) &&
-  /g_events\.Accept\(g_menu->generation\)/.test(quests) && /Play\([^;]*m\.generation, launch\)/.test(quests));
+  /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*PlayOrOfferFollow\([^;]*a_generation, launch\)/.test(checks) &&
+  /g_events\.Accept\(g_menu->generation\)/.test(quests) && /PlayOrOfferFollow\([^;]*m\.generation, launch\)/.test(quests));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

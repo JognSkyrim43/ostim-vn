@@ -511,9 +511,11 @@ async function quests() {
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "clashing-result", npc: "lydia", say: "Test?", reply: "Test.", story: "osvtest-talk",
     on_end: { resultFlags: { "osvtest.command": 100 } }, endings: { a: { resultFlags: { "OSVtest.command": 300 } } } });
   ok(r.isError && /without ASCII uppercase letters/.test(r.text), "the checker refuses case-only result conflicts across onEnd and endings", r.text);
-  r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk",
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "A word?", reply: "Of course.", story: "osvtest-talk", follow: false,
     when: { stage: 10, hour: "18-4", pairing: "mf", flags: { "osvtest.ok": ">=1" } }, on_end: { stage: 20, flags: { "osvtest.done": 1 } } });
   ok(good(r) && r.json.check.errors === 0 && r.json.conditions.includes("the player is male") && /18:00/.test(r.json.in_words), "add_start with time, pairing and flags", r.text);
+  const savedStart = JSON.parse(fs.readFileSync(path.join(QPACK_ABS, "quests.json"), "utf8")).quests.favor.starts.find((st) => st.id === "evening");
+  ok(savedStart.follow === false, "add_start persists the Follow me opt-out");
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "evening", npc: "lydia", say: "x", reply: "y" });
   ok(r.isError && /already/.test(r.text) && /FIX:/.test(r.text), "add_start refuses a second 'evening'", r.text);
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "other", npc: "lydia", say: "x", reply: "y", story: "no-such-story" });
