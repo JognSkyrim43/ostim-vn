@@ -3,6 +3,7 @@
 // Also: binding a script's cast to actors, its `requires` (game state), its `setup` (OStim positions), the flags
 // saved with the game (SKSE co-save) and the ModEvents mods listen to.
 #include "OSV.h"
+#include "IdIndex.h"
 
 namespace OSV::Scripts
 {
@@ -103,7 +104,7 @@ namespace OSV::Scripts
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto pl = RE::ProcessLists::GetSingleton();
 			if (!pc || !pl) return nullptr;
-			if (a_id == "player") return pc;
+			if (FoldId(a_id) == "player") return pc;
 			for (auto& h : pl->highActorHandles) {
 				const auto a = h.get().get();
 				if (a && !a->IsDead() && SameIdNoCase(Characters::IdOf(a), a_id) && a->GetPosition().GetDistance(pc->GetPosition()) <= a_radius) return a;
@@ -138,6 +139,8 @@ namespace OSV::Scripts
 			}
 		}
 
+		std::string SavedStoryId(const std::string& a_id);   // g_lock is held by the co-save loader
+
 		void Load(SKSE::SerializationInterface* a_intfc)
 		{
 			std::scoped_lock l(g_lock);
@@ -165,10 +168,15 @@ namespace OSV::Scripts
 					if (!read(k)) break;
 					if (type == kFlags) {
 						if (a_intfc->ReadRecordData(&iv, sizeof(iv)) != sizeof(iv)) break;
-						g_flags[k] = iv;
+						// Legacy saves can have several spellings. Prefer an already folded key, then the first saved value.
+						const auto key = FoldId(k);
+						if (k == key) g_flags[key] = iv;
+						else g_flags.try_emplace(key, iv);
 					} else if (type == kChoices) {
 						if (!read(v)) break;
-						g_choices[k] = v;
+						const auto story = SavedStoryId(k);
+						if (k == story) g_choices[story] = v;
+						else g_choices.try_emplace(story, v);
 					}
 				}
 			}
@@ -205,6 +213,8 @@ namespace OSV::Scripts
 		struct Loaded
 		{
 			json                                            all = json::object();
+			IdIndex                                         ids;
+			std::map<std::string, IdIndex>                  beatIds;
 			std::map<std::string, std::vector<std::string>> groups;
 			std::map<std::string, std::string>              versionOf;
 			std::map<std::string, std::string>              off;
@@ -221,6 +231,15 @@ namespace OSV::Scripts
 			json                                            portraitStories = json::object();  // portrait pack id -> first linking story pack's name
 		};
 		std::shared_ptr<const Loaded> g_state = std::make_shared<const Loaded>();
+
+		std::string StoryOf(const Loaded& a_st, const std::string& a_id)
+		{
+			const auto id = a_st.ids.Resolve(a_id);
+			const auto it = a_st.versionOf.find(id);
+			return it == a_st.versionOf.end() ? id : it->second;
+		}
+
+		std::string SavedStoryId(const std::string& a_id) { return StoryOf(*g_state, a_id); }
 		std::atomic<std::int64_t>     g_testUntil{ 0 };   // steady-clock ms: OSVCall may start `trigger: test` scripts until then
 
 		std::mutex                  g_pickLock;
@@ -514,10 +533,12 @@ namespace OSV::Scripts
 					for (auto& [id, sc] : data.items()) {
 						if (!sc.is_object()) continue;
 						if (newerApi) {
-							st->newerApiScripts.insert(id);
+							st->newerApiScripts.insert(FoldId(id));
 							continue;
 						}
 						if (all.contains(id)) logger::warn("scripts: '{}' in pack {} replaces the one in pack {}", id, pack, all[id].value("pack", "?"));
+						if (const auto first = st->ids.Add(id); !first.empty())
+							logger::warn("scripts: ids '{}' and '{}' differ only by case; non-exact spelling resolves to '{}'", first, id, first);
 						auto copy = json::parse(sc.dump());
 						copy["pack"] = pack;
 						copy["language"] = language;
@@ -527,8 +548,15 @@ namespace OSV::Scripts
 						order[id] = n++;
 						auto& beats = st->beatOrder[id];
 						beats.clear();
-						if (sc.contains("beats") && sc["beats"].is_object())
-							for (auto& [b, v] : sc["beats"].items()) beats.push_back(b);
+						auto& beatIds = st->beatIds[id];
+						beatIds = {};
+						if (sc.contains("beats") && sc["beats"].is_object()) {
+							for (auto& [b, v] : sc["beats"].items()) {
+								beats.push_back(b);
+								if (const auto first = beatIds.Add(b); !first.empty())
+									logger::warn("script '{}': beat ids '{}' and '{}' differ only by case; non-exact spelling resolves to '{}'", id, first, b, first);
+							}
+						}
 						auto& cast = st->castOrder[id];
 						cast.clear();
 						if (sc.contains("cast") && sc["cast"].is_object())
@@ -550,20 +578,22 @@ namespace OSV::Scripts
 				st->off[id] = "invalid";
 			}
 			if (!sc.contains("versionOf")) continue;
-			const auto main = StrOf(sc, "versionOf");
+			const auto ref = StrOf(sc, "versionOf");
+			const auto main = st->ids.Resolve(ref);
 			std::string bad;
 			if (main.empty() || !all.contains(main)) bad = "names no script";
 			else if (main == id) bad = "names itself";
 			else if (all[main].contains("versionOf")) bad = "names a version, not a main script";
 			else if (StrOf(all[main], "pack") != StrOf(sc, "pack")) bad = "names a script of another pack";
 			if (!bad.empty()) {
-				logger::error("scripts: '{}' (pack {}): versionOf '{}' {}: the version is off", id, StrOf(sc, "pack"), main, bad);
+				logger::error("scripts: '{}' (pack {}): versionOf '{}' {}: the version is off", id, StrOf(sc, "pack"), ref, bad);
 				st->off[id] = "invalid";
 				continue;
 			}
 			if (!sc.contains("cast")) st->castOrder[id] = st->castOrder[main];
 			for (const auto k : kInherited)
 				if (!sc.contains(k) && all[main].contains(k)) sc[k] = all[main][k];
+			sc["versionOf"] = main;
 			st->versionOf[id] = main;
 			versions.push_back(id);
 		}
@@ -722,7 +752,7 @@ namespace OSV::Scripts
 				if (!missing.empty()) sc["missingAnimationPacks"] = missing;
 			}
 			for (auto& [id, sc] : all.items()) {
-				const auto solo = StrOf(sc, "soloFallback");
+				const auto solo = st->ids.Resolve(StrOf(sc, "soloFallback"));
 				const auto p = PairingOf(sc);
 				const auto v = st->versionOf.find(solo);
 				const auto main = st->versionOf.find(id);
@@ -921,6 +951,15 @@ namespace OSV::Scripts
 		return false;
 	}
 
+	std::string CanonicalId(const std::string& a_id) { return State()->ids.Resolve(a_id); }
+
+	std::string CanonicalBeat(const std::string& a_script, const std::string& a_beat)
+	{
+		const auto st = State();
+		const auto it = st->beatIds.find(st->ids.Resolve(a_script));
+		return it == st->beatIds.end() ? a_beat : it->second.Resolve(a_beat);
+	}
+
 	json All() { return State()->all; }
 	json PortraitStories() { return State()->portraitStories; }
 
@@ -929,13 +968,14 @@ namespace OSV::Scripts
 	std::string Status(const std::string& a_id)
 	{
 		const auto st = State();
-		const auto sc = st->all.find(a_id);
-		if (sc == st->all.end()) return st->newerApiScripts.contains(a_id) ? "newer-api" : "unknown-script";
-		if (const auto off = st->off.find(a_id); off != st->off.end()) return off->second;
+		const auto id = st->ids.Resolve(a_id);
+		const auto sc = st->all.find(id);
+		if (sc == st->all.end()) return st->newerApiScripts.contains(FoldId(a_id)) ? "newer-api" : "unknown-script";
+		if (const auto off = st->off.find(id); off != st->off.end()) return off->second;
 		if (!st->pairsChecked) return "pending";
 
 		std::set<std::string> names;
-		if (StartSceneOf(*st, a_id).empty() || st->soloFallbacks.contains(a_id)) {
+		if (StartSceneOf(*st, id).empty() || st->soloFallbacks.contains(id)) {
 			names = sc->value("missingAnimationPacks", std::set<std::string>{});
 			if (names.empty()) return "missing:opening-scene";
 		} else {
@@ -961,28 +1001,26 @@ namespace OSV::Scripts
 	json Get(const std::string& a_id)
 	{
 		const auto st = State();
-		return st->all.contains(a_id) ? st->all[a_id] : json();
+		const auto it = st->all.find(st->ids.Resolve(a_id));
+		return it == st->all.end() ? json() : *it;
 	}
 
-	std::string Story(const std::string& a_id)
-	{
-		const auto st = State();
-		const auto it = st->versionOf.find(a_id);
-		return it == st->versionOf.end() ? a_id : it->second;
-	}
+	std::string Story(const std::string& a_id) { return StoryOf(*State(), a_id); }
 
 	std::vector<std::string> Versions(const std::string& a_id)
 	{
 		const auto st = State();
-		const auto v = st->versionOf.find(a_id);
-		const auto it = st->groups.find(v == st->versionOf.end() ? a_id : v->second);
+		const auto id = st->ids.Resolve(a_id);
+		const auto v = st->versionOf.find(id);
+		const auto it = st->groups.find(v == st->versionOf.end() ? id : v->second);
 		return it == st->groups.end() ? std::vector<std::string>{} : it->second;
 	}
 
 	std::string StartScene(const std::string& a_id)
 	{
 		try {
-			return StartSceneOf(*State(), a_id);
+			const auto st = State();
+			return StartSceneOf(*st, st->ids.Resolve(a_id));
 		} catch (const std::exception& e) {
 			logger::error("script {}: start scene: {}", a_id, e.what());
 			return {};
@@ -1188,7 +1226,7 @@ namespace OSV::Scripts
 	json CheckRequirements(const std::string& a_script, const json& a_list, const std::map<std::string, RE::Actor*>& a_roles)
 	{
 		const auto st = State();
-		const auto& sc = st->all.at(a_script);
+		const auto& sc = st->all.at(st->ids.Resolve(a_script));
 		const auto cast = sc.value("cast", json::object());
 		auto passes = json::array();
 		for (const auto& rq : a_list)
@@ -1418,12 +1456,18 @@ namespace OSV::Scripts
 	{
 		try {
 			const auto st = State();
-			if (!st->all.contains(a_id)) return { "", {}, "unknown-script", {} };
-			std::vector<std::string> cands;
-			if (st->all[a_id].contains("versionOf")) cands = { a_id };   // a version asked by its own id: only that one
-			else if (const auto g = st->groups.find(a_id); g != st->groups.end()) cands = g->second;
-			else cands = { a_id };
-			if (a_except) std::erase_if(cands, [&](const std::string& c) { return a_except->contains(c); });
+			const auto id = st->ids.Resolve(a_id);
+			const auto sc = st->all.find(id);
+			if (sc == st->all.end()) return { "", {}, "unknown-script", {} };
+			std::vector<std::string> cands{ id };
+			if (!sc->contains("versionOf")) {   // a version asked by its own id: only that one
+				if (const auto g = st->groups.find(id); g != st->groups.end()) cands = g->second;
+			}
+			std::set<std::string> except;
+			if (a_except) {
+				for (const auto& v : *a_except) except.insert(st->ids.Resolve(v));
+				std::erase_if(cands, [&](const std::string& c) { return except.contains(c); });
+			}
 			Eval       best;
 			const auto who = WhoOf(a_actors);   // types and sexes, once (perk conditions per actor)
 			// each version in file order, tried in full (every order of the actors, for a new thread) before the next. First
@@ -1445,7 +1489,7 @@ namespace OSV::Scripts
 					if (a_newThread && !a_roles && fallback != st->soloFallbacks.end() && a_actors.size() == 2) {
 						e = EvaluateSoloSource(*st, c, a_actors, who, loose == 1);
 						if (e.why.empty()) {
-							if ((!a_except || !a_except->contains(fallback->second)) &&
+							if (!except.contains(fallback->second) &&
 								!StartSceneOf(*st, fallback->second).empty() &&
 								std::ranges::find(solo, fallback->second) == solo.end())
 								solo.push_back(fallback->second);
@@ -1471,8 +1515,9 @@ namespace OSV::Scripts
 
 	std::optional<Pick> LastPick(const std::string& a_version)
 	{
+		const auto id = CanonicalId(a_version);
 		std::scoped_lock l(g_pickLock);
-		const auto it = g_lastPicks.find(a_version);
+		const auto it = g_lastPicks.find(id);
 		return it == g_lastPicks.end() ? std::nullopt : std::optional<Pick>(it->second);
 	}
 
@@ -1481,7 +1526,8 @@ namespace OSV::Scripts
 		std::map<std::string, RE::Actor*> out;
 		try {
 			const auto st = State();
-			if (st->all.contains(a_id)) BindIn(CastIds(*st, a_id, st->all[a_id]), st->all[a_id], a_actors, out);
+			const auto id = st->ids.Resolve(a_id);
+			if (const auto sc = st->all.find(id); sc != st->all.end()) BindIn(CastIds(*st, id, *sc), *sc, a_actors, out);
 		} catch (const std::exception& e) {
 			logger::error("script {}: binding the cast: {}", a_id, e.what());
 		}
@@ -1496,7 +1542,8 @@ namespace OSV::Scripts
 	std::string CheckVersion(const std::string& a_versionId, const std::vector<RE::Actor*>& a_actors)
 	{
 		try {
-			return Evaluate(*State(), a_versionId, a_actors, WhoOf(a_actors), false, true, nullptr).why;   // OStim has seated them: its sex rule
+			const auto st = State();
+			return Evaluate(*st, st->ids.Resolve(a_versionId), a_actors, WhoOf(a_actors), false, true, nullptr).why;   // OStim has seated them: its sex rule
 		} catch (const std::exception& e) {
 			logger::error("script {}: {}", a_versionId, e.what());
 			return "invalid";
@@ -1566,10 +1613,11 @@ namespace OSV::Scripts
 		const auto st = State();
 		const auto who = WhoOf(a_actors);
 		const auto player = RE::PlayerCharacter::GetSingleton();
-		if (!who.contains(player) || StartSceneOf(*st, a_id).empty()) return {};
+		const auto id = st->ids.Resolve(a_id);
+		if (!who.contains(player) || StartSceneOf(*st, id).empty()) return {};
 		for (const auto& [source, solo] : st->soloFallbacks)
-			if (solo == a_id && EvaluateSoloSource(*st, source, a_actors, who, true).why.empty())
-				return Choose(a_id, { player }, true).actors;
+			if (solo == id && EvaluateSoloSource(*st, source, a_actors, who, true).why.empty())
+				return Choose(id, { player }, true).actors;
 		return {};
 	}
 
@@ -1610,7 +1658,7 @@ namespace OSV::Scripts
 	std::int32_t GetFlag(const std::string& a_key)
 	{
 		std::scoped_lock l(g_lock);
-		const auto it = g_flags.find(a_key);
+		const auto it = g_flags.find(FoldId(a_key));
 		return it == g_flags.end() ? 0 : it->second;
 	}
 
@@ -1618,7 +1666,7 @@ namespace OSV::Scripts
 	{
 		{
 			std::scoped_lock l(g_lock);
-			g_flags[a_key] = a_value;
+			g_flags[FoldId(a_key)] = a_value;
 		}
 		Quests::FlagsChanged();   // the dialogue gates of quest starts read flags
 	}
@@ -1627,22 +1675,30 @@ namespace OSV::Scripts
 	{
 		json before = json::object();
 		if (!a_sets.is_object()) return before;
-		for (auto& [k, v] : a_sets.items()) {
-			std::int32_t value = 0;
-			if (v.is_number_integer()) value = v.get<std::int32_t>();
-			else if (v.is_string()) {
-				const auto s = v.get<std::string>();
-				try {
-					const auto n = std::stoi(s);
-					value = (!s.empty() && (s[0] == '+' || s[0] == '-')) ? GetFlag(k) + n : n;   // "+1" / "-1" add
-				} catch (...) {
-					continue;
-				}
-			} else continue;
-			if (!before.contains(k)) before[k] = GetFlag(k);
-			SetFlag(k, value);
-			logger::info("flag {} = {}", k, value);
+		{
+			std::scoped_lock l(g_lock);
+			std::set<std::string> touched;
+			for (auto& [k, v] : a_sets.items()) {
+				const auto key = FoldId(k);
+				const auto it = g_flags.find(key);
+				const auto old = it == g_flags.end() ? 0 : it->second;
+				std::int32_t value = 0;
+				if (v.is_number_integer()) value = v.get<std::int32_t>();
+				else if (v.is_string()) {
+					const auto& text = v.get_ref<const std::string&>();
+					try {
+						const auto n = std::stoi(text);
+						value = (text.front() == '+' || text.front() == '-') ? old + n : n;
+					} catch (...) {
+						continue;
+					}
+				} else continue;
+				if (touched.insert(key).second) before[k] = old;
+				g_flags[key] = value;
+				logger::info("flag {} = {}", k, value);
+			}
 		}
+		if (!before.empty()) Quests::FlagsChanged();
 		return before;
 	}
 

@@ -773,12 +773,18 @@
       return tr;
     }
 
-    const starts = {};
+    const starts = {}, firstByCase = new Map(), ambiguous = new Set();
     for (const [id, s0] of Object.entries(scripts)) {
       cur = { scriptId: id, beatId: "" };
       others = null;
       const W = `script '${id}'`;
       if (!s0 || typeof s0 !== "object" || Array.isArray(s0)) { err(W, "is not an object { title, start, beats }"); continue; }
+      const folded = id.replace(/[A-Z]/g, (c) => c.toLowerCase());
+      if (!firstByCase.has(folded)) firstByCase.set(folded, id);
+      else if (!ambiguous.has(folded)) {
+        ambiguous.add(folded);
+        warn(W, `id differs from '${firstByCase.get(folded)}' only by case. Give the scripts distinct ids so they can always be selected unambiguously`);
+      }
       for (const k of Object.keys(s0)) if (!SCRIPT_KEYS.includes(k)) warn(W, `unknown field '${k}' (a typo? ${SCRIPT_KEYS.join(", ")})`);
       // "osvdev-" ids belong to OStim VN's own dev tests (scripts/ostimvn, tests/packs/ostimvn-dev); a story mod's id
       // there could clash with them. Pack unknown (the Studio in a browser): only a script that is not test-only

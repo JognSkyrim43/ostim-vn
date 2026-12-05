@@ -36,6 +36,7 @@
 //     actor near the player, or on the player) plays its story or applies its end.
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
+#include "IdIndex.h"
 
 // windows.h macros that clash with names below (GetObject -> GetObjectW)
 #ifdef GetObject
@@ -78,6 +79,7 @@ namespace OSV::Quests
 			json        flags = json::object();   // when.flags: { key: comparison }
 			json        onEnd = json::object();
 			json        endings = json::object();   // { "<end beat>": onEnd fields }: added when the story ends there
+			IdIndex     endingIds;
 			RE::FormID  cooldown = 0;           // the cooldown's global (the day the start is ready again)
 			float       cooldownHours = 0.0f;   // game hours; < 0: only once
 		};
@@ -532,8 +534,9 @@ namespace OSV::Quests
 		{
 			const auto d = Snapshot();
 			json e = a_s.onEnd.is_object() ? a_s.onEnd : json::object();
-			if (!a_endBeat.empty() && a_s.endings.contains(a_endBeat) && a_s.endings[a_endBeat].is_object()) {
-				for (const auto& [k, v] : a_s.endings[a_endBeat].items()) {
+			const auto end = a_s.endings.find(a_s.endingIds.Resolve(a_endBeat));
+			if (!a_endBeat.empty() && end != a_s.endings.end() && end->is_object()) {
+				for (const auto& [k, v] : end->items()) {
 					if (v.is_object() && e.contains(k) && e[k].is_object()) e[k].update(v);
 					else e[k] = v;
 				}
@@ -1088,9 +1091,16 @@ namespace OSV::Quests
 						}
 					}
 					sd.onEnd = st.value("onEnd", json::object());
-					if (st.contains("endings") && st["endings"].is_object()) sd.endings = st["endings"];
-					for (const auto& sid : sd.stories)
+					if (st.contains("endings") && st["endings"].is_object()) {
+						sd.endings = st["endings"];
+						for (const auto& [id, _] : sd.endings.items())
+							if (const auto first = sd.endingIds.Add(id); !first.empty())
+								logger::warn("quests: pack {}: start '{}': ending ids '{}' and '{}' differ only by case; non-exact spelling resolves to '{}'", pack, sd.id, first, id, first);
+					}
+					for (auto& sid : sd.stories) {
+						sid = Scripts::CanonicalId(sid);
 						if (!Scripts::Get(sid).is_object()) logger::warn("quests: pack {}: start '{}' plays story '{}', which no pack has", pack, sd.id, sid);
+					}
 					prompts = prompts || (sd.interact && !spell);
 					d->starts[sd.info] = std::move(sd);
 					++ns;
@@ -1183,7 +1193,7 @@ namespace OSV::Quests
 		const auto m = *g_menu;
 		g_menu.reset();
 		if (!Scene::Active()) View::Hide("story menu closed");
-		const auto it = std::ranges::find(m.stories, a_story);
+		const auto it = std::ranges::find(m.stories, Scripts::CanonicalId(a_story));
 		if (a_story.empty() || it == m.stories.end()) {
 			logger::info("quests: the story menu was closed: nothing plays");
 			return;
@@ -1191,7 +1201,7 @@ namespace OSV::Quests
 		const auto d = Snapshot();
 		const auto st = d->starts.find(m.info);
 		if (st == d->starts.end()) return;
-		Play(st->second, a_story, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor);
+		Play(st->second, *it, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor);
 	}
 
 	void CancelMenu(const char* a_why)

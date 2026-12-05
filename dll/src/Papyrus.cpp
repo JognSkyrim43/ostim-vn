@@ -1,6 +1,7 @@
 // Papyrus natives of script OStimVN (dll/papyrus/OStimVN.psc). The non-native functions there (Start, StartScript,
 // CheckScript, FindBed, ...) build on these and on OStim's own OThreadBuilder / OFurniture.
 #include "OSV.h"
+#include "IdIndex.h"
 
 namespace OSV::Papyrus
 {
@@ -63,7 +64,7 @@ namespace OSV::Papyrus
 		RE::BSFixedString CheckScriptGame(Tag*, RE::BSFixedString a_id, std::vector<RE::Actor*> a_actors)
 		{
 			return Safe<RE::BSFixedString>("CheckScript", "invalid", [&]() -> RE::BSFixedString {
-				const std::string id = a_id.c_str();
+				const auto id = Scripts::CanonicalId(a_id.c_str());
 				std::string       why;
 				const auto        sc = Scripts::Get(id);
 				if (sc.is_object() && Scripts::TestOnly(sc) && !Scripts::TestAllowed()) why = "test";
@@ -157,8 +158,10 @@ namespace OSV::Papyrus
 		{
 			return Safe("SetupFlag", a_default, [&] {
 				const auto s = Scripts::Setup(a_id.c_str());
-				const auto k = std::string(a_key.c_str());
-				return s.contains(k) && s[k].is_boolean() ? s[k].get<bool>() : a_default;
+				IdIndex keys;
+				for (const auto& [key, _] : s.items()) keys.Add(key);
+				const auto flag = s.find(keys.Resolve(a_key.c_str()));
+				return flag != s.end() && flag->is_boolean() ? flag->get<bool>() : a_default;
 			});
 		}
 

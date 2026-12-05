@@ -122,6 +122,9 @@ namespace OSV
 	namespace Scripts
 	{
 		void        Load();                         // kDataLoaded: Data/OStimVN/scripts/<pack>/*.json
+		// Canonical pack spelling, or the original input if no loaded id matches.
+		std::string CanonicalId(const std::string& a_id);
+		std::string CanonicalBeat(const std::string& a_script, const std::string& a_beat);
 		json        All();                          // { id: script (+ "pack") }
 		json        PortraitStories();              // { portrait pack id: first linking story pack's name }
 		std::vector<std::string> NewerApiPacks();   // packs left out: their pack.json "api" is above kApiVersion
