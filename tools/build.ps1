@@ -20,6 +20,8 @@ $arg = if ($Clean) { "clean" } else { "" }
 $code = $LASTEXITCODE
 
 $lines = Get-Content $log
+$lines | Where-Object { $_ -like "Reconfiguring:*" } | Write-Output
+$lines = $lines | Where-Object { $_ -notlike "Reconfiguring:*" }
 $errs = $lines | Where-Object { $_ -match ": (fatal )?error |error C\d+|error LNK\d+|CMake Error|FAILED:" }
 if ($code -ne 0 -and $errs) {
 	Write-Output "errors (first 20; the whole output is in $log):"

@@ -13,7 +13,9 @@ set "OUT=%OSV_OUT%"
 if "%OSV_VSDEVCMD%"=="" (echo config: Visual Studio 2022 C++ tools not found; set vsDevCmd in local.config.json & exit /b 1)
 rem VsDevCmd sets VCPKG_ROOT to Visual Studio's own vcpkg; CMakeLists.txt uses it unless vcpkgRoot is configured
 call "%OSV_VSDEVCMD%" -arch=amd64 -host_arch=amd64 >nul || exit /b 1
-if /i "%1"=="clean" if exist "%OUT%" rmdir /s /q "%OUT%"
+set "PREPARE_ARGS="
+if /i "%~1"=="clean" set "PREPARE_ARGS=-Clean"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\tools\prepare-build.ps1" %PREPARE_ARGS% || exit /b 1
 if not exist "%OUT%\build.ninja" (
   cmake -S "%SRC%." -B "%OUT%" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo || exit /b 1
 )

@@ -126,6 +126,8 @@ name. `"offline": true` builds only from what is installed. No machine path goes
 | `powershell -ExecutionPolicy Bypass -File tools\build.ps1` | runs `dll\build.cmd`, writes the whole output to `out\build.log`, shows the errors (or the last lines), ends with `BUILD OK` or `BUILD FAILED`; exit code 0 or 1 to match. `-Clean` wipes the build folder first |
 | `dll\build.cmd` | the build itself (MSVC + Ninja, RelWithDebInfo), output to the console; `build.cmd clean` wipes first |
 
+If the CMake cache points to another checkout's `dll/`, the build reports why, clears the build folder, and configures it again.
+
 The DLL lands in the configured build folder (`buildOut`, default `out\build`). Third-party code is
 `extern/commonlibsse-ng` (pinned submodule, fetched only by `tools\get-commonlib.ps1`: it is `update = none`, so clones
 and worktrees skip it; never `git submodule update --recursive`, which pulls all of OpenVR), `extern/magelight` (vendored header) and vcpkg (`dll/vcpkg.json`), unless
