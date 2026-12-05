@@ -38,6 +38,7 @@
 #include "OSV.h"
 #include "IdIndex.h"
 #include "QuestActors.h"
+#include "QuestEventQueue.h"
 
 // windows.h macros that clash with names below (GetObject -> GetObjectW)
 #ifdef GetObject
@@ -75,6 +76,7 @@ namespace OSV::Quests
 			bool        interact = false;   // a prompt or a spell on the actor (its effect), not a dialogue line (its INFO)
 			std::string on;                 // an event start: "arrive" | "wake" | "hour" (info: the MGEF with its conditions)
 			int         at = -1;            // the hour of an "hour" event
+			bool        parallelStages = false;
 			RE::FormID  info = 0, gate = 0;   // info: the INFO of a Talk to start, the MGEF of an Interact or spell start
 			RE::FormID  spell = 0;            // the SPEL whose effect it is (its conditions are checked when it lands)
 			json        flags = json::object();   // when.flags: { key: comparison }
@@ -106,6 +108,7 @@ namespace OSV::Quests
 		std::mutex                  g_lock;
 		std::shared_ptr<const Data> g_data = std::make_shared<Data>();
 		std::atomic<bool>           g_gatesQueued{ false };
+		QuestEventQueue            g_events;
 		// the start whose story plays now (one player scene at a time); its onEnd waits for OSV_ScriptEnd
 		struct Pending
 		{
@@ -507,28 +510,21 @@ namespace OSV::Quests
 		// a_actor: the start's actor (the speaker, the one the spell or prompt was on), when known
 		// another mod's quest stage after a story: its stage often starts that mod's own OStim scene, which can't start
 		// while ours ends, so it waits until the player and the actor are out of every OStim thread (up to 15 s)
-		void SetTheirStageSoon(RE::FormID a_quest, std::uint16_t a_stage, RE::ActorHandle a_actor, std::string a_why)
+		void SetTheirStageSoon(RE::FormID a_quest, std::uint16_t a_stage, RE::ActorHandle a_actor, std::string a_why,
+			std::uint64_t a_generation, int a_left = 30)
 		{
-			auto attempt = std::make_shared<std::function<void(int)>>();
-			*attempt = [a_quest, a_stage, a_actor, a_why, attempt](int a_left) {
-				const auto player = RE::PlayerCharacter::GetSingleton();
-				const auto a = a_actor.get();
-				const bool busy = (player && Scene::InAnyThread(player)) || (a && Scene::InAnyThread(a.get()));
-				if (busy && a_left > 0) {
-					std::thread([attempt, a_left]() {
-						std::this_thread::sleep_for(std::chrono::milliseconds(500));
-						SKSE::GetTaskInterface()->AddTask([attempt, a_left]() { (*attempt)(a_left - 1); });
-					}).detach();
-					return;
-				}
-				// a moment more: OStim lets go of the actors after the thread ends
-				std::thread([a_quest, a_stage, a_why]() {
-					std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-					SKSE::GetTaskInterface()->AddTask([a_quest, a_stage, a_why]() { SetStage(RE::TESForm::LookupByID<RE::TESQuest>(a_quest), a_stage, a_why); });
-				}).detach();
-				SKSE::GetTaskInterface()->AddTask([attempt]() { *attempt = nullptr; });
-			};
-			(*attempt)(30);
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto actor = a_actor.get();
+			const bool retry = a_left > 0 && ((player && Scene::InAnyThread(player)) || (actor && Scene::InAnyThread(actor.get())));
+			// Even when the actors are free, give OStim a moment to finish releasing them.
+			auto task = g_events.Guard(a_generation, [a_quest, a_stage, a_actor, why = std::move(a_why), a_generation, a_left, retry]() mutable {
+				if (retry) SetTheirStageSoon(a_quest, a_stage, a_actor, std::move(why), a_generation, a_left - 1);
+				else SetStage(RE::TESForm::LookupByID<RE::TESQuest>(a_quest), a_stage, why);
+			});
+			std::thread([retry, task = std::move(task)]() mutable {
+				std::this_thread::sleep_for(std::chrono::milliseconds(retry ? 500 : 1000));
+				if (const auto tasks = SKSE::GetTaskInterface()) tasks->AddTask(std::move(task));
+			}).detach();
 		}
 
 		// a_endBeat: the beat the story ended on; a start's endings[a_endBeat] adds to (and overrides) its onEnd
@@ -568,7 +564,9 @@ namespace OSV::Quests
 						logger::warn("quests: start '{}': {} is not a quest in the game (is that mod enabled?): its stage is not set", a_s.id, k);
 						continue;
 					}
-					SetTheirStageSoon(other, stage, a_actor ? a_actor->GetHandle() : RE::ActorHandle(), "after start '" + a_s.id + "' (" + k + ")");
+					if (const auto generation = g_events.Capture())
+						SetTheirStageSoon(other, stage, a_actor ? a_actor->GetHandle() : RE::ActorHandle(),
+							"after start '" + a_s.id + "' (" + k + ")", *generation);
 				}
 			if (e.value("complete", false))
 				if (const auto q = quest(a_s.quest); q && !CallQuest(q, "CompleteQuest")) logger::warn("quests: Quest.CompleteQuest could not be called");
@@ -772,7 +770,6 @@ namespace OSV::Quests
 		// ---------------------------------------------------------------- event starts
 		// the clock of the "hour" events: the game days passed at the last look (-1: not yet, after a load)
 		double g_lastDays = -1.0;
-		std::atomic<bool> g_eventQueued{ false };
 
 		// the game is free for a story: no OStim scene, no story waiting, no menu, no dialogue, the player not in a fight
 		bool FreeForEvent()
@@ -780,7 +777,7 @@ namespace OSV::Quests
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto ui = RE::UI::GetSingleton();
 			if (!pc || !pc->Get3D() || !pc->GetParentCell()) return false;
-			if (Scene::Active() || g_pending || g_menu) return false;
+			if (Scene::PlayerThreadRunning() || g_pending || g_menu) return false;
 			if (ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME))) return false;
 			return !pc->IsInCombat() && !pc->IsDead();
 		}
@@ -793,28 +790,49 @@ namespace OSV::Quests
 			return mgef && a_subject && mgef->conditions.IsTrue(a_subject, pc);
 		}
 
-		// fire the first event start of this kind whose conditions pass (a_only: the starts to try, empty = all of the kind)
+		bool StageOnly(const StartDef& a_s)
+		{
+			const auto& e = a_s.onEnd;
+			if (!a_s.parallelStages || !a_s.stories.empty() || !e.is_object()) return false;
+			for (const auto& [key, _] : e.items())
+				if (key != "stage" && key != "quests") return false;
+			return (e.contains("stage") && e["stage"].is_number_integer()) ||
+			       (e.contains("quests") && e["quests"].is_object() && !e["quests"].empty());
+		}
+
+		// Check conditions before dispatching any effects. Stage changes can run asynchronously in Papyrus.
+		// a_only: starts to try, empty = all of the kind
 		void FireEvent(const std::string& a_kind, const std::set<RE::FormID>& a_only)
 		{
-			g_eventQueued = false;
 			if (!FreeForEvent()) {
 				logger::info("quests: event '{}': the game is busy (a scene, a menu, a fight): no event start", a_kind);
 				return;
 			}
 			const auto d = Snapshot();
 			const auto pc = RE::PlayerCharacter::GetSingleton();
+			std::vector<std::pair<const StartDef*, RE::ActorHandle>> stages;
+			std::pair<const StartDef*, RE::ActorHandle> first{};
 			for (const auto& [fid, s] : d->starts) {
 				if (s.on != a_kind || (!a_only.empty() && !a_only.contains(fid))) continue;
+				const bool stageOnly = StageOnly(s);
+				if (!stageOnly && first.first) continue;
 				RE::Actor* subject = pc;
 				if (!s.npc.empty()) {
 					subject = ActorOf(s.pack, s.npc);
 					if (!subject || subject->IsDead()) continue;   // the actor is not near: not now
 				}
 				if (!EventConditions(s, subject)) continue;
-				logger::info("quests: event '{}': start '{}' ({} / {}) fires", a_kind, s.id, s.pack, s.quest);
-				OnStart(s, subject);
-				return;   // one story at a time
+				if (stageOnly) stages.emplace_back(&s, subject->GetHandle());
+				else first = { &s, subject->GetHandle() };
 			}
+			const auto fire = [&](const StartDef& s, RE::ActorHandle a_subject) {
+				const auto subject = a_subject.get();
+				if (!subject) return;
+				logger::info("quests: event '{}': start '{}' ({} / {}) fires", a_kind, s.id, s.pack, s.quest);
+				OnStart(s, subject.get());
+			};
+			for (const auto& [start, subject] : stages) fire(*start, subject);
+			if (first.first) fire(*first.first, first.second);
 		}
 
 		// an event came: look a few seconds later (after the load screen or the wake-up), on the game thread
@@ -822,11 +840,14 @@ namespace OSV::Quests
 		{
 			const auto d = Snapshot();
 			if (std::ranges::none_of(d->starts, [&](const auto& p) { return p.second.on == a_kind; })) return;
-			if (g_eventQueued.exchange(true)) return;
-			std::thread([a_kind, only = std::move(a_only)]() {
+			const auto generation = g_events.Capture(true);
+			if (!generation) return;
+			std::thread([a_kind, only = std::move(a_only), generation = *generation]() {
 				std::this_thread::sleep_for(std::chrono::seconds(3));
-				if (const auto t = SKSE::GetTaskInterface()) t->AddTask([a_kind, only]() { FireEvent(a_kind, only); });
-				else g_eventQueued = false;
+				if (const auto t = SKSE::GetTaskInterface()) t->AddTask([a_kind, only, generation]() {
+					if (g_events.Accept(generation, true)) FireEvent(a_kind, only);
+				});
+				else g_events.Accept(generation, true);
 			}).detach();
 		}
 
@@ -1067,6 +1088,7 @@ namespace OSV::Quests
 					// an event start: its trigger is an event, its conditions sit on its effect
 					if (!sd.interact && st.contains("on")) {
 						sd.on = StrOf(st, "on");
+						sd.parallelStages = st.contains("parallelStages") && st["parallelStages"] == true;
 						sd.at = st.contains("at") && st["at"].is_number_integer() ? st["at"].get<int>() : -1;
 					}
 					sd.info = Resolve(StrOf(st["fids"], sd.interact || !sd.on.empty() ? "effect" : "info"), plugin);
@@ -1148,6 +1170,11 @@ namespace OSV::Quests
 		}).detach();
 	}
 
+	void OnPreLoad()
+	{
+		g_events.SetLoading(true);
+	}
+
 	void OnGameLoaded()
 	{
 		g_pending.reset();
@@ -1161,6 +1188,7 @@ namespace OSV::Quests
 			Sync(q);
 			CheckAfter(q);
 		}
+		g_events.SetLoading(false);
 	}
 
 	void FlagsChanged()

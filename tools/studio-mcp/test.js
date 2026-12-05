@@ -639,6 +639,37 @@ async function questOrder() {
     r = await call("add_start", { pack: QP, quest: "claw", id: "day", how: "event", on: "hour", at: 6, cooldown: "20", when: { stage: 20 }, on_end: { flags: { "osvtest.days": "+1" } } });
     q = JSON.parse(fs.readFileSync(path.join(QA, "quests.json"), "utf8")).quests.claw;
     ok(good(r) && q.starts.find((s) => s.id === "day").cooldown === 20 && !r.json.check.items.some((i) => /happens again/.test(i)), "an event start keeps its cooldown", r.text);
+    for (const [id, stage] of [["journal-one", 20], ["journal-two", 30]]) {
+      r = await call("add_start", { pack: QP, quest: "claw", id, how: "event", on: "arrive", parallel_stages: true, when: { stage: 10 }, on_end: { stage } });
+      ok(good(r), `add_start: ${id} opens a stage on arrival`, r.text);
+    }
+    r = await call("preview_quest", { pack: QP, talk: [{ event: "arrive" }] });
+    ok(good(r) && r.json.steps[1].journal[0].stage === 30 && r.json.steps[1].log.some((l) => l.includes("journal-one")),
+      "preview_quest dispatches every stage-only arrival from the original state", r.text);
+    const beforeWait = [{ quest: "claw", start: "talk2" }, { event: "hour", at: 6 }];
+    const combined = await call("preview_quest", { pack: QP, talk: [...beforeWait, { wait: 24, event: "hour", at: 6 }] });
+    const separate = await call("preview_quest", { pack: QP, talk: [...beforeWait, { wait: 24 }, { event: "hour", at: 6 }] });
+    ok(good(combined) && good(separate) && combined.json.flags["osvtest.days"] === 2 &&
+      combined.json.flags["osvtest.days"] === separate.json.flags["osvtest.days"],
+      "an event combined with waiting checks the expired cooldown just as separate steps do", combined.text);
+    r = await call("preview_quest", { pack: QP, hour: 10, talk: [{ wait: 2, event: "wake" }] });
+    ok(good(r) && r.json.hour === 12 && r.json.steps[1].log.some((l) => l.includes("2 hours pass")), "waiting still applies when no event starts match", r.text);
+    r = await call("preview_quest", { pack: QP, where: { fighting: true }, talk: [{ event: "arrive" }] });
+    ok(good(r) && r.json.steps[1].journal[0].stage === 10 && r.json.steps[0].lines.filter((s) => s.how === "event").every((s) => !s.shown),
+      "an arrival preview refuses all event starts during combat", r.text);
+    const questFile = path.join(QA, "quests.json");
+    const { assignIds } = require("../../view/dev/studio/js/quest-core.js");
+    const appendFormIds = () => fs.writeFileSync(questFile, JSON.stringify(assignIds(JSON.parse(fs.readFileSync(questFile, "utf8"))).model, null, 2));
+    r = await call("add_start", { pack: QP, quest: "claw", id: "old-wake", how: "event", on: "wake", on_end: { stage: 20 } });
+    ok(good(r), "author the first wake start", r.text);
+    appendFormIds();
+    r = await call("add_start", { pack: QP, quest: "claw", id: "new-wake", how: "event", on: "wake", on_end: { stage: 30 } });
+    ok(good(r), "append a wake start after assigning the old IDs", r.text);
+    const beforeExport = await call("preview_quest", { pack: QP, talk: [{ event: "wake" }] });
+    appendFormIds();
+    const afterExport = await call("preview_quest", { pack: QP, talk: [{ event: "wake" }] });
+    ok(good(beforeExport) && good(afterExport) && beforeExport.json.steps[1].journal[0].stage === 20 &&
+      afterExport.json.steps[1].journal[0].stage === 20, "MCP keeps the same winner when the draft receives export IDs", beforeExport.text);
   } finally { fs.rmSync(QA, { recursive: true, force: true }); }
 }
 

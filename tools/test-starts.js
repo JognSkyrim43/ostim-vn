@@ -56,6 +56,10 @@ ok("OStimVN.psc does not claim threads for OStimNet", !/OStimNet\./.test(code));
 
 // C++: the quest/menu/spell starts call StartScript; the dev test sets a starting animation and checks it is fulfilled
 const quests = read("dll/src/Quests.cpp");
+const freeForEvent = quests.match(/bool FreeForEvent\(\)\s*\{([\s\S]*?)\n\s*\}/)?.[1] || "";
+const playerThread = read("dll/src/Scene.cpp").match(/bool PlayerThreadRunning\(\)[^\n]*/)?.[0] || "";
+ok("quest events check OStim's player thread even when its overlay is inactive",
+  /Scene::PlayerThreadRunning\(\)/.test(freeForEvent) && /IsThreadValid\(g_thread->GetPlayerThreadID\(\)\)/.test(playerThread));
 ok("Quests.cpp starts stories through OStimVN.StartScript", /CallStatic\("OStimVN", "StartScript"/.test(quests));
 ok("Quests.cpp builds no thread of its own", !/OThreadBuilder|"Create"|createThreadBuilder/.test(quests));
 const test = read("dll/src/Test.cpp");

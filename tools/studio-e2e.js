@@ -885,6 +885,13 @@ async function playAndLayout(B, stamp) {
     return "out/studio/" + name;
   };
   const empty = mk(`e2e-play-empty-${stamp}`, { name: "E2E no stories" }, { "scripts.json": {} });
+  const events = mk(`e2e-play-events-${stamp}`, { name: "E2E event starts" }, {
+    "scripts.json": {},
+    "quests.json": { plugin: "OSVQ_E2EEvents.esp", npcs: { serana: { id: "Dawnguard.esm|002B6C", name: "Serana", female: true } },
+      quests: { visit: { title: "A visit", stages: [{ stage: 10, journal: "Visit Serana." }],
+        starts: [{ id: "arrival", npc: "serana", on: "arrive", parallelStages: true,
+          when: { quests: { "Other.esp|001234": "<20" } }, onEnd: { quests: { "Other.esp|001234": 20 } } }] } } },
+  });
   const full = mk(`e2e-play-${stamp}`, { name: "E2E Serana by the fire, a mod with a name too long for the top bar" }, {
     "scripts.json": { "e2e-fire": { title: "By the fire", pairing: "MF", start: "start", beats: {
       start: { scene: "fx_stand", say: [{ who: "partner", text: "You came back. I was starting to think the cold had taken you." }, { who: "player", text: "Not yet." }],
@@ -1145,7 +1152,34 @@ async function playAndLayout(B, stamp) {
   ok(narrow.frameTop >= narrow.panelBottom - 1 && narrow.frameH > 200, "390 px: the Talk panel is above the overlay page, not over it", narrow);
   log("  shot " + path.relative(ROOT, await B.shot("26-play-390-talk")));
   await B.size(1440, 900);
-  return [empty, full];
+  await open(events, "play");
+  await B.eval(`(PlayQuest.open(), true)`);
+  const stageInput = '.pl-qgame input[aria-label="Other.esp|001234: stage"]';
+  const stageValue = `document.querySelector(${JSON.stringify(stageInput)}).value`;
+  const hasArrival = `[...document.querySelectorAll(".pl-qline button")].some((b) => b.textContent === "It happens")`;
+  await B.eval(`(() => { const input = document.querySelector(${JSON.stringify(stageInput)}); input.value = "5"; input.onchange(); return true; })()`);
+  await B.click(".pl-qline button", "It happens");
+  ok(await B.eval(`${stageValue} === "20" && !(${hasArrival})`), "Play shows the changed external stage and gates the next arrival");
+  await B.click(".pl-quest-body button", "New game");
+  ok(await B.eval(`${stageValue} === "5" && (${hasArrival})`), "New game restores the authored external stage and enables the arrival again");
+  for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
+    await B.viewport(w, h);
+    log("  shot " + path.relative(ROOT, await B.shot(`27-play-new-game-${w}x${h}`)));
+  }
+  await B.viewport(1440, 900);
+  await B.eval(`(Store.setMode("quest"), true)`);
+  await B.click("#qm-start-arrival .qm-how button", "Interact");
+  const converted = await B.eval(`(() => {
+    const model = Store.quests(false), st = model.quests.visit.starts[0];
+    const check = QuestCore.check(model, { scripts: Store.scripts() });
+    if (check.errors) return { issues: check.items.filter((i) => i.level === "error") };
+    const plugin = Esp.build(model);
+    return { prompt: st.interact, hasBatch: Object.hasOwn(st, "parallelStages"), hasEffect: !!plugin.model.quests.visit.starts[0].fids?.effect,
+      issues: Esp.lint(Esp.parse(plugin.bytes)).filter((i) => i.level === "error") };
+  })()`);
+  ok(converted.prompt && !converted.hasBatch && converted.hasEffect && !converted.issues.length,
+    "converting an opted-in event to Interact clears the batch field and exports a valid prompt", converted);
+  return [empty, full, events];
 }
 
 /** a real AI app: OpenCode, configured as the Connect window says, asked for one read-only tool call */

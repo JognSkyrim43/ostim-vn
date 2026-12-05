@@ -701,6 +701,57 @@ for (const m of fs.readdirSync(path.join(ROOT, "examples")).sort()) {
   }
 }
 
+{
+  const m = { quests: { journal: { stages: [{ stage: 10 }, { stage: 20 }, { stage: 30 }], starts: [
+    { id: "story", on: "arrive", story: "demo-evening", when: { stage: 10 }, fids: { effect: "000804" } },
+    { id: "later-story", on: "arrive", story: "demo-evening", fids: { effect: "000806" } },
+    { id: "open-one", on: "arrive", onEnd: { stage: 20 }, fids: { effect: "000805" } },
+    { id: "open-two", on: "arrive", when: { stage: 10 }, onEnd: { quests: { journal: 30 } }, fids: { effect: "000807" } },
+    { id: "closed", on: "arrive", when: { stage: 20 }, onEnd: { stage: 30 } },
+    { id: "wake", on: "wake", onEnd: { stage: 30 } },
+    { id: "side-effect", on: "arrive", onEnd: { flags: { "demo.flag": 1 }, stage: 30 }, fids: { effect: "000808" } },
+  ] } } };
+  // This old pack's first winner is a stage change. A later story and another pack's legacy effect stay idle.
+  m.quests.journal.starts[2].fids.effect = "000803";
+  m.quests.other = { stages: [{ stage: 10 }, { stage: 20 }], starts: [
+    { id: "other-journal", on: "arrive", onEnd: { stage: 20 }, fids: { effect: "010800" } },
+  ] };
+  const legacy = QC.eventStarts(m, QC.initial(m), "arrive");
+  ok(!legacy.stages.length && legacy.next?.start === "open-one", "unchanged old packs retain the first passing stage-only winner");
+  m.quests.journal.starts[2].parallelStages = true;
+  m.quests.journal.starts[3].parallelStages = true;
+  const batch = QC.eventStarts(m, QC.initial(m), "arrive");
+  ok(same(batch.stages.map((s) => s.start), ["open-one", "open-two"]) && batch.next?.start === "story",
+    "an arrival dispatches all stage-only starts with the original conditions and one other start");
+  const wake = QC.eventStarts(m, QC.initial(m), "wake");
+  ok(!wake.stages.length && wake.next?.start === "wake", "a legacy stage-only event needs no story");
+  m.quests.journal.starts.push(
+    { id: "external", on: "wake", parallelStages: true, onEnd: { quests: { "Other.esp|00A001": 30 } } },
+    { id: "follow-up", on: "hour", at: 6, when: { quests: { "other.esp|00a001": 30 } }, onEnd: { stage: 30 } },
+  );
+  const initial = QC.initial(m);
+  ok(!QC.eventStarts(m, initial, "hour", 6).next, "the external quest stage gates a later event");
+  const first = QC.eventStarts(m, initial, "wake").stages[0];
+  const nextState = QC.talk(m, initial, first.quest, first.start, "end");
+  ok(QC.eventStarts(m, nextState, "hour", 6).next?.start === "follow-up", "a second event sees the updated external quest stage, including another ID spelling");
+}
+
+{
+  const m = { nextFormId: "000810", quests: { journal: { stages: [{ stage: 10 }], starts: [
+    { id: "old", on: "arrive", onEnd: { stage: 10 }, fids: { effect: "000805" } },
+    { id: "new", on: "arrive", onEnd: { stage: 10 } },
+    { id: "batch", on: "arrive", parallelStages: true, onEnd: { stage: 10 } },
+  ] } } };
+  const state = QC.initial(m), exported = QC.assignIds(m).model;
+  const before = QC.eventStarts(m, state, "arrive"), after = QC.eventStarts(exported, state, "arrive");
+  ok(before.next?.start === "old" && after.next?.start === before.next.start && !m.quests.journal.starts[1].fids,
+    "an appended start has the same priority before and after export without mutating the draft");
+  state.where = { fighting: true };
+  const combat = QC.eventStarts(m, state, "arrive");
+  ok(!combat.next && !combat.stages.length && QC.available(m, state).every((a) => !a.shown),
+    "combat blocks the default winner and opted-in stage effects in both event and individual-start previews");
+}
+
 extendTests().catch((e) => ok(false, "extending another mod: " + e.stack)).then(() => {
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

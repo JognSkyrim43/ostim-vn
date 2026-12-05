@@ -192,6 +192,7 @@ namespace OSV
 	{
 		void Load();                                                        // at the end of Scripts::Load: every pack's quests.json
 		void Register();                                                    // kDataLoaded: the dialogue, magic effect (prompts), quest stage and quest start events
+		void OnPreLoad();                                                   // invalidate event requests before changing saves
 		void OnGameLoaded();                                                // kPostLoadGame / kNewGame: the quests' perks, gates and objectives in step
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
 		std::string ResolveNearbyId(const std::string& a_id);                // Papyrus: expand a "pack:npc" key to its base ID
