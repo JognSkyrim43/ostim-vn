@@ -91,9 +91,9 @@ namespace OSV::Dispatcher
 				data = { { "before", Scripts::ApplySets(args.contains("sets") ? args["sets"] : json()) } };
 			} else if (op == "event") {
 				// the Director's progress -> ModEvents for quests (docs/api.md section 7)
-				const auto script = args.value("script", std::string());
+				const auto script = Scripts::CanonicalId(args.value("script", std::string()));
 				const auto kind = args.value("kind", std::string());
-				const auto beat = args.value("beat", std::string());
+				const auto beat = Scripts::CanonicalBeat(script, args.value("beat", std::string()));
 				if (kind == "start") {
 					Scene::StoryPlaying(script, args.value("sceneEpoch", std::uint64_t{ 0 }), true);
 				} else if (kind == "beat") {

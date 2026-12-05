@@ -38,6 +38,11 @@ jobs:
         run: cmake -S dll -B out/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOSV_VCPKG_ROOT="${{ github.workspace }}/vcpkg"
       - name: Build
         run: cmake --build out/build --target OStimVN
+      - name: ID resolver test
+        run: |
+          cmake --build out/build --target osv-id-index-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir out/build --output-on-failure
       - name: No build paths in the DLL
         shell: pwsh
         run: |

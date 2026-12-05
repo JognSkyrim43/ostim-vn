@@ -152,3 +152,10 @@ target_compile_options(${PROJECT_NAME} PRIVATE /Zc:preprocessor /permissive- /EH
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/include" "${OSV_MAGELIGHT_INCLUDE}")
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 target_link_libraries(${PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json httplib::httplib xbyak::xbyak)
+
+include(CTest)
+if(BUILD_TESTING)
+	add_executable(osv-id-index-test tests/IdIndex.cpp)
+	target_include_directories(osv-id-index-test PRIVATE src)
+	add_test(NAME id-index COMMAND osv-id-index-test)
+endif()

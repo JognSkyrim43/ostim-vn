@@ -16,6 +16,13 @@ function eq(name, got, want) {
   console.log(`FAIL ${name}\n  got  ${g}\n  want ${w}`);
 }
 
+{
+  const story = { start: "done", beats: { done: { end: true } } };
+  const cases = CC.check({ "quest-storm": story, "QUEST-STORM": story, "Quest-Storm": story, "quest-clear": story }).items
+    .filter((item) => item.msg.includes("only by case"));
+  eq("case-only script ids warn once per group", cases.map((item) => [item.level, item.scriptId]), [["warn", "QUEST-STORM"]]);
+}
+
 // browser scripts (window.*) in a sandbox with CheckCore and a fake Store
 function loadBrowser(file, extra) {
   const standIns = require("../view/js/stand-ins.js");

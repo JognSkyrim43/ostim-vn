@@ -250,7 +250,8 @@ namespace OSV::Test
 				}
 			}
 			const auto at = [&](std::size_t i) { return i < w.size() ? w[i] : std::string(); };
-			const auto op = at(1), arg = at(2), value = at(3);
+			const auto op = at(1), value = at(3);
+			const auto arg = op == "check" || op == "start" || op == "choice" || op == "version" ? Scripts::CanonicalId(at(2)) : at(2);
 			const auto selRef = RE::Console::GetSelectedRef();
 			const auto sel = selRef ? selRef->As<RE::Actor>() : nullptr;
 			const bool with = sel && !sel->IsPlayerRef() && !((op == "check" || op == "start") && Solo(arg));

@@ -8,6 +8,7 @@
 // OStim calls our event callback under its own callback mutex, from whatever thread fired the event: the callback
 // only copies the event and queues the work onto the game thread (SKSE task queue).
 #include "OSV.h"
+#include "IdIndex.h"
 
 #include "Climax.h"
 #include "OStimVN_OStimAPI.h"
@@ -99,15 +100,11 @@ namespace OSV::Scene
 			return a_s;
 		}
 
-		// a script id from the (lower-cased) metadata: the loaded id it names, any case
-		std::string ScriptFromMeta(const std::string& a_lower)
+		std::string ScriptFromMeta(const std::string& a_id)
 		{
-			if (a_lower.empty()) return {};
-			if (Lower(g_pendingScript) == a_lower) return g_pendingScript;
-			if (Scripts::Get(a_lower).is_object()) return a_lower;
-			for (auto& [id, sc] : Scripts::All().items())
-				if (Lower(id) == a_lower) return id;
-			return a_lower;   // unknown: CheckVersion below says so and the scene runs without it
+			// OStim lowercases the metadata. An API start already has the exact selected version.
+			if (FoldId(g_pendingScript) == FoldId(a_id)) return g_pendingScript;
+			return Scripts::CanonicalId(a_id);
 		}
 
 		class MetaCallback : public RE::BSScript::IStackCallbackFunctor
@@ -188,16 +185,17 @@ namespace OSV::Scene
 			std::string script;
 			if (a_metaOk) {
 				for (const auto& m : a_meta) {
-					if (m == kMetaOwn) own = true;
-					else if (m == kMetaTest) test = true;
-					else if (m.starts_with(kMetaScript)) {
+					const auto key = FoldId(m);
+					if (key == kMetaOwn) own = true;
+					else if (key == kMetaTest) test = true;
+					else if (key.starts_with(kMetaScript)) {
 						own = true;
 						script = ScriptFromMeta(m.substr(std::strlen(kMetaScript)));
 					}
 				}
 				test = test && own && !script.empty();
 				// an API start that this thread is not (OStim refused it after Start returned, or another one won): drop it
-				const bool wasOurs = own && (test ? Lower(g_pendingTest) == Lower(script) : Lower(g_pendingScript) == Lower(script));
+				const bool wasOurs = own && (test ? g_pendingTest == script : g_pendingScript == script);
 				if (g_pendingOwn && !g_pendingScript.empty() && !wasOurs) {
 					logger::warn("scene start (thread {}): not the thread OStimVN.Start asked for; script {} dropped", a_id, g_pendingScript);
 					Scripts::SendEvent("OSV_ScriptEnd", g_pendingScript, -1.0f);
@@ -208,7 +206,7 @@ namespace OSV::Scene
 				own = test || g_pendingOwn;
 				script = test ? g_pendingTest : g_pendingScript;
 			}
-			const bool apiStart = own && !test && !g_pendingScript.empty() && Lower(g_pendingScript) == Lower(script);
+			const bool apiStart = own && !test && !g_pendingScript.empty() && g_pendingScript == script;
 			const auto pendingRoles = g_pendingRoles;
 			const auto pendingActors = g_pendingActors;
 			const auto pendingStart = g_pendingStart;
@@ -788,7 +786,7 @@ namespace OSV::Scene
 
 	bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err)
 	{
-		if (g_script.empty() || a_script != g_script || !a_list.is_array()) {
+		if (g_script.empty() || Scripts::CanonicalId(a_script) != g_script || !a_list.is_array()) {
 			a_err = "requirements need the active story and a list";
 			return false;
 		}
@@ -822,22 +820,23 @@ namespace OSV::Scene
 		}
 	}
 
-	void SetPendingScript(const std::string& a_script)
+	void SetPendingScript(const std::string& a_id)
 	{
-		if (g_pendingOwn && !g_pendingScript.empty() && g_pendingScript != a_script) {
-			logger::warn("OStimVN.Start: script {} never started; replaced by {}", g_pendingScript, a_script);
+		const auto script = Scripts::CanonicalId(a_id);
+		if (g_pendingOwn && !g_pendingScript.empty() && g_pendingScript != script) {
+			logger::warn("OStimVN.Start: script {} never started; replaced by {}", g_pendingScript, script);
 			Scripts::SendEvent("OSV_ScriptEnd", g_pendingScript, -1.0f);
 		}
 		g_pendingOwn = true;
-		g_pendingScript = a_script;
+		g_pendingScript = script;
 		// the cast as StartScript bound it (OrderActors), checked against the actors OStim really starts (Decide)
 		g_pendingRoles.clear();
 		g_pendingActors.clear();
-		if (const auto last = Scripts::LastPick(a_script)) {
+		if (const auto last = Scripts::LastPick(script)) {
 			g_pendingRoles = FormIds(last->roles);
 			for (const auto a : last->actors) g_pendingActors.push_back(a->GetFormID());
 		}
-		g_pendingStart = Scripts::StartScene(a_script);
+		g_pendingStart = Scripts::StartScene(script);
 	}
 
 	void ClearPendingScript()
@@ -978,7 +977,8 @@ namespace OSV::Scene
 		if (!Ready(a_err)) return false;
 		const auto sc = Scripts::Get(a_script);
 		const auto beats = sc.is_object() && sc.contains("beats") && sc["beats"].is_object() ? sc["beats"] : json::object();
-		const auto beat = beats.contains(a_beat) ? beats[a_beat] : json();
+		const auto beatId = Scripts::CanonicalBeat(a_script, a_beat);
+		const auto beat = beats.contains(beatId) ? beats[beatId] : json();
 		const auto then = beat.is_object() && beat.contains("then") && beat["then"].is_object() ? beat["then"] : json();
 		if (then.is_null() || !then.value("story", std::string()).size()) {
 			a_err = "beat " + a_beat + " of " + a_script + " has no `then`";
@@ -1037,7 +1037,7 @@ namespace OSV::Scene
 		return true;
 	}
 
-	void SetPendingTest(const std::string& a_name) { g_pendingTest = a_name; }
+	void SetPendingTest(const std::string& a_name) { g_pendingTest = Scripts::CanonicalId(a_name); }
 
 	char SlotSex(RE::Actor* a_actor)
 	{
