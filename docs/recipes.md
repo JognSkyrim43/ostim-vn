@@ -649,8 +649,7 @@ EndFunction
 ```
 
 The quest script, `examples/recipe-quest-start/Scripts/Source/Recipe_LydiaAskQuest.psc`. Attach it to a quest that
-starts with the game. Call `OnGameLoad()` from a player alias's `OnPlayerLoadGame`, because ModEvent registrations
-are lost when a save loads:
+starts with the game. The example also refreshes its registration from a player alias's `OnPlayerLoadGame`.
 
 ```papyrus
 Scriptname Recipe_LydiaAskQuest extends Quest
@@ -661,7 +660,7 @@ Event OnInit()
 	RegisterForModEvent("OSV_ScriptEnd", "OnScriptEnd")
 EndEvent
 
-; ModEvent registrations are lost when a save loads: call this from a player alias's OnPlayerLoadGame
+; Call this from a player alias's OnPlayerLoadGame to refresh the registration.
 Function OnGameLoad()
 	RegisterForModEvent("OSV_ScriptEnd", "OnScriptEnd")
 EndFunction
@@ -695,6 +694,32 @@ EndEvent
 Other ways to start a story from Papyrus (`docs/api.md` section 4): `StartScript(id, actors)`,
 `StartScriptNearby(id)` (finds the cast by id), and `Start(builderId, id)` with your own `OThreadBuilder` (no version
 choice: name the version that fits).
+
+To match the end of a particular run, register the companion events before saving the game.
+Keep the run ID in a quest variable so it can be compared after loading.
+
+```papyrus
+String activeRun = ""
+
+Event OnInit()
+    RegisterForModEvent("OSV_ScriptRunStart", "OnRunStart")
+    RegisterForModEvent("OSV_ScriptRunEnd", "OnRunEnd")
+EndEvent
+
+Event OnRunStart(String eventName, String payload, Float status, Form sender)
+    String version = OStimVN.GetRunResultInfo(payload, "script")
+    If OStimVN.GetScriptStory(version) == "recipe-quest-start"
+        activeRun = OStimVN.GetRunResultInfo(payload, "run")
+    EndIf
+EndEvent
+
+Event OnRunEnd(String eventName, String payload, Float status, Form sender)
+    If activeRun != "" && activeRun == OStimVN.GetRunResultInfo(payload, "run")
+        activeRun = ""
+        ; Clear this run's temporary state, including when status is -2 after loading.
+    EndIf
+EndEvent
+```
 
 Checker:
 

@@ -4,12 +4,44 @@
 
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <nlohmann/json.hpp>
 
 namespace OSV::RunResult
 {
+	class Sequence
+	{
+	public:
+		std::string Next(const std::string& a_session) { return a_session + "-" + std::to_string(++_last); }
+		std::uint64_t Last() const { return _last; }
+		void Restore(std::uint64_t a_last) { if (a_last > _last) _last = a_last; }
+
+	private:
+		std::uint64_t _last = 0;
+	};
+
+	class DroppedRuns
+	{
+	public:
+		void Capture(const std::string& a_run, const std::string& a_script)
+		{
+			if (!a_run.empty() && !a_script.empty()) _runs.try_emplace(a_run, a_script);
+		}
+
+		auto Take() { return std::exchange(_runs, {}); }
+
+	private:
+		std::map<std::string, std::string> _runs;
+	};
+
+	inline nlohmann::json Identity(const std::string& a_run, const std::string& a_script)
+	{
+		return { { "run", a_run }, { "script", a_script } };
+	}
+
 	inline bool IsFlag(const nlohmann::json& a_value)
 	{
 		if (a_value.is_number_unsigned()) return a_value.get<std::uint64_t>() <= std::numeric_limits<std::int32_t>::max();

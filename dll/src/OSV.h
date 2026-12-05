@@ -183,6 +183,11 @@ namespace OSV
 		std::string LastChoice(const std::string& a_script);   // per story (a version's id counts as its story's)
 		void        SetLastChoice(const std::string& a_script, const std::string& a_choice);
 		void        SendEvent(const std::string& a_name, const std::string& a_str, float a_num);   // SKSE ModEvent
+		std::string NewRunId();
+		void        SendRunStart(const std::string& a_script, const std::string& a_run);
+		void        SendRunEnd(const std::string& a_script, const std::string& a_run, float a_num);
+		void        CaptureDroppedRun(const std::string& a_script, const std::string& a_run);
+		void        FlushDroppedRuns(bool a_notify);
 		void        RegisterSerialization();         // at plugin load
 	}
 
@@ -198,12 +203,12 @@ namespace OSV
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
 		std::string ResolveNearbyId(const std::string& a_id);                // Papyrus: expand a "pack:npc" key to its base ID
 		bool FireQuestEvent(const std::string& a_pack, const std::string& a_event);   // queue a named Papyrus event
-		void BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script);
+		bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script);
 		bool SelectRunScript(const std::string& a_run, const std::string& a_script);
 		bool CanStartRun(const std::string& a_run, const std::string& a_script);
 		void FailRun(const std::string& a_run, const std::string& a_known = {});
-		std::string RunScript(std::uint64_t a_epoch);
-		void EndRun(std::uint64_t a_epoch, const std::string& a_script, const std::string& a_beat, bool a_completed);
+		void AbortBoundRun(std::uint64_t a_epoch);
+		void EndRun(std::uint64_t a_epoch, const std::string& a_run, const std::string& a_script, const std::string& a_beat, bool a_completed);
 		void OnMenu(std::uint64_t a_token, const std::string& a_story);    // the page's story menu: the player picked a story ("" = closed). Game thread
 		void CancelMenu(const char* a_why);                                 // UI mode ended under an open story menu: close it, nothing plays. Game thread
 	}

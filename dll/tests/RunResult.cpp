@@ -8,6 +8,37 @@ int main()
 {
 	using namespace OSV::RunResult;
 	using nlohmann::json;
+	Sequence sequence;
+	const auto first = sequence.Next("process-a");
+	const auto second = sequence.Next("process-a");
+	sequence.Restore(1);   // loading an older save cannot reuse the outgoing run
+	const auto third = sequence.Next("process-a");
+	Sequence restarted;
+	restarted.Restore(sequence.Last());
+	if (first != "process-a-1" || second != "process-a-2" || third != "process-a-3" ||
+		restarted.Next("process-b") != "process-b-4") {
+		std::cerr << "run sequence reused an ID or lost the co-save counter\n";
+		return 1;
+	}
+
+	DroppedRuns dropped;
+	dropped.Capture(first, "played-version");
+	dropped.Capture(first, "the same run tracked by both quest and scene");
+	dropped.Capture(second, "pending-story");
+	dropped.Capture({}, "already ended");
+	dropped.Capture(third, {});
+	const auto outgoing = dropped.Take();
+	if (outgoing.size() != 2 || outgoing.at(first) != "played-version" ||
+		outgoing.at(second) != "pending-story" || !dropped.Take().empty()) {
+		std::cerr << "load retirement lost or repeated a run\n";
+		return 1;
+	}
+	const auto lifecycle = Identity(first, outgoing.at(first)).dump();
+	if (ReadInfo(lifecycle, "run") != first || ReadInfo(lifecycle, "script") != "played-version") {
+		std::cerr << "lifecycle payload lost the run or version\n";
+		return 1;
+	}
+
 	const auto flags = Flags(json::parse(R"({"resultFlags":{"command":300,"retry":-2147483648,"bad":"+1","overflow":2147483648,"huge":18446744073709551615,"Duplicate":1,"duplicate":2}})"));
 	const auto older = json{ { "run", "1" }, { "flags", flags } }.dump();
 	const auto newer = json{ { "run", "2" }, { "flags", { { "command", 560 } } } }.dump();

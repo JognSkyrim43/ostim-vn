@@ -445,21 +445,35 @@ Use `RegisterForModEvent("OSV_ScriptResult", "OnOSVScriptResult")` to bind the c
     `"sets": { "lydia.trust": "+1", "lydia.met": 1 }` (`"+1"` / `"-1"` add, a number sets).
   - Papyrus reads them with `GetFlag`; `requires.flags` gates on them.
   - The page keeps no story state.
-- **ModEvents** (register with `RegisterForModEvent`; registrations are lost on load, so register again then):
+- **ModEvents.** Register with `RegisterForModEvent`. SKSE restores registrations from the loaded save's co-save.
 
 | Event | strArg | numArg |
 |---|---|---|
 | `OSV_ScriptStart` | the script id | 0 |
+| `OSV_ScriptRunStart` | run payload | 0 |
 | `OSV_Beat` | `script:beat` | 0 |
 | `OSV_Choice` | `script:beat:choice index` | the choice index |
 | `OSV_Back` | `script:beat` (the beat the player went back to) | 0 |
-| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started (OStim didn't start that thread: another player thread started first, or the actors OStim started don't fit) |
+| `OSV_ScriptEnd` | the script id | 1 = reached its end, 0 = the scene ended first, -1 = never started, -2 = dropped by loading a save |
+| `OSV_ScriptRunEnd` | run payload | same status as `OSV_ScriptEnd` |
+| `OSV_ScriptResult` | quest result payload | 1 |
 
   The script ID is the version that plays (section 3). A failed quest launch reports the selected version in
   `OSV_ScriptEnd(-1)`, including failures while preparing the builder or opening scene. A failure before version
   selection reports the requested ID, which may be a story group. `OSV_ScriptStart` fires once when the Director begins a
   story, before its first `OSV_Beat`. This includes stories started within a running thread by Play or a chain.
   Beat, choice and completion events follow their corresponding `sets`, so a handler reads the new flags.
+
+  The companion events carry an immutable payload. Read its `run` and `script` fields with
+  `OStimVN.GetRunResultInfo(payload, "run")` and `OStimVN.GetRunResultInfo(payload, "script")`.
+  A quest result for that run carries the same `run` value. Treat IDs as opaque strings.
+
+  On the next successful save load in the same Skyrim process, both end events fire once with `-2` for any running
+  or pending story that OStim VN dropped when leaving the previous game state. The ID belongs to that outgoing run.
+  The callbacks run in the loaded save and require a registration already present in its co-save. Compare the ID
+  with the one your script is tracking before clearing any state. A pending story may have an end without a start.
+  Failed loads defer delivery. Starting a new game or closing Skyrim discards the notifications. The notification
+  applies no story sets, quest ending effects, or result flags.
 
 ```papyrus
 Event OnScriptStart(string eventName, string scriptId, float numArg, Form sender)

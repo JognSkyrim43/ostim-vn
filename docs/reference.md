@@ -423,7 +423,7 @@ When the story completes with any result values, the DLL sends `OSV_ScriptResult
 `OSV_ScriptEnd`. The callback's `strArg` contains the run's snapshot. Use
 `OStimVN.GetRunResultFlag(strArg, "osvg.col.command", 0)` to read it, and
 `OStimVN.GetRunResultInfo(strArg, "pack")` to filter results by pack. Available metadata fields are
-`run` (an identifier unique within the current game process), `pack`, `quest`, `start`,
+`run` (the same opaque string as in the start and end payloads), `pack`, `quest`, `start`,
 `script` (the version that played) and `beat`. A missing value returns the supplied fallback
 or an empty string for metadata.
 
@@ -431,6 +431,11 @@ The values stay with their callback even if another story plays before Papyrus h
 completion must reach the engine before OStim reports the thread ended. The engine skips result
 delivery for interrupted runs and leaves saved flags alone. In Studio Play,
 the payload values appear in the quest log. In MCP `preview_quest`, they appear as `result_flags`.
+
+`OSV_ScriptRunStart` and `OSV_ScriptRunEnd` carry `run` and `script` for any story run.
+The co-save stores the run counter. Loading an older co-save in the same Skyrim process preserves the highest
+counter already seen, and a new process uses a fresh ID prefix. End status `-2` identifies a run dropped from
+the game state that was left. See [ModEvents and save loading](api.md#7-state-in-the-save-and-talking-back-to-quests).
 
 ## 14. How a story plays
 

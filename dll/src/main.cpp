@@ -77,12 +77,17 @@ namespace
 				OSV::Quests::OnPreLoad();
 				OSV::Transform::OnPreLoad();
 				OSV::Scene::OnPreLoad();
+				OSV::Scripts::FlushDroppedRuns(false);
 				[[fallthrough]];
 			case SKSE::MessagingInterface::kPostLoadGame:
 				// OStim knows every scene now: swap in fallbacks for missing animation packs; the page reloads the scripts
 				if (OSV::Scripts::ResolveFallbacks() && OSV::View::Ready()) OSV::View::Send(R"({"type":"scripts"})");
 				OSV::Quests::OnGameLoaded();
 				OSV::Transform::OnGameLoaded();
+				// SKSE sends the result in the pointer value. Registrations from the
+				// destination co-save have been restored by the successful load.
+				if (a_msg->type == SKSE::MessagingInterface::kPostLoadGame && a_msg->data)
+					OSV::Scripts::FlushDroppedRuns(true);
 				Notice();
 				break;
 			default:
