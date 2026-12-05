@@ -65,7 +65,7 @@
         "story": { "type": "string", "description": "a story id of this pack (its version for the player and the actor plays)" },
         "stories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "several stories instead of story: the first that can play now, or a menu (pick)" },
         "pick": { "enum": ["first", "menu"], "description": "with stories: \"first\" (default) plays the first that can play; \"menu\" lets the player choose from those that can (the overlay's story menu)" },
-        "refuse": { "type": "string", "description": "what the actor says (a notification) when the story can't play now" },
+        "refuse": { "type": "string", "description": "what the actor says when the story can't play now" },
         "cooldown": { "oneOf": [{ "const": "once" }, { "type": "number", "exclusiveMinimum": 0 }], "description": "after the story reaches its end: \"once\" (never again) or game hours until the start shows again (24: once a day). A float global per start in the plugin, compared with GameDaysPassed" },
         "when": {
           "type": "object",
@@ -149,6 +149,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "description": { "type": "string" },
+    "dialogueRefusals": { "type": "boolean", "description": "Show refused Talk to starts as NPC subtitles and refused Interact or spell starts as message boxes" },
     "extends": { "type": "object", "required": ["plugin"], "additionalProperties": false, "description": "the mod this pack extends (docs/extend-a-mod.md): its plugin is a master of this pack's plugin",
       "properties": { "plugin": { "type": "string" }, "name": { "type": "string" }, "url": { "type": "string" } } },
     "plugin": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.'()&+-]{0,58}\\.(esp|esl)$", "description": "the exported plugin's file name; keep it once players have it" },

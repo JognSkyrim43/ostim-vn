@@ -76,6 +76,7 @@ namespace OSV::Quests
 			std::string pack, quest, id, refuse, npc;
 			std::vector<std::string> stories;   // story, or stories in order
 			bool        menu = false;       // pick "menu": the player picks one of those that can play
+			bool        dialogueRefusals = false;
 			bool        interact = false;   // a prompt or a spell on the actor (its effect), not a dialogue line (its INFO)
 			std::string on, event;          // kind and (for "script") name; info is the MGEF with its conditions
 			int         at = -1;            // the hour of an "hour" event
@@ -137,6 +138,13 @@ namespace OSV::Quests
 		};
 		std::optional<Menu> g_menu;
 		std::uint64_t       g_menuToken = 0;
+
+		struct RefusalSubtitle
+		{
+			RE::ObjectRefHandle speaker;
+			std::string text;
+		};
+		std::shared_ptr<const RefusalSubtitle> g_refusalSubtitle;
 
 		std::shared_ptr<const Data> Snapshot()
 		{
@@ -254,6 +262,63 @@ namespace OSV::Quests
 		void Notify(const std::string& a_msg)
 		{
 			if (!CallStatic("Debug", "Notification", nullptr, RE::BSFixedString(a_msg))) logger::warn("quests: Debug.Notification could not be called");
+		}
+
+		void RefusalMessage(const std::string& a_text)
+		{
+			if (!CallStatic("Debug", "MessageBox", nullptr, RE::BSFixedString(a_text))) Notify(a_text);
+		}
+
+		void ClearRefusalSubtitle()
+		{
+			const auto caption = std::exchange(g_refusalSubtitle, nullptr);
+			if (!caption) return;
+			const auto actor = caption->speaker.get();
+			const auto subtitles = RE::SubtitleManager::GetSingleton();
+			if (!actor || !subtitles) return;
+			// The actor may have begun another line before ours expired.
+			bool isCurrent = false;
+			{
+				const RE::BSSpinLockGuard lock(subtitles->lock);
+				for (const auto& line : subtitles->subtitles) {
+					if (line.speaker != caption->speaker) continue;
+					if (line.subtitle.c_str() != caption->text) return;
+					isCurrent = true;
+				}
+			}
+			if (isCurrent) subtitles->RemoveSubtitle(actor.get());
+		}
+
+		void RefuseStart(const StartDef& a_start, RE::Actor* a_actor, const std::string& a_name,
+			const std::string& a_reason, std::uint64_t a_generation)
+		{
+			if (!a_start.on.empty()) return;
+			const std::string text = a_start.refuse.empty() ? "Not now." : a_start.refuse;
+			if (!a_start.dialogueRefusals) {
+				const auto reason = a_start.refuse.empty() && !a_reason.empty() && a_reason != "busy" ? " (" + a_reason + ")" : "";
+				Notify(a_name + ": " + text + reason);
+				return;
+			}
+			const auto subtitles = RE::SubtitleManager::GetSingleton();
+			if (a_start.interact || !a_actor || a_actor->IsPlayerRef() || a_actor->IsDead() ||
+				!a_actor->Is3DLoaded() || !subtitles) {
+				RefusalMessage(text);
+				return;
+			}
+			ClearRefusalSubtitle();
+			const auto caption = std::make_shared<RefusalSubtitle>(RefusalSubtitle{
+				a_actor->RE::TESObjectREFR::GetHandle(), text
+			});
+			g_refusalSubtitle = caption;
+			subtitles->AddSubtitle(a_actor, caption->text.c_str(), true);
+			const auto duration = std::chrono::milliseconds(std::clamp<std::size_t>(text.size() * 45, 4500, 12000));
+			auto clear = g_events.Guard(a_generation, [caption]() {
+				if (g_refusalSubtitle == caption) ClearRefusalSubtitle();
+			});
+			std::thread([duration, clear = std::move(clear)]() mutable {
+				std::this_thread::sleep_for(duration);
+				if (const auto tasks = SKSE::GetTaskInterface()) tasks->AddTask(std::move(clear));
+			}).detach();
 		}
 
 		void SetStage(RE::TESQuest* a_quest, std::uint16_t a_stage, const std::string& a_why)
@@ -711,7 +776,7 @@ namespace OSV::Quests
 				if (t->next >= st.stories.size() || (!st.menu && !t->fit.empty())) {
 					if (t->fit.empty()) {
 						logger::info("quests: no story of '{}' can play now: {}", st.id, t->firstWhy.empty() ? "the actor is gone" : t->firstWhy);
-						if (st.on.empty()) Notify(!st.refuse.empty() ? t->who + ": " + st.refuse : t->who + ": Not now." + (t->firstWhy == "busy" || t->firstWhy.empty() ? "" : " (" + t->firstWhy + ")"));
+						RefuseStart(st, t->actor.get().get(), t->who, t->firstWhy, a_generation);
 					} else if (st.menu && t->fit.size() > 1) ShowMenu(st, t->actor, t->fit, t->solo, a_generation);
 					else Play(st, t->fit[0], t->solo[0], t->actor, a_generation, launch);
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
@@ -975,7 +1040,9 @@ namespace OSV::Quests
 					// a spell cast at someone the start isn't for (its conditions are on the effect)
 					if (!EffectConditions(start, a.get(), pc.get())) {
 						logger::info("quests: '{}' cast at {}: its conditions don't pass", start.id, a->GetDisplayFullName());
-						Notify(std::string(a->GetDisplayFullName()) + " doesn't react.");
+						const auto text = std::string(a->GetDisplayFullName()) + " doesn't react.";
+						if (start.dialogueRefusals) RefusalMessage(text);
+						else Notify(text);
 						return;
 					}
 					OnStart(start, a.get(), generation);
@@ -1115,6 +1182,7 @@ namespace OSV::Quests
 					} else if (const auto one = StrOf(st, "story"); !one.empty()) sd.stories.push_back(one);
 					sd.menu = StrOf(st, "pick") == "menu";
 					sd.refuse = StrOf(st, "refuse");
+					sd.dialogueRefusals = m.contains("dialogueRefusals") && m["dialogueRefusals"] == true;
 					sd.npc = StrOf(st, "npc");
 					// an Interact start has "interact" (the prompt's word); its trigger is its effect, not a dialogue INFO
 					const bool spell = st.contains("spell") && !st.contains("interact");
@@ -1210,6 +1278,7 @@ namespace OSV::Quests
 	void OnPreLoad()
 	{
 		g_events.SetLoading(true);
+		ClearRefusalSubtitle();
 		g_eventLaunch.reset();
 		if (g_pending) {
 			const auto script = g_pending->launch.FailureScript(g_pending->playing);
