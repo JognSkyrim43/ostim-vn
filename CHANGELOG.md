@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.1 (beta)
 
 Removed
 - The Studio Tools zip (`OStimVN-Studio-Tools-<version>.zip`) is no longer a release download. The Studio app
@@ -13,6 +13,13 @@ Added
   items, for the AI (best a fresh agent) to review. Adult content is judged like any other feature. The user decides:
   what they asked for overrides the critic. `guide {"topic": "critic"}` has the rules; a passing `check` points to the
   tool.
+- Studio, Play: **Set it and play** sets the game state a story's requirements need for the preview and lists what it
+  changed (dismissible). **Always set the game state to fit** under More remembers it. **Start at** uses the same
+  checks when the chosen beat has conditional lines or routes.
+
+Fixed
+- Studio MCP: `would_play` with `choices` failed with "requirementsPass is not a function" on a story with
+  conditional lines or a conditional next.
 
 Changed
 - Studio, Quests: the Flow view is one block per stage with its starts as rows (start, story, then) instead of
