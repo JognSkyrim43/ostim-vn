@@ -43,6 +43,8 @@
 #include "RunResult.h"
 #include "StoryLifetime.h"
 
+#include <deque>
+
 // windows.h macros that clash with names below (GetObject -> GetObjectW)
 #ifdef GetObject
 #	undef GetObject
@@ -138,6 +140,8 @@ namespace OSV::Quests
 		};
 		std::optional<Menu> g_menu;
 		std::uint64_t       g_menuToken = 0;
+		std::deque<std::string> g_refusalMessages;
+		bool g_refusalPollQueued = false;
 
 		struct RefusalSubtitle
 		{
@@ -264,9 +268,44 @@ namespace OSV::Quests
 			if (!CallStatic("Debug", "Notification", nullptr, RE::BSFixedString(a_msg))) logger::warn("quests: Debug.Notification could not be called");
 		}
 
-		void RefusalMessage(const std::string& a_text)
+		bool CanShowRefusalMessage()
 		{
-			if (!CallStatic("Debug", "MessageBox", nullptr, RE::BSFixedString(a_text))) Notify(a_text);
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			const auto ui = RE::UI::GetSingleton();
+			if (!pc || !pc->Get3D() || !ui || g_pending || g_menu || Scene::PlayerThreadRunning() ||
+				ui->GameIsPaused() || RE::MessageBoxMenu::GetQueueSize() != 0) return false;
+			const auto hud = ui->GetMenu<RE::HUDMenu>();
+			return std::ranges::none_of(ui->menuStack, [&hud](const auto& menu) {
+				return menu && menu.get() != hud.get();
+			});
+		}
+
+		void PollRefusalMessages(std::uint64_t a_generation)
+		{
+			const auto tasks = SKSE::GetTaskInterface();
+			if (!tasks || g_refusalPollQueued || g_refusalMessages.empty()) return;
+			g_refusalPollQueued = true;
+			auto poll = g_events.Guard(a_generation, [a_generation]() {
+				g_refusalPollQueued = false;
+				if (!g_refusalMessages.empty() && CanShowRefusalMessage()) {
+					auto text = std::move(g_refusalMessages.front());
+					g_refusalMessages.pop_front();
+					// Queue the native equivalent of Debug.MessageBox on this game-thread task.
+					// A Papyrus dispatch could run after the player opens another menu.
+					RE::DebugMessageBox(text.c_str());
+				}
+				PollRefusalMessages(a_generation);
+			});
+			std::thread([tasks, poll = std::move(poll)]() mutable {
+				std::this_thread::sleep_for(std::chrono::milliseconds(200));
+				tasks->AddTask(std::move(poll));
+			}).detach();
+		}
+
+		void QueueRefusalMessage(std::string a_text, std::uint64_t a_generation)
+		{
+			g_refusalMessages.push_back(std::move(a_text));
+			PollRefusalMessages(a_generation);
 		}
 
 		void ClearRefusalSubtitle()
@@ -302,7 +341,7 @@ namespace OSV::Quests
 			const auto subtitles = RE::SubtitleManager::GetSingleton();
 			if (a_start.interact || !a_actor || a_actor->IsPlayerRef() || a_actor->IsDead() ||
 				!a_actor->Is3DLoaded() || !subtitles) {
-				RefusalMessage(text);
+				QueueRefusalMessage(text, a_generation);
 				return;
 			}
 			ClearRefusalSubtitle();
@@ -1041,7 +1080,7 @@ namespace OSV::Quests
 					if (!EffectConditions(start, a.get(), pc.get())) {
 						logger::info("quests: '{}' cast at {}: its conditions don't pass", start.id, a->GetDisplayFullName());
 						const auto text = std::string(a->GetDisplayFullName()) + " doesn't react.";
-						if (start.dialogueRefusals) RefusalMessage(text);
+						if (start.dialogueRefusals) QueueRefusalMessage(text, generation);
 						else Notify(text);
 						return;
 					}
@@ -1278,6 +1317,8 @@ namespace OSV::Quests
 	void OnPreLoad()
 	{
 		g_events.SetLoading(true);
+		g_refusalMessages.clear();
+		g_refusalPollQueued = false;
 		ClearRefusalSubtitle();
 		g_eventLaunch.reset();
 		if (g_pending) {
