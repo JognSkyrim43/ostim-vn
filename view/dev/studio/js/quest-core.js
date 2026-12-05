@@ -501,7 +501,9 @@
     const groups = cc ? cc.groups(scripts) : {};
     const add = (level, where, msg, quest, start) => items.push({ level, where, msg, quest: quest || "", start: start || "" });
     if (!isObj(model)) { add("error", "quests.json", "is not a JSON object"); return done(items); }
-    for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema", "extends"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
+    if (model.dialogueRefusals != null && typeof model.dialogueRefusals !== "boolean")
+      add("error", "quests.json", "dialogueRefusals must be true or false");
+    for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema", "extends", "dialogueRefusals"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
     if (typeof m.plugin !== "string" || !PLUGIN.test(m.plugin)) add("error", "quests.json", `plugin '${m.plugin == null ? "" : m.plugin}' is not a plugin file name: letters, digits, spaces and . _ ' ( ) & + -, ending in .esp`);
     else if (/^(skyrim|update|dawnguard|hearthfires|dragonborn|ostimvn)\.es[pml]$/i.test(m.plugin)) add("error", "quests.json", `plugin '${m.plugin}' is the name of another plugin: pick your own`);
     if (m.extends != null) {

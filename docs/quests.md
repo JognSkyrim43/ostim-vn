@@ -257,6 +257,13 @@ checks: `view/dev/studio/js/quest-core.js` (the Studio, the MCP and `tools/check
 }
 ```
 
+Set `"dialogueRefusals": true` at the top of `quests.json` to show a refused Talk to start as
+a forced NPC subtitle. Use `refuse` for the actor's line. An absent line uses "Not now.".
+Refused Interact or spell starts, and refusals without a loaded speaker, use a message box.
+The box waits until the player is out of OStim and dialogue is closed. It also waits for menus
+that pause the game, use the cursor or menu input, or are modal. Passive HUD overlays can stay open.
+Automatic event starts stay silent when no story can play.
+
 A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
 
 ```json
