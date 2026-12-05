@@ -265,6 +265,40 @@ async function main() {
   r = await call("import_text", { pack: PACK, text: txt2.replace("-> hug", "-> nowhere") });
   ok(r.isError, "import_text with a broken target is refused", r.text);
 
+  // ---- in-story conditions
+  const story = "osvtest-memory", base = { pack: PACK, story }, actors = [{ name: "Lydia", sex: "F" }];
+  const memory = { flags: { "osvtest.visits": ">=2" } };
+  r = await call("new_story", { pack: PACK, id: story, title: "She remembers", pairing: "MF", start_scene: "OStim2PStandingApartMF", lines: ["partner: Come and sit."] });
+  ok(good(r), "memory story starts", r.text);
+  r = await call("add_line", { ...base, beat: "start", who: "partner", text: "Welcome back.", requires: memory });
+  ok(good(r), "add_line accepts requires", r.text);
+  r = await call("set_choice", { ...base, beat: "start", text: "Remember last time", next: "old", requires: memory, new_beat: { lines: ["partner: I remember."] } });
+  ok(good(r), "set_choice accepts requires", r.text);
+  r = await call("set_choice", { ...base, beat: "start", text: "Sit down", next: "new", sets: { "osvtest.visits": "+2" }, new_beat: { lines: ["player: Thank you."] } });
+  ok(good(r), "memory story has an unconditional choice", r.text);
+  const next = [{ requires: memory, beat: "old" }, { beat: "last" }];
+  r = await call("add_beat", { ...base, id: "last", lines: ["partner: Stay warm."] });
+  ok(good(r), "memory story has an end", r.text);
+  r = await call("add_beat", { ...base, id: "after", after: "new", next, lines: [{ who: "partner", text: "I knew you'd come back.", requires: memory }] });
+  ok(good(r), "add_beat accepts conditional next and conditional lines", r.text);
+  r = await call("edit_beat", { ...base, beat: "after", set: { next: [{ requires: memory, beat: "old" }] } });
+  ok(good(r) && /fallback entry without requires/.test(r.text), "missing fallback is a checker warning", r.text);
+  r = await call("edit_beat", { ...base, beat: "after", set: { next } });
+  ok(good(r), "edit_beat accepts conditional next", r.text);
+  r = await call("add_line", { ...base, beat: "start", who: "partner", text: "Invalid.", requires: { flags: [] } });
+  ok(r.isError && /requires.flags/.test(r.text), "invalid nested requirements are refused", r.text);
+  r = await call("would_play", { ...base, actors, walk: true });
+  ok(good(r) && r.json.walk.path === "start -> new -> after -> old" &&
+    !r.json.walk.steps[0].lines.some((l) => /Welcome back/.test(l.text)) &&
+    r.json.walk.steps[2].lines.some((l) => /knew you'd come back/.test(l.text)),
+    "would_play skips locked choices and lines, then routes using choice sets", r.text);
+  r = await call("would_play", { ...base, actors, flags: { "osvtest.visits": 2 }, walk: true });
+  ok(good(r) && r.json.walk.path === "start -> old" && r.json.walk.steps[0].lines.some((l) => /Welcome back/.test(l.text)), "would_play uses initial memory flags", r.text);
+  r = await call("export_text", { pack: PACK, stories: [story] });
+  ok(good(r) && /@next \[/.test(r.text) && /@line .*"requires"/.test(r.text), "text export represents inline conditions", r.text);
+  r = await call("import_text", { pack: PACK, text: r.text, dry_run: true });
+  ok(good(r), "text round-trip accepts conditional next", r.text);
+
   // ---- whole-story writes
   r = await call("write_story", { pack: PACK, scripts: { "osvtest-short": { title: "Short", start: "a", beats: { a: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: "Hello." }], next: "missing" } } } } });
   ok(r.isError && /next 'missing' does not exist/.test(r.text) && !fs.existsSync(path.join(PACK_ABS, "osvtest-short.json")), "write_story refuses an invalid story and writes nothing", r.text);

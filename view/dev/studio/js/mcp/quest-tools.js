@@ -551,14 +551,18 @@ return function installQuestTools(tool, h, D) {
         if (!["end", "stopped", "refused"].includes(result)) throw new UserError(`talk ${i}: result '${result}' is not end, stopped or refused`, '"end"', ex);
         const n = state.log.length;
         if (!av.shown) { steps.push({ step: `talk ${i + 1}: ${t.quest}/${t.start}`, shown: false, why_not: av.why, note: "the line doesn't show now, so the player can't pick it; nothing changes" }); continue; }
-        const r = av.story && !(av.version && av.version.id) && result === "end" ? "refused" : result;
+        let r = av.story && !(av.version && av.version.id) && result === "end" ? "refused" : result;
         if (t.choose && !av.choices.some((c) => c.story === t.choose)) throw new UserError(`talk ${i}: '${t.choose}' can't play now (the menu has: ${av.choices.map((c) => c.story).join(", ") || "nothing"})`, "pick one the menu lists", ex);
         const chosen = t.choose || (av.choices[0] && av.choices[0].story);
         const ch = av.choices.find((c) => c.story === chosen);
         // the story plays as the player picks its choices: its beats, choices and end set flags before the quest's onEnd
         let walk;
         if (r === "end" && ch && ch.id && walkStory) {
-          walk = await walkStory(pack, ch.id, t.choices, state.flags, ex);
+          walk = await walkStory(pack, ch.id, t.choices, state.flags, ex, {
+            game: { hour: state.hour, pass: {} },
+            whereFits: (where) => QC.whereFits(where, state.where),
+          });
+          if (walk && !walk.ended) r = "stopped";
           if (walk && walk.flags_set) state = Object.assign({}, state, { flags: Object.assign({}, state.flags, walk.flags_set) });
         } else if (t.choices != null && r !== "end") throw new UserError(`talk ${i}: "choices" needs a story that plays to its end (result "end")`, "leave choices out", ex);
         state = QC.talk(model, state, t.quest, t.start, r, chosen);

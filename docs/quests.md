@@ -376,3 +376,7 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   hour, checked every 5 seconds): 3 seconds later, if the game is free (no OStim scene, story menu, menu, dialogue or
   fight), the first event start of that kind whose effect's conditions pass (`TESCondition::IsTrue` with the actor
   near the player, or the player, as the subject) starts as a talk would; nothing is said when no story can play.
+
+A quest can start the same story at several meetings. Set a story flag on completion or through a quest hook,
+then use the flag in a line, choice or beat route. The [She remembers recipe](recipes.md#she-remembers) shows the
+story side of that setup.

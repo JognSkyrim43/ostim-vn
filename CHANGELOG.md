@@ -3,6 +3,8 @@
 ## Unreleased
 
 Added
+- Lines and choices can use story requirements, and Next can follow the first passing route in a beat.
+  Studio Play, the checker, and the Studio MCP tools support the same fields.
 - A beat can set `"noBack": true` to cut Back history when it shows. An `onClimax` jump also cuts Back history,
   including when it happens during a sequence. Studio Play follows the same rules and restores flags on ordinary Back.
 - Checker hint: a strap-on put on over a scene where nothing goes in (grinding, licking): the toy is only in the

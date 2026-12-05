@@ -753,6 +753,18 @@ namespace OSV::Scene
 
 	std::string CurrentScript() { return g_script; }
 
+	bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err)
+	{
+		if (g_script.empty() || a_script != g_script || !a_list.is_array()) {
+			a_err = "requirements need the active story and a list";
+			return false;
+		}
+		std::map<std::string, RE::Actor*> roles;
+		for (const auto& [r, f] : g_roles) roles[r] = RE::TESForm::LookupByID<RE::Actor>(f);
+		a_result = Scripts::CheckRequirements(a_script, a_list, roles);
+		return true;
+	}
+
 	void Bind(std::int32_t a_thread, const std::string& a_script)
 	{
 		if (a_thread < 0) return;

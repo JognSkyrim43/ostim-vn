@@ -81,3 +81,12 @@ The Studio's export window has the prompt to copy (rewrite in the main language,
 > Rewrite the dialogue in this OStim VN script text. Keep every line that starts with `==`, `--`, `@` or `*` in
 > the same shape, keep the beat ids and the `-> beat` targets, keep `speaker:` at the start of each line. You may
 > change the words, add or remove dialogue lines, and change the choice texts.
+
+A conditional beat exit uses a JSON array on the `@next` line. Exported lines carry requirements in the
+`@line` JSON, and exported choices carry them in the JSON object after the target.
+
+```text
+partner: You came back.
+@line {"requires":{"flags":{"mymod.visits":">=2"}}}
+@next [{"requires":{"flags":{"mymod.visits":">=2"}},"beat":"remember"},{"beat":"meet"}]
+```

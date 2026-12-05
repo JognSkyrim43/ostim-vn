@@ -898,6 +898,19 @@ async function playAndLayout(B, stamp) {
         b: { noBack: true, sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }, { who: "player", text: "I see." }], next: "c", sets: { "e2e.result": 2 } },
         c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true, sets: { "e2e.result": "+1" } },
         after: { noBack: true, say: [{ who: "partner", text: "That was something." }], end: true } } },
+      "e2e-memory": { title: "She remembers", pairing: "MF", start: "meet", beats: {
+        meet: { scene: "fx_stand", sets: { "e2e.visits": 2 }, say: [
+          { who: "partner", text: "Nice to meet you.", requires: { flags: { "e2e.visits": 0 } } },
+          { who: "partner", text: "I saved you a seat.", requires: { flags: { "e2e.visits": ">=2" } } },
+        ], choices: [
+          { text: "Introduce yourself", next: "end", requires: { flags: { "e2e.visits": 0 } } },
+          { text: "Sit down", next: "tell", sets: { "e2e.visits": "+1" } },
+        ] },
+        tell: { say: [{ who: "partner", text: "I was hoping you'd ask." }],
+          next: [{ beat: "remember", requires: { flags: { "e2e.visits": ">=3" } } }, { beat: "end" }] },
+        remember: { say: [{ who: "partner", text: "That was the night it snowed." }], end: true },
+        end: { say: [{ who: "partner", text: "Good night." }], end: true },
+      } },
       // for the Who switch: two women on a bench, a woman and a creature
       "e2e-ff": { title: "Two on a bench", pairing: "FF", setup: { furniture: { type: "bench" } }, start: "a", beats: { a: { scene: "mk_ff_sit", say: [{ who: "partner", text: "Sit." }], end: true } } },
       "e2e-wolf": { title: "The wolf", pairing: [{ sex: "F" }, { type: "mockwolf", sex: "M" }], start: "a", beats: { a: { scene: "mk_wolf_greet", say: [{ who: "narrator", text: "It sniffs the air." }], end: true } } } },
@@ -1006,6 +1019,15 @@ async function playAndLayout(B, stamp) {
   ok(await B.eval(`!PlayMode.host.st.sequence && !document.querySelector('.pl-fx [data-fx="seq"]')`), "a climax stops the sequence even when its destination keeps the same scene");
   await B.eval(`(${D}.back(), true)`);
   ok(await B.eval(`${D}.beatId === "after" && !${D}.canBack()`), "the partner's Climax branches during the sequence, and Back cannot undo it");
+
+  await B.eval(`(PlayMode.restart("e2e-memory", "", true), true)`);
+  await waitFor(() => B.eval(`!!PlayMode.frame() && !!${D} && ${D}.name === "e2e-memory" && !${D}.moving && ${D}.choices().length === 1`),
+    10000, "the memory story's filtered choices");
+  ok(await B.eval(`PlayMode.frame().contentDocument.querySelector("#vnText").textContent === "I saved you a seat." &&
+    ${D}.choices()[0].text === "Sit down"`), "Studio Play filters lines and choices using the current beat's sets");
+  await B.eval(`(${D}.choose(0), ${D}.forward(), true)`);
+  await waitFor(() => B.eval(`${D}.beatId === "remember" && !${D}.moving`), 10000, "the remembered route");
+  ok(await B.eval(`PlayMode.host.flags["e2e.visits"] === 3`), "Studio Play resolves the conditional next after the choice has set flags");
 
   // the Who switch follows a story picked while another plays: the first pairing the story fits, a creature's too
   for (const [id, want] of [["e2e-ff", /^Woman \+ Woman$/], ["e2e-wolf", /wolf/i], ["e2e-fire", /^Man \+ Woman$/]]) {

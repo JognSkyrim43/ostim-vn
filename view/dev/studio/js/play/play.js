@@ -308,8 +308,9 @@
     });
     // flags: the ones the script reads, and the session's
     b.append(el("h4", "", "Flags"));
-    const s = effOf(v.storyId), want = (s && s.requires && s.requires.flags) || {};
-    b.append(flagEditor(Object.keys(want), (k) => (want[k] != null ? "wants " + want[k] : "")));
+    const s = effOf(v.storyId), startFlags = (s && s.requires && s.requires.flags) || {};
+    const names = WouldPlay.requirementsOf(s).flatMap((rq) => Object.keys(rq.flags || {}));
+    b.append(flagEditor([...new Set(names)], (k) => (startFlags[k] != null ? "wants " + startFlags[k] : "")));
     const foot = el("div", "pl-check-foot");
     const go = el("button", v.ok ? "" : "primary", v.ok ? "Restart" : "Play anyway");
     go.type = "button"; go.onclick = () => (v.ok ? restart() : schedule($.script.value, $.beat.value, true));

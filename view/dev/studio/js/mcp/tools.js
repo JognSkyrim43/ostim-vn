@@ -122,7 +122,8 @@ function line(scripts, id, l, i, example) {
     if (typeof l.expression !== "string" || (A && !A.NAME.test(l.expression))) throw new UserError(`line ${i}: expression must be an OStim expression event`, "kiss, moan, spank, climax (mods add more), or none", example);
     out.expression = l.expression.trim();
   }
-  for (const k of Object.keys(l)) if (!["who", "text", "emotion", "expression"].includes(k)) throw new UserError(`line ${i}: unknown field '${k}'`, "a line has who, text, emotion and expression only", example);
+  if (l.requires !== undefined) out.requires = l.requires;
+  for (const k of Object.keys(l)) if (!["who", "text", "emotion", "expression", "requires"].includes(k)) throw new UserError(`line ${i}: unknown field '${k}'`, "a line has who, text, emotion, expression and requires", example);
   return out;
 }
 function lines(scripts, id, list, example) {
@@ -167,6 +168,8 @@ function fixFor(it) {
     [/start beat '(.*)' does not exist/, (x) => `set "start" to a beat that exists: edit_story {${ref}, "set": {"start": "<beat id>"}}, or add_beat {"id": "${x[1]}"}`],
     [/has none of next \/ choices \/ end/, () => `give it an ending: edit_beat {${ref}, "beat": "${b}", "set": {"end": true}} or {"set": {"next": "<beat>"}}`],
     [/use exactly one of next \/ choices \/ end/, () => `keep one: edit_beat {${ref}, "beat": "${b}", "remove": ["end"]} (or "next" / "choices")`],
+    [/conditional next needs a fallback/, () => `add {"beat":"<fallback>"} last in the next list with edit_beat on '${b}'`],
+    [/never selected after an unconditional entry/, () => `put the conditional entries before the fallback with edit_beat on '${b}'`],
     [/next '(.*)' does not exist/, (x) => `add the beat: add_beat {${ref}, "id": "${x[1]}", "lines": [...]}, or point at a beat that exists`],
     [/who '(.*)' is not player/, () => `use player, partner, partner2, narrator or a cast role; or add the role: edit_story {${ref}, "set": {"cast": {...}}}`],
     [/who '(.*)':.*no name/, () => `give the line to someone in the scene (player, partner, narrator)`],
@@ -263,7 +266,7 @@ function outline(scripts, id) {
     (b.say || []).forEach((l, i) => out.push(`   ${i}. ${l && l.who}${l && l.emotion ? " (" + l.emotion + ")" : ""}${l && l.expression ? " [face " + l.expression + "]" : ""}: ${short(txt(l && l.text), 90)}`));
     if (b.prompt) out.push(`   prompt: ${short(txt(b.prompt), 80)}`);
     if (Array.isArray(b.choices)) b.choices.forEach((c, i) => out.push(`   choice ${i}: "${short(txt(c && c.text), 60)}" -> ${c && c.next}${c && c.sets ? " sets " + j(c.sets) : ""}`));
-    else if (b.next) out.push(`   -> ${b.next}`);
+    else if (b.next) out.push(`   -> ${Array.isArray(b.next) ? j(b.next) : b.next}`);
     else if (b.end) out.push("   -> END" + (b.then && b.then.story ? `, then ${b.then.story}${b.then.furniture ? " on a " + b.then.furniture : ""}${b.then.fallback ? " (none near: " + b.then.fallback + ")" : ""}` : ""));
   }
   return out;
@@ -363,7 +366,18 @@ function movesOf(S, s) {
 
 const P = { type: "string", description: 'the pack: a repo folder ("out/studio/my-stories", "scripts/ostimvn") or a pack id ("my-stories"); list_packs shows them' };
 const STORY = { type: "string", description: 'the story (script) id, e.g. "mymod-evening-walk"' };
-const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
+const REQUIRES = { type: "object", description: 'show only when these story requirements pass, e.g. {"flags":{"mymod.trust":">=2"}}' };
+const NEXT = { anyOf: [{ type: "string" }, { type: "array", items: {
+  type: "object", required: ["beat"], properties: { beat: { type: "string" }, requires: REQUIRES }, additionalProperties: false,
+} }], description: 'a beat id or ordered routes [{requires, beat}, {beat}]; the first passing route wins' };
+function checkNext(value, beats, ex, own) {
+  const example = 'use a beat id or [{"requires":{"flags":{"mymod.trust":">=2"}},"beat":"remember"},{"beat":"meet"}]';
+  if (typeof value !== "string" && !(Array.isArray(value) && value.length && value.every((n) => isObj(n) && typeof n.beat === "string" && n.beat)))
+    throw new UserError("next needs a beat id or a non-empty list of {beat, requires?}", example, ex);
+  for (const target of D.CheckCore().nextTargets(value))
+    if (target !== own && !Object.hasOwn(beats, target)) throw new UserError(`next '${target}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}, or add it with add_beat`, ex);
+}
+const LINES = { type: "array", description: 'lines, in order: [{ "who": "player"|"partner"|"narrator"|<cast role>, "text": "...", "emotion": "shy" }] or ["lydia (shy): Hello."]. One or two sentences each. emotion (optional, the portrait): happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional, a face in game): kiss, moan, spank, climax, none; no exact match: the closest one. Each line can have requires', items: { anyOf: [{ type: "object" }, { type: "string" }] } };
 const ALLOW = { type: "boolean", description: "keep an edit that adds check errors (a later call fixes them). Default false: such edits are refused" };
 const TEXT = { anyOf: [{ type: "string" }, { type: "object" }], description: 'text in the pack\'s main language (list_packs shows it; English by default). Translations: list_translations / set_translations' };
 const LANGUAGE = { type: "string", description: 'main language of a new pack (two-letter code, default "en"): every text is written in it' };
@@ -704,11 +718,11 @@ function moveTo(scripts, pack, S, id, bid, b, mv, ex) {
 tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story. With \"after\": the new beat comes right after that beat and takes over how it went on (its next or its end), so the story stays valid. Without next/end the new beat ends the story. " +
   "Pick the scene first: next_scenes {\"scene\": \"<the previous beat's scene>\"} lists OStim's smooth moves from it, find_scenes {\"fits_story\": {...}, \"text\": \"...\"} searches by what it shows.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "id": "talk", "after": "meet", "scene": "OStim2PStandingHoldingMF", "lines": [{"who": "player", "text": "Just thinking."}]}\n' +
-  'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (the beat after it), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
+  'Optional: "fallback" (a base OStim scene for an animation pack\'s scene), "next" (a beat id or ordered routes with requires), "end": true, "speed", "prompt", "sets", "hold". Leave out "scene" to keep the scene as it is (dialogue only). After a beat with choices, use set_choice instead.\n' +
   'Another place (when the user names one): "move_to": {"furniture": "bed"} makes this beat end the story with a move to a bed, and a new story there with the same people (lines: "Take her to the bed"). Also chair, bench...\n' +
   BEAT_EXTRAS,
   { pack: P, story: STORY, id: { type: "string", description: 'new beat id, e.g. "talk"' }, after: { type: "string", description: "the beat it follows (it takes over that beat's next or end)" }, scene: SCENE,
-    fallback: FALLBACK, lines: LINES, next: { type: "string", description: "the beat after this one (must exist)" }, end: { type: "boolean", description: "true: this beat ends the story" },
+    fallback: FALLBACK, lines: LINES, next: NEXT, end: { type: "boolean", description: "true: this beat ends the story" },
     speed: SPEED, prompt: TEXT, sets: SETS, hold: { type: "number", description: "dev tests only: seconds to wait after the last line" }, undress: CLOTHES, dress: CLOTHES, ...ACT_SCHEMA, noBack: NO_BACK, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "id"],
   async (a) => {
@@ -740,7 +754,7 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
       if (a.move_to != null && a.next != null) throw new UserError("give next or move_to, not both", "a move ends this story here and goes on in the story on the new furniture", ex);
       if (a.move_to != null && a.after != null && isObj(beats[a.after]) && beats[a.after].next)
         throw new UserError(`'${a.after}' goes on to '${beats[a.after].next}': a move after it would cut that off`, `add the move after the story's last beat, or as a choice: set_choice {"beat": "...", "text": "Take her to the bed", "next": "<new beat>", "move_to": {"furniture": "bed"}}`, ex);
-      if (a.next != null) { if (!beats[a.next] && a.next !== bid) throw new UserError(`next '${a.next}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}; or leave next out and add that beat later with "after": "${bid}"`, ex); b.next = a.next; }
+      if (a.next != null) { checkNext(a.next, beats, ex, bid); b.next = a.next; }
       if (a.after != null) {
         const p = beats[a.after];
         if (!isObj(p)) throw new UserError(`after '${a.after}' is not a beat of '${id}'`, `use one of: ${Object.keys(beats).join(", ")}`, ex);
@@ -786,7 +800,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
       const b = beats[bid];
       if (!isObj(b)) throw new UserError(`'${id}' has no beat '${bid}'`, `beats: ${Object.keys(beats).join(", ")}`, ex);
       const climaxTo = (x) => isObj(x) && isObj(x.onClimax) && Object.values(x.onClimax).includes(bid);
-      const refs = Object.entries(beats).filter(([k, x]) => k !== bid && isObj(x) && (x.next === bid || climaxTo(x) || (Array.isArray(x.choices) && x.choices.some((c) => c && c.next === bid)))).map(([k]) => k)
+      const refs = Object.entries(beats).filter(([k, x]) => k !== bid && isObj(x) && (cc.nextTargets(x.next).includes(bid) || climaxTo(x) || (Array.isArray(x.choices) && x.choices.some((c) => c && c.next === bid)))).map(([k]) => k)
         .concat(climaxTo(s) ? ["the story's onClimax"] : []);
       if (a.delete) {
         if (s.start === bid) throw new UserError(`'${bid}' is the start beat`, `set another start first: edit_story {"set": {"start": "<beat>"}}`, ex);
@@ -805,7 +819,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         if (["expression", "excitement", "climax", "equip", "unequip", "mute"].includes(k)) actions(v, k, ex);
         if (k === "onClimax") onClimax(v, beats, ex);
         if (k === "sequence") { sequenceId(v, ex); if (b.scene != null && !(a.remove || []).includes("scene")) did.push('note: the beat has a scene too; a sequence beat has none: "remove": ["scene"]'); }
-        if (k === "next") { if (!beats[v]) throw new UserError(`next '${v}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}, or add it with add_beat`, ex); delete b.end; delete b.choices; delete b.prompt; }
+        if (k === "next") { checkNext(v, beats, ex); delete b.end; delete b.choices; delete b.prompt; }
         if (k === "end") { if (v !== true) throw new UserError('end must be true', 'to stop ending here, set "next" or "choices" instead', ex); delete b.next; delete b.choices; delete b.prompt; }
         if (k === "next" || k === "choices") delete b.then;
         if (k === "then") {
@@ -827,7 +841,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
         if (!BEAT_ID.test(nb) || beats[nb]) throw new UserError(`can't rename to '${nb}'`, beats[nb] ? "that beat exists" : "letters, digits, _ and -", ex);
         const nbeats = {};
         for (const [k, x] of Object.entries(beats)) {
-          if (isObj(x)) { if (x.next === bid) x.next = nb; (Array.isArray(x.choices) ? x.choices : []).forEach((c) => { if (c && c.next === bid) c.next = nb; }); }
+          if (isObj(x)) { if (x.next === bid) x.next = nb; if (Array.isArray(x.next)) for (const n of x.next) if (n && n.beat === bid) n.beat = nb; (Array.isArray(x.choices) ? x.choices : []).forEach((c) => { if (c && c.next === bid) c.next = nb; }); }
           if (isObj(x) && isObj(x.onClimax)) for (const w of Object.keys(x.onClimax)) if (x.onClimax[w] === bid) x.onClimax[w] = nb;
           nbeats[k === bid ? nb : k] = x;
         }
@@ -839,7 +853,7 @@ tool("edit_beat", "Change, rename or delete one beat.\n" +
       if (!did.length) throw new UserError("nothing to change", 'give "set", "remove", "rename" or "delete"', ex);
       // a new scene that OStim can't reach from any beat before it: a note (said once, for the first such beat)
       if (a.set && a.set.scene && b.scene) {
-        const from = Object.entries(s.beats || {}).filter(([k, x]) => isObj(x) && x.scene && (x.next === (a.rename || bid) || (Array.isArray(x.choices) && x.choices.some((c) => c && c.next === (a.rename || bid)))));
+        const from = Object.entries(s.beats || {}).filter(([k, x]) => isObj(x) && x.scene && (cc.nextTargets(x.next).includes(a.rename || bid) || (Array.isArray(x.choices) && x.choices.some((c) => c && c.next === (a.rename || bid)))));
         const notes = from.map(([k, x]) => jumpNote(S, pack, id, k, x.scene, b.scene));
         if (from.length && notes.every(Boolean)) did.push(notes[0]);
       }
@@ -854,7 +868,7 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
   "who: player, partner, partner2, narrator, or a cast role. Placeholders: {player}, {partner}, {<role>}. One or two sentences per line. " +
   "emotion (optional) changes the speaker's portrait from this line on: happy, sad, angry, shy, surprised, aroused, pleasure, default (packs may add smug, laugh, flustered...). expression (optional): a face on the speaker in game when the line shows: kiss, moan, spank, climax, none (mods add more). No exact match for an ask (a smirk): the closest one (smug), and say it in the line. Lines that match what the scene shows read best (scene_info has its description).",
   { pack: P, story: STORY, beat: BEAT, who: { type: "string", description: "player, partner, partner2, narrator, or a cast role" }, text: TEXT,
-    emotion: { type: "string", description: "happy, sad, angry, shy, surprised or default (optional)" }, expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, lines: LINES,
+    emotion: { type: "string", description: "happy, sad, angry, shy, surprised or default (optional)" }, expression: { type: "string", description: "the speaker's face in game when the line shows: kiss, moan, spank, climax (mods add more)" }, requires: REQUIRES, lines: LINES,
     at: { type: "integer", description: "insert at this index (default: at the end)" }, replace: { type: "integer", description: "replace the line with this index" }, remove: { type: "integer", description: "remove the line with this index" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
   async (a) => {
@@ -865,7 +879,7 @@ tool("add_line", "Add dialogue to a beat, or replace / remove one line.\n" +
       const say = b.say = Array.isArray(b.say) ? b.say : [];
       const inRange = (i, k) => { if (!Number.isInteger(i) || i < 0 || i >= say.length) throw new UserError(`${k} ${i} is not a line of '${bid}' (it has ${say.length}: 0 to ${say.length - 1})`, "read_story shows the lines with their numbers", ex); };
       if (a.remove != null) { inRange(a.remove, "remove"); say.splice(a.remove, 1); return { changed: { [id]: s }, did: [`removed line ${a.remove} of '${bid}'`], focus: [id] }; }
-      const add = a.lines != null ? lines(scripts, id, a.lines, ex) : [line(scripts, id, { who: a.who, text: a.text, emotion: a.emotion, expression: a.expression }, 0, ex)];
+      const add = a.lines != null ? lines(scripts, id, a.lines, ex) : [line(scripts, id, { who: a.who, text: a.text, emotion: a.emotion, expression: a.expression, ...(a.requires !== undefined ? { requires: a.requires } : {}) }, 0, ex)];
       if (a.replace != null) { inRange(a.replace, "replace"); say.splice(a.replace, 1, ...add); return { changed: { [id]: s }, did: [`replaced line ${a.replace} of '${bid}'`], focus: [id] }; }
       const at = a.at == null ? say.length : Math.max(0, Math.min(say.length, a.at));
       say.splice(at, 0, ...add);
@@ -877,7 +891,7 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "text": "Hug her", "next": "hug", "new_beat": {"scene": "OStim2PStandingHugMF", "lines": [{"who": "player", "text": "About this."}]}}\n' +
   '"index": 1 changes choice 1; "remove": 1 removes it (the beat ends when no choice is left). "prompt" sets the question over the choices. "sets": {"mymod.hugged": 1} sets a flag when picked.\n' +
   'Keep the choice text to a few words ("Kiss her", "Take her to the bed"); the lines carry the detail. Another place (when the user names one): "move_to": {"furniture": "bed"} with a new beat makes that beat move them to a bed and go on in a new story there.',
-  { pack: P, story: STORY, beat: BEAT, text: TEXT, next: { type: "string", description: "the beat the choice goes to (made when missing)" }, sets: SETS,
+  { pack: P, story: STORY, beat: BEAT, text: TEXT, next: { type: "string", description: "the beat the choice goes to (made when missing)" }, sets: SETS, requires: { anyOf: [REQUIRES, { type: "null" }], description: "pass null to clear an existing condition" },
     index: { type: "integer", description: "change the choice with this index" }, remove: { type: "integer", description: "remove the choice with this index" }, prompt: TEXT,
     new_beat: { type: "object", description: '{ "scene", "fallback", "lines", "next" } for a beat made for "next"' }, move_to: MOVE, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story", "beat"],
@@ -895,13 +909,15 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
         if (!ch.length) { delete b.choices; delete b.prompt; delete b.test; b.end = true; did.push(`'${bid}' has no choices left, so it now ends the story`); }
         return { changed: { [id]: s }, did, focus: [id] };
       }
-      if (a.text == null && a.next == null) { if (did.length) return { changed: { [id]: s }, did, focus: [id] }; need(a, "text", ex); }
+      if (a.text == null && a.next == null && a.requires === undefined && a.sets === undefined) { if (did.length) return { changed: { [id]: s }, did, focus: [id] }; need(a, "text", ex); }
       const cur = a.index != null ? ch[a.index] : null;
       if (a.index != null && !cur) throw new UserError(`'${bid}' has no choice ${a.index} (it has ${ch.length})`, "leave index out to add a choice", ex);
       const c = cur ? Object.assign({}, cur) : {};
       if (a.text != null) c.text = a.text; else if (!cur) need(a, "text", ex, "the choice text (a few words)");
       if (a.next != null) c.next = String(a.next).trim(); else if (!cur) need(a, "next", ex, "the beat the choice goes to");
       if (a.sets != null) c.sets = sets(a.sets, ex);
+      if (a.requires === null) delete c.requires;
+      else if (a.requires !== undefined) c.requires = a.requires;
       if (!BEAT_ID.test(c.next)) throw new UserError(`next '${c.next}' is not a beat id`, "letters, digits, _ and -", ex);
       if (!beats[c.next]) {
         const nb = a.new_beat || {};
@@ -912,7 +928,7 @@ tool("set_choice", "Add, change or remove a choice on a beat (the beat then ends
         if (nb.scene) x.scene = sceneId(S, nb.scene, "new_beat.scene", ex);
         if (nb.fallback) x.fallback = Array.isArray(nb.fallback) ? nb.fallback.map((y) => sceneId(S, y, "new_beat.fallback", ex)) : sceneId(S, nb.fallback, "new_beat.fallback", ex);
         x.say = lines(scripts, id, nb.lines, ex);
-        if (nb.next) { if (a.move_to != null) throw new UserError("give new_beat.next or move_to, not both", "a move ends the story in that beat", ex); if (!beats[nb.next]) throw new UserError(`new_beat.next '${nb.next}' is not a beat`, `use one of: ${Object.keys(beats).join(", ")}`, ex); x.next = nb.next; } else x.end = true;
+        if (nb.next != null) { if (a.move_to != null) throw new UserError("give new_beat.next or move_to, not both", "a move ends the story in that beat", ex); checkNext(nb.next, beats, ex, c.next); x.next = nb.next; } else x.end = true;
         beats[c.next] = x;
         if (a.move_to != null) res.move = moveTo(scripts, pack, S, id, c.next, x, a.move_to, ex);
         did.push(`made the beat '${c.next}' (${x.end ? "ends the story" : "goes on to " + x.next})` + (x.say.length ? "" : `: add its lines with add_line {"beat": "${c.next}"}`));
@@ -1223,7 +1239,7 @@ const REASONS = {
 /** a story walked as a player plays it, with their choices (js/play/effects.js): each beat, what it does in game
     beside its lines (clothes, faces, excitement, climax, objects, moans, sequence, then), the choice taken and the
     flags set. choices: [0, "Kiss her", "beat-id", {"climax": "lydia"}]. Throws a UserError for a choice the beat lacks */
-async function walkStory(pack, id, choices, flags, ex) {
+async function walkStory(pack, id, choices, flags, ex, context = {}) {
   const E = D.Effects(), s0 = pack.scripts[id];
   if (!E || !isObj(s0)) return undefined;
   if (choices != null && !Array.isArray(choices)) throw new UserError('"choices" must be a list', '"choices": [0, "Kiss her", {"climax": "lydia"}]', ex);
@@ -1235,13 +1251,14 @@ async function walkStory(pack, id, choices, flags, ex) {
   const S = await D.scenes(), M = mainOf(pack);
   let r;
   try {
-    r = E.walk(s, { choices: choices || [], flags: flags || {}, text: (t) => txt(t, M), sceneOf: (x) => D.sceneOf(S, x) });
+    const W = D.WouldPlay(), roles = context.roles || Object.fromEntries(Object.keys(s.cast || {}).map((role) => [role, true]));
+    r = E.walk(s, { requires: (rq, values) => W.requirementsPass(rq, roles, values, context), choices: choices || [], flags: flags || {}, text: (t) => txt(t, M), sceneOf: (x) => D.sceneOf(S, x) });
   } catch (e) {
     if (e && e.code === "choice") throw new UserError(e.message, "pass a choice that beat has: its index, its text or the beat it goes to", ex);
     throw e;
   }
   return { story: id, path: r.path.join(" -> "), ended: r.ended, then: r.then || undefined,
-    steps: r.steps.map((x) => ({ beat: x.beat, effects: x.effects, faces: x.faces, climax: x.climax, choice: x.choice, sets: x.sets, note: x.note })),
+    steps: r.steps.map((x) => ({ beat: x.beat, lines: x.lines, effects: x.effects, faces: x.faces, climax: x.climax, choice: x.choice, sets: x.sets, note: x.note })),
     flags_set: Object.keys(r.flags).length ? r.flags : undefined, notes: r.notes.length ? r.notes : undefined };
 }
 
@@ -1269,7 +1286,8 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
     }
     const pass = {};
     for (const k of a.fail || []) pass[k] = false;
-    W.game = { hour: a.hour == null ? 12 : a.hour, busy: !!a.busy, pass };
+    const game = { hour: a.hour == null ? 12 : a.hour, busy: !!a.busy, pass };
+    W.game = game;
     const r = W.check({ scripts: pack.scripts, storyId: id, actors, playerSex: a.player_sex || "M", playerType: (a.player_type || "npc").toLowerCase(), flags: a.flags || {},
       scenes: S.checkMap, spelled: D.actorTypes(), known: (x) => !!D.sceneOf(S, x), sceneNote: () => "is not installed" });
     const vlist = (x) => (x.versions && x.versions.length > 1 ? x.versions.map((v) => ({ version: v.id, plays: !v.why, reason: v.why || undefined, detail: v.detail || undefined })) : undefined);
@@ -1291,7 +1309,7 @@ tool("would_play", "Would a story play for these actors? The same checks the gam
       out.then = ends.map(([bid, b]) => Object.assign({ beat: bid, furniture: b.then.furniture || "the next story's own" }, next(b.then.story),
         b.then.fallback ? { fallback: next(b.then.fallback) } : {}));
     }
-    if (a.choices != null || a.walk) out.walk = await walkStory(pack, r.version || id, a.choices, a.flags, ex);
+    if (a.choices != null || a.walk) out.walk = await walkStory(pack, r.version || id, a.choices, a.flags, ex, { game, roles: r.roles });
     return { text: j(out, null, 1) };
   });
 

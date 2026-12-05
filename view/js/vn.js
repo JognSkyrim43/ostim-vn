@@ -224,7 +224,7 @@
     const atEnd = newer <= 0 && !morePages;
     const fwd = atEnd && !!D() && D().canForward();
     const bk = VN.pos <= 0 && page === 0 && scripted() && D().canBack();
-    el.vn.classList.toggle("empty", !l && !busy);
+    el.vn.classList.toggle("empty", !l && !busy && !(scripted() && (fwd || bk)));
     el.back.disabled = busy || (VN.pos <= 0 && page === 0 && !bk);
     el.back.title = page > 0 || VN.pos > 0 ? "Back" : bk ? "Back to the moment before" : "";
     el.next.disabled = busy || (atEnd && !fwd);

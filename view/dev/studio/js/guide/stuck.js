@@ -26,8 +26,8 @@
         if (!choices.some((c) => anyText(c.text))) out.push({ beat: id, why: "has choices with no words" });
       } else {
         if (!lines) out.push({ beat: id, why: "has no lines, so the game shows nothing to click" });
-        if (b.next) { if (beats[b.next]) next.push(b.next); else out.push({ beat: id, why: "goes on to a scene step that doesn't exist" }); }
-        else if (!b.end) out.push({ beat: id, why: "doesn't go on and doesn't end" });
+        for (const target of CheckCore.nextTargets(b.next)) { if (beats[target]) next.push(target); else out.push({ beat: id, why: "goes on to a scene step that doesn't exist" }); }
+        if (!next.length && b.next == null && !b.end) out.push({ beat: id, why: "doesn't go on and doesn't end" });
       }
       for (const n of next) if (!seen.has(n)) { seen.add(n); todo.push(n); }
     }

@@ -41,6 +41,16 @@
   const triggersOf = (s) => (s.trigger == null ? ["manual"] : [].concat(s.trigger).filter((t) => typeof t === "string"));
   W.triggersOf = triggersOf;
 
+  W.requirementsOf = function (s) {
+    const out = s && s.requires ? [s.requires] : [];
+    for (const b of Object.values((s && s.beats) || {})) {
+      if (!b) continue;
+      for (const list of [b.say, b.choices, b.next]) {
+        if (Array.isArray(list)) for (const x of list) if (x && x.requires) out.push(x.requires);
+      }
+    }
+    return out;
+  };
   /** every requirement of a script the Studio can't evaluate, as toggles: [{ key, label }] (WouldPlay.game.pass[key]) */
   W.toggles = function (s) {
     const rq = (s && s.requires) || {}, out = [];
@@ -115,15 +125,18 @@
   }
 
   function requiresWhy(s, roles, o) {
-    const rq = s.requires && typeof s.requires === "object" ? s.requires : null;
-    if (!rq) return null;
+    const rq = s.requires;
+    if (rq === undefined) return null;
+    if (!rq || typeof rq !== "object" || Array.isArray(rq)) return { why: "invalid", detail: "requires must be an object" };
+    const game = o.game || W.game;
+    const passes = (key) => game.pass[key] !== false;
     for (const [f, c] of Object.entries(rq.quest || {})) if (!passes("quest|" + f)) return { why: "quest", detail: `quest ${f}: its stage is not ${c} (game state)` };
     for (const [f, c] of Object.entries(rq.global || {})) if (!passes("global|" + f)) return { why: "global", detail: `global ${f} is not ${c} (game state)` };
     if (rq.follower != null) for (const r of [].concat(rq.follower)) if (!roles[r] || !passes("follower|" + r)) return { why: "not-follower", detail: roles[r] ? `${r} is not a follower (game state)` : `'${r}' is not in the scene` };
     for (const [r, c] of Object.entries(rq.rank || {})) if (!roles[r] || !passes("rank|" + r)) return { why: "rank", detail: roles[r] ? `${r}'s relationship rank is not ${c} (game state)` : `'${r}' is not in the scene` };
     for (const [f, n] of Object.entries(rq.item || {})) if (!passes("item|" + f)) return { why: "item", detail: `the player doesn't carry ${n} × ${f} (game state)` };
     if (Array.isArray(rq.hour) && rq.hour.length === 2 && rq.hour.every((x) => typeof x === "number")) {
-      const [from, to] = rq.hour, h = +W.game.hour;
+      const [from, to] = rq.hour, h = +game.hour;
       const inside = from <= to ? h >= from && h < to : h >= from || h < to;
       if (!inside) return { why: "hour", detail: `the hour is ${h}; the script wants [${from}, ${to})` };
     }
@@ -132,10 +145,14 @@
       if (!compare(v, c)) return { why: "flags", detail: `flag '${k}' is ${v}; the script wants ${typeof c === "string" ? c : "== " + c}` };
     }
     for (const [r] of Object.entries(rq.nearby || {})) if (!passes("nearby|" + r)) return { why: "nearby", detail: `${r} is not near (game state)` };
-    if (rq.where != null && typeof rq.where === "object" && !passes("where")) return { why: "where", detail: `the player is not ${whereLabel(rq.where)} (game state)` };
+    if (rq.where != null && typeof rq.where === "object" && !(o.whereFits ? o.whereFits(rq.where) : passes("where"))) return { why: "where", detail: `the player is not ${whereLabel(rq.where)} (game state)` };
     if (rq.condition != null && !passes("condition|" + rq.condition)) return { why: "condition", detail: `the conditions of perk ${rq.condition} fail (game state)` };
     return null;
   }
+
+  W.requirementsPass = (requires, roles, flags, context) =>
+    (!requires || !Object.hasOwn(requires, "furniture")) &&
+    !requiresWhy({ requires }, roles, Object.assign({}, context, { flags }));
 
   /** one version against the actors (the DLL's Evaluate): { why, stage, detail, order, roles }. The actors are the player
       and o.actors, in that order (as a mod passes them); for a new thread CheckCore.seatOrder seats them as the DLL does
@@ -186,9 +203,13 @@
   }
   /** the toggles of a story and its versions' own required furniture, once each */
   function togglesOf(scripts, id) {
-    const out = W.toggles(effective(scripts, id)), keys = new Set(out.map((t) => t.key));
-    for (const v of Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id))
-      for (const t of W.toggles(effective(scripts, v))) if (!keys.has(t.key)) { keys.add(t.key); out.push(t); }
+    const out = [], keys = new Set();
+    for (const v of [id].concat(Object.keys(scripts).filter((k) => scripts[k] && scripts[k].versionOf === id))) {
+      const s = effective(scripts, v);
+      const toggles = W.toggles(s);
+      for (const requires of W.requirementsOf(s)) toggles.push(...W.toggles({ requires }));
+      for (const t of toggles) if (!keys.has(t.key)) { keys.add(t.key); out.push(t); }
+    }
     return out;
   }
   W.evaluate = evaluate;
@@ -208,7 +229,7 @@
       let c = choose(scripts, main, o, newThread, except), miss = null;
       while (furniture && !c.why && (miss = furnitureCheck(c.id))) { except.add(c.id); const n = choose(scripts, main, o, newThread, except); if (n.why) break; c = n; miss = null; }
       // version: the one that plays, else the one the reason is about; versions: each version's first failing check
-      let r = { key, label, on, ok: !c.why, reason: c.why, detail: c.detail, version: c.id || c.version || "", stage: c.stage, versions: c.versions || [] };
+      let r = { key, label, on, roles: c.roles, ok: !c.why, reason: c.why, detail: c.detail, version: c.id || c.version || "", stage: c.stage, versions: c.versions || [] };
       if (r.ok && extra) { const x = extra(); if (x) r = Object.assign(r, { ok: false, reason: x.why, detail: x.detail, stage: 3 }); }
       if (r.ok && miss) r = Object.assign(r, { ok: false, reason: miss.why, detail: miss.detail, stage: 3 });
       return r;
@@ -228,6 +249,6 @@
     const mine = routes.filter((r) => r.on);
     const pick = mine.find((r) => r.ok) || mine.reduce((a, r) => (!a || r.stage > a.stage ? r : a), null) ||
       { key: "", label: "", ok: false, reason: "trigger", detail: `trigger ${JSON.stringify(s.trigger)}: no known trigger`, version: "" };
-    return { ok: pick.ok, reason: pick.reason, detail: pick.detail, route: pick.key, routeLabel: pick.label, version: pick.version, routes, triggers: tr, toggles: togglesOf(scripts, main) };
+    return { ok: pick.ok, reason: pick.reason, detail: pick.detail, route: pick.key, routeLabel: pick.label, version: pick.version, roles: pick.roles, routes, triggers: tr, toggles: togglesOf(scripts, main) };
   };
 })();

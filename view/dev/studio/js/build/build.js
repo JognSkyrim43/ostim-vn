@@ -268,7 +268,7 @@
         if (s.beats[to]) return `A scene step '${to}' exists.`;
         const ent = Object.entries(s.beats); for (const [k] of ent) delete s.beats[k];
         for (const [k, v] of ent) s.beats[k === from ? to : k] = v;
-        for (const b of Object.values(s.beats)) { if (b.next === from) b.next = to; (Array.isArray(b.choices) ? b.choices : []).forEach((c) => { if (c && c.next === from) c.next = to; }); }
+        for (const b of Object.values(s.beats)) { if (b.next === from) b.next = to; if (Array.isArray(b.next)) for (const n of b.next) if (n && n.beat === from) n.beat = to; (Array.isArray(b.choices) ? b.choices : []).forEach((c) => { if (c && c.next === from) c.next = to; }); }
         if (s.start === from) s.start = to;
         if (Store.state.beatId === from) Store.state.beatId = to;
         ctx.structural(null, to + ":id");
@@ -277,10 +277,17 @@
       async function deleteBeat(id, anchor) {
         const s = Store.script();
         if (Object.keys(s.beats).length < 2) return;
-        if (!(await BuildUtil.ask(anchor, { text: `Delete the scene step '${id}'?`, detail: "Scene steps that go to it go to its next scene step instead, or end the story.", danger: true, yes: "Delete scene step", no: "Keep it" }))) return;
+        if (!(await BuildUtil.ask(anchor, { text: `Delete the scene step '${id}'?`, detail: "Direct links follow its next step when available. Routes and choices pointing here are removed.", danger: true, yes: "Delete scene step", no: "Keep it" }))) return;
         const gone = s.beats[id]; delete s.beats[id];
         for (const b of Object.values(s.beats)) {
-          if (b.next === id) { if (gone.next != null && gone.next !== id && s.beats[gone.next]) b.next = gone.next; else { delete b.next; b.end = true; } }
+          if (b.next === id) {
+            if (CheckCore.nextTargets(gone.next).some((t) => t !== id && s.beats[t])) b.next = gone.next;
+            else { delete b.next; b.end = true; }
+          }
+          if (Array.isArray(b.next)) {
+            b.next = b.next.filter((n) => !n || n.beat !== id);
+            if (!b.next.length) { delete b.next; b.end = true; }
+          }
           if (Array.isArray(b.choices)) {
             b.choices = b.choices.filter((c) => !c || c.next !== id);
             if (!b.choices.length) { delete b.choices; delete b.prompt; b.end = true; }
