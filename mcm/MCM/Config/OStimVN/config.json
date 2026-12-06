@@ -97,6 +97,15 @@
           }
         },
         {
+          "id": "bOfferReplay:Overlay",
+          "text": "$OSV_OfferReplay",
+          "type": "toggle",
+          "help": "$OSV_OfferReplayHelp",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
           "id": "iLabels:Overlay",
           "text": "Button labels",
           "type": "enum",

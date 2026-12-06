@@ -329,7 +329,7 @@
       id: "play", title: "Play: try it as in game", once: true, mode: "quest",
       text: () => {
         const m = S().state.mode;
-        if (m === "play" && lib.previewPending()) return "Play the story to its end: click through the lines and pick a choice. The journal then shows where the quest went.";
+        if (m === "play" && lib.previewPending()) return "Click through the story and pick a choice. Choose Finish to see where the quest went, or Replay to rehearse without applying effects again.";
         if (m === "play" && lib.byText(".pl-qline button", "Talk")) return "Click Talk.";
         if (m === "quest") return "Click Try it in Play on your start.";
         return `Click ${lib.stepName("quest")} at the top, then Try it in Play on your start.`;

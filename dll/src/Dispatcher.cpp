@@ -17,6 +17,7 @@
 //   play {script}             -> the running scene plays that script (the Play button; its requires are checked)
 //   chain {script, beat}      -> the story ended on a beat with `then`: the thread moves to that furniture and plays the
 //                                next story (Scene::Chain; docs/api.md section 5, "Then")
+//   replay {script, sceneEpoch} -> rehearse the completed story in the same thread
 //   requirements {script, list} -> one boolean per requires object, evaluated for the running story
 //   sets {sets}               -> change OStim VN flags (saved in the SKSE co-save); returns {before: {key: old value}}
 //                                (the Director undoes a step with them on Back)
@@ -81,6 +82,11 @@ namespace OSV::Dispatcher
 				View::SetOStimUi(args.value("on", false), "page");
 			} else if (op == "scripts") {
 				data = Scripts::All();
+			} else if (Scene::Replaying() && (op == "sets" || op == "event" || op == "play" || op == "chain")) {
+				ok = false;
+				err = "story effects are disabled during replay";
+			} else if (op == "replay") {
+				ok = Scene::Replay(args.value("script", std::string()), args.value("sceneEpoch", std::uint64_t{ 0 }), data, err);
 			} else if (op == "play") {
 				ok = Scene::Play(args.value("script", std::string()), err);
 			} else if (op == "chain") {

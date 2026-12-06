@@ -1106,6 +1106,19 @@ async function playAndLayout(B, stamp) {
   await waitFor(() => B.eval(`${D}.beatId === "remember" && !${D}.moving`), 10000, "the remembered route");
   ok(await B.eval(`PlayMode.host.flags["e2e.visits"] === 3`), "Studio Play resolves the conditional next after the choice has set flags");
 
+  const replayButton = (id) => `PlayMode.frame().contentDocument.getElementById("${id}")`;
+  ok(await B.eval(`${replayButton("vnEnding")}.textContent === "The End" &&
+    !${replayButton("vnFinish")}.hidden && !${replayButton("vnReplay")}.hidden`), "the final line shows The End, Finish and Replay");
+  await B.eval(`(${replayButton("vnReplay")}.click(), true)`);
+  await waitFor(() => B.eval(`PlayMode.host.st.replaying && ${D}.beatId === "meet" && ${D}.choices().length === 1`),
+    10000, "the completed story to replay");
+  await B.eval(`(${D}.choose(0), ${D}.forward(), true)`);
+  await waitFor(() => B.eval(`${D}.beatId === "remember" && !${D}.moving`), 10000, "the remembered route during replay");
+  ok(await B.eval(`PlayMode.host.flags["e2e.visits"] === 3 && ${replayButton("vnReplay")}.hidden &&
+    !${replayButton("vnFinish")}.hidden`), "Studio Replay keeps the real flags and offers Finish at the replayed ending");
+  await B.eval(`(${replayButton("vnFinish")}.click(), true)`);
+  await waitFor(() => B.eval("!PlayMode.host.st?.active"), 10000, "Finish to close the rehearsal");
+
   const playControl = (key) => `#play [data-k="${key}"]`;
   const control = (key) => `document.querySelector(${JSON.stringify(playControl(key))})`;
   const fitText = control("fitText");

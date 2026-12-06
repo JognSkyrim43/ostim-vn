@@ -69,3 +69,14 @@ test("a saved story-supplied language stays selectable if its pack is removed", 
   I18n.set("auto");
   assert.equal(I18n.languages().some((l) => l.code === "nl"), false);
 });
+
+test("story ending controls use the UI language without translated dialogue", () => {
+  const { I18n } = load();
+  I18n.setGame("RUSSIAN");
+  assert.equal(I18n.lang(), "en");
+  assert.equal(I18n.uiWord("storyEnd"), "Конец");
+  assert.equal(I18n.uiWord("finish"), "Завершить");
+  assert.equal(I18n.uiWord("replay"), "Повторить");
+  I18n.set("fr");
+  assert.equal(I18n.uiWord("offerReplay"), "Offer replay at story end");
+});

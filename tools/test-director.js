@@ -36,9 +36,9 @@ function ok(cond, what, detail) {
 }
 
 // ---------------------------------------------------------------- the Director in a sandbox
-function sandbox() {
+function sandbox({ refusal } = {}) {
   const calls = [], timers = [], flags = {}, toasts = [];
-  let lines = [];
+  let lines = [], stage = 0;
   let now = 1000, stopSequenceDone;
   const st = { sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
     actors: [{ formId: 20, player: true, excitement: 10, climaxes: 0 }, { formId: 0x1234, excitement: 25, climaxes: 0 }], options: [] };
@@ -48,9 +48,9 @@ function sandbox() {
     Date: { now: () => now },
     setTimeout: (fn, ms) => { timers.push({ at: now + (ms || 0), fn }); return timers.length; },
     clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-    I18n: { text: (t) => t },
+    I18n: { text: (t) => t, uiWord: (k) => k },
     VN: { load(say) { lines = say; }, setRoles() {}, setAuto() {}, refresh() {}, portraitState: () => ({}), caughtUp: () => true },
-    Panel: { canStep: () => false, progress() {}, render() {}, toast: (msg) => toasts.push(msg) },
+    Panel: { settings: { offerReplay: true }, canStep: () => false, progress() {}, render() {}, toast: (msg) => toasts.push(msg) },
     Bridge: {
       call(op, args) {
         calls.push({ op, args: JSON.parse(JSON.stringify(args || {})) });
@@ -59,6 +59,8 @@ function sandbox() {
         if (op === "stopSequence") return new Promise((resolve) => { stopSequenceDone = resolve; });
         if (op === "requirements") return Promise.resolve(args.list.map((rq) => Object.entries(rq.flags || {}).every(([key, want]) =>
           want === ">=2" ? flags[key] >= 2 : (flags[key] || 0) === want)));
+        if (op === "event" && args.kind === "end" && args.completed) stage++;
+        if (op === "replay") return refusal ? Promise.reject(new Error(refusal)) : Promise.resolve({ ...st, script: args.script, replaying: true });
         if (op === "sets") {
           const before = {};
           for (const [k, v] of Object.entries(args.sets)) {
@@ -81,7 +83,7 @@ function sandbox() {
   const tick = (ms) => { now += ms; timers.filter((t) => t.at <= now).forEach((t) => { timers.splice(timers.indexOf(t), 1); t.fn(); }); };
   const ops = (op) => calls.filter((c) => c.op === op);
   const finishStop = () => { st.sequence = false; push(); stopSequenceDone({}); };
-  return { ctx, D, st, flags, calls, toasts, push, tick, ops, finishStop, lines: () => lines.map((l) => l.text).join(", "), clear: () => { calls.length = 0; } };
+  return { ctx, D, st, flags, calls, toasts, get stage() { return stage; }, push, tick, ops, finishStop, lines: () => lines.map((l) => l.text).join(", "), clear: () => { calls.length = 0; } };
 }
 
 const STORY = {
@@ -295,6 +297,7 @@ const STORY = {
     T.D.forward();
     ok(T.ops("event").filter((c) => c.args.kind === "start").length === 1,
       "subsequent beats do not send another start");
+    await new Promise(setImmediate);
     const end = T.ops("event").find((c) => c.args.kind === "end");
     ok(end?.args.completed === true && end.args.sceneEpoch === 42 && T.flags.result === 1 &&
       T.calls.indexOf(T.ops("sets")[0]) < T.calls.indexOf(end) && T.calls.indexOf(end) < T.calls.indexOf(T.ops("stop")[0]),
@@ -348,6 +351,50 @@ const STORY = {
     T.D.forward();
     await settle();
     ok(T.D.beatId === "remember", "conditional next evaluates live flags and takes the first passing route");
+  }
+  {
+    const T = sandbox(), { D } = T;
+    T.st.sceneEpoch = 17;
+    T.ctx.OSV_SCRIPTS = { t: { start: "start", sets: { finished: "+1" }, beats: {
+      start: { sets: { visits: "+1" }, choices: [
+        { text: "Original choice", next: "end", sets: { picked: "+1" }, requires: { flags: { finished: 0 } } },
+        { text: "Replay choice", next: "end", sets: { picked: "+10" }, requires: { flags: { finished: 1 } } },
+      ] },
+      end: { end: true, then: { story: "next-story" }, sets: { endings: "+1" } },
+    } } };
+    D.begin(T.st, { name: "t" });
+    await new Promise(setImmediate);
+    ok(!D.ending() && D.choices()[0]?.text === "Original choice", "the original choice sees the original flag");
+    D.choose(0);
+    ok(D.ending() && D.continues() && D.canReplay(), "a chained ending offers Continue and Replay");
+    T.ctx.Panel.settings.offerReplay = false;
+    ok(!D.canReplay() && D.canForward(), "turning off the replay offer keeps Continue available");
+    T.ctx.Panel.settings.offerReplay = true;
+    await D.replay();
+    await new Promise(setImmediate);
+    ok(D.beatId === "start" && D.choices()[0]?.text === "Replay choice" && T.ops("replay")[0]?.args.sceneEpoch === 17,
+      "replay returns to the opening beat and checks the original ending's live flags");
+    const events = T.ops("event").length, sets = T.ops("sets").length;
+    D.choose(0);
+    ok(D.ending() && !D.continues() && !D.canReplay(), "a replay's chained ending offers only Finish");
+    D.forward();
+    ok(T.flags.visits === 1 && T.flags.picked === 1 && T.flags.endings === 1 && T.flags.finished === 1 &&
+      T.stage === 1 && T.ops("sets").length === sets && T.ops("event").length === events &&
+      T.ops("stop").length === 1 && T.ops("chain").length === 0,
+      "replay writes no beat, choice, or ending flags, sends no stage-triggering events, and closes without chaining");
+  }
+  {
+    const T = sandbox({ refusal: "furniture" }), { D } = T;
+    T.ctx.OSV_SCRIPTS = { t: { start: "end", sets: { finished: "+1" }, beats: { end: { end: true } } } };
+    D.begin(T.st, { name: "t" });
+    await D.replay();
+    await D.replay();
+    ok(T.toasts.every((s) => s === "replayRefusedPlace") && T.toasts.length === 2 &&
+      D.ending() && T.flags.finished === 1 && T.stage === 1 && T.ops("stop").length === 0,
+      "a placement refusal leaves Finish available and repeated attempts apply the original ending once");
+    D.forward();
+    await new Promise(setImmediate);
+    ok(T.stage === 1 && T.ops("stop").length === 1, "Finish closes the story after refusal without repeating completion");
   }
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

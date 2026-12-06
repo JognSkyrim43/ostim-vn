@@ -8,7 +8,7 @@
    then English, then the first language it has; each miss is logged once, so a translator can find the gaps in
    OStimVN.log.
    The few words the page itself puts into lines ({partners} joins names with "and"; a missing name reads "you",
-   "them") come from WORDS below. Only the dialogue is translated; the page's own controls stay English. */
+   "them") and the story ending controls come from WORDS below. */
 (function () {
   "use strict";
   /** a language's own name, for the picker (unknown codes show as the code) */
@@ -18,8 +18,20 @@
   const GAME = { ENGLISH: "en", RUSSIAN: "ru", GERMAN: "de", FRENCH: "fr", SPANISH: "es", ITALIAN: "it", POLISH: "pl",
     JAPANESE: "ja", CHINESE: "zh", CZECH: "cs", PORTUGUESE: "pt", TURKISH: "tr", KOREAN: "ko", UKRAINIAN: "uk" };
   const WORDS = {
-    en: { and: "and", you: "you", You: "You", them: "them" },
-    ru: { and: "и", you: "ты", You: "Ты", them: "они" },
+    en: { and: "and", you: "you", You: "You", them: "them",
+      storyEnd: "The End", finish: "Finish", continueStory: "Continue", replay: "Replay",
+      offerReplay: "Offer replay at story end",
+      replayRefused: "The story's starting conditions no longer allow replay.",
+      replayRefusedCast: "The original cast is no longer available.",
+      replayUnavailable: "Replay is unavailable in this scene right now.",
+      replayRefusedPlace: "This story can't replay from the current position or furniture." },
+    ru: { and: "и", you: "ты", You: "Ты", them: "они",
+      storyEnd: "Конец", finish: "Завершить", continueStory: "Продолжить", replay: "Повторить",
+      offerReplay: "Предлагать повтор в конце истории",
+      replayRefused: "Условия начала истории больше не позволяют её повторить.",
+      replayRefusedCast: "Прежний состав участников больше недоступен.",
+      replayUnavailable: "Сейчас повтор сцены недоступен.",
+      replayRefusedPlace: "Историю нельзя повторить из текущей позиции или на этой мебели." },
     de: { and: "und", you: "du", You: "Du", them: "sie" },
     fr: { and: "et", you: "toi", You: "Toi", them: "eux" },
     es: { and: "y", you: "tú", You: "Tú", them: "ellos" },
@@ -100,6 +112,11 @@
     return fallback == null ? "" : String(fallback);
   }
   function word(k) { const w = WORDS[lang()] || WORDS.en; return w[k] != null ? w[k] : WORDS.en[k]; }
+  /** Overlay labels follow the UI language even when a story has no dialogue in it. */
+  function uiWord(k) {
+    const code = forced || (picked === "auto" ? game || String(navigator.language || "").slice(0, 2).toLowerCase() : picked);
+    return WORDS[code]?.[k] || WORDS.en[k];
+  }
   /** "A, B and C" in the language in use */
   function list(names) {
     const n = names.filter(Boolean), sp = word("space") == null ? " " : word("space");
@@ -117,5 +134,5 @@
   /** dev: force a language over the Settings pick ("" lets the pick apply again) */
   function force(code) { forced = code || ""; }
 
-  window.I18n = { text, word, list, lang, reset, languages, set, setGame, force, get picked() { return picked; } };
+  window.I18n = { text, word, uiWord, list, lang, reset, languages, set, setGame, force, get picked() { return picked; } };
 })();

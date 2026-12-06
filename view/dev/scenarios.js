@@ -37,7 +37,29 @@
     { who: "partner", text: "Is something wrong?" },
   ];
 
+  const finale = {
+    title: "Story ending with Finish and Replay",
+    script: "scenario-finale",
+    beat: "farewell",
+    story: {
+      title: { en: "A Quiet Road", ru: "Тихая дорога" }, start: "meet",
+      beats: {
+        meet: { scene: "OStim2PStandingApartMF", say: [talk[1]], next: "farewell" },
+        farewell: { say: [{ who: "partner", text: { en: "Thank you for walking with me.", ru: "Спасибо, что прошёлся со мной." } }], end: true },
+      },
+    },
+  };
+
   window.OSV_SCENARIOS = {
+    "story-ending": { ...finale },
+    "story-ending-ru": { ...finale, lang: "ru" },
+    "story-ending-no-replay": { ...finale, title: "Story ending with replay turned off", settings: { offerReplay: false } },
+    "story-ending-continue": {
+      ...finale, title: "Story ending with Continue and Replay",
+      story: { ...finale.story, beats: { ...finale.story.beats,
+        farewell: { ...finale.story.beats.farewell, then: { story: "osvdev-basic" } },
+      } },
+    },
     "story-menu": {
       title: "A quest start's story menu (several stories can play: the player picks one)",
       state: { active: false, actors: [] },

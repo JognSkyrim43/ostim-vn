@@ -289,6 +289,24 @@
   // ---------------------------------------------------------------- ops
   const OPS = {
     ready: () => clone(H.st),
+    replay(a) {
+      const st = H.st, script = scripts(false)[a.script];
+      if (!st?.active || st.replaying || st.script !== a.script || !st.completed || !script) throw new Error("unavailable");
+      const { furniture: requiredFurniture, ...requirements } = script.requires || {};
+      if (!WouldPlay.requirementsPass(requirements, st.roles, H.flags)) throw new Error("conditions");
+      const scenes = Store.state.scenes || {}, opening = CheckCore.startScene(script, scenes, H.standIns ? known : () => true);
+      const have = info(st.sceneId)?.furniture, want = info(opening)?.furniture;
+      const setup = script.setup?.furniture, placed = typeof setup === "string" ? setup : setup?.type;
+      if ((want && !CheckCore.furnitureChildOf(have, want)) ||
+          (placed && !CheckCore.furnitureChildOf(have, placed)) ||
+          (requiredFurniture && !CheckCore.furnitureChildOf(have, requiredFurniture)) ||
+          (setup === false && have)) throw new Error("furniture");
+      st.replaying = true;
+      st.opening = opening;
+      st.startBeat = script.start;
+      log("replay: " + a.script, "event");
+      return clone(st);
+    },
     state: () => clone(H.st),
     scripts: () => scripts(),
     play(a) { H.st.script = a.script || ""; H.st.offers = []; H.st.roles = rolesOf(scripts()[H.st.script], H.st.actors); setTimeout(() => push("state"), 50); log("play " + H.st.script); return {}; },
@@ -309,12 +327,13 @@
         if (scene && known(scene)) await show(scene, { speedIdx: 0 });
         if (my !== moveTok || !st.active) return;
         if (scene) setScene(scene, false);
-        st.script = pick.id; st.offers = []; st.roles = rolesOf(next, st.actors);
+        st.script = pick.id; st.offers = []; st.roles = rolesOf(next, st.actors); st.completed = false;
         push("node");
       }, 400);
       return {};
     },
     event(a) {
+      if (a.kind === "end" && a.completed) H.st.completed = true;
       const what = a.kind === "choice" ? `choice ${a.choice} at ${a.beat}` : a.kind === "end" ? `end at ${a.beat}${a.completed ? " (completed)" : " (not completed)"}` : `${a.kind} ${a.beat || ""}`;
       log("event: " + what, "event");
       if (ui && ui.onEvent) ui.onEvent(a);

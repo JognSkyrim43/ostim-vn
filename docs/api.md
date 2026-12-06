@@ -350,6 +350,15 @@ without one, and then OStim asks its questions. With OStim's "intended sex only"
 male and one female actor: give the script a `pairing` (and versions for other pairings) so `CheckScript` says
 `"sexes"` instead.
 
+### Replaying a finished story
+
+Replay is a rehearsal in the current OStim thread. It checks the same version's cast, opening placement,
+furniture and story requirements again. Story and beat requirements read current game state, including the
+flags after the original story's end effects. Replay skips all script, beat and choice `sets`, last-choice writes and
+story ModEvents. A quest start's `onEnd` and ending-specific effects run once for the original ending. A replayed
+ending closes the scene, including an ending that normally leads into `then`. Scene playback and temporary actor
+presentation still run during rehearsal.
+
 ### Then: one evening, several stories, other furniture
 
 An end beat can lead on to another story with the same people, on other furniture: stand and talk, then sit on a

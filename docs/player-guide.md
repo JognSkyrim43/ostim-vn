@@ -66,6 +66,17 @@ you are in gets the overlay and its Play buttons, and stories made for a scene's
   dog), journal entries and map markers. When several stories fit, a menu asks which one to play; **Esc** closes it
   and nothing plays.
 
+## Finish or replay a story
+
+**The End** marks the final beat. On the last line, choose **Finish** to close the scene, or **Continue** if the
+story leads into another one. Choose **Replay** to read the same version again with the same cast in the same
+place. If the cast, position or story requirements fail the new check, the overlay leaves Finish or Continue
+available and shows a refusal hint.
+
+Replay keeps the original choices and quest progress saved. You can pick different choices in the rehearsal,
+using the flags from the completed run, and **Finish** closes it. **Offer replay at story end** is on by default
+and can be turned off in the overlay Settings or under **OStim VN > Overlay** in the MCM.
+
 ## Controls
 
 **Top bar, from left to right:**

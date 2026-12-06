@@ -143,8 +143,17 @@ ok("a direct topic that starts a story with an escorted actor stops the follow q
   /Follow::StoryUsesEscort[^\n]*\n\s*StopFollowing\(\)/.test(releaseEscort) &&
   /if \(Running\(q\)\) q->Stop\(\)/.test(quests));
 ok("the ending story checks its remembered cast and quest speaker for an escort",
-  /Quests::ReleaseStoryEscort\(std::exchange\(g_playingCast, \{\}\)\)/.test(scene) &&
+  /cast = std::exchange\(g_playingCast, \{\}\);[\s\S]*?Quests::ReleaseStoryEscort\(cast\)/.test(scene) &&
   /ReleaseStoryEscort\(\{\}, p.actor\)/.test(quests));
+const replay = scene.slice(scene.indexOf("bool Replay("), scene.indexOf("bool CheckRequirements("));
+const dispatcher = fs.readFileSync(path.join(root, "dll/src/Dispatcher.cpp"), "utf8");
+ok("replay checks the original cast and placement before stopping the VN follow quest",
+  /ActorHandles\(actors\) != g_replayCast/.test(replay) && /Scripts::CheckReplay/.test(replay) &&
+  /a_err = "furniture";\s*return false;[\s\S]*Quests::StopStoryEscort\(\);\s*g_replaying = true;/.test(replay) &&
+  /void StopStoryEscort\(\) \{ StopFollowing\(\); \}/.test(quests));
+ok("the replay bridge rejects effect and chain calls before any dispatcher side effects",
+  /Scene::Replaying\(\) && \(op == "sets" \|\| op == "event" \|\| op == "play" \|\| op == "chain"\)/.test(dispatcher) &&
+  dispatcher.indexOf("Scene::Replaying()") < dispatcher.indexOf("Scripts::ApplySets"));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

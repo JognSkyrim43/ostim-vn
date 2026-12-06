@@ -1528,6 +1528,22 @@ namespace OSV::Scripts
 		}
 	}
 
+	std::string CheckReplay(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap& a_roles)
+	{
+		const auto st = State();
+		const auto who = WhoOf(a_actors);
+		// The running thread keeps its exact version, role binding and slot order.
+		const auto e = Evaluate(*st, a_id, a_actors, who, false, true, &a_roles);
+		if (!e.why.empty()) return e.why;
+		const auto& sc = st->all[a_id];
+		const auto fs = st->firstSlots.find(a_id);
+		const auto* first = fs == st->firstSlots.end() ? nullptr : &fs->second;
+		const auto start = StartSceneOf(*st, a_id);
+		const auto placement = Arrange(*st, a_id, sc, a_roles, a_actors, PairingOf(sc), first, start, who, true);
+		if (!placement.why.empty()) return placement.why;
+		return placement.actors == a_actors ? std::string() : "placement";
+	}
+
 	std::optional<Pick> LastPick(const std::string& a_version)
 	{
 		const auto id = CanonicalId(a_version);

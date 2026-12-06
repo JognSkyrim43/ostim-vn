@@ -130,6 +130,21 @@ body.text-bg .dlg { background: rgba(8, 7, 6, 0.74); box-shadow: 0 0 calc(var(--
 .line .say.narrator { font-style: italic; color: #d6ccb6; }
 .bottom.empty .dlg { visibility: hidden; }
 .dlg-foot { display: contents; }
+.bottom.ending .dlg-foot {
+  display: flex; flex-direction: column; align-items: flex-end; gap: calc(var(--u) * 0.6);
+  min-width: calc(var(--u) * 24);
+}
+.story-end {
+  color: var(--ember); font-size: calc(var(--u) * 1.6); padding-inline-end: calc(var(--u) * 0.7);
+  text-shadow: 0 0 calc(var(--u) * 0.4) #080706;
+}
+.bottom.ending .nav { align-self: flex-end; gap: calc(var(--u) * 0.5); }
+#vnReplay, #vnFinish {
+  height: calc(var(--u) * 4); padding-inline: calc(var(--u) * 1);
+  background: rgba(8, 7, 6, 0.7); color: var(--ink); border: 1px solid rgba(236, 228, 210, 0.25);
+}
+#vnFinish { border-color: var(--ember); }
+#vnReplay:hover, #vnFinish:hover { background: rgba(236, 228, 210, 0.15); }
 
 /* choices: a centred list just above the box */
 .choices {
