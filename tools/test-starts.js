@@ -114,6 +114,14 @@ ok("INFO end queues the remaining effects without applying relative flags twice"
 ok("preflight validates that generation before opening a menu or allocating a run",
   /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*PlayOrOfferFollow\([^;]*a_generation, launch\)/.test(checks) &&
   /g_events\.Accept\(g_menu->generation\)/.test(quests) && /PlayOrOfferFollow\([^;]*m\.generation, launch\)/.test(quests));
+ok("a failed talk preflight queues a persistent message, and only a passing preflight can show the deferred reply",
+  /if \(t->fit\.empty\(\)\) \{[\s\S]*RefuseStart\(st, t->who, t->firstWhy, a_generation\);\s*\} else \{[\s\S]*QueueReply/.test(checks) &&
+  /if \(a_start\.interact && !a_start\.dialogueRefusals\) Notify\(line\);\s*else QueueRefusalMessage/.test(quests) &&
+  /RE::DebugMessageBox\(text\.c_str\(\)\)/.test(quests) && !/AddSubtitle/.test(quests));
+ok("quest messages wait for idle gameplay and cannot carry replies across loads",
+  /CanShowStartMessage\(\)[\s\S]*?RE::DialogueMenu::MENU_NAME[\s\S]*?RE::MessageBoxMenu::GetQueueSize/.test(quests) &&
+  /auto continueWhenClosed = g_events\.Guard\(a_generation/.test(quests) &&
+  /void OnPreLoad\(\)[\s\S]*?g_events\.SetLoading\(true\);\s*g_startMessages\.clear\(\);/.test(quests));
 const meetingCast = quests.slice(quests.indexOf(" MeetingActors(const Meeting&"), quests.indexOf("void BeginFollowing("));
 const locationChoice = quests.slice(quests.indexOf("void ShowWhere()"), quests.indexOf("void PlayOrOfferFollow("));
 const placeChoice = quests.slice(quests.indexOf("void TryPlace()"), quests.indexOf("void CheckFollowing()"));

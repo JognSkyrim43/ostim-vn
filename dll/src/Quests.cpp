@@ -79,6 +79,7 @@ namespace OSV::Quests
 		struct StartDef
 		{
 			std::string pack, quest, id, refuse, npc;
+			std::string deferredReply;     // authored reply omitted by the exporter from a story's INFO
 			std::vector<std::string> stories;   // story, or stories in order
 			bool        follow = true;
 			bool        menu = false;       // pick "menu": the player picks one of those that can play
@@ -144,15 +145,8 @@ namespace OSV::Quests
 		};
 		std::optional<Menu> g_menu;
 		std::uint64_t       g_menuToken = 0;
-		std::deque<std::string> g_refusalMessages;
-		bool g_refusalPollQueued = false;
-
-		struct RefusalSubtitle
-		{
-			RE::ObjectRefHandle speaker;
-			std::string text;
-		};
-		std::shared_ptr<const RefusalSubtitle> g_refusalSubtitle;
+		std::deque<std::function<void()>> g_startMessages;
+		bool g_startMessagePollQueued = false;
 
 		// Matches the records in mcm/OStimVN.esp (tools/build-follow-plugin.js).
 		constexpr RE::FormID kFollowQuest = 0x801, kFollowMessage = 0x80B;
@@ -296,7 +290,7 @@ namespace OSV::Quests
 			if (!CallStatic("Debug", "Notification", nullptr, RE::BSFixedString(a_msg))) logger::warn("quests: Debug.Notification could not be called");
 		}
 
-		bool CanShowRefusalMessage()
+		bool CanShowStartMessage()
 		{
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto ui = RE::UI::GetSingleton();
@@ -308,21 +302,19 @@ namespace OSV::Quests
 			});
 		}
 
-		void PollRefusalMessages(std::uint64_t a_generation)
+		void PollStartMessages(std::uint64_t a_generation)
 		{
 			const auto tasks = SKSE::GetTaskInterface();
-			if (!tasks || g_refusalPollQueued || g_refusalMessages.empty()) return;
-			g_refusalPollQueued = true;
+			if (!tasks || g_startMessagePollQueued || g_startMessages.empty()) return;
+			g_startMessagePollQueued = true;
 			auto poll = g_events.Guard(a_generation, [a_generation]() {
-				g_refusalPollQueued = false;
-				if (!g_refusalMessages.empty() && CanShowRefusalMessage()) {
-					auto text = std::move(g_refusalMessages.front());
-					g_refusalMessages.pop_front();
-					// Queue the native equivalent of Debug.MessageBox on this game-thread task.
-					// A Papyrus dispatch could run after the player opens another menu.
-					RE::DebugMessageBox(text.c_str());
+				g_startMessagePollQueued = false;
+				if (!g_startMessages.empty() && CanShowStartMessage()) {
+					auto show = std::move(g_startMessages.front());
+					g_startMessages.pop_front();
+					show();
 				}
-				PollRefusalMessages(a_generation);
+				PollStartMessages(a_generation);
 			});
 			std::thread([tasks, poll = std::move(poll)]() mutable {
 				std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -332,60 +324,55 @@ namespace OSV::Quests
 
 		void QueueRefusalMessage(std::string a_text, std::uint64_t a_generation)
 		{
-			g_refusalMessages.push_back(std::move(a_text));
-			PollRefusalMessages(a_generation);
+			// Queue the native equivalent of Debug.MessageBox on the game thread. A Papyrus
+			// dispatch could run after the player opens another menu.
+			g_startMessages.push_back([text = std::move(a_text)]() { RE::DebugMessageBox(text.c_str()); });
+			PollStartMessages(a_generation);
 		}
 
-		void ClearRefusalSubtitle()
+		class AcknowledgeReply : public RE::IMessageBoxCallback
 		{
-			const auto caption = std::exchange(g_refusalSubtitle, nullptr);
-			if (!caption) return;
-			const auto actor = caption->speaker.get();
-			const auto subtitles = RE::SubtitleManager::GetSingleton();
-			if (!actor || !subtitles) return;
-			// The actor may have begun another line before ours expired.
-			bool isCurrent = false;
+		public:
+			explicit AcknowledgeReply(std::function<void()> a_continue) : _continue(std::move(a_continue)) {}
+
+			void operator()(std::uint8_t a_button) override
 			{
-				const RE::BSSpinLockGuard lock(subtitles->lock);
-				for (const auto& line : subtitles->subtitles) {
-					if (line.speaker != caption->speaker) continue;
-					if (line.subtitle.c_str() != caption->text) return;
-					isCurrent = true;
-				}
+				if (a_button == 0 && _continue) std::exchange(_continue, nullptr)();
 			}
-			if (isCurrent) subtitles->RemoveSubtitle(actor.get());
+
+		private:
+			std::function<void()> _continue;
+		};
+
+		void QueueReply(std::string a_text, std::uint64_t a_generation, std::function<void()> a_continue)
+		{
+			g_startMessages.push_back([text = std::move(a_text), a_generation, next = std::move(a_continue)]() {
+				// Wait until the reply box is closed before showing the story/location choice.
+				auto continueWhenClosed = g_events.Guard(a_generation, [a_generation, next]() {
+					g_startMessages.push_front(next);
+					PollStartMessages(a_generation);
+				});
+				const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new AcknowledgeReply(continueWhenClosed) };
+				RE::BSTArray<RE::BSString> buttons;
+				buttons.emplace_back("$OK");
+				if (!RE::MessageBoxMenu::Create(RE::BSString(text.c_str()), callback, 0, RE::WARNING_TYPES::kDefault,
+						RE::UI_DEPTH_PRIORITY::kMessage, buttons)) {
+					logger::warn("quests: the story's reply box could not open");
+					continueWhenClosed();
+				}
+			});
+			PollStartMessages(a_generation);
 		}
 
-		void RefuseStart(const StartDef& a_start, RE::Actor* a_actor, const std::string& a_name,
+		void RefuseStart(const StartDef& a_start, const std::string& a_name,
 			const std::string& a_reason, std::uint64_t a_generation)
 		{
 			if (!a_start.on.empty()) return;
 			const std::string text = a_start.refuse.empty() ? "Not now." : a_start.refuse;
-			if (!a_start.dialogueRefusals) {
-				const auto reason = a_start.refuse.empty() && !a_reason.empty() && a_reason != "busy" ? " (" + a_reason + ")" : "";
-				Notify(a_name + ": " + text + reason);
-				return;
-			}
-			const auto subtitles = RE::SubtitleManager::GetSingleton();
-			if (a_start.interact || !a_actor || a_actor->IsPlayerRef() || a_actor->IsDead() ||
-				!a_actor->Is3DLoaded() || !subtitles) {
-				QueueRefusalMessage(text, a_generation);
-				return;
-			}
-			ClearRefusalSubtitle();
-			const auto caption = std::make_shared<RefusalSubtitle>(RefusalSubtitle{
-				a_actor->RE::TESObjectREFR::GetHandle(), text
-			});
-			g_refusalSubtitle = caption;
-			subtitles->AddSubtitle(a_actor, caption->text.c_str(), true);
-			const auto duration = std::chrono::milliseconds(std::clamp<std::size_t>(text.size() * 45, 4500, 12000));
-			auto clear = g_events.Guard(a_generation, [caption]() {
-				if (g_refusalSubtitle == caption) ClearRefusalSubtitle();
-			});
-			std::thread([duration, clear = std::move(clear)]() mutable {
-				std::this_thread::sleep_for(duration);
-				if (const auto tasks = SKSE::GetTaskInterface()) tasks->AddTask(std::move(clear));
-			}).detach();
+			const auto reason = a_start.refuse.empty() && !a_reason.empty() && a_reason != "busy" ? " (" + a_reason + ")" : "";
+			const auto line = a_name.empty() ? text + reason : a_name + ": " + text + reason;
+			if (a_start.interact && !a_start.dialogueRefusals) Notify(line);
+			else QueueRefusalMessage(a_start.interact ? text : line, a_generation);
 		}
 
 		void SetStage(RE::TESQuest* a_quest, std::uint16_t a_stage, const std::string& a_why)
@@ -1022,7 +1009,10 @@ namespace OSV::Quests
 				ApplyEnd(a_s, a_speaker);
 				return;
 			}
-			if (!a_speaker) return;
+			if (!a_speaker) {
+				if (!a_s.interact) RefuseStart(a_s, {}, {}, a_generation);
+				return;
+			}
 			std::shared_ptr<EventLaunch> launch;
 			if (!a_s.on.empty()) {
 				launch = std::make_shared<EventLaunch>();
@@ -1052,9 +1042,21 @@ namespace OSV::Quests
 				if (t->next >= st.stories.size() || (!st.menu && !t->fit.empty())) {
 					if (t->fit.empty()) {
 						logger::info("quests: no story of '{}' can play now: {}", st.id, t->firstWhy.empty() ? "the actor is gone" : t->firstWhy);
-						RefuseStart(st, t->actor.get().get(), t->who, t->firstWhy, a_generation);
-					} else if (st.menu && t->fit.size() > 1) ShowMenu(st, t->actor, t->fit, t->solo, a_generation);
-					else PlayOrOfferFollow(st, t->fit[0], t->solo[0], t->actor, a_generation, launch);
+						RefuseStart(st, t->who, t->firstWhy, a_generation);
+					} else {
+						const auto proceed = [t, launch, a_generation]() {
+							const auto& start = t->start;
+							if (start.menu && t->fit.size() > 1) ShowMenu(start, t->actor, t->fit, t->solo, a_generation);
+							else PlayOrOfferFollow(start, t->fit[0], t->solo[0], t->actor, a_generation, launch);
+						};
+						if (st.deferredReply.empty()) proceed();
+						else QueueReply(t->who + ": " + st.deferredReply, a_generation, [t, a_generation, proceed]() {
+							const auto speaker = t->actor.get();
+							if (MeetingBusy() || !TopicAllows(*Snapshot(), t->start, speaker.get()))
+								RefuseStart(t->start, t->who, {}, a_generation);
+							else proceed();
+						});
+					}
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
 					return;
 				}
@@ -1078,6 +1080,7 @@ namespace OSV::Quests
 					RE::BSFixedString(story), actors);
 				if (!ok) {
 					logger::error("quests: OStimVN.CheckScript could not be called (is Scripts/OStimVN.pex installed?)");
+					RefuseStart(st, t->who, {}, a_generation);
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });
 				}
 			};
@@ -1544,6 +1547,9 @@ namespace OSV::Quests
 						sd.event = StrOf(st, "event");
 						sd.at = st.contains("at") && st["at"].is_number_integer() ? st["at"].get<int>() : -1;
 					}
+					if (!sd.interact && sd.on.empty() && !sd.stories.empty() &&
+						m.contains("deferredReplies") && m["deferredReplies"] == true)
+						sd.deferredReply = StrOf(st, "reply");
 					sd.info = Resolve(StrOf(st["fids"], sd.interact || !sd.on.empty() ? "effect" : "info"), plugin);
 					// a Talk to start's INFO is loaded only while its quest runs: take its id from the plugin
 					if (!sd.info && !sd.interact && sd.on.empty()) sd.info = RuntimeId(StrOf(st["fids"], "info"), plugin);
@@ -1644,9 +1650,8 @@ namespace OSV::Quests
 	void OnPreLoad()
 	{
 		g_events.SetLoading(true);
-		g_refusalMessages.clear();
-		g_refusalPollQueued = false;
-		ClearRefusalSubtitle();
+		g_startMessages.clear();
+		g_startMessagePollQueued = false;
 		g_where.reset();
 		g_whereShowing = false;
 		g_escort.reset();  // the destination save's aliases are cleared in OnGameLoaded

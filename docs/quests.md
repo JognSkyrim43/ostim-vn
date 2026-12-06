@@ -265,12 +265,21 @@ checks: `view/dev/studio/js/quest-core.js` (the Studio, the MCP and `tools/check
 }
 ```
 
-Set `"dialogueRefusals": true` at the top of `quests.json` to show a refused Talk to start as
-a forced NPC subtitle. Use `refuse` for the actor's line. An absent line uses "Not now.".
-Refused Interact or spell starts, and refusals without a loaded speaker, use a message box.
-The box waits until the player is out of OStim and dialogue is closed. It also waits for menus
-that pause the game, use the cursor or menu input, or are modal. Passive HUD overlays can stay open.
-Automatic event starts stay silent when no story can play.
+When no story can play after a Talk to start, the player gets a message box that stays up until dismissed.
+Use `refuse` for the actor's line. An absent line uses "Not now.". The box waits for dialogue and other
+interactive menus to close and for the player to leave any OStim thread. Passive HUD overlays can stay open.
+
+To defer the accepting reply as well, set `"dialogueRefusals": true` at the top of `quests.json` and re-export
+the plugin with the Studio or `export_esp`. Ship the updated plugin and `quests.json` together and use the
+updated DLL. The export keeps the existing form IDs and writes `deferredReplies` to mark the paired export.
+Story topics use a neutral ellipsis while Skyrim closes dialogue. If a story passes its checks, the authored
+`reply` appears in an acknowledgement box before the story, story picker, or **Here / Follow me** choice.
+If every story fails, the box shows the refusal only. Storyless topics still play their reply in dialogue.
+An existing plugin still starts its stories and gets persistent refusals with the updated DLL alone. Its
+original dialogue reply stays in the plugin until it is re-exported.
+
+`dialogueRefusals` also gives Interact and spell starts a message box. Automatic event starts stay silent
+when no story can play.
 
 A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
 
@@ -373,7 +382,7 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   names, and calls `OStimVN.CheckScript(story, actors)`, then `OStimVN.StartScript(story, actors)` (the speaker and
   the story's other cast near the player): the same calls a dialogue fragment would make. With several stories it
   tries them in order; with a menu it shows the overlay's story menu of those that can play. When none can, the
-  actor's refusal line shows as a notification. A start without a story applies its flag changes when the reply
+  actor's refusal line appears in a message box. A start without a story applies its flag changes when the reply
   begins, so linked choices can read the updated gates. Its other end effects apply after the reply.
 - The player casts a start's spell: the DLL sees its effect land on an actor, checks the effect's conditions on them,
   and starts the story the same way. The player has each spell while its quest runs (`AddSpell` / `RemoveSpell`).

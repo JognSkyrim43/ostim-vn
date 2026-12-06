@@ -507,7 +507,7 @@ Papyrus; `OStimVN.dll` (`dll/src/Quests.cpp`) runs it:
   `OStimVN.StartScript(story, actors)`, which is what a dialogue fragment would call (section 4). `actors` is the
   speaker, then the story's other named cast found near the player (`requires.nearby` gives the distance, else 2000
   units), so a three-person story brings the third actor along. The version that fits the player and the actors
-  plays. When `CheckScript` returns a reason key, the start's `refuse` text shows as a notification and nothing
+  plays. When no story passes `CheckScript`, a Talk to start's `refuse` text appears in a message box and nothing
   changes.
 - **Several stories.** A start with `stories` tries them in order (`CheckScript` each) and plays the first that can
   play (`pick: "first"`, the default), or, with `pick: "menu"` and more than one that can play, shows the overlay's
