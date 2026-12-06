@@ -91,6 +91,17 @@ const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", t
   eq("H.order lists each actor once", H.order(scripts.s), ["b", "player", "a"]);
 }
 
+
+{
+  const actors = [{ id: AELA, sex: "F" }, { id: LYDIA, sex: "F" }, { id: "player", player: true, sex: "M" }];
+  const story = { cast: { aela: { id: AELA }, lydia: { id: LYDIA } }, setup: { positions: ["player", "lydia", "aela"] } };
+  const pick = CC.seatOrder(story, actors, { pairing: CC.pairingSlots("MFF") });
+  eq("watch join: target positions order the cast before OStim's stable sort",
+    pick.order.map((i) => actors[i].id), ["player", LYDIA, AELA]);
+  eq("watch join: named roles identify the original actors across the slot change",
+    [actors[pick.roles.lydia].id, actors[pick.roles.aela].id], [LYDIA, AELA]);
+}
+
 // ---------------------------------------------------------------- 4. a creature-first scene
 {
   const scenes = { TestTroll: { actors: [{ intendedSex: null, type: "troll" }, slot("F")] } };

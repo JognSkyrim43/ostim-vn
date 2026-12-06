@@ -84,6 +84,13 @@ const scene = read("dll/src/Scene.cpp");
 ok("DLL: watch threads are followed by mod events", /ostim_thread_scenechanged/.test(scene) && /ostim_thread_end/.test(scene));
 ok("DLL: the watch camera starts and ends with the watch", /Camera::WatchBegin\(a_id\)/.test(scene) && /Camera::WatchEnd\(a_why\)/.test(scene) && /Camera::WatchEnd\("load"\)/.test(scene));
 ok("DLL: a join hands the camera over", /Camera::WatchEnd\("join", true\)/.test(scene) && /Camera::AfterJoin\(partner\)/.test(scene));
+ok("DLL: the arranged actors are used for both the predicted sort and migration",
+  /ArrangeJoin\(story, cast, watchRoles\)/.test(scene) &&
+  /transform\(arrangement\.actors, std::back_inserter\(ids\)/.test(scene) &&
+  /MakeFunctionArguments\(std::move\(arrangement\.actors\)/.test(scene) &&
+  /MigrateWatch\(story, beatId, ids, pick\)/.test(scene));
+ok("DLL: the join reuses role bindings when it checks predicted and actual slots",
+  /ChooseJoin\(story, sorted, &roles\)/.test(scene) && /ChooseJoin\(g_script, actors, roles\)/.test(scene));
 ok("DLL: a watch thread stalls the climax and turns auto mode off", /SetAutoMode\(kPlugin, a_id, false\)/.test(scene) && /"stall"/.test(scene));
 ok("DLL: leaving releases the climax and turns auto mode back on", /"permit"/.test(scene) && /SetAutoMode\(kPlugin, id, true\)/.test(scene));
 const disp = read("dll/src/Dispatcher.cpp");

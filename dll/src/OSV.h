@@ -189,6 +189,9 @@ namespace OSV
 		// a_except: versions left out (OStimVN.psc tries the next one when one's furniture is missing).
 		Pick        Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread,
 				   const std::map<std::string, RE::Actor*>* a_roles = nullptr, const std::set<std::string>* a_except = nullptr);
+		// Arrange the target story's cast before OStim applies its migration sort.
+		Pick ArrangeJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors,
+			const std::map<std::string, RE::Actor*>& a_roles);
 		// Check join versions against OStim's predicted or actual slot order.
 		Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors,
 			const std::map<std::string, RE::Actor*>* a_roles = nullptr);

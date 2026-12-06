@@ -1421,7 +1421,7 @@ namespace OSV::Scene
 			std::function<void(const RE::BSScript::Variable&)> _then;
 		};
 
-		// OStim runs its own sort on the original actor list again during migration.
+		// OStim sorts the same authored arrangement again during migration.
 		void MigrateWatch(const std::string& a_story, const std::string& a_beat, const std::vector<RE::FormID>& a_ids, const Scripts::Pick& a_pick)
 		{
 			const auto thread = g_threadId.load();
@@ -1486,17 +1486,33 @@ namespace OSV::Scene
 			reply("You can't join while you're in another scene.");
 			return;
 		}
+		const auto cannotPlay = [reply](const std::string& a_reason) {
+			reply(a_reason == "sexes" ? "You can't join. OStim's positions don't fit the next story." :
+				"You can't join. The next story is unavailable (" + a_reason + ").");
+		};
 		auto cast = Actors();
+		const auto idOf = [](const RE::Actor* a_actor) { return a_actor->GetFormID(); };
+		std::vector<RE::FormID> watchIds;
+		std::ranges::transform(cast, std::back_inserter(watchIds), idOf);
+		std::map<std::string, RE::Actor*> watchRoles;
+		for (const auto& [role, id] : g_roles)
+			if (const auto actor = std::ranges::find(cast, id, idOf); actor != cast.end()) watchRoles.emplace(role, *actor);
 		cast.push_back(player);
+
+		auto arrangement = Scripts::ArrangeJoin(story, cast, watchRoles);
+		if (!arrangement.why.empty()) {
+			cannotPlay(arrangement.why);
+			return;
+		}
 		std::vector<RE::FormID> ids;
-		for (const auto actor : cast) ids.push_back(actor->GetFormID());
+		std::ranges::transform(arrangement.actors, std::back_inserter(ids), idOf);
 
 		// OActorUtil.Sort is OStim's ActorUtil::sort, the same function MigrateThread uses when the cast size changes.
 		// Match its empty dominant list and player index so the check includes its compatibility and MCM rules.
 		const auto epoch = g_epoch.load();
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);   // the page waits 5 s for a reply
-		const auto onSorted = [epoch, deadline, beatId, story, ids = std::move(ids), playerId = player->GetFormID(),
-			reply](const RE::BSScript::Variable& a_result) {
+		const auto onSorted = [epoch, deadline, beatId, story, ids = std::move(ids), watchIds = std::move(watchIds), playerId = player->GetFormID(),
+			roles = std::move(arrangement.roles), idOf, reply, cannotPlay](const RE::BSScript::Variable& a_result) {
 			if (g_epoch.load() != epoch || !Watching() || g_join.on || !g_thread->IsThreadValid(g_threadId.load()) ||
 				g_watchEndBeat != beatId) return;
 			if (std::chrono::steady_clock::now() >= deadline) {
@@ -1504,14 +1520,12 @@ namespace OSV::Scene
 				return;
 			}
 			const auto sorted = a_result.IsArray() ? a_result.Unpack<std::vector<RE::Actor*>>() : std::vector<RE::Actor*>();
-			const auto idOf = [](const RE::Actor* a_actor) { return a_actor->GetFormID(); };
 			if (std::ranges::any_of(sorted, [](const RE::Actor* a_actor) { return !a_actor; }) ||
 				!std::ranges::is_permutation(sorted, ids, {}, idOf)) {
 				reply("You can't join. OStim couldn't check the positions.");
 				return;
 			}
-			const std::span<const RE::FormID> castIds(ids.data(), ids.size() - 1);   // the player is last in the input
-			if (!std::ranges::equal(Actors(), castIds, {}, idOf)) {
+			if (!std::ranges::equal(Actors(), watchIds, {}, idOf)) {
 				reply("You can't join. The watch cast has changed.");
 				return;
 			}
@@ -1519,10 +1533,9 @@ namespace OSV::Scene
 				reply("You can't join while you're in another scene.");
 				return;
 			}
-			const auto pick = Scripts::ChooseJoin(story, sorted);
+			const auto pick = Scripts::ChooseJoin(story, sorted, &roles);
 			if (!pick.why.empty()) {
-				reply(pick.why == "sexes" ? "You can't join. OStim's positions don't fit the next story." :
-					"You can't join. The next story is unavailable (" + pick.why + ").");
+				cannotPlay(pick.why);
 				return;
 			}
 			MigrateWatch(story, beatId, ids, pick);
@@ -1530,7 +1543,7 @@ namespace OSV::Scene
 		};
 		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new JoinSortCallback(onSorted) };
-		const auto args = RE::MakeFunctionArguments(std::move(cast), std::vector<RE::Actor*>{}, -1);
+		const auto args = RE::MakeFunctionArguments(std::move(arrangement.actors), std::vector<RE::Actor*>{}, -1);
 		if (!vm || !vm->DispatchStaticCall("OActorUtil", "Sort", args, cb))
 			reply("You can't join. OStim couldn't check the positions.");
 	}

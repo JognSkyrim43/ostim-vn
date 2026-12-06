@@ -1077,11 +1077,14 @@ namespace OSV::Scripts
 	{
 		std::int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+		using RoleMap = std::map<std::string, RE::Actor*>;
+
 		// The cast bound to the actors, once, on the order they are given in (so `positions` and `dominant` name actors,
 		// whatever slot they end up in; CheckCore.bindCast): "player" (or id "player") is the player; a role with a
 		// character id takes the first actor with that id (any letter case); the other roles, in cast (file) order, take
 		// the actors left that are not the player, in the given order. False when a role that is not optional finds none.
-		bool BindIn(const std::vector<std::string>& a_order, const json& a_sc, const std::vector<RE::Actor*>& a_actors, std::map<std::string, RE::Actor*>& a_out)
+		bool BindIn(const std::vector<std::string>& a_order, const json& a_sc, const std::vector<RE::Actor*>& a_actors, RoleMap& a_out,
+			const RoleMap* a_preferred = nullptr)
 		{
 			a_out.clear();
 			if (!a_sc.is_object() || !a_sc.contains("cast") || !a_sc["cast"].is_object()) return true;
@@ -1092,6 +1095,11 @@ namespace OSV::Scripts
 				if (a && a != pc) others.emplace_back(a, Characters::IdOf(a));
 			std::set<RE::Actor*> used;
 			const auto optional = [](const json& c) { return c.is_object() && c.contains("optional") && c["optional"].is_boolean() && c["optional"].get<bool>(); };
+			const auto prefer = [&](const std::string& a_role) -> RE::Actor* {
+				if (!a_preferred) return nullptr;
+				const auto it = a_preferred->find(a_role);
+				return it != a_preferred->end() ? it->second : nullptr;
+			};
 			for (const auto& role : a_order) {
 				const auto& c = cast[role];
 				const auto  id = StrOf(c, "id");
@@ -1100,13 +1108,26 @@ namespace OSV::Scripts
 					continue;
 				}
 				if (id.empty()) continue;
-				const auto it = std::ranges::find_if(others, [&](const auto& o) { return !used.contains(o.first) && SameIdNoCase(o.second, id); });
+				const auto matches = [&](const auto& o) { return !used.contains(o.first) && SameIdNoCase(o.second, id); };
+				auto it = others.end();
+				if (const auto actor = prefer(role))
+					it = std::ranges::find_if(others, [&](const auto& o) { return o.first == actor && matches(o); });
+				if (it == others.end()) it = std::ranges::find_if(others, matches);
 				if (it == others.end()) {
 					if (optional(c)) continue;
 					return false;
 				}
 				used.insert(it->first);
 				a_out[role] = it->first;
+			}
+			// Retain actors for shared unnamed roles before giving unbound roles the remaining slots.
+			if (a_preferred) {
+				for (const auto& role : a_order) {
+					if (a_out.contains(role) || !StrOf(cast[role], "id").empty()) continue;
+					const auto actor = prefer(role);
+					if (actor && std::ranges::find(others, actor, [](const auto& a_entry) { return a_entry.first; }) != others.end() && used.insert(actor).second)
+						a_out[role] = actor;
+				}
 			}
 			for (const auto& role : a_order) {
 				const auto& c = cast[role];
@@ -1309,8 +1330,6 @@ namespace OSV::Scripts
 			return true;
 		}
 
-		using RoleMap = std::map<std::string, RE::Actor*>;
-
 		RE::Actor* RoleActor(const std::string& a_name, const RoleMap& a_roles)
 		{
 			if (a_name == "player") return RE::PlayerCharacter::GetSingleton();
@@ -1332,9 +1351,9 @@ namespace OSV::Scripts
 		//   2. setup.positions kept (most of its actors in their slot),
 		//   3. the given order (the first permutation).
 		// Then OStim itself is asked, best first, whether the order fulfils the start scene (Scene::FulfilsStart: its
-		// actor requirements too); OStim would drop the start scene otherwise. "requirements" when it accepts none.
+		// actor requirements too) for new threads. Migration keeps the arrangement but OStim picks its own opening.
 		Arranged Arrange(const Loaded& a_st, const std::string& a_id, const json& a_sc, const RoleMap& a_roles, const std::vector<RE::Actor*>& a_actors,
-			const Slots& a_pairing, const Slots* a_first, const std::string& a_start, const WhoMap& a_who, bool a_loose)
+			const Slots& a_pairing, const Slots* a_first, const std::string& a_start, const WhoMap& a_who, bool a_loose, bool a_checkStart)
 		{
 			const auto n = a_actors.size();
 			const auto setup = a_sc.contains("setup") && a_sc["setup"].is_object() ? a_sc["setup"] : json::object();
@@ -1388,7 +1407,7 @@ namespace OSV::Scripts
 				return a.rank < b.rank;
 			});
 			for (const auto& c : cands) {
-				const auto ok = Scene::FulfilsStart(c.actors, a_start);
+				const auto ok = a_checkStart ? Scene::FulfilsStart(c.actors, a_start) : std::nullopt;
 				if (!ok || *ok) {
 					if (dom && static_cast<std::size_t>(c.dom) < n)
 						logger::info("script {}: {} of {} actors sit in a slot that matches their dom / sub (no order that fits allows more)", a_id, c.dom, n);
@@ -1407,7 +1426,7 @@ namespace OSV::Scripts
 			RoleMap                 roles;
 		};
 
-		enum class CastUse { Running, Starting, Joined };
+		enum class CastUse { Running, Starting, JoinInput, Joined };
 
 		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, CastUse a_use, bool a_loose,
 			const RoleMap* a_given)
@@ -1415,9 +1434,11 @@ namespace OSV::Scripts
 			if (!a_st.all.contains(a_id)) return { "unknown-script", 0, {}, {} };
 			const auto& sc = a_st.all[a_id];
 			const bool starting = a_use == CastUse::Starting;
+			const bool arrange = starting || a_use == CastUse::JoinInput;
+			const bool joining = a_use == CastUse::JoinInput || a_use == CastUse::Joined;
 			const bool watch = sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
 			if (watch) {
-				if (a_use == CastUse::Joined) return { "watch", 0, {}, {} };
+				if (joining) return { "watch", 0, {}, {} };
 				if (std::ranges::any_of(a_actors, [](const RE::Actor* a) { return a && a->IsPlayerRef(); })) return { "cast", 0, {}, {} };
 			}
 			const auto  off = a_st.off.find(a_id);
@@ -1425,8 +1446,8 @@ namespace OSV::Scripts
 			RoleMap roles;
 			// a binding made before (StartScript's, for the same actors): kept, so each role keeps its actor
 			const bool given = a_given && std::ranges::all_of(*a_given, [&](const auto& kv) { return kv.second && std::ranges::find(a_actors, kv.second) != a_actors.end(); });
-			if (given) roles = *a_given;
-			else if (!BindIn(CastIds(a_st, a_id, sc), sc, a_actors, roles)) return { "cast", 0, {}, {} };
+			if (given && !joining) roles = *a_given;
+			else if (!BindIn(CastIds(a_st, a_id, sc), sc, a_actors, roles, joining ? a_given : nullptr)) return { "cast", 0, {}, {} };
 			const auto p = PairingOf(sc);
 			const auto fs = a_st.firstSlots.find(a_id);
 			const Slots* first = fs == a_st.firstSlots.end() ? nullptr : &fs->second;
@@ -1441,8 +1462,8 @@ namespace OSV::Scripts
 				if (want && want != a_actors.size()) return { "actors", 1, {}, {} };
 			}
 			auto ordered = a_actors;
-			if (starting) {
-				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose);
+			if (arrange) {
+				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose, starting);
 				if (!ar.why.empty()) return { ar.why, 2, {}, {} };
 				ordered = std::move(ar.actors);
 			} else if (!p.empty() && !Fits(p, ordered, a_who, a_loose)) {
@@ -1453,7 +1474,7 @@ namespace OSV::Scripts
 				return { "sexes", 2, {}, {} };
 			if (off != a_st.off.end()) return { off->second, 3, {}, {} };
 			// A new thread needs the resolved opening. Existing threads with a pairing also need the slot check.
-			if ((!p.empty() || starting || a_use == CastUse::Joined) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
+			if ((!p.empty() || starting || joining) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
 			// a new thread can't take an actor that is already in an OStim thread (OStim would refuse the start)
 			if (starting)
 				for (const auto a : a_actors)
@@ -1567,6 +1588,11 @@ namespace OSV::Scripts
 		const std::set<std::string>* a_except)
 	{
 		return ChooseFor(a_id, a_actors, a_newThread ? CastUse::Starting : CastUse::Running, a_roles, a_except);
+	}
+
+	Pick ArrangeJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap& a_roles)
+	{
+		return ChooseFor(a_id, a_actors, CastUse::JoinInput, &a_roles, nullptr);
 	}
 
 	Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap* a_roles)
