@@ -159,7 +159,7 @@
       lines: talk, hidden: true,
     },
     "watch-ff": {
-      title: "A watch story: two NPCs, the player watches (the watcher's thought is italic, End reads Leave)",
+      title: "A watch story: two NPCs, watcher thoughts, Leave, and no Prism switch",
       state: { watch: true, sceneId: "OStim2PStandingKissFF", name: "Standing Kiss [FF]",
         actors: [{ formId: 77, id: "Skyrim.esm|01A696", name: "Aela the Huntress", female: true, excitement: 34, climaxes: 0, player: false },
           { formId: 99, id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true, excitement: 22, climaxes: 0, player: false }],

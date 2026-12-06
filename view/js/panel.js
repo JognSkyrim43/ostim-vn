@@ -39,6 +39,7 @@
     // a watch story (the player is not in the scene): End reads "Leave"; the NPCs carry on
     const watch = !!st.watch;
     document.body.classList.toggle("watch", watch);
+    el.hide.hidden = watch;  // Prism controls the player thread, so it returns when the player joins.
     if (el.stop.dataset.label !== (watch ? "Leave" : "End")) {
       el.stop.dataset.label = watch ? "Leave" : "End";
       el.stop.setAttribute("aria-label", watch ? "Leave the scene" : "End the scene");
@@ -133,6 +134,7 @@
 
   /** one or the other: this overlay, or OStim's own interface (Prism and its meters) */
   function setOStimUi(on) {
+    if (on && P.st && P.st.watch) return;
     document.body.classList.toggle("hidden", on); el.show.hidden = !on;
     Bridge.call("ostimui", { on }).catch(() => {});
     try { if (window.parent !== window) window.parent.postMessage({ osv: "ostimui", on }, "*"); } catch (e) { /* dev harness only */ }
