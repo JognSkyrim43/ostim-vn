@@ -365,7 +365,8 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   names, and calls `OStimVN.CheckScript(story, actors)`, then `OStimVN.StartScript(story, actors)` (the speaker and
   the story's other cast near the player): the same calls a dialogue fragment would make. With several stories it
   tries them in order; with a menu it shows the overlay's story menu of those that can play. When none can, the
-  actor's refusal line shows as a notification. A start without a story applies its end at once.
+  actor's refusal line shows as a notification. A start without a story applies its flag changes when the reply
+  begins, so linked choices can read the updated gates. Its other end effects apply after the reply.
 - The player casts a start's spell: the DLL sees its effect land on an actor, checks the effect's conditions on them,
   and starts the story the same way. The player has each spell while its quest runs (`AddSpell` / `RemoveSpell`).
 - The player presses an Interact start's prompt: the entry casts the start's spell on the actor, and the DLL sees its

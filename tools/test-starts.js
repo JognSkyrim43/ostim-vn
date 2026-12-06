@@ -104,6 +104,13 @@ const checks = quests.slice(quests.indexOf("*step = [t, step, launch, a_generati
 ok("queued dialogue and effect starts carry their original save generation",
   /Guard\(\*generation, \[start, h, generation = \*generation\]/.test(quests) &&
   /Guard\(\*generation, \[start, h, player, generation = \*generation\]/.test(quests));
+const topic = quests.slice(quests.indexOf("ProcessEvent(const RE::TESTopicInfoEvent*"), quests.indexOf("ProcessEvent(const RE::TESMagicEffectApplyEvent*"));
+ok("storyless dialogue applies flags and refreshes gates at INFO begin in the captured save",
+  /flagsAtTopicBegin = def\.stories\.empty\(\)/.test(topic) &&
+  /kTopicBegin && flagsAtTopicBegin[\s\S]*Guard\(\*generation,[\s\S]*ApplySets\(sets, false\)\.empty\(\)\) RefreshGates\(\)/.test(topic) &&
+  /threadID == GetCurrentThreadId\(\)\) apply\(\);\s*else .*AddTask\(std::move\(apply\)\)/.test(topic));
+ok("INFO end queues the remaining effects without applying relative flags twice",
+  /kTopicEnd[\s\S]*if \(flagsAtTopicBegin\) start\.onEnd\.erase\("flags"\)[\s\S]*AddTask\(g_events\.Guard\(\*generation,[\s\S]*OnStart\(start, h\.get\(\)\.get\(\), generation\)/.test(topic));
 ok("preflight validates that generation before opening a menu or allocating a run",
   /g_events\.Accept\(a_generation\)[\s\S]*ShowMenu\([^;]*a_generation\)[\s\S]*Play\([^;]*a_generation, launch\)/.test(checks) &&
   /g_events\.Accept\(g_menu->generation\)/.test(quests) && /Play\([^;]*m\.generation, launch\)/.test(quests));
