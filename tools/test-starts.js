@@ -116,7 +116,7 @@ ok("preflight validates that generation before opening a menu or allocating a ru
   /g_events\.Accept\(g_menu->generation\)/.test(quests) && /PlayOrOfferFollow\([^;]*m\.generation, launch\)/.test(quests));
 ok("a failed talk preflight queues a persistent message, and only a passing preflight can show the deferred reply",
   /if \(t->fit\.empty\(\)\) \{[\s\S]*RefuseStart\(st, t->who, t->firstWhy, a_generation\);\s*\} else \{[\s\S]*QueueReply/.test(checks) &&
-  /if \(a_start\.interact && !a_start\.dialogueRefusals\) Notify\(line\);\s*else QueueRefusalMessage/.test(quests) &&
+  /else QueueRefusalMessage\(RefusalLine\(a_start, a_name, a_reason\), a_generation\)/.test(quests) &&
   /RE::DebugMessageBox\(text\.c_str\(\)\)/.test(quests) && !/AddSubtitle/.test(quests));
 ok("quest messages wait for idle gameplay and cannot carry replies across loads",
   /CanShowStartMessage\(\)[\s\S]*?RE::DialogueMenu::MENU_NAME[\s\S]*?RE::MessageBoxMenu::GetQueueSize/.test(quests) &&
@@ -125,12 +125,32 @@ ok("quest messages wait for idle gameplay and cannot carry replies across loads"
 const meetingCast = quests.slice(quests.indexOf(" MeetingActors(const Meeting&"), quests.indexOf("void BeginFollowing("));
 const locationChoice = quests.slice(quests.indexOf("void ShowWhere()"), quests.indexOf("void PlayOrOfferFollow("));
 const placeChoice = quests.slice(quests.indexOf("void TryPlace()"), quests.indexOf("void CheckFollowing()"));
+ok("an existing escort blocks a new location choice before the accepting reply and is checked again after acknowledgement",
+  /if \(RefuseFollowConflict\(a_s, a_generation\)\) return;[\s\S]*?\*step =/.test(quests) &&
+  /QueueReply\([\s\S]*?if \(RefuseFollowConflict\(t->start, a_generation\)\) return false/.test(checks) &&
+  /if \(!validate\(\)\) return;[\s\S]*?g_startMessages\.push_front\(\[validate, next\]\(\) \{ if \(validate\(\)\) next\(\);/.test(quests));
+ok("a refused Follow me destination keeps the escort and uses the persistent message path",
+  /"CheckStart",[\s\S]*?\|\| !why\.empty\(\)\) \{\s*RefuseMeeting\(picked, actor\.get\(\), meeting\.generation, why\);\s*return;\s*\}\s*StopFollowing\(\);/.test(placeChoice) &&
+  /void RefuseMeeting\([\s\S]*?if \(a_start\) RefuseStart\(/.test(quests));
+ok("a failed launch queues its own talk refusal once after clearing the run, only in the captured save",
+  /void FailRun[\s\S]*?WaitingFor\(a_run\)[\s\S]*?g_pending\.reset\(\);[\s\S]*?g_events\.Accept\(failed\.generation\)[\s\S]*?QueueRefusalMessage\(std::move\(failed\.refusal\), failed\.generation\)/.test(quests));
 ok("Here, Follow me and This is the place use normal quest cast resolution to recheck the remembered actors",
   /CastWith\(a_meeting\.story, speaker\.get\(\)\)/.test(meetingCast) &&
   /find\(available, actor\.get\(\)\)/.test(meetingCast) &&
   /const auto actors = MeetingActors\(meeting\)/.test(locationChoice) &&
   /BeginFollowing\(meeting, \*actors\)/.test(locationChoice) &&
   (placeChoice.match(/MeetingActors\(meeting\)/g) || []).length === 2);
+const questPreflight = papyrusFn(read("dll/papyrus/OStimVNQuestPreflight.psc"), "CheckStart") || "";
+ok("quest preflight and launch use the same placement search and fall back to OStim for an incompatible opening",
+  [questPreflight, startScript].every((body) => /FindFurnitureNear\(useType, ordered, FurnitureRadius\(version\)\)/.test(body.replaceAll("OStimVN.", "")) &&
+    /if startScene == "" \|\| !StartSceneFitsFurniture\(startScene, actualType\)\s+startScene = FallbackStartScene\(ordered, furnitureRef\)/.test(body.replaceAll("OStimVN.", ""))) &&
+  /if startScene == ""\s+return "opening"/.test(questPreflight) &&
+  (quests.match(/CallStatic\("OStimVNQuestPreflight", "CheckStart"/g) || []).length === 2);
+const preflightPex = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVNQuestPreflight.pex")));
+const compiledCheck = preflightPex.functions.checkstart?.calls.map((call) => call.name) || [];
+ok("the shipped quest PEX checks the selected version's actual opening before offering the story",
+  ["FurnishedVersion", "OrderActors", "FindFurnitureNear", "StartSceneFitsFurniture", "FallbackStartScene"].every((name) => compiledCheck.includes(name)) &&
+  !compiledCheck.includes("Create"));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

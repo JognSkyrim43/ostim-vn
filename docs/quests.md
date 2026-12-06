@@ -96,8 +96,9 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
   speaker and the selected story's other actors somewhere else. If the start offers several stories, choose
   the story first. Talk to the speaker again and pick **This is the place.**, **Follow me a bit further.**,
   or **Never mind.** Choosing the place checks the original dialogue conditions and the same story and cast
-  again. If it cannot play, you can keep moving or cancel. Canceling leaves the start available and applies
-  no end effects or cooldown. Turn off **Offer Follow me before the story** (set `"follow": false` in
+  again. If it cannot play, a refusal box appears and you can keep moving or cancel. A second start that would offer
+  **Follow me** asks you to finish or cancel the first plan before it accepts. Canceling leaves the start available
+  and applies no end effects or cooldown. Turn off **Offer Follow me before the story** (set `"follow": false` in
   `quests.json`) for starts tied to a fixed place. Players can turn it off under **OStim VN -> Story options**.
   These choices work with existing Studio-exported Talk to plugins.
 - **On its own** (event starts). "Arrives at a place" fires each time the player's location changes (a town, an
@@ -271,11 +272,12 @@ interactive menus to close and for the player to leave any OStim thread. Passive
 
 To defer the accepting reply as well, set `"dialogueRefusals": true` at the top of `quests.json` and re-export
 the plugin with the Studio or `export_esp`. Ship the updated plugin and `quests.json` together and use the
-updated DLL. The export keeps the existing form IDs and writes `deferredReplies` to mark the paired export.
+updated OStim VN DLL and its `Scripts/OStimVNQuestPreflight.pex`. The export keeps the existing form IDs and writes
+`deferredReplies` to mark the paired export.
 Story topics use a neutral ellipsis while Skyrim closes dialogue. If a story passes its checks, the authored
 `reply` appears in an acknowledgement box before the story, story picker, or **Here / Follow me** choice.
 If every story fails, the box shows the refusal only. Storyless topics still play their reply in dialogue.
-An existing plugin still starts its stories and gets persistent refusals with the updated DLL alone. Its
+An existing plugin still starts its stories and gets persistent refusals with an OStim VN update. Its
 original dialogue reply stays in the plugin until it is re-exported.
 
 `dialogueRefusals` also gives Interact and spell starts a message box. Automatic event starts stay silent
@@ -379,8 +381,8 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   them on every load; once each is at its stage, it sets the quest's first stage (Papyrus `SetStage`, which starts it).
   `onEnd.globals` sets the globals' values when a story ends (`days+N` reads the game's days passed).
 - The player picks a start's line: the DLL sees the topic end (`TESTopicInfoEvent`) for an INFO that a `quests.json`
-  names, and calls `OStimVN.CheckScript(story, actors)`, then `OStimVN.StartScript(story, actors)` (the speaker and
-  the story's other cast near the player): the same calls a dialogue fragment would make. With several stories it
+  names, checks the story and its opening with `OStimVNQuestPreflight.CheckStart`, and launches a passing story
+  through `OStimVN.StartQuestScript` with the speaker and the other cast near the player. With several stories it
   tries them in order; with a menu it shows the overlay's story menu of those that can play. When none can, the
   actor's refusal line appears in a message box. A start without a story applies its flag changes when the reply
   begins, so linked choices can read the updated gates. Its other end effects apply after the reply.

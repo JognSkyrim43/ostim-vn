@@ -5,10 +5,10 @@
 // file is what the scripts would have done:
 //   - the player picks a start's line (TESTopicInfoEvent, topic end, for an INFO quests.json names), or presses its
 //     prompt (TESMagicEffectApplyEvent: the start's effect lands on the actor, cast by the player): the start's story
-//     plays with that actor (OStimVN.CheckScript, then OStimVN.StartScriptWith, the same Papyrus a dialogue fragment
-//     or an effect script calls); a start without a story applies its end effects at once, with dialogue flags
+//     plays with that actor (OStimVNQuestPreflight.CheckStart, then OStimVN.StartQuestScript); a start without a
+//     story applies its end effects at once, with dialogue flags
 //     applied at topic begin so Skyrim can evaluate follow-up choices against the updated gates;
-//   - a start has several stories: the first that can play (CheckScript in order), or a menu of those that can play
+//   - a start has several stories: the first that can play (checked in order), or a menu of those that can play
 //     (the overlay's story menu: osv_event "menu", op "menu"), the player's pick plays;
 //   - a game loads (or the quests reload): the player gets each quest's perk, so its prompts can show; while a quest
 //     runs the player has the powers of its spell starts (taken away once it completes or stops);
@@ -128,6 +128,8 @@ namespace OSV::Quests
 			RE::FormID      info = 0;
 			RE::ActorHandle actor;   // the start's actor (a turn back after the story)
 			std::string     playing;
+			std::uint64_t   generation;
+			std::string     refusal;  // Talk to failures after allocating the run
 		};
 		std::optional<Pending> g_pending;
 		struct EventLaunch {};
@@ -142,6 +144,7 @@ namespace OSV::Quests
 			std::vector<std::string> stories;
 			std::vector<bool>        solo;
 			std::uint64_t            generation = 0;
+			bool                     talk = false;
 		};
 		std::optional<Menu> g_menu;
 		std::uint64_t       g_menuToken = 0;
@@ -344,12 +347,15 @@ namespace OSV::Quests
 			std::function<void()> _continue;
 		};
 
-		void QueueReply(std::string a_text, std::uint64_t a_generation, std::function<void()> a_continue)
+		void QueueReply(std::string a_text, std::uint64_t a_generation, std::function<bool()> a_validate,
+			std::function<void()> a_continue)
 		{
-			g_startMessages.push_back([text = std::move(a_text), a_generation, next = std::move(a_continue)]() {
+			g_startMessages.push_back([text = std::move(a_text), a_generation,
+					validate = std::move(a_validate), next = std::move(a_continue)]() {
+				if (!validate()) return;
 				// Wait until the reply box is closed before showing the story/location choice.
-				auto continueWhenClosed = g_events.Guard(a_generation, [a_generation, next]() {
-					g_startMessages.push_front(next);
+				auto continueWhenClosed = g_events.Guard(a_generation, [a_generation, validate, next]() {
+					g_startMessages.push_front([validate, next]() { if (validate()) next(); });
 					PollStartMessages(a_generation);
 				});
 				const RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new AcknowledgeReply(continueWhenClosed) };
@@ -364,15 +370,25 @@ namespace OSV::Quests
 			PollStartMessages(a_generation);
 		}
 
-		void RefuseStart(const StartDef& a_start, const std::string& a_name,
+		bool IsTalkStart(const StartDef& a_start)
+		{
+			return !a_start.interact && a_start.on.empty();
+		}
+
+		std::string RefusalLine(const StartDef& a_start, std::string_view a_name, const std::string& a_reason = {})
+		{
+			const std::string text = a_start.refuse.empty() ? "Not now." : a_start.refuse;
+			const auto reason = a_start.refuse.empty() && !a_reason.empty() && a_reason != "busy" ? " (" + a_reason + ")" : "";
+			return a_name.empty() ? text + reason : fmt::format("{}: {}{}", a_name, text, reason);
+		}
+
+		void RefuseStart(const StartDef& a_start, std::string_view a_name,
 			const std::string& a_reason, std::uint64_t a_generation)
 		{
 			if (!a_start.on.empty()) return;
-			const std::string text = a_start.refuse.empty() ? "Not now." : a_start.refuse;
-			const auto reason = a_start.refuse.empty() && !a_reason.empty() && a_reason != "busy" ? " (" + a_reason + ")" : "";
-			const auto line = a_name.empty() ? text + reason : a_name + ": " + text + reason;
-			if (a_start.interact && !a_start.dialogueRefusals) Notify(line);
-			else QueueRefusalMessage(a_start.interact ? text : line, a_generation);
+			if (a_start.interact && !a_start.dialogueRefusals) Notify(RefusalLine(a_start, a_name, a_reason));
+			else if (a_start.interact) QueueRefusalMessage(RefusalLine(a_start, {}), a_generation);
+			else QueueRefusalMessage(RefusalLine(a_start, a_name, a_reason), a_generation);
 		}
 
 		void SetStage(RE::TESQuest* a_quest, std::uint16_t a_stage, const std::string& a_why)
@@ -735,12 +751,18 @@ namespace OSV::Quests
 			std::uint64_t a_generation, std::shared_ptr<EventLaunch> a_launch,
 			const std::vector<RE::Actor*>* a_exact = nullptr)
 		{
-			if (!g_events.Accept(a_generation) || g_pending) return;
+			if (!g_events.Accept(a_generation)) return;
 			const auto actor = a_actor.get();
+			const auto talk = IsTalkStart(a_s);
+			const std::string_view who = actor ? actor->GetDisplayFullName() : "";
+			if (g_pending || (talk && !actor)) {
+				if (talk) RefuseStart(a_s, who, {}, a_generation);
+				return;
+			}
 			logger::info("quests: '{}' ({} / {}): starting story {}{}", a_s.id, a_s.pack, a_s.quest, a_story, a_solo ? " (the player alone)" : "");
 			const auto actors = a_exact ? *a_exact : a_solo ? std::vector<RE::Actor*>{} : CastWith(a_story, actor.get());
 			const auto run = Scripts::NewRunId();
-			g_pending = Pending{ { run, a_story }, a_s.info, a_actor };
+			g_pending = Pending{ { run, a_story }, a_s.info, a_actor, {}, a_generation, talk ? RefusalLine(a_s, who) : "" };
 			const bool ok = CallStatic("OStimVN", "StartQuestScript", [run, a_story, a_launch](const Var& t) {
 				if (!g_pending || g_pending->launch.run != run) return;
 				const auto thread = t.IsInt() ? t.GetSInt() : -1;
@@ -764,12 +786,33 @@ namespace OSV::Quests
 			return form ? form->As<T>() : nullptr;
 		}
 
+		bool OffersFollow(const StartDef& a_start)
+		{
+			return Follow::OffersChoice(GetSettings().followMe, a_start.follow, IsTalkStart(a_start)) &&
+				FollowForm<RE::TESQuest>(kFollowQuest) && FollowForm<RE::BGSMessage>(kFollowMessage);
+		}
+
+		bool RefuseFollowConflict(const StartDef& a_start, std::uint64_t a_generation)
+		{
+			if ((!g_escort && !g_where) || !OffersFollow(a_start)) return false;
+			QueueRefusalMessage(g_escort ? "Speak to the person following you to finish or cancel the previous plan." :
+				"Finish or cancel the previous story's location choice first.", a_generation);
+			return true;
+		}
+
 		const StartDef* MeetingStart(const Data& a_data, const Meeting& a_meeting)
 		{
 			const auto it = a_data.starts.find(a_meeting.info);
 			if (it == a_data.starts.end() || it->second.interact || !it->second.on.empty() ||
 				std::ranges::find(it->second.stories, a_meeting.story) == it->second.stories.end()) return nullptr;
 			return &it->second;
+		}
+
+		void RefuseMeeting(const StartDef* a_start, RE::Actor* a_actor, std::uint64_t a_generation,
+			const std::string& a_reason = {})
+		{
+			if (a_start) RefuseStart(*a_start, a_actor ? a_actor->GetDisplayFullName() : "", a_reason, a_generation);
+			else QueueRefusalMessage("The story is unavailable here.", a_generation);
 		}
 
 		bool TopicAllows(const Data& a_data, const StartDef& a_start, RE::Actor* a_speaker)
@@ -832,7 +875,7 @@ namespace OSV::Quests
 			const auto cal = RE::Calendar::GetSingleton();
 			const auto speaker = a_meeting.speaker.get();
 			if (!q || !cal || !speaker || q->IsStopping() || (!Running(q) && !q->Start())) {
-				Notify("They cannot follow you right now.");
+				QueueRefusalMessage("They cannot follow you right now.", a_meeting.generation);
 				return;
 			}
 			// Alias 0 is the speaker. Other aliases have the same package without the dialogue.
@@ -842,7 +885,8 @@ namespace OSV::Quests
 			for (std::uint32_t i = 0; i < followers.size(); ++i) {
 				q->ForceRefIntoAlias(i, followers[i]);
 				if (q->GetAliasedRef(i).get().get() != followers[i]) {
-					StopFollowing("They cannot follow you right now.");
+					StopFollowing();
+					QueueRefusalMessage("They cannot follow you right now.", a_meeting.generation);
 					return;
 				}
 				followers[i]->EvaluatePackage();
@@ -855,51 +899,52 @@ namespace OSV::Quests
 			if (!g_where || g_whereShowing || DialogueOpen()) return;
 			auto meeting = *g_where;
 			const auto say = FollowForm<RE::BGSMessage>(kFollowMessage);
-			const auto ui = RE::UI::GetSingleton();
-			if (!g_events.Accept(meeting.generation) || MeetingBusy() || !say ||
-				(ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME)))) {
+			if (!g_events.Accept(meeting.generation)) {
 				g_where.reset();
 				return;
 			}
+			if (MeetingBusy() || !say) {
+				g_where.reset();
+				QueueRefusalMessage("The story's location choice could not open.", meeting.generation);
+				return;
+			}
+			if (!CanShowStartMessage()) return;
 			g_whereShowing = true;
 			if (!CallMethod(say, "Show", [meeting](const Var& a_result) {
 					if (!g_events.Accept(meeting.generation) || !g_where || g_where->token != meeting.token) return;
 					g_where.reset();
 					g_whereShowing = false;
 					const auto action = Follow::Choice(a_result.IsInt() ? a_result.GetSInt() : -1);
-					if (action == Follow::Action::cancel || MeetingBusy()) return;
+					if (action == Follow::Action::cancel) return;
 					const auto data = Snapshot();
 					const auto start = MeetingStart(*data, meeting);
 					const auto speaker = meeting.speaker.get();
 					const auto actors = MeetingActors(meeting);
-					if (!start || !TopicAllows(*data, *start, speaker.get()) || !actors) {
-						Notify("The story is unavailable here.");
+					if (MeetingBusy() || !start || !TopicAllows(*data, *start, speaker.get()) || !actors) {
+						RefuseMeeting(start, speaker.get(), meeting.generation);
 						return;
 					}
 					if (action == Follow::Action::start)
 						Play(*start, meeting.story, actors->empty(), meeting.speaker, meeting.generation, {}, &*actors);
-					else if (GetSettings().followMe && start->follow && !g_escort)
+					else if (RefuseFollowConflict(*start, meeting.generation)) return;
+					else if (OffersFollow(*start))
 						BeginFollowing(meeting, *actors);
+					else RefuseMeeting(start, speaker.get(), meeting.generation);
 				}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)) {
 				g_where.reset();
 				g_whereShowing = false;
-				Notify("The story's location choice could not open.");
+				QueueRefusalMessage("The story's location choice could not open.", meeting.generation);
 			}
 		}
 
 		void PlayOrOfferFollow(const StartDef& a_start, const std::string& a_story, bool a_solo, RE::ActorHandle a_speaker,
 			std::uint64_t a_generation, std::shared_ptr<EventLaunch> a_launch)
 		{
-			if (!Follow::OffersChoice(GetSettings().followMe, a_start.follow, !a_start.interact && a_start.on.empty()) ||
-				!FollowForm<RE::TESQuest>(kFollowQuest) || !FollowForm<RE::BGSMessage>(kFollowMessage)) {
+			if (!OffersFollow(a_start)) {
 				Play(a_start, a_story, a_solo, a_speaker, a_generation, std::move(a_launch));
 				return;
 			}
-			if (g_escort) {
-				Notify("Speak to the person following you to finish or cancel the previous plan.");
-				return;
-			}
-			if (g_where) return;
+			if (RefuseFollowConflict(a_start, a_generation)) return;
 			Meeting meeting{ ++g_meetingToken, a_generation, a_start.info, a_story, a_speaker, {} };
 			if (!a_solo)
 				for (auto* actor : CastWith(a_story, a_speaker.get().get())) meeting.actors.push_back(actor->GetHandle());
@@ -918,31 +963,33 @@ namespace OSV::Quests
 			const auto speaker = meeting.speaker.get();
 			const auto actors = MeetingActors(meeting);
 			if (!start || !GetSettings().followMe || !start->follow) {
-				StopFollowing("The plan to start the story was canceled.");
+				StopFollowing();
+				QueueRefusalMessage("The plan to start the story was canceled.", meeting.generation);
 				return;
 			}
 			if (MeetingBusy() || !TopicAllows(*data, *start, speaker.get()) || !actors) {
-				Notify("The story is unavailable here.");
+				RefuseMeeting(start, speaker.get(), meeting.generation);
 				return;
 			}
 			g_escort->checking = true;
-			if (!CallStatic("OStimVN", "CheckScript", [meeting](const Var& a_result) {
+			if (!CallStatic("OStimVNQuestPreflight", "CheckStart", [meeting](const Var& a_result) {
 					if (!g_events.Accept(meeting.generation) || !g_escort || g_escort->meeting.token != meeting.token) return;
 					g_escort->checking = false;
 					const auto current = Snapshot();
 					const auto picked = MeetingStart(*current, meeting);
 					const auto actor = meeting.speaker.get();
 					const auto cast = MeetingActors(meeting);
+					const auto why = a_result.IsString() ? std::string(a_result.GetString()) : "invalid";
 					if (MeetingBusy() || !picked || !picked->follow || !GetSettings().followMe ||
-						!TopicAllows(*current, *picked, actor.get()) || !cast || !a_result.IsString() || !a_result.GetString().empty()) {
-						Notify(picked && !picked->refuse.empty() && actor ? std::string(actor->GetDisplayFullName()) + ": " + picked->refuse : "The story is unavailable here.");
+						!TopicAllows(*current, *picked, actor.get()) || !cast || !why.empty()) {
+						RefuseMeeting(picked, actor.get(), meeting.generation, why);
 						return;
 					}
 					StopFollowing();
 					Play(*picked, meeting.story, cast->empty(), meeting.speaker, meeting.generation, {}, &*cast);
 				}, RE::BSFixedString(meeting.story), *actors)) {
 				g_escort->checking = false;
-				Notify("The story is unavailable here.");
+				RefuseMeeting(start, speaker.get(), meeting.generation);
 			}
 		}
 
@@ -980,7 +1027,7 @@ namespace OSV::Quests
 		void ShowMenu(const StartDef& a_s, RE::ActorHandle a_actor, const std::vector<std::string>& a_stories,
 			const std::vector<bool>& a_solo, std::uint64_t a_generation)
 		{
-			Menu m{ ++g_menuToken, a_s.pack + "|" + a_s.quest + "|" + a_s.id, a_s.info, a_actor, a_stories, a_solo, a_generation };
+			Menu m{ ++g_menuToken, a_s.pack + "|" + a_s.quest + "|" + a_s.id, a_s.info, a_actor, a_stories, a_solo, a_generation, IsTalkStart(a_s) };
 			json items = json::array();
 			for (const auto& id : a_stories) {
 				const auto sc = Scripts::Get(Scripts::Story(id));
@@ -1013,6 +1060,7 @@ namespace OSV::Quests
 				if (!a_s.interact) RefuseStart(a_s, {}, {}, a_generation);
 				return;
 			}
+			if (RefuseFollowConflict(a_s, a_generation)) return;
 			std::shared_ptr<EventLaunch> launch;
 			if (!a_s.on.empty()) {
 				launch = std::make_shared<EventLaunch>();
@@ -1020,7 +1068,7 @@ namespace OSV::Quests
 			}
 			const auto handle = a_speaker->GetHandle();
 			const auto who = std::string(a_speaker->GetDisplayFullName());
-			// OStimVN.CheckScript on each story in order (with the actor, or alone for a solo story); "first" stops at the
+			// Check each story in order (with the actor, or alone for a solo story); "first" stops at the
 			// first that can play, "menu" collects every one that can
 			struct Try
 			{
@@ -1049,13 +1097,16 @@ namespace OSV::Quests
 							if (start.menu && t->fit.size() > 1) ShowMenu(start, t->actor, t->fit, t->solo, a_generation);
 							else PlayOrOfferFollow(start, t->fit[0], t->solo[0], t->actor, a_generation, launch);
 						};
-						if (st.deferredReply.empty()) proceed();
-						else QueueReply(t->who + ": " + st.deferredReply, a_generation, [t, a_generation, proceed]() {
+						if (st.deferredReply.empty()) {
+							if (!RefuseFollowConflict(st, a_generation)) proceed();
+						}
+						else QueueReply(t->who + ": " + st.deferredReply, a_generation, [t, a_generation]() {
+							if (RefuseFollowConflict(t->start, a_generation)) return false;
 							const auto speaker = t->actor.get();
-							if (MeetingBusy() || !TopicAllows(*Snapshot(), t->start, speaker.get()))
-								RefuseStart(t->start, t->who, {}, a_generation);
-							else proceed();
-						});
+							if (!MeetingBusy() && TopicAllows(*Snapshot(), t->start, speaker.get())) return true;
+							RefuseStart(t->start, t->who, {}, a_generation);
+							return false;
+						}, proceed);
 					}
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
 					return;
@@ -1069,7 +1120,7 @@ namespace OSV::Quests
 					return;
 				}
 				const auto actors = solo ? std::vector<RE::Actor*>{} : CastWith(story, actor.get());
-				const bool ok = CallStatic("OStimVN", "CheckScript", [t, step, story, solo](const Var& r) {
+				const bool ok = CallStatic("OStimVNQuestPreflight", "CheckStart", [t, step, story, solo](const Var& r) {
 					const std::string why = r.IsString() ? std::string(r.GetString()) : std::string("?");
 					if (why.empty()) {
 						t->fit.push_back(story);
@@ -1079,7 +1130,7 @@ namespace OSV::Quests
 				},
 					RE::BSFixedString(story), actors);
 				if (!ok) {
-					logger::error("quests: OStimVN.CheckScript could not be called (is Scripts/OStimVN.pex installed?)");
+					logger::error("quests: OStimVNQuestPreflight.CheckStart could not be called (is Scripts/OStimVNQuestPreflight.pex installed?)");
 					RefuseStart(st, t->who, {}, a_generation);
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });
 				}
@@ -1733,9 +1784,11 @@ namespace OSV::Quests
 	{
 		if (!g_pending || !g_pending->launch.WaitingFor(a_run)) return;
 		const auto script = g_pending->launch.FailureScript(a_known);
-		const auto run = g_pending->launch.run;
+		auto failed = std::move(*g_pending);
 		g_pending.reset();
-		Scripts::SendRunEnd(script, run, -1.0f);
+		Scripts::SendRunEnd(script, failed.launch.run, -1.0f);
+		if (!failed.refusal.empty() && g_events.Accept(failed.generation))
+			QueueRefusalMessage(std::move(failed.refusal), failed.generation);
 	}
 
 	void AbortBoundRun(std::uint64_t a_epoch)
@@ -1784,7 +1837,10 @@ namespace OSV::Quests
 		}
 		const auto d = Snapshot();
 		const auto st = d->starts.find(m.info);
-		if (st == d->starts.end()) return;
+		if (st == d->starts.end()) {
+			if (m.talk) QueueRefusalMessage("The story is unavailable here.", m.generation);
+			return;
+		}
 		std::shared_ptr<EventLaunch> launch;
 		if (!st->second.on.empty()) {
 			launch = std::make_shared<EventLaunch>();

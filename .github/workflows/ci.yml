@@ -85,7 +85,7 @@ jobs:
       - name: Studio data safety (merge, file names)
         run: node tools/test-studio-safety.js
       - name: Committed .pex files are scrubbed
-        run: node tools/pex-scrub.js --check dll/papyrus/OStimVN.pex mcm/Scripts/OStimVN_MCM.pex
+        run: node tools/pex-scrub.js --check dll/papyrus/OStimVN.pex dll/papyrus/OStimVNQuestPreflight.pex mcm/Scripts/OStimVN_MCM.pex
       - name: Privacy check (generic patterns; .privacy.local is never committed)
         shell: bash
         # the commits since the last release tag: what this release adds

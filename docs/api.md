@@ -503,11 +503,12 @@ Papyrus; `OStimVN.dll` (`dll/src/Quests.cpp`) runs it:
   (`OStimVN.log`: `quests: pack x: N quests, M starts (plugin X.esp)`). A pack whose `pack.json` needs a newer API is
   left out with its quests. `quests.json` is never read as a script file.
 - **The trigger.** A `TESTopicInfoEvent` at the end of a topic whose INFO is a Talk to start's: the DLL calls the
-  Papyrus static functions `OStimVN.CheckScript(story, actors)` and, when that returns `""`,
-  `OStimVN.StartScript(story, actors)`, which is what a dialogue fragment would call (section 4). `actors` is the
+  internal Papyrus `OStimVNQuestPreflight.CheckStart(story, actors)` before starting a story. It applies the
+  normal story gates and also returns `opening` when the story and OStim's intro/idle fallbacks have no compatible
+  opening. `actors` is the
   speaker, then the story's other named cast found near the player (`requires.nearby` gives the distance, else 2000
   units), so a three-person story brings the third actor along. The version that fits the player and the actors
-  plays. When no story passes `CheckScript`, a Talk to start's `refuse` text appears in a message box and nothing
+  plays. When no story passes preflight, a Talk to start's `refuse` text appears in a message box and nothing
   changes.
 - **Several stories.** A start with `stories` tries them in order (`CheckScript` each) and plays the first that can
   play (`pick: "first"`, the default), or, with `pick: "menu"` and more than one that can play, shows the overlay's
