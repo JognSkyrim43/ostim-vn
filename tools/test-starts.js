@@ -134,7 +134,17 @@ ok("native and fallback follow actions use the same location checks and Talk res
   /FollowAction\(token, Follow::Topic\(i\)\)/.test(topic) &&
   /placeRequested = true;\s*TryPlace\(\)/.test(placeChoice) &&
   /IsMenuOpen\(RE::MessageBoxMenu::MENU_NAME\)[\s\S]*NpcActivate::original\(npc, actor.get\(\), player/.test(placeChoice) &&
-  /RefusePlace\(meeting, reason, picked\)/.test(placeChoice));
+  /RefusePlace\(meeting, reason, picked\);\s*return;\s*\}\s*Play\(/.test(placeChoice));
+const bindQuestRun = quests.slice(quests.indexOf("bool BindRun("), quests.indexOf("bool SelectRunScript("));
+const releaseEscort = quests.slice(quests.indexOf("void ReleaseStoryEscort("), quests.indexOf("bool BindRun("));
+ok("a direct topic that starts a story with an escorted actor stops the follow quest",
+  /Quests::BindRun\(questRun, epoch, g_script, ActorHandles\(actors\)\)/.test(decide) &&
+  /g_pending->playing = a_script;\s*ReleaseStoryEscort\(a_cast, g_pending->actor\)/.test(bindQuestRun) &&
+  /Follow::StoryUsesEscort[^\n]*\n\s*StopFollowing\(\)/.test(releaseEscort) &&
+  /if \(Running\(q\)\) q->Stop\(\)/.test(quests));
+ok("the ending story checks its remembered cast and quest speaker for an escort",
+  /Quests::ReleaseStoryEscort\(std::exchange\(g_playingCast, \{\}\)\)/.test(scene) &&
+  /ReleaseStoryEscort\(\{\}, p.actor\)/.test(quests));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

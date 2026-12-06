@@ -201,7 +201,9 @@ namespace OSV
 		void FlagsChanged();                                                // any thread: the gates follow the flags (a task)
 		std::string ResolveNearbyId(const std::string& a_id);                // Papyrus: expand a "pack:npc" key to its base ID
 		bool FireQuestEvent(const std::string& a_pack, const std::string& a_event);   // queue a named Papyrus event
-		bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script);
+		bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script,
+			const std::vector<RE::ActorHandle>& a_cast);
+		void ReleaseStoryEscort(const std::vector<RE::ActorHandle>& a_cast, const RE::ActorHandle& a_speaker = {});
 		bool SelectRunScript(const std::string& a_run, const std::string& a_script);
 		bool CanStartRun(const std::string& a_run, const std::string& a_script);
 		void FailRun(const std::string& a_run, const std::string& a_known = {});
