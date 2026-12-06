@@ -96,9 +96,10 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 
 - **Follow me.** After a Talk to start's reply, pick **Here** to start now or **Follow me** to lead the
   speaker and the selected story's other actors somewhere else. If the start offers several stories, choose
-  the story first. Talk to the speaker again and pick **This is the place.**, **Follow me a bit further.**,
-  or **Never mind.** Choosing the place checks the original dialogue conditions and the same story and cast
-  again. If it cannot play, you can keep moving or cancel. Canceling leaves the start available and applies
+  the story first. Activate the same speaker to choose **Start the scene here**, **Keep following**,
+  **Stop following**, or **Talk**. Starting here rechecks the original dialogue conditions, story and cast.
+  A refused start keeps the actors following and gives a hint, such as finding a free bed. **Talk** opens
+  ordinary dialogue, including the fallback follow topics. Stopping leaves the start available and applies
   no end effects or cooldown. Turn off **Offer Follow me before the story** (set `"follow": false` in
   `quests.json`) for starts tied to a fixed place. Players can turn it off under **OStim VN -> Story options**.
   These choices work with existing Studio-exported Talk to plugins.
@@ -390,6 +391,8 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   other actors of the chosen story. The aliases supply Skyrim's `DefaultFollowPlayer` package until the
   DLL stops its quest. The pending start lives in memory and is canceled on load. The DLL stops that
   quest if the loaded save has it running, so the saved aliases and packages are removed as well.
+  Player activation of the speaker opens a Skyrim message box during an active follow. Combat, quest scenes
+  and forced greetings bypass it. **Talk** continues the original NPC activation after the box closes.
 - A game loads (and after Reload stories): the player gets each quest's perk (`AddPerk`; it stays in the save), so the
   prompts can show.
 

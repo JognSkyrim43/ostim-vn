@@ -117,12 +117,24 @@ ok("preflight validates that generation before opening a menu or allocating a ru
 const meetingCast = quests.slice(quests.indexOf(" MeetingActors(const Meeting&"), quests.indexOf("void BeginFollowing("));
 const locationChoice = quests.slice(quests.indexOf("void ShowWhere()"), quests.indexOf("void PlayOrOfferFollow("));
 const placeChoice = quests.slice(quests.indexOf("void TryPlace()"), quests.indexOf("void CheckFollowing()"));
-ok("Here, Follow me and This is the place use normal quest cast resolution to recheck the remembered actors",
+ok("Here, Follow me and Start the scene here use normal quest cast resolution to recheck the remembered actors",
   /CastWith\(a_meeting\.story, speaker\.get\(\)\)/.test(meetingCast) &&
   /find\(available, actor\.get\(\)\)/.test(meetingCast) &&
   /const auto actors = MeetingActors\(meeting\)/.test(locationChoice) &&
   /BeginFollowing\(meeting, \*actors\)/.test(locationChoice) &&
   (placeChoice.match(/MeetingActors\(meeting\)/g) || []).length === 2);
+const followMenu = quests.slice(quests.indexOf("bool NpcActivate::Thunk("), quests.indexOf("void CheckFollowing()"));
+ok("only player activation of the active VN speaker can open the follow menu outside combat and dialogue scenes",
+  /a_activator == player/.test(followMenu) && /g_escort->meeting.speaker == actor->GetHandle\(\)/.test(followMenu) &&
+  /Running\(FollowForm<RE::TESQuest>\(kFollowQuest\)\)/.test(followMenu) && /!actor->IsInCombat\(\)/.test(followMenu) &&
+  /!InDialogueScene\(player\) && !InDialogueScene\(actor\)/.test(followMenu) && /!MeetingBusy\(\)/.test(followMenu) &&
+  /kForceGreetingPlayer/.test(quests) && /return original\(a_npc, a_target, a_activator, a_activation, a_object, a_count\)/.test(followMenu));
+ok("native and fallback follow actions use the same location checks and Talk resumes the original activation",
+  /FollowAction\(reply.token, reply.action\)/.test(placeChoice) &&
+  /FollowAction\(token, Follow::Topic\(i\)\)/.test(topic) &&
+  /placeRequested = true;\s*TryPlace\(\)/.test(placeChoice) &&
+  /IsMenuOpen\(RE::MessageBoxMenu::MENU_NAME\)[\s\S]*NpcActivate::original\(npc, actor.get\(\), player/.test(placeChoice) &&
+  /RefusePlace\(meeting, reason, picked\)/.test(placeChoice));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

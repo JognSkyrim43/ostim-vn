@@ -14,6 +14,55 @@ namespace OSV::OverlayLanguage
 		"auto", "en", "ru", "uk", "de", "fr", "es", "it", "pl", "pt", "cs", "tr", "ja", "zh", "ko"
 	};
 
+	// Native menu text uses the same language preference as the overlay.
+	struct FollowText
+	{
+		const char* title;
+		std::array<const char*, 4> buttons;
+		const char* unavailable;
+		const char* retry;
+		const char* bringCast;
+		const char* wait;
+		const char* findBed;
+		const char* findFurniture;
+	};
+
+	inline constexpr FollowText kFollowEnglish{
+		"Where should the story begin?",
+		{ "Start the scene here", "Keep following", "Stop following", "Talk" },
+		"The story is unavailable here.",
+		"Try a different place or stop following and ask about the story again.",
+		"Wait for everyone to catch up, then try again.",
+		"Wait until the actors are free, then try again.",
+		"Find a free bed nearby, then try again.",
+		"Find nearby furniture of the required type ({}) and try again."
+	};
+
+	inline constexpr FollowText kFollowRussian{
+		"Где начать историю?",
+		{ "Начать сцену здесь", "Продолжить путь", "Перестать следовать", "Поговорить" },
+		"Здесь нельзя начать историю.",
+		"Попробуйте другое место или прекратите сопровождение и снова спросите об истории.",
+		"Дождитесь остальных участников и попробуйте снова.",
+		"Подождите, пока участники освободятся, и попробуйте снова.",
+		"Найдите свободную кровать поблизости и попробуйте снова.",
+		"Найдите поблизости свободную мебель нужного типа ({}) и попробуйте снова."
+	};
+
+	inline constexpr const FollowText& FollowStrings(std::string_view a_preference, std::string_view a_game)
+	{
+		return (a_preference == "ru" || (a_preference == "auto" && a_game == "russian")) ? kFollowRussian : kFollowEnglish;
+	}
+
+	inline constexpr std::string_view FollowHint(const FollowText& a_text, std::string_view a_reason)
+	{
+		if (a_reason == "no-bed") return a_text.findBed;
+		if (a_reason.starts_with("no-") && a_reason.size() > 3) return a_text.findFurniture;
+		if (a_reason == "nearby") return a_text.bringCast;
+		if (a_reason == "busy" || a_reason == "pending") return a_text.wait;
+		return a_text.retry;
+	}
+
 	inline bool IsCode(std::string_view a_code)
 	{
 		return a_code == "auto" || (a_code.size() == 2 && std::ranges::all_of(a_code, [](char c) { return c >= 'a' && c <= 'z'; }));
