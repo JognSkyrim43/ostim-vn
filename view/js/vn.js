@@ -374,6 +374,40 @@
   VN.refresh = function () { render(); };
   VN.reset = function () { VN.load([], false, {}); };
   VN.setAuto = function (on) { VN.auto = !!on; schedule(); };
+  VN.atEnd = () => VN.pos >= VN.history.length - 1 && page >= pages.length - 1;
+
+  // Console automation reads the same resolved line, pagination and portrait state as the renderer.
+  VN.testState = function (busy) {
+    const line = busy ? null : VN.history[VN.pos];
+    return {
+      lineIndex: line ? VN.pos : null,
+      lineCount: busy ? 0 : VN.history.length,
+      speaker: line ? el.name.textContent || null : null,
+      speakerSlot: line ? portraitSlot(slot(line.who || "narrator")) : null,
+      text: line ? fill(line.text) : null,
+      pageIndex: line ? page : null,
+      pageCount: line ? pages.length : 0,
+      pageText: line ? el.text.textContent : null,
+      actors: castList().map((a) => ({
+        slot: a.who, id: a.id, name: speaker(a.who),
+        emotion: emotion[a.who] || "default",
+      })),
+    };
+  };
+
+  VN.testNext = function () {
+    if (!VN.history[VN.pos]) return { ok: false, reason: "no-line" };
+    if (VN.pos < VN.history.length - 1) {
+      VN.show(VN.pos + 1);
+      return { ok: true, advanced: true };
+    }
+    if (VN.atEnd()) return { ok: false, reason: "last-line" };
+    // Finish pagination on a long final line so choices become visible without leaving the beat.
+    page = pages.length - 1;
+    render();
+    return { ok: true, advanced: false, pageAdvanced: true };
+  };
+
   /** put line i on screen (dev scenarios) */
   VN.show = function (i) { VN.pos = Math.max(0, Math.min(VN.history.length - 1, i | 0)); page = 0; render(); };
 

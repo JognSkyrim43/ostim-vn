@@ -60,8 +60,81 @@ function overlay() {
   const actors = [{ player: true, formId: 20 }, { id: "lydia", formId: 100 }, { id: "aela", formId: 101 }];
   VN.setCast({ actors });
   const image = (who) => figures.get(who)?.querySelector("img.lit").src;
-  return { ctx, VN, actors, image, figures, next: elements.vnNext.onclick, back: elements.vnBack.onclick };
+  return { ctx, VN, actors, image, figures, elements, next: elements.vnNext.onclick, back: elements.vnBack.onclick };
 }
+
+test("console hooks inspect rendered lines, stop at choices and use their displayed indexes", async () => {
+  const { ctx, actors, elements } = overlay();
+  const events = {}, replies = [];
+  Object.assign(ctx.Bridge, {
+    on(type, handler) { events[type] = handler; },
+    async call(op, args) {
+      if (op === "requirements") return [false];
+      if (op === "vn-test-result") replies.push(JSON.parse(JSON.stringify(args)));
+      return {};
+    },
+  });
+  Object.assign(ctx.Panel, { render() {}, started() {}, end() {} });
+  const longLine = "A long final line. The choices wait until the last page of this line.";
+  elements.vnText.clientWidth = 100;
+  elements.vnBox.appendChild = () => {};
+  ctx.getComputedStyle = () => ({ fontSize: "12", lineHeight: "12" });
+  ctx.document.createElement = () => ({ setAttribute() {}, style: {},
+    get offsetHeight() { return this.textContent.length > 28 ? 50 : 12; } });
+  Object.assign(actors[0], { name: "Player" });
+  Object.assign(actors[1], { name: "Lydia" });
+  ctx.OSV_SCRIPTS = { version: { versionOf: "story", start: "first", beats: {
+    first: { say: [
+      { who: "partner", text: "Hello, {player}.", emotion: "happy" },
+      { who: "player", text: longLine, emotions: { partner: "shy" } },
+    ], choices: [
+      { text: "Hidden", requires: { flags: { permit: 1 } }, next: "wrong" },
+      { text: "Ask {partner}", next: "right" },
+    ] },
+    right: { scene: "S2", say: [{ who: "partner", text: "We made it." }], end: true },
+  } } };
+  for (const file of ["director.js", "app.js"]) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../view/js", file), "utf8"), ctx);
+  }
+  const scene = { active: true, sceneEpoch: 4, sceneId: "S1", script: "version", actors };
+  events.start(scene);
+  const call = (op, index = undefined, epoch = 4) => {
+    events["vn-test"]({ op, index, epoch, ticket: "test-ticket" });
+    const { ticket, result } = replies.pop();
+    assert.equal(ticket, "test-ticket");
+    return result;
+  };
+  assert.equal(call("vn-next").reason, "beat-busy");
+  await new Promise(setImmediate);
+  const state = call("vn-state").state;
+  assert.deepEqual([state.storyId, state.versionId, state.beatId, state.lineIndex, state.speaker, state.text],
+    ["story", "version", "first", 0, "Lydia", "Hello, Player."]);
+  assert.deepEqual(state.actors.map((a) => a.emotion), ["default", "happy", "default"]);
+  assert.deepEqual(call("vn-state").state, state);
+  assert.equal(call("vn-choose", 0).reason, "choice-not-shown");
+  const next = call("vn-next");
+  assert.equal(next.advanced, true);
+  assert.equal(next.state.lineIndex, 1);
+  assert.equal(next.state.text, longLine);
+  assert.equal(next.state.actors[1].emotion, "shy");
+  assert.deepEqual(next.state.choices, []);
+  const last = call("vn-next");
+  assert.equal(last.advanced, false);
+  assert.equal(last.pageAdvanced, true);
+  assert.equal(last.state.lineIndex, 1);
+  assert.deepEqual(last.state.choices, [{ index: 0, authoredIndex: 1, text: "Ask Lydia", next: "right", enabled: true }]);
+  assert.equal(call("vn-next").reason, "last-line");
+  assert.equal(call("vn-choose", 1).reason, "choice-not-shown");
+  assert.equal(call("vn-choose", 0, 3).reason, "scene-changed");
+  const choose = call("vn-choose", 0);
+  assert.equal(choose.chosen, 0);
+  assert.equal(choose.state.busy, true);
+  assert.equal(choose.state.lineIndex, null);
+  events.node({ ...scene, sceneId: "S2" });
+  assert.equal(call("vn-state").state.text, "We made it.");
+  events.reset();
+  assert.equal(call("vn-state").reason, "scene-changed");
+});
 
 test("dialogue applies portrait emotions to live actors and keeps them until another line changes them", () => {
   const { VN, image, figures, back } = overlay();

@@ -601,6 +601,22 @@ TODO: the story and the Papyrus are written, the plugin is not built yet, so the
   `page: debug: next: osvdev-basic 'intro' -> 'closer', moving`, then `page: debug: next: now at 'closer'`; an ignored step
   says why (`next: ignored (osvdev-basic at 'apart', 2 choices: use choose <i>)`, `... the scene is moving ...`).
 
+### Live overlay automation
+
+Set `[Dev] Commands = 1` in `OStimVN.ini` and use info-level logging. Start a story with `OSVCall start <id>` or
+its usual trigger for manual pacing. The timed `OSVTest` reader can move the story independently of these commands.
+
+| Console command | Result |
+| --- | --- |
+| `OSVCall vn-state [ticket]` | Reads the shown overlay. The state includes `storyId`, `versionId`, `beatId`, `busy`, the visible line's zero-based `lineIndex` within the beat after conditions and absent roles are filtered, `speaker`, `speakerSlot`, and the full resolved `text`. `pageText` is the portion on screen. Each actor has a slot, character ID, name and current portrait emotion, which can use default artwork if the emotion image is missing. `choices` lists visible choices with their display index, authored index, localized text and destination. While a beat is moving or checking conditions, query again once `busy` clears. |
+| `OSVCall vn-next [ticket]` | Advances one line in the current beat and returns its state. On a long final line, it can reveal the final page with `advanced: false` and `pageAdvanced: true` so choices appear. Once at the end it returns `last-line`. `OSVCall next` still advances the whole beat. |
+| `OSVCall vn-choose <i> [ticket]` | Selects the visible choice with zero-based display index `i` and returns the resulting state. A move may still be in progress. |
+| `OSVCall refusal <short\|long> [ticket]` | Queues a fixed refusal through the native quest refusal message-box queue. The reply reports the text and confirms queuing. Close the console and any blocking menus to let the box appear. |
+
+Each reply is a single `OSVCall: test <ticket> <JSON>` line in `OStimVN.log` with an `ok` boolean. The optional
+ticket accepts up to 64 ASCII letters, digits, underscores and hyphens. It defaults to `console`. The page replies
+asynchronously. Use a distinct ticket per request and wait for its result before issuing another action.
+
 **Open questions:** a script that pauses for gameplay in the middle of a scene; beats that
 follow OStim's own moves (the scene graph is in `GET /api/scenes`).
 

@@ -1633,6 +1633,14 @@ namespace OSV::Quests
 		}).detach();
 	}
 
+	bool QueueTestRefusal(std::string a_text)
+	{
+		const auto generation = g_events.Capture();
+		if (!generation) return false;
+		QueueRefusalMessage(std::move(a_text), *generation);
+		return true;
+	}
+
 	void OnPreLoad()
 	{
 		g_events.SetLoading(true);

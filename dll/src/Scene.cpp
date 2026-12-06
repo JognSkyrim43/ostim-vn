@@ -372,6 +372,7 @@ namespace OSV::Scene
 
 	bool Available() { return g_thread != nullptr; }
 	bool Active() { return g_active.load(); }
+	std::uint64_t Epoch() { return g_epoch.load(); }
 
 	json State()
 	{

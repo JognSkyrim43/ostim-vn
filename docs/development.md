@@ -68,7 +68,8 @@ With it, an agent tests OStim VN in game by itself:
    (with `tests/packs/ostimvn-dev` copied into the installed mod), `OSVCall flag <key> <value>`; save, change the
    flag, load, and read it back to test the co-save. Step a playing script by hand with `OSVCall next` and
    `OSVCall choose <i>` (the player's Next / choice click); the page logs each step as `page: debug: ...` in
-   `OStimVN.log` (`docs/api.md` section 9).
+   `OStimVN.log` (`docs/api.md` section 9). For line-by-line checks, use `vn_state`, `vn_next` and `vn_choose`
+   from DevTools with dev commands enabled. Use `osv_refusal` to queue a named test box through the native queue.
 4. `screenshot` shows the overlay over the scene; compare it with the browser shots.
 5. Close other mods' windows that pop up on a scene start (OStimNet's "Configure Scene": Cancel; SkyrimNet's "older
    save": Keep History) before going on; they are not ours.

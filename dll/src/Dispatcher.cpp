@@ -112,6 +112,8 @@ namespace OSV::Dispatcher
 				data = PageSettings();
 			} else if (op == "menu") {
 				Quests::OnMenu(args.value("token", std::uint64_t{ 0 }), args.value("story", std::string()));
+			} else if (op == "vn-test-result" && GetSettings().devCommands) {
+				Test::PageResult(args);
 			} else if (op == "log") {
 				const auto msg = args.value("msg", std::string()).substr(0, 2000);
 				if (args.value("level", std::string()) == "error") logger::warn("page: {}", msg);
