@@ -1407,11 +1407,17 @@ namespace OSV::Scripts
 			RoleMap                 roles;
 		};
 
-		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, bool a_newThread, bool a_loose,
+		enum class CastUse { Running, Starting, JoinPreflight, Joined };
+
+		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, CastUse a_use, bool a_loose,
 			const RoleMap* a_given)
 		{
 			if (!a_st.all.contains(a_id)) return { "unknown-script", 0, {}, {} };
 			const auto& sc = a_st.all[a_id];
+			const bool starting = a_use == CastUse::Starting;
+			const bool arrange = starting || a_use == CastUse::JoinPreflight;
+			const bool watch = sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
+			if (watch && (a_use == CastUse::JoinPreflight || a_use == CastUse::Joined)) return { "watch", 0, {}, {} };
 			const auto  off = a_st.off.find(a_id);
 			if (off != a_st.off.end() && off->second == "invalid") return { "invalid", 3, {}, {} };
 			RoleMap roles;
@@ -1433,23 +1439,26 @@ namespace OSV::Scripts
 				if (want && want != a_actors.size()) return { "actors", 1, {}, {} };
 			}
 			auto ordered = a_actors;
-			if (a_newThread) {
+			if (arrange) {
 				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose);
 				if (!ar.why.empty()) return { ar.why, 2, {}, {} };
 				ordered = std::move(ar.actors);
 			} else if (!p.empty() && !Fits(p, ordered, a_who, a_loose)) {
 				return { "sexes", 2, {}, {} };   // a running scene: OStim's slot order
 			}
+			if (a_use == CastUse::Joined && first &&
+				(!TypesFit(*first, ordered, a_who) || (Scene::IntendedSexOnly() && !Fits(*first, ordered, a_who, a_loose))))
+				return { "sexes", 2, {}, {} };
 			if (off != a_st.off.end()) return { off->second, 3, {}, {} };
 			// A new thread needs the resolved opening. Existing threads with a pairing also need the slot check.
-			if ((!p.empty() || a_newThread) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
+			if ((!p.empty() || arrange) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
 			// a new thread can't take an actor that is already in an OStim thread (OStim would refuse the start)
-			if (a_newThread)
+			if (starting)
 				for (const auto a : a_actors)
 					if (Scene::InAnyThread(a)) return { "busy", 3, {}, {} };
 			// a watch story: the player is not in the thread, but watches and may join: no thread of theirs runs, and the
 			// cast is in the player's cell (OStim ends an NPC thread whose scene the player has left)
-			if (a_newThread && sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>()) {
+			if (starting && watch) {
 				if (Scene::PlayerThreadRunning()) return { "busy", 3, {}, {} };
 				const auto pc = RE::PlayerCharacter::GetSingleton();
 				const auto cell = pc ? pc->GetParentCell() : nullptr;
@@ -1480,7 +1489,7 @@ namespace OSV::Scripts
 					}
 				}
 			}
-			return Evaluate(a_st, a_id, a_actors, who, true, a_loose, nullptr);
+			return Evaluate(a_st, a_id, a_actors, who, CastUse::Starting, a_loose, nullptr);
 		}
 
 		bool SameActors(const std::vector<RE::Actor*>& a_a, const std::vector<RE::Actor*>& a_b)
@@ -1489,10 +1498,11 @@ namespace OSV::Scripts
 		}
 	}
 
-	Pick Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread, const std::map<std::string, RE::Actor*>* a_roles,
+	static Pick ChooseFor(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, CastUse a_use, const RoleMap* a_roles,
 		const std::set<std::string>* a_except)
 	{
 		try {
+			const bool starting = a_use == CastUse::Starting;
 			const auto st = State();
 			const auto id = st->ids.Resolve(a_id);
 			const auto sc = st->all.find(id);
@@ -1513,7 +1523,7 @@ namespace OSV::Scripts
 			const bool both = std::ranges::any_of(who, [](const auto& w) { return w.second.sex == 'B'; });
 			const auto remember = [&](const std::string& id, Eval e) {
 				Pick pick{ id, std::move(e.actors), "", std::move(e.roles) };
-				if (a_newThread) {
+				if (starting) {
 					std::scoped_lock l(g_pickLock);
 					g_lastPicks[id] = pick;
 				}
@@ -1522,9 +1532,9 @@ namespace OSV::Scripts
 			std::vector<std::string> solo;
 			for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
 				for (const auto& c : cands) {
-					auto e = Evaluate(*st, c, a_actors, who, a_newThread, loose == 1, a_roles);
+					auto e = Evaluate(*st, c, a_actors, who, a_use, loose == 1, a_roles);
 					const auto fallback = st->soloFallbacks.find(c);
-					if (a_newThread && !a_roles && fallback != st->soloFallbacks.end() && a_actors.size() == 2) {
+					if (starting && !a_roles && fallback != st->soloFallbacks.end() && a_actors.size() == 2) {
 						e = EvaluateSoloSource(*st, c, a_actors, who, loose == 1);
 						if (e.why.empty()) {
 							if (!except.contains(fallback->second) &&
@@ -1541,7 +1551,7 @@ namespace OSV::Scripts
 			const auto player = RE::PlayerCharacter::GetSingleton();
 			if (who.contains(player))
 				for (const auto& c : solo) {
-					auto e = Evaluate(*st, c, { player }, who, true, both, nullptr);
+					auto e = Evaluate(*st, c, { player }, who, CastUse::Starting, both, nullptr);
 					if (e.why.empty()) return remember(c, std::move(e));
 				}
 			return { "", {}, best.why.empty() ? std::string("unknown-script") : best.why, {} };
@@ -1549,6 +1559,17 @@ namespace OSV::Scripts
 			logger::error("script {}: {} (a field of an unexpected type?): it can't play", a_id, e.what());
 			return { "", {}, "invalid", {} };
 		}
+	}
+
+	Pick Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread, const RoleMap* a_roles,
+		const std::set<std::string>* a_except)
+	{
+		return ChooseFor(a_id, a_actors, a_newThread ? CastUse::Starting : CastUse::Running, a_roles, a_except);
+	}
+
+	Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_preflight, const RoleMap* a_roles)
+	{
+		return ChooseFor(a_id, a_actors, a_preflight ? CastUse::JoinPreflight : CastUse::Joined, a_roles, nullptr);
 	}
 
 	std::optional<Pick> LastPick(const std::string& a_version)
@@ -1581,7 +1602,7 @@ namespace OSV::Scripts
 	{
 		try {
 			const auto st = State();
-			return Evaluate(*st, st->ids.Resolve(a_versionId), a_actors, WhoOf(a_actors), false, true, nullptr).why;   // OStim has seated them: its sex rule
+			return Evaluate(*st, st->ids.Resolve(a_versionId), a_actors, WhoOf(a_actors), CastUse::Running, true, nullptr).why;   // OStim has seated them: its sex rule
 		} catch (const std::exception& e) {
 			logger::error("script {}: {}", a_versionId, e.what());
 			return "invalid";
@@ -1605,7 +1626,7 @@ namespace OSV::Scripts
 					if (std::ranges::find(t, "scene") == t.end() || Lower(StartSceneOf(*st, v)) != Lower(a_sceneId)) continue;
 					Eval e;
 					for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
-						e = Evaluate(*st, v, a_actors, who, false, loose == 1, nullptr);
+						e = Evaluate(*st, v, a_actors, who, CastUse::Running, loose == 1, nullptr);
 						if (e.why.empty()) break;
 					}
 					if (!e.why.empty()) continue;

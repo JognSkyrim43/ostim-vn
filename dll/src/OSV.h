@@ -189,6 +189,9 @@ namespace OSV
 		// a_except: versions left out (OStimVN.psc tries the next one when one's furniture is missing).
 		Pick        Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread,
 				   const std::map<std::string, RE::Actor*>* a_roles = nullptr, const std::set<std::string>* a_except = nullptr);
+		// Before migration, find an arrangement for the cast already in a watch thread. After migration, use OStim's slots.
+		Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_preflight,
+			const std::map<std::string, RE::Actor*>* a_roles = nullptr);
 		// the last Choose for a new thread that picked this version (OrderActors): its actors and roles, or nullopt
 		std::optional<Pick> LastPick(const std::string& a_version);
 		// the cast bound to the actors in their order (a dev test, or a thread without a carried binding)

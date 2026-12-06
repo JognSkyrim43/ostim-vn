@@ -59,6 +59,7 @@ namespace OSV::Scene
 		void WatchTick();
 		void AbandonWatch(const char* a_why);
 		void ClearWatch();
+		void Notify(const std::string& a_text);
 		OStimAPI::Plugin::ThreadInterface* g_threads = nullptr;   // OStim's plugin interface "Threads" (setStartingNodeSafe), or null
 
 		std::map<std::string, std::uint32_t> FormIds(const std::map<std::string, RE::Actor*>& a_roles)
@@ -290,17 +291,24 @@ namespace OSV::Scene
 			// is kept when the actors are the same (a role keeps its actor); else it is bound on OStim's order.
 			if (!g_script.empty() && g_test.empty()) {
 				std::map<std::string, RE::Actor*> given;
-				if (apiStart && !pendingRoles.empty() && pendingActors.size() == actors.size() &&
-					std::ranges::all_of(actors, [&](RE::Actor* a) { return std::ranges::find(pendingActors, a->GetFormID()) != pendingActors.end(); }))
+				const bool sameCast = apiStart && pendingActors.size() == actors.size() && std::ranges::all_of(actors, [&](RE::Actor* a) {
+					return std::ranges::find(pendingActors, a->GetFormID()) != pendingActors.end();
+				});
+				if (sameCast)
 					for (const auto& [r, f] : pendingRoles)
 						if (const auto a = RE::TESForm::LookupByID<RE::Actor>(f)) given[r] = a;
-				auto pick = Scripts::Choose(g_script, actors, false, given.empty() ? nullptr : &given);
+				const auto roles = given.empty() ? nullptr : &given;
+				Scripts::Pick pick;
+				if (joinStart && !sameCast) pick.why = "cast";
+				else if (joinStart) pick = Scripts::ChooseJoin(g_script, actors, false, roles);
+				else pick = Scripts::Choose(g_script, actors, false, roles);
 				// a watch story plays only in an NPC thread, a story with the player only in the player's
 				if (pick.why.empty() && Scripts::IsWatch(pick.id) != watch) pick.why = watch ? "not-watch" : "watch";
 				if (!pick.why.empty()) {
 					logger::warn("scene start (thread {}): script {} can't play with these actors ({}); the scene runs without it", a_id, g_script, pick.why);
 					if (questRun.empty()) Scripts::SendRunEnd(g_script, g_scriptRun, -1.0f);
 					else Quests::FailRun(questRun, g_script);
+					if (joinStart) Notify("The next story can't play with these positions.");
 					SelectStory({});
 				} else {
 					if (pick.id != g_script) logger::info("scene start (thread {}): story {} plays its version {}", a_id, g_script, pick.id);
@@ -312,7 +320,7 @@ namespace OSV::Scene
 			}
 			if (!g_script.empty() && Quests::BindRun(questRun, epoch, g_script))
 				g_scriptRun = questRun;
-			if (g_script.empty() && g_thread && !retiredRequest && !watch) {
+			if (g_script.empty() && g_thread && !retiredRequest && !watch && !joinStart) {
 				const auto pick = Scripts::AutoFor(sceneNow, actors);
 				SelectStory(pick.id);
 				g_roles = FormIds(pick.roles);
@@ -1415,9 +1423,13 @@ namespace OSV::Scene
 			return false;
 		}
 		const auto pc = RE::PlayerCharacter::GetSingleton();
-		std::vector<RE::Actor*> cast{ pc };
-		for (const auto a : Actors()) cast.push_back(a);
-		const auto pick = Scripts::Choose(story, cast, false);
+		if (!pc || InAnyThread(pc)) {
+			a_err = "the player is unavailable to join";
+			return false;
+		}
+		auto cast = Actors();
+		cast.push_back(pc);
+		const auto pick = Scripts::ChooseJoin(story, cast, true);
 		if (!pick.why.empty()) {
 			a_err = "story " + story + " can't play with the player in the scene (" + pick.why + ")";
 			return false;
@@ -1425,14 +1437,14 @@ namespace OSV::Scene
 		const auto thread = g_threadId.load();
 		const auto run = g_watchRun;
 		std::vector<std::uint32_t> ids;
-		for (const auto a : cast) ids.push_back(a->GetFormID());
+		for (const auto a : pick.actors) ids.push_back(a->GetFormID());
 		// the next story waits for the player's thread to start (it carries the watch's run in its metadata)
-		g_pendingScript = pick.id;
+		g_pendingScript = Scripts::CanonicalId(story);
 		g_pendingRun = run;
 		g_pendingQuestRun.clear();
 		g_pendingRoles = FormIds(pick.roles);
 		g_pendingActors = ids;
-		g_pendingStart = Scripts::StartScene(pick.id);
+		g_pendingStart.clear();   // OStim picks the migrated thread's start node
 		g_join = { true, run, g_epoch.load() };
 		auto* ctx = new std::string(run);
 		const auto done = [](std::int32_t a_new, void* a_ctx) {
