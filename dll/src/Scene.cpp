@@ -50,7 +50,9 @@ namespace OSV::Scene
 		bool                  g_watch = false;       // the running thread is a watch thread (game thread only)
 		std::atomic<std::uint32_t> g_watchThread{ 0 };   // its id for the mod-event sink (any thread); 0 = none
 		std::string           g_watchRun;            // its osv:run id
-		bool                  g_bindWatch = false;   // BindWatch is deciding for an NPC thread (Decide reads and clears it)
+		std::string           g_watchScene;          // NPC thread's node, from OThread.GetScene and scenechanged events
+		std::uint64_t         g_watchNodeRevision = 0;
+		bool                  g_watchReadPending = false;
 		std::string           g_watchEndBeat;        // the page is on this end beat of the watch story ("" = not on one)
 		struct JoinState { bool on = false; std::string run; };
 		JoinState             g_join;                // a join is under way: the player's thread that starts next carries the next story
@@ -68,6 +70,12 @@ namespace OSV::Scene
 		}
 
 		std::string Str(const char* a_s) { return a_s ? std::string(a_s) : std::string(); }
+
+		std::string CurrentScene(std::uint32_t a_id)
+		{
+			if (g_watch) return g_watchScene;
+			return Str(g_thread ? g_thread->GetCurrentSceneID(a_id) : nullptr);
+		}
 
 		void SelectStory(const std::string& a_script, std::string a_run = {})
 		{
@@ -144,6 +152,31 @@ namespace OSV::Scene
 			std::function<void(bool, std::vector<std::string>)> _then;
 		};
 
+		class StringCallback : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			explicit StringCallback(std::function<void(bool, std::string)> a_then) :
+				_then(std::move(a_then)) {}
+			void operator()(RE::BSScript::Variable a_result) override
+			{
+				const bool  ok = a_result.IsString();
+				std::string s = ok ? std::string(a_result.GetString()) : std::string();
+				SKSE::GetTaskInterface()->AddTask([then = _then, ok, s = std::move(s)]() { then(ok, s); });
+			}
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+		private:
+			std::function<void(bool, std::string)> _then;
+		};
+
+		void ReadWatchScene(std::uint32_t a_id, std::function<void(bool, std::string)> a_then)
+		{
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new StringCallback(a_then) };
+			const auto args = RE::MakeFunctionArguments(static_cast<std::int32_t>(a_id));
+			if (!vm || !vm->DispatchStaticCall("OThread", "GetScene", args, cb)) a_then(false, {});
+		}
+
 		class SequenceStopCallback : public RE::BSScript::IStackCallbackFunctor
 		{
 		public:
@@ -161,7 +194,7 @@ namespace OSV::Scene
 			std::function<void()> _done;
 		};
 
-		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta);
+		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta, std::string a_watchScene = {});
 		void ChainOnNode();   // the chain step (Chain, below)
 		void ChainClear();
 
@@ -188,9 +221,9 @@ namespace OSV::Scene
 			}
 		}
 
-		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta)
+		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta, std::string a_watchScene)
 		{
-			const bool watch = std::exchange(g_bindWatch, false);
+			const bool watch = !a_watchScene.empty();
 			if (g_watch && !watch) AbandonWatch("a scene of the player started");
 			g_threadId = a_id;
 			g_active = true;
@@ -226,6 +259,7 @@ namespace OSV::Scene
 			g_roles.clear();
 			g_owned = apiStart;
 			g_watch = watch;
+			g_watchScene = std::move(a_watchScene);
 			g_watchThread = watch ? a_id : 0u;
 			g_watchRun = watch ? request : std::string();
 			g_watchEndBeat.clear();
@@ -244,7 +278,7 @@ namespace OSV::Scene
 				return;
 			}
 			const auto actors = Actors();
-			const auto sceneNow = Str(g_thread ? g_thread->GetCurrentSceneID(a_id) : nullptr);
+			const auto sceneNow = CurrentScene(a_id);
 			// OStim starts in the given scene only when the actors, in the order given, fulfil it (ThreadStarter.cpp);
 			// otherwise it sorts them, may ask questions, and picks a random scene
 			if (apiStart && !pendingStart.empty() && Lower(sceneNow) != Lower(pendingStart))
@@ -291,7 +325,7 @@ namespace OSV::Scene
 				return;
 			}
 			g_offers = g_script.empty() ? Scripts::Offers(Actors()) : json::array();
-			logger::info("scene start (thread {}, {}){}{}{}", a_id, Str(g_thread ? g_thread->GetCurrentSceneID(a_id) : nullptr), g_owned ? "" : " - not OStim VN's (Show=all)",
+			logger::info("scene start (thread {}, {}){}{}{}", a_id, sceneNow, g_owned ? "" : " - not OStim VN's (Show=all)",
 				g_test.empty() ? "" : " - test " + g_test, g_script.empty() ? "" : " - script " + g_script);
 			if (!GetSettings().enabled) {
 				logger::info("OStimVN.ini Enabled = 0: overlay stays hidden");
@@ -366,6 +400,8 @@ namespace OSV::Scene
 			g_watch = false;
 			g_watchThread = 0;
 			g_watchRun.clear();
+			g_watchScene.clear();
+			g_watchReadPending = false;
 			g_watchEndBeat.clear();
 		}
 
@@ -422,11 +458,31 @@ namespace OSV::Scene
 
 		void AbandonWatch(const char* a_why) { TeardownWatch(a_why, false, true, false); }
 
-		// the backstop for a missed end event, and the distance the player may watch from
+		void WatchNode(std::string a_scene)
+		{
+			if (a_scene.empty() || a_scene == g_watchScene) return;
+			g_watchScene = std::move(a_scene);
+			const auto state = State();
+			if (View::Shown()) View::Send(json{ { "type", "node" }, { "data", state } }.dump());
+			g_lastSent = state.dump();
+			ChainOnNode();
+		}
+
+		// Recover missed node/end events and check the distance the player may watch from.
 		void WatchTick()
 		{
 			const auto id = g_threadId.load();
 			if (!g_thread || !g_thread->IsThreadValid(id)) return TeardownWatch("the NPC scene is gone", !g_watchEndBeat.empty(), false);
+			if (!g_watchReadPending) {
+				g_watchReadPending = true;
+				const auto epoch = g_epoch.load();
+				const auto revision = g_watchNodeRevision;
+				ReadWatchScene(id, [epoch, revision](bool a_ok, std::string a_scene) {
+					if (g_epoch.load() != epoch || !g_watch) return;
+					g_watchReadPending = false;
+					if (a_ok && g_watchNodeRevision == revision) WatchNode(std::move(a_scene));
+				});
+			}
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto actors = Actors();
 			if (!pc || actors.empty()) return;
@@ -448,17 +504,17 @@ namespace OSV::Scene
 				// OStim's mod events fire for every thread (the C++ ModAPI callbacks only for the player's): queue, call nothing back
 				if (!a_event) return RE::BSEventNotifyControl::kContinue;
 				const auto thread = static_cast<std::uint32_t>(a_event->numArg);
+				const auto epoch = g_epoch.load();
 				const auto watched = g_watchThread.load();
 				if (!watched || thread != watched) return RE::BSEventNotifyControl::kContinue;
 				const bool node = a_event->eventName == "ostim_thread_scenechanged";
 				const bool end = a_event->eventName == "ostim_thread_end";
 				if (!node && !end) return RE::BSEventNotifyControl::kContinue;
-				SKSE::GetTaskInterface()->AddTask([node, thread]() {
-					if (!g_watch || g_watchThread.load() != thread || !g_active.load()) return;
+				SKSE::GetTaskInterface()->AddTask([node, thread, epoch, scene = node ? Str(a_event->strArg.c_str()) : std::string()]() {
+					if (!g_watch || g_watchThread.load() != thread || g_epoch.load() != epoch || !g_active.load()) return;
 					if (node) {
-						if (View::Shown()) View::Send(json{ { "type", "node" }, { "data", State() } }.dump());
-						g_lastSent = State().dump();
-						ChainOnNode();
+						++g_watchNodeRevision;
+						WatchNode(scene);
 					} else {
 						TeardownWatch("the NPC scene ended", !g_watchEndBeat.empty(), false);
 					}
@@ -478,7 +534,7 @@ namespace OSV::Scene
 		}
 
 		// OThreadBuilder.Start gave the id at once, the thread's actors and scene come a moment later: retry until they do
-		void TryBindWatch(std::uint32_t a_id, const std::string& a_run, int a_attempt)
+		void TryBindWatch(std::uint32_t a_id, const std::string& a_run, int a_attempt, std::optional<std::string> a_scene = std::nullopt)
 		{
 			if (!g_thread) return;
 			if (a_run.empty() || a_run != g_pendingRun) {
@@ -489,9 +545,14 @@ namespace OSV::Scene
 				logger::warn("watch bind (thread {}): another scene is running; the NPC scene is stopped", a_id);
 				return FailWatchStart(a_id, a_run);
 			}
-			const bool ready = g_thread->IsThreadValid(a_id) && g_thread->GetActorCount(a_id) > 0 && g_thread->GetCurrentSceneID(a_id) &&
-				*g_thread->GetCurrentSceneID(a_id);
-			if (!ready) {
+			const bool hasActors = g_thread->IsThreadValid(a_id) && g_thread->GetActorCount(a_id) > 0;
+			if (hasActors && !a_scene) {
+				ReadWatchScene(a_id, [a_id, a_run, a_attempt](bool a_ok, std::string a_node) {
+					TryBindWatch(a_id, a_run, a_attempt, a_ok ? std::move(a_node) : std::string());
+				});
+				return;
+			}
+			if (!hasActors || a_scene->empty()) {
 				if (a_attempt >= 40) {
 					logger::warn("watch bind (thread {}): the NPC scene never came up; the story is dropped", a_id);
 					return FailWatchStart(a_id, a_run);
@@ -504,9 +565,7 @@ namespace OSV::Scene
 			}
 			g_climaxThread = Climax::ThreadBoundary();
 			++g_startSeq;
-			g_bindWatch = true;
-			Decide(a_id, true, { std::string(kMetaRun) + a_run, "osv:watch" });
-			g_bindWatch = false;
+			Decide(a_id, true, { std::string(kMetaRun) + a_run, "osv:watch" }, std::move(*a_scene));
 		}
 
 		void OnThreadEvent(TA::ThreadEvent a_type, std::uint32_t a_id, void*)
@@ -611,12 +670,13 @@ namespace OSV::Scene
 			return s;
 		}
 		s["thread"] = id;
-		s["sceneId"] = Str(g_thread->GetCurrentSceneID(id));
+		const auto scene = CurrentScene(id);
+		s["sceneId"] = scene;
 		s["name"] = Str(g_thread->GetCurrentNodeName(id));
 		s["speed"] = g_thread->GetCurrentSpeed(id);
 		s["maxSpeed"] = g_thread->GetMaxSpeed(id);
 		s["auto"] = g_thread->IsAutoMode(id);
-		s["transition"] = g_thread->IsTransition(id);
+		s["transition"] = g_watch ? Scenes::IsTransition(scene) : g_thread->IsTransition(id);
 		s["sequence"] = g_thread->IsInSequence(id);
 		s["locked"] = g_thread->IsPlayerControlDisabled(id);
 
@@ -634,7 +694,7 @@ namespace OSV::Scene
 
 		if (g_watch) {
 			// an NPC thread has no player UI: the moves come from OStim VN's own scene index
-			s["options"] = Scenes::Moves(Str(g_thread->GetCurrentSceneID(id)));
+			s["options"] = Scenes::Moves(scene);
 			s["camera"] = Camera::WatchState();
 			return s;
 		}
@@ -707,10 +767,10 @@ namespace OSV::Scene
 		// a subtype of it ("doublebed" takes "bed" and standing ("none") scenes; no furniture takes no bed scene). The C++
 		// API doesn't give the thread's furniture, so the running scene's type stands in for it: refused only when
 		// neither type is a child of the other (a doublebed thread in a "bed" scene may still jump to a "doublebed" one).
-		if (const auto want = Scenes::FurnitureOf(a_sceneId)) {
-			const auto cur = Str(g_thread->GetCurrentSceneID(g_threadId.load()));
-			if (const auto have = Scenes::FurnitureOf(cur); have && !Scenes::FurnitureChildOf(*have, *want) && !Scenes::FurnitureChildOf(*want, *have)) {
-				a_err = "scene " + a_sceneId + (want->empty() ? " is for no furniture" : " is for a " + *want) + ", the running scene " +
+		if (const auto furniture = Scenes::FurnitureOf(a_sceneId)) {
+			const auto cur = CurrentScene(g_threadId.load());
+			if (const auto have = Scenes::FurnitureOf(cur); have && !Scenes::FurnitureChildOf(*have, *furniture) && !Scenes::FurnitureChildOf(*furniture, *have)) {
+				a_err = "scene " + a_sceneId + (furniture->empty() ? " is for no furniture" : " is for a " + *furniture) + ", the running scene " +
 				        (have->empty() ? "has no furniture" : "is on a " + *have);
 				logger::warn("jump -> {} refused: {}", a_sceneId, a_err);
 				return false;
@@ -871,7 +931,7 @@ namespace OSV::Scene
 	{
 		if (!Ready(a_err)) return false;
 		const auto id = g_threadId.load();
-		const auto scene = Str(g_thread->GetCurrentSceneID(id));
+		const auto scene = CurrentScene(id);
 		if (scene.empty()) {
 			a_err = "stopSequence: no current OStim scene";
 			return false;
@@ -1090,23 +1150,6 @@ namespace OSV::Scene
 			}
 		}
 
-		class StringCallback : public RE::BSScript::IStackCallbackFunctor
-		{
-		public:
-			explicit StringCallback(std::function<void(bool, std::string)> a_then) :
-				_then(std::move(a_then)) {}
-			void operator()(RE::BSScript::Variable a_result) override
-			{
-				const bool  ok = a_result.IsString();
-				std::string s = ok ? std::string(a_result.GetString()) : std::string();
-				SKSE::GetTaskInterface()->AddTask([then = _then, ok, s = std::move(s)]() { then(ok, s); });
-			}
-			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
-
-		private:
-			std::function<void(bool, std::string)> _then;
-		};
-
 		// the chain step under way: the next story waits for the thread to arrive in `wait` on the new furniture
 		struct ChainStep
 		{
@@ -1171,7 +1214,7 @@ namespace OSV::Scene
 		void ChainOnNode()
 		{
 			if (g_chain.wait.empty() || !g_thread) return;
-			const auto now = Lower(Str(g_thread->GetCurrentSceneID(g_threadId.load())));
+			const auto now = Lower(CurrentScene(g_threadId.load()));
 			if (g_chain.wait == "*" || now == Lower(g_chain.wait)) ChainArrived("on the new furniture");
 		}
 	}

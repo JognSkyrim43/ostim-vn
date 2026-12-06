@@ -303,6 +303,7 @@ namespace OSV
 		// the scene's moves from the scene files: [{ sceneId, dest, label, transition }], as OStim's navigation list gives them for a
 		// player thread. A watch thread's own list is the player UI's (OStim NG ModAPI GetNavigationOptions), so the page uses this.
 		json Moves(const std::string& a_sceneId);
+		bool IsTransition(const std::string& a_sceneId);
 		// the scene's slot types (lower case, "npc" by default) in slot order; nullopt until read, or for a scene without a file
 		std::optional<std::vector<std::string>> SlotTypes(const std::string& a_sceneId);
 		// the scene's furniture type in lower case ("" = none, "bed", ...); nullopt until the files are read or for an unknown id
