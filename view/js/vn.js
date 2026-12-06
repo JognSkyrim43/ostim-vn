@@ -283,6 +283,7 @@
       speaking(who);
       if (l !== lastLine) { lastLine = l; if (l.expression && D() && D().lineShown) D().lineShown(l); }   // a line's face (js/actions.js)
     } else { el.name.textContent = ""; el.text.textContent = ""; speaking(""); }
+    window.ReviewNotes?.refresh();
     schedule();
   }
 
@@ -290,11 +291,11 @@
     clearTimeout(autoT); autoT = 0;
     const l = VN.history[VN.pos];
     const more = page < pages.length - 1 || VN.pos < VN.history.length - 1;
-    if (VN.auto && l && more) autoT = setTimeout(() => step(1), Math.max(0, readMs({ text: pages[page] }) - (Date.now() - shownAt)));
+    if (VN.auto && l && more && !window.ReviewNotes?.paused()) autoT = setTimeout(() => step(1), Math.max(0, readMs({ text: pages[page] }) - (Date.now() - shownAt)));
   }
 
   function step(d) {
-    if (D() && D().busy()) return;
+    if (window.ReviewNotes?.paused() || (D() && D().busy())) return;
     if (VN.history[VN.pos] && page + d >= 0 && page + d < pages.length) { page += d; render(); return; }
     const p = VN.pos + d;
     if (p >= VN.history.length) { if (D() && D().canForward()) D().forward(); return; }
@@ -347,6 +348,7 @@
     let i = Math.floor(Math.random() * beats.length);
     if (beats.length > 1 && i === lastBeat[kind]) i = (i + 1) % beats.length;
     lastBeat[kind] = i;
+    window.ReviewNotes?.trigger(kind, all, beats[i]);
     VN.say(beats[i]);
   };
 

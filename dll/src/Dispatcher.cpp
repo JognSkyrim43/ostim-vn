@@ -110,6 +110,8 @@ namespace OSV::Dispatcher
 			} else if (op == "settings") {
 				if (args.contains("set")) ok = SetPageSettings(args["set"], err);
 				data = PageSettings();
+			} else if (op == "review-list" || op == "review-visit" || op == "review-save") {
+				ok = ReviewNotesCall(op, args, data, err);
 			} else if (op == "menu") {
 				Quests::OnMenu(args.value("token", std::uint64_t{ 0 }), args.value("story", std::string()));
 			} else if (op == "vn-test-result" && GetSettings().devCommands) {

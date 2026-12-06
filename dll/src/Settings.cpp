@@ -38,6 +38,8 @@ namespace OSV
 			bool        textBg = true;
 			int         labels = 0;     // 0 first scenes, 1 always, 2 never
 			std::string lang = "auto";
+			bool        reviewNotes = false;
+			std::string reviewKey = "KeyN";
 			int         starts = 0;     // scenes seen (the labels show for the first few)
 		};
 		Page       g_page;
@@ -81,6 +83,12 @@ namespace OSV
 			if (v == "1" || v == "true") return true;
 			if (v == "0" || v == "false") return false;
 			return a_def;
+		}
+
+		bool ReviewKeyValid(std::string_view a_code)
+		{
+			return (a_code.size() == 4 && a_code.starts_with("Key") && a_code.back() >= 'A' && a_code.back() <= 'Z') ||
+			       (a_code.size() == 6 && a_code.starts_with("Digit") && a_code.back() >= '0' && a_code.back() <= '9');
 		}
 
 		/** key = value lines of an ini (sections ignored: every key is unique); comments after ';' dropped */
@@ -162,6 +170,8 @@ namespace OSV
 				}
 				return set(p.lang, OverlayLanguage::Load(path, ParseInt(a_val, 0)));
 			}
+			if (key == "breviewnotes") return set(p.reviewNotes, ParseBool(a_val, p.reviewNotes));
+			if (key == "sreviewkey" && ReviewKeyValid(a_val)) return set(p.reviewKey, a_val);
 			if (key == "iscenestarts") return set(p.starts, std::clamp(ParseInt(a_val, 0), 0, 1000));
 			return false;   // the MCM's info lines and buttons (sStoriesInfo, sReloadStories, ...)
 		}
@@ -304,6 +314,12 @@ namespace OSV
 		return "key " + std::to_string(a_code);
 	}
 
+	bool ReviewNotesEnabled()
+	{
+		std::scoped_lock l(g_pageLock);
+		return g_page.reviewNotes;
+	}
+
 	json PageSettings()
 	{
 		const auto key = GetSettings().cursorKey.load();
@@ -311,7 +327,7 @@ namespace OSV
 		const auto& p = g_page;
 		return json{ { "portraits", p.portraits }, { "psize", p.psize }, { "size", std::string(1, "sml"[p.size]) }, { "textBg", p.textBg },
 			{ "labels", p.labels == 0 ? json(nullptr) : json(p.labels == 1) }, { "lang", p.lang }, { "starts", p.starts },
-			{ "cursorKey", key }, { "cursorKeyName", KeyName(key) } };
+			{ "cursorKey", key }, { "cursorKeyName", KeyName(key) }, { "reviewNotes", p.reviewNotes }, { "reviewKey", p.reviewKey } };
 	}
 
 	bool SetPageSettings(const json& a_patch, std::string& a_err)
@@ -378,6 +394,15 @@ namespace OSV
 							writes.push_back({ "iLanguage:Overlay", index, false });
 					}
 				}
+			}
+			if (const auto notes = a_patch.find("reviewNotes"); notes != a_patch.end() && notes->is_boolean() && *notes != p.reviewNotes) {
+				if (WriteIni("Overlay", "bReviewNotes", notes->get<bool>() ? "1" : "0")) p.reviewNotes = notes->get<bool>();
+				else a_err = "settings: could not save Review notes";
+			}
+			if (const auto key = a_patch.find("reviewKey"); key != a_patch.end() && key->is_string() && *key != p.reviewKey) {
+				const auto code = key->get<std::string>();
+				if (!ReviewKeyValid(code) || !WriteIni("Overlay", "sReviewKey", code)) a_err = "settings: could not save the Review notes hotkey";
+				else p.reviewKey = code;
 			}
 			if (num("starts", 0, 1000, v) && v != p.starts) {
 				p.starts = v;

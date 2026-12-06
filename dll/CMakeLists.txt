@@ -130,6 +130,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 	SOURCES
 		src/main.cpp
 		src/Settings.cpp
+		src/ReviewNotes.cpp
 		src/View.cpp
 		src/Scene.cpp
 		src/Climax.cpp

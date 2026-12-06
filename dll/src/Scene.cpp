@@ -433,6 +433,12 @@ namespace OSV::Scene
 				{ "player", RE::PlayerCharacter::GetSingleton() && a.formID == RE::PlayerCharacter::GetSingleton()->GetFormID() } });
 		}
 		s["actors"] = std::move(ja);
+		if (ReviewNotesEnabled()) {
+			if (const auto pc = RE::PlayerCharacter::GetSingleton()) {
+				if (const auto loc = pc->GetCurrentLocation()) s["place"] = Str(loc->GetName());
+				if (const auto cell = pc->GetParentCell()) s["cell"] = { { "name", Str(cell->GetName()) }, { "formId", cell->GetFormID() } };
+			}
+		}
 
 		TA::NavigationData nav[64]{};
 		const auto         nn = g_thread->GetNavigationOptions(id, nav, 64);

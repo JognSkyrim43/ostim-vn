@@ -134,6 +134,8 @@
     // a scenario with `menu`: the story menu of a quest start opens (js/menu.js)
     if (scenario && scenario.menu) setTimeout(() => emit("menu", JSON.parse(JSON.stringify(scenario.menu))), 300);
     if (!scenario || scenario.script) setInterval(() => { st.actors.forEach((a) => { a.excitement = Math.min(100, a.excitement + 1 + st.speed); if (a.excitement >= 100) { a.excitement = 0; a.climaxes++; } }); push("state"); }, 1000);
+    const review = new Map();
+    const firstRuns = new Map();
     return {
       call(op, a) {
         switch (op) {
@@ -199,6 +201,18 @@
             st.sequence = false; setTimeout(() => push("state"), 50);
             return Promise.resolve({});
           case "stop": st.active = false; setTimeout(() => push("end"), 200); return Promise.resolve({});
+          case "review-list": return Promise.resolve(Array.from(review.values()).filter((n) => n.version === a.version && n.status === "open"));
+          case "review-visit":
+            if (!firstRuns.has(a.version)) firstRuns.set(a.version, a.run);
+            return Promise.resolve({});
+          case "review-save": {
+            const note = {
+              ...(review.get(a.id) || a.target), id: a.id, revision: a.revision, version: a.version, beat: a.beat,
+              status: a.remove ? "deleted" : "open", kind: a.kind, text: a.text, replay: firstRuns.get(a.version) !== a.run,
+            };
+            review.set(a.id, note);
+            return Promise.resolve(note);
+          }
           case "settings": {   // the DLL keeps them (Settings.cpp); the mock keeps them in the page's storage
             let s = {};
             try { s = JSON.parse(localStorage.getItem("osv.settings") || "{}"); } catch (e) { /* no storage */ }

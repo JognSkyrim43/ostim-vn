@@ -31,6 +31,7 @@ Start here. Find what you want to do, then read that one file.
 | Use the Studio (the desktop app, or the browser version) | `modding.md` ("The Studio"), `writing-stories.md` step 10 |
 | Change OStim VN itself (the page, trigger lines, built-in packs) | `modding.md` |
 | Play OStim VN as a player | `player-guide.md` |
+| Capture and process playtest feedback from Skyrim | `review-notes.md` |
 
 Other files: `schema.md` (portraits, the web server, languages and long text in the overlay), `versions.md` (the
 design record of pairing versions; the current behaviour is in `api.md` and `reference.md`), `studio-plan.md` (the
