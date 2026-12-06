@@ -126,7 +126,7 @@ builds the prompts from it; you write descriptions, not whole prompts.
 | `expression` | no | The base expression. Default: calm, a faint friendly half-smile, mouth closed. The base becomes `default.png` |
 | `refs` | no | Style reference images, paths relative to the folder. Up to 3 |
 | `emotions` | no | Your own emotions, `{ "tired": "Expression: ... Head ... Hands ..." }` (one line each, same form as the table below) |
-| `facing` | no | `"left"` (default). Set `"right"` if the approved base looks to the viewer's right |
+| `facing` | no | `"left"` (default). Set `"right"` if the approved base looks to the viewer's right. Check a finished pack with `portraits.js facing <pack folder>` (`docs/packs.md`, "Facing") |
 | `prompt` | no | A full base prompt that replaces the built one. Only when the built one can't do it |
 | `provider`, `model` | no | Written by `init`. See "Which model" |
 | `backdrop` | no | `"magenta"` or `"transparent"`. Default: `transparent` for GPT Image 2.5 / 2.6, `magenta` for every other model |
@@ -187,6 +187,7 @@ time. An existing base is never overwritten. Open the new ones. Pick one only wh
 - [ ] Head to hips: the head near the top, the body cut off at the bottom edge (not a full body, not only a face).
 - [ ] Turned toward the viewer's left. If it looks right, set `"facing": "right"` in `character.json` and keep it, or
       generate again.
+      Judge by the body, not the eyes (a turned body with a head facing the camera counts as the body's way).
 - [ ] Magenta backdrop: a flat magenta background, no shadow, no floor, no magenta tint on the hair or the clothes,
       and nothing magenta, pink or purple on the person.
 - [ ] Transparent backdrop: the script printed no `warn: transparency was asked for`. A checkerboard you can see in the

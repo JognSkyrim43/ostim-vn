@@ -68,6 +68,21 @@ const pj = JSON.parse(fs.readFileSync(path.join(work, "pack", "test-pack", "pack
 ok(pj.name === "Test" && pj.characters["Skyrim.esm|0A2C8E"].folder === "lydia", "pack.json");
 ok(fs.existsSync(path.join(work, "pack", "test-pack", "lydia", "happy.png")) && fs.existsSync(path.join(dir, "sheet.png")), "emotion and sheet written");
 ok(!/does not reach the bottom/.test(out), "framing check passes a figure cut at the bottom");
+// facing: the overlay turns every portrait toward the middle (docs/packs.md); "facing" says which way the art looks
+{
+  const packDir = path.join(work, "pack", "test-pack"), pjFile = path.join(packDir, "pack.json");
+  const sheetPng = path.join(work, "facing-check.png");
+  const listed = run("facing", packDir, "--out", sheetPng);
+  ok(/^lydia\s+left \(pack's\)/m.test(listed) && fs.existsSync(sheetPng), "facing lists each character with the pack's facing and writes the sheet");
+  const set = run("facing", packDir, "--set", "lydia=right", "--out", sheetPng);
+  ok(/^lydia\s+right$/m.test(set) && JSON.parse(fs.readFileSync(pjFile, "utf8")).characters["Skyrim.esm|0A2C8E"].facing === "right", "facing --set writes the character's own facing");
+  run("facing", packDir, "--set", "Skyrim.esm|0A2C8E=left", "--out", sheetPng);
+  ok(!("facing" in JSON.parse(fs.readFileSync(pjFile, "utf8")).characters["Skyrim.esm|0A2C8E"]), "facing --set to the pack's own facing removes the entry (by id too)");
+  ok(/no such character/.test(runErr({}, "facing", packDir, "--set", "nobody=right").out) && /left or right/.test(runErr({}, "facing", packDir, "--set", "lydia=up").out), "facing --set rejects an unknown character and a bad side");
+  const asym = { w: 4, h: 1, data: Buffer.from([1, 1, 1, 255, 2, 2, 2, 255, 3, 3, 3, 255, 4, 4, 4, 255]) };
+  ok([...P.flip(asym).data].filter((_, i) => i % 4 === 0).join() === "4,3,2,1", "flip mirrors left to right");
+  ok(P.facingOf({ facing: "right" }, {}) === "right" && P.facingOf({ facing: "right" }, { facing: "left" }) === "left" && P.facingOf({}, {}) === "left", "facingOf: the character's, else the pack's, else left");
+}
 // ---------------------------------------------------------------- PNG encoder, resize, palette
 {
   // noise + gradients + flat areas, so every filter type gets picked somewhere
