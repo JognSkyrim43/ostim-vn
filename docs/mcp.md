@@ -709,3 +709,13 @@ The file it wrote, `out/studio/doc-session/mymod-lydia-walk.json`:
 
 Next steps: play it in the Studio (`tools\ui-serve.ps1`, http://127.0.0.1:8777/dev/studio/, the mod
 `out/studio/doc-session`), export it as a mod there, or move it into a pack of your own mod.
+
+
+## Apply in-game review notes
+
+Generate the [review report](review-notes.md#process-notes-in-bulk) for the tester's notes folder and the authored
+pack. Open each affected story and pairing version with the Studio tools. Match the beat and source text, using
+the recorded index and captured route when the same line appears more than once. Apply the agreed changes with
+the Studio's story editing tools, then run `check`, `would_play` and `critic` as usual. After verifying a fix, run
+`node tools/notes-report.js --notes <folder> --resolve <id>` to append its resolved status. The report's coverage
+section can guide the next playthrough.

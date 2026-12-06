@@ -35,6 +35,7 @@
 
 
   function begin(st) {
+    window.ReviewNotes?.sceneStarted();
     climaxes = {}; last = null; Director.lastScript = "";
     Director.stop();
     VN.reset();
@@ -43,6 +44,7 @@
     onState(st, "start");
     if (st.test && window.Test) Test.run(st.test);   // test.js is dev-only (not in the release build)
     else if (!Director.begin(st)) VN.trigger("start");
+    window.ReviewNotes?.refresh();
   }
 
   Bridge.on("start", begin);

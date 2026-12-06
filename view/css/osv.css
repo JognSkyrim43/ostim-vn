@@ -247,3 +247,41 @@ html.studio .line .say { font-size: var(--st-say); min-height: calc(var(--st-say
 html.studio .choices { bottom: calc(var(--u) * 5 + var(--st-dlg) + max(calc(var(--u) * 1.5), 8px)); max-height: calc(100vh - var(--u) * 5 - var(--st-dlg) - var(--top) - 24px); }
 html.studio .choices .k { font-size: max(calc(var(--u) * 2), 14px); min-width: min(calc(var(--u) * 34), 80vw); max-width: min(calc(var(--u) * 90), 90vw); }
 html.studio .choices .ask, html.studio .choices .wait { font-size: max(calc(var(--u) * 1.6), 12.5px); }
+
+/* Line review, centered clear of the dialogue and game HUD bands. */
+#reviewSetting { gap: .5rem; }
+#reviewSetting > label { margin-right: auto; }
+#reviewMarker {
+  position: absolute; right: 0; bottom: 100%; visibility: visible; padding: .35em .7em;
+  background: #201c20; color: #f5ecdf; border: 1px solid #726255;
+}
+.review-scrim {
+  position: fixed; inset: 0; z-index: 25;
+  display: grid; place-items: center;
+  pointer-events: auto;
+  background: rgba(8, 8, 11, .42);
+}
+.review-panel {
+  box-sizing: border-box; width: min(42rem, 90vw); max-height: 66vh; overflow: auto;
+  padding: 1.2rem 1.4rem; border: 1px solid #726255; border-radius: .55rem;
+  background: #201c20; color: #f5ecdf; box-shadow: 0 .8rem 2rem #0008;
+}
+.review-panel h2 { font-size: 1.2rem; margin: 0 0 .75rem; }
+.review-panel blockquote {
+  margin: .6rem 0 .85rem; padding: .45rem .7rem; border-inline-start: 2px solid #b99a72;
+  background: #fff1; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.review-group, .review-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.review-panel .k { padding: .35rem .55rem; }
+.review-panel .k[aria-pressed="true"], #reviewSave { background: #594234; color: #fff3dc; border-color: #bd9e71; }
+.review-panel :is(button, textarea):focus-visible { outline: 2px solid #e3c494; outline-offset: 2px; }
+.review-panel textarea {
+  box-sizing: border-box; width: 100%; user-select: text; margin-top: .65rem; padding: .5rem .65rem; resize: vertical;
+  border: 1px solid #827368; border-radius: .3rem; background: #141116; color: inherit; font: inherit;
+}
+.review-actions { justify-content: flex-end; }
+#reviewStatus { margin: .2rem 0; color: #ffd5b2; }
+#reviewList { margin: 0 0 .65rem; padding: 0; list-style: none; }
+#reviewList:empty { display: none; }
+#reviewList li { display: flex; align-items: start; gap: .35rem; margin: .25rem 0; }
+#reviewList li span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }

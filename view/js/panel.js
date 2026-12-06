@@ -122,6 +122,7 @@
 
   /** one or the other: this overlay, or OStim's own interface (Prism and its meters) */
   function setOStimUi(on) {
+    if (on) window.ReviewNotes?.close();
     document.body.classList.toggle("hidden", on); el.show.hidden = !on;
     Bridge.call("ostimui", { on }).catch(() => {});
     try { if (window.parent !== window) window.parent.postMessage({ osv: "ostimui", on }, "*"); } catch (e) { /* dev harness only */ }
@@ -145,8 +146,8 @@
   // change arrives as the event "settings". Outside the game (the browser mock, the studio) the page's storage keeps them.
   const SET_KEY = "osv.settings";
   // labels: true / false, or null = shown for the first scenes (starts counts them)
-  const set = P.settings = { portraits: true, psize: 55, size: "m", textBg: true, lang: "auto", labels: null, starts: 0, cursorKeyName: "" };
-  const KEYS = ["portraits", "psize", "size", "textBg", "lang", "labels", "starts"];
+  const set = P.settings = { portraits: true, psize: 55, size: "m", textBg: true, lang: "auto", labels: null, starts: 0, cursorKeyName: "", reviewNotes: false, reviewKey: "KeyN" };
+  const KEYS = ["portraits", "psize", "size", "textBg", "lang", "labels", "starts", "reviewNotes", "reviewKey"];
   const FIRST_SCENES = 3;
   const labelsOn = () => set.labels == null ? set.starts <= FIRST_SCENES : !!set.labels;
   const local = () => !Bridge.inGame() || Bridge.studio;
@@ -160,6 +161,11 @@
     applySettings();
   }
   P.takeSettings = take;
+  // Persist before enabling review calls. The same reply refreshes the setting after a failed write.
+  P.setReview = (patch) => Bridge.call("settings", { set: patch }).then(take).catch(async (e) => {
+    try { take(await Bridge.call("settings")); } catch (_) { applySettings(); }
+    throw e;
+  });
   /** the player changed some here: show them now, keep them (the DLL answers with all of them) */
   function change(patch) {
     Object.assign(set, patch);
@@ -202,6 +208,7 @@
     $("setLabels").checked = labelsOn();
     document.querySelectorAll("[data-size]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.size === set.size)));
     I18n.set(set.lang);
+    window.ReviewNotes?.settingsChanged();
     renderLanguages();
     const look = set.cursorKeyName ? `Look around: give the mouse back to the camera (${set.cursorKeyName} or Esc; ${set.cursorKeyName} again for the cursor)` : "Look around: give the mouse back to the camera (Esc)";
     if (el.camera.title !== look) el.camera.title = look;

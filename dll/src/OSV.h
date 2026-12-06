@@ -118,6 +118,9 @@ namespace OSV
 	}
 
 	// Script packs, cast binding, `requires`, `setup`, flags in the SKSE co-save, ModEvents (Scripts.cpp, docs/api.md).
+	bool ReviewNotesEnabled();
+	bool ReviewNotesCall(const std::string& a_op, const json& a_args, json& a_data, std::string& a_err);
+
 	namespace Scripts
 	{
 		void        Load();                         // kDataLoaded: Data/OStimVN/scripts/<pack>/*.json

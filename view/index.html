@@ -48,6 +48,10 @@
       <div class="set">Language
         <span class="seg wrap" id="setLang" role="group" aria-label="Language"></span>
       </div>
+      <div class="set" id="reviewSetting" hidden>
+        <input type="checkbox" id="setReviewNotes"><label for="setReviewNotes"></label>
+        <button type="button" class="k" id="setReviewKey"></button>
+      </div>
       <button type="button" class="k set-link" id="pCharsOpen" title="Opens in your web browser">Characters and emotions &#x2197;</button>
      </div>
     </div>
@@ -63,6 +67,7 @@
         <p class="say" id="vnText" dir="auto"></p>
       </div>
       <div class="dlg-foot">
+        <button type="button" class="k" id="reviewMarker" hidden></button>
         <div class="nav">
           <button type="button" class="k nav ico" id="vnBack" title="Back" aria-label="Back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
           <button type="button" class="k nav ico next" id="vnNext" title="Next" aria-label="Next"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg><span class="busy">…</span></button>
@@ -73,6 +78,23 @@
 
   <button type="button" class="k show" id="pShow" hidden title="Switch back to the OStim VN overlay"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg> OStim VN</button>
   <div class="note" id="pNote" hidden></div>
+  <div class="review-scrim" id="reviewScrim" hidden>
+    <section class="review-panel" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+      <h2 id="reviewTitle"></h2>
+      <div id="reviewTargets" class="review-group"></div>
+      <blockquote id="reviewQuote" dir="auto"></blockquote>
+      <ul id="reviewList"></ul>
+      <form id="reviewForm">
+        <div id="reviewKinds" class="review-group"></div>
+        <textarea id="reviewText" maxlength="4000" rows="3" dir="auto"></textarea>
+        <p id="reviewStatus" role="status"></p>
+        <div class="review-actions">
+          <button type="button" class="k" id="reviewClose"></button>
+          <button type="submit" class="k" id="reviewSave"></button>
+        </div>
+      </form>
+    </section>
+  </div>
   <div class="toast" id="toast" hidden></div>
 
   <script src="data/lines.js"></script>
@@ -88,6 +110,8 @@
   <script src="js/stand-ins.js"></script>
   <script src="js/director.js"></script>
   <script src="js/test.js"></script>
+  <script src="js/review-key.js"></script>
+  <script src="js/review-notes.js"></script>
   <script src="js/menu.js"></script>
   <script src="js/app.js"></script>
 </body>

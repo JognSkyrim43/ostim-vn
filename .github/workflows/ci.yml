@@ -77,6 +77,8 @@ jobs:
         run: node tools/studio-mcp/test.js
       - name: Director (faces, excitement, climax, sequences)
         run: node tools/test-director.js
+      - name: Review notes format and report
+        run: node tools/test-review-notes.js
       - name: Dialogue languages
         run: node --test tools/test-i18n.js
       - name: Portrait pack selection

@@ -128,6 +128,7 @@
     D.active = true; D.auto = !!opts.auto; D.visited = 0;
     if (VN.refreshStage) VN.refreshStage();
     sceneEpoch = (st && st.sceneEpoch) || 0;
+    window.ReviewNotes?.begin(D);
     event({ kind: "start" });   // arm the thread guard before any actor actions in this story
     climaxes = {}; ((st && st.actors) || []).forEach((a) => { climaxes[a.formId] = a.climaxes | 0; });
     if (D.script.mute != null) actorOps({ mute: D.script.mute });   // the story's moans
@@ -182,6 +183,7 @@
     eligible(lines.concat(choices), (visible) => {
       const shown = new Set(visible);
       visibleChoices = choices.filter((c) => shown.has(c));
+      window.ReviewNotes?.visit(D, { beat: id });
       VN.load(lines.filter((line) => shown.has(line)), !!backwards, portraitStart);
       if (!backwards) clothes(b);
       if (!backwards) { actorOps(b); remember(b); startSequence(id, b); }
@@ -239,6 +241,7 @@
     if (!seq || !D.active) return;
     if (seq.beat !== D.beatId) { seq = null; return; }
     if (st.sequence) { seq.seen = true; return; }
+    if (window.ReviewNotes?.paused()) return;
     if (seq.seen) {   // it ended: on to the next beat
       seq = null;
       log(D.name + ": sequence done");
@@ -255,7 +258,7 @@
   /** someone climaxed: the beat's onClimax, then the story's */
   function climaxTick(st) {
     const actors = st.actors || [];
-    if (!D.active || D.moving) return;   // while moving: the count stays unseen and is handled on arrival
+    if (!D.active || D.moving || window.ReviewNotes?.paused()) return;   // while moving: the count stays unseen and is handled on arrival
     const b = beat(), maps = [b && b.onClimax, D.script && D.script.onClimax].filter(Boolean);   // the beat's first, then the story's
     let target = "";
     actors.forEach((a) => {
@@ -283,6 +286,7 @@
   }
   /** a forward step the player can undo */
   function advance(id) {
+    window.ReviewNotes?.visit(D, { beat: D.beatId, nextBeat: id });
     undo.push({});
     scenes.push(D.st && D.st.sceneId);
     excs.push(exc);
@@ -319,12 +323,13 @@
   // ---------------------------------------------------------------- walking the DAG
   D.choices = function () { const b = beat(); return D.active && !D.moving && b && b.choices && !(D.st && D.st.auto) ? visibleChoices : []; };
   D.canForward = function () {
+    if (window.ReviewNotes?.paused()) return false;
     if (!window.Panel) return false;
     if (!D.active) return Panel.canStep();
     const b = beat();
     return !D.moving && !seq && !!b && (b.choices ? !visibleChoices.length : !!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
   };
-  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0; };
+  D.canBack = function () { return D.active && !D.moving && !seq && !window.ReviewNotes?.paused() && D.path.length > 0; };
   D.busy = function () { return D.active && D.moving; };
 
   D.forward = function () {
@@ -356,11 +361,14 @@
     });
   };
   D.choose = function (i) {
+    if (window.ReviewNotes?.paused()) return;
     const c = D.choices()[i];
     if (!c) return;
     const step = {};
     undo.push(step);
-    sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: beat().choices.indexOf(c) });
+    const choiceIndex = beat().choices.indexOf(c);
+    window.ReviewNotes?.choice(D, beat().choices, choiceIndex);
+    sets(c.sets, step); event({ kind: "choice", beat: D.beatId, choice: choiceIndex });
     scenes.push(D.st && D.st.sceneId);
     excs.push(exc);
     portraits.push(portraitStart);
@@ -389,7 +397,7 @@
   };
 
   function autoTick(my) {
-    if (my !== token || !D.active || D.moving) return;
+    if (my !== token || !D.active || D.moving || window.ReviewNotes?.paused()) return;
     if (!VN.caughtUp()) { readAt = 0; return; }
     if (!readAt) readAt = Date.now();
     const b = beat();
@@ -408,8 +416,14 @@
     if (wasAuto) Bridge.call("stop").catch(() => {});
   }
 
+  D.resumeReview = function () {
+    readAt = 0;
+    if (D.active && D.st) D.onState(D.st);
+  };
+
   // silent: a game is loading, so no end event (it would reach the newly loaded save)
   D.stop = function (silent) {
+    window.ReviewNotes?.close(false);
     if (D.active && !finished && !silent) event({ kind: "end", beat: D.beatId, completed: false });   // the story did not reach its end
     finished = false;
     token++;

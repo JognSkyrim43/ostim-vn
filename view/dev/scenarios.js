@@ -37,7 +37,29 @@
     { who: "partner", text: "Is something wrong?" },
   ];
 
+  const reviewStory = {
+    title: "On the road", start: "meet", pack: "scenario-review", language: "en",
+    beats: {
+      meet: {
+        scene: "OStim2PStandingApartMF",
+        say: [{ who: "partner", text: { en: "Let's talk when we get there.", ru: "Поговорим, когда доберёмся." } }],
+        prompt: { en: "Where do you go?", ru: "Куда вы идёте?" },
+        choices: [
+          { text: { en: "Go back to town.", ru: "Вернуться в город." }, next: "square" },
+          { text: { en: "Stay here.", ru: "Остаться здесь." }, next: "square" },
+        ],
+      },
+      square: { end: true },
+    },
+  };
+
   window.OSV_SCENARIOS = {
+    "review-notes-en": {
+      title: "Review notes on a line and its choices", script: "scenario-review", story: reviewStory, lang: "en", review: true,
+    },
+    "review-notes-ru": {
+      title: "Заметки к репликам и вариантам ответа", script: "scenario-review", story: reviewStory, lang: "ru", review: true,
+    },
     "story-menu": {
       title: "A quest start's story menu (several stories can play: the player picks one)",
       state: { active: false, actors: [] },
@@ -234,6 +256,10 @@
     if (sc && sc.script && sc.beat) {
       const b = ((window.OSV_SCRIPTS[sc.script] || {}).beats || {})[sc.beat];
       Director.goTo(sc.beat, sc.atEnd != null ? sc.atEnd : !!(b && b.choices));
+    }
+    if (sc?.review) {
+      Panel.takeSettings({ reviewNotes: true, lang: sc.lang });
+      ReviewNotes.open();
     }
     if (!sc || sc.script) return;   // a script scenario is live: the Director plays it
     if (sc.test) Panel.lock(true, sc.test);
