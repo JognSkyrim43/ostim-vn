@@ -70,11 +70,11 @@ you are in gets the overlay and its Play buttons, and stories made for a scene's
 
 **The End** marks the final beat. On the last line, choose **Finish** to close the scene, or **Continue** if the
 story leads into another one. Choose **Replay** to read the same version again with the same cast in the same
-place. If the cast, position or story requirements fail the new check, the overlay leaves Finish or Continue
-available and shows a refusal hint.
+place. If the cast or placement check fails, the overlay leaves Finish or Continue available and shows a refusal
+hint.
 
-Replay keeps the original choices and quest progress saved. You can pick different choices in the rehearsal,
-using the flags from the completed run, and **Finish** closes it. **Offer replay at story end** is on by default
+The **Replay** tag is visible while you read the rehearsal. Your original choices and quest progress stay saved.
+You can choose different routes using the flags from the completed run, and **Finish** closes the rehearsal. **Offer replay at story end** is on by default
 and can be turned off in the overlay Settings or under **OStim VN > Overlay** in the MCM.
 
 ## Controls

@@ -813,7 +813,7 @@ namespace OSV::Scene
 		if (a_epoch != g_epoch.load() || a_script.empty() || a_script != g_script ||
 			g_replayCast.empty() || !PageSettings().value("offerReplay", true) || !Ready(why)) return false;
 		a_state = State();
-		if (a_state.value("transition", false) || a_state.value("locked", false) ||
+		if (!a_state.value("active", false) || a_state.value("transition", false) || a_state.value("locked", false) ||
 			a_state.value("auto", false) || a_state.value("sequence", false)) return false;
 
 		const auto actors = Actors();
@@ -836,12 +836,10 @@ namespace OSV::Scene
 		const auto have = Scenes::FurnitureOf(a_state.value("sceneId", std::string()));
 		const auto want = Scenes::FurnitureOf(opening);
 		const auto f = Scripts::Setup(g_script).value("furniture", json());
-		const auto rq = Scripts::Get(g_script).value("requires", json::object());
-		const auto need = rq.is_object() ? rq.value("furniture", std::string()) : std::string();
-		const auto placed = f.is_object() ? f.value("type", std::string("bed")) : f.is_string() ? f.get<std::string>() : std::string();
+		const auto required = Scripts::RequiredFurniture(g_script);
 		const auto fits = [&](const std::string& a_type) { return have && Scenes::FurnitureChildOf(*have, a_type); };
 		if ((!opening.empty() && (!want || !fits(*want))) || (f == false && (!have || (!have->empty() && *have != "none"))) ||
-			(!placed.empty() && !fits(placed)) || (!need.empty() && !fits(need))) {
+			(!required.empty() && !fits(required))) {
 			a_err = "furniture";
 			return false;
 		}

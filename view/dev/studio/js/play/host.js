@@ -292,15 +292,13 @@
     replay(a) {
       const st = H.st, script = scripts(false)[a.script];
       if (!st?.active || st.replaying || st.script !== a.script || !st.completed || !script) throw new Error("unavailable");
-      const { furniture: requiredFurniture, ...requirements } = script.requires || {};
-      if (!WouldPlay.requirementsPass(requirements, st.roles, H.flags)) throw new Error("conditions");
       const scenes = Store.state.scenes || {}, opening = CheckCore.startScene(script, scenes, H.standIns ? known : () => true);
       const have = info(st.sceneId)?.furniture, want = info(opening)?.furniture;
-      const setup = script.setup?.furniture, placed = typeof setup === "string" ? setup : setup?.type;
+      const setup = script.setup?.furniture;
+      const required = script.requires?.furniture ?? (setup?.required === true ? setup.type : "");
       if ((want && !CheckCore.furnitureChildOf(have, want)) ||
-          (placed && !CheckCore.furnitureChildOf(have, placed)) ||
-          (requiredFurniture && !CheckCore.furnitureChildOf(have, requiredFurniture)) ||
-          (setup === false && have)) throw new Error("furniture");
+          (required && !CheckCore.furnitureChildOf(have, required)) ||
+          (setup === false && have && have !== "none")) throw new Error("furniture");
       st.replaying = true;
       st.opening = opening;
       st.startBeat = script.start;

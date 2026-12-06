@@ -146,6 +146,9 @@ ok("the ending story checks its remembered cast and quest speaker for an escort"
   /cast = std::exchange\(g_playingCast, \{\}\);[\s\S]*?Quests::ReleaseStoryEscort\(cast\)/.test(scene) &&
   /ReleaseStoryEscort\(\{\}, p.actor\)/.test(quests));
 const replay = scene.slice(scene.indexOf("bool Replay("), scene.indexOf("bool CheckRequirements("));
+ok("replay and normal starts share the required furniture rule, independent of optional placement",
+  /Scripts::RequiredFurniture\(g_script\)/.test(replay) && /!required.empty\(\) && !fits\(required\)/.test(replay) &&
+  /return Scripts::RequiredFurniture\(a_id.c_str\(\)\);/.test(read("dll/src/Papyrus.cpp")));
 const dispatcher = fs.readFileSync(path.join(root, "dll/src/Dispatcher.cpp"), "utf8");
 ok("replay checks the original cast and placement before stopping the VN follow quest",
   /ActorHandles\(actors\) != g_replayCast/.test(replay) && /Scripts::CheckReplay/.test(replay) &&

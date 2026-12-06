@@ -139,6 +139,7 @@ namespace OSV
 		// the scene a script's thread starts in (Papyrus StartScript sets it): its start beat's scene; when that beat has
 		// none, the story's first scene (the beat with the first scene file, else the first beat in file order with a scene)
 		std::string StartScene(const std::string& a_id);
+		std::string RequiredFurniture(const std::string& a_id);
 		std::vector<std::string> Triggers(const json& a_script);   // default ["manual"]
 		bool        Bind(const json& a_script, const std::vector<RE::Actor*>& a_actors, std::map<std::string, RE::Actor*>& a_out);
 

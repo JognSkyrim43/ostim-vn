@@ -77,6 +77,7 @@ test("story ending controls use the UI language without translated dialogue", ()
   assert.equal(I18n.uiWord("storyEnd"), "Конец");
   assert.equal(I18n.uiWord("finish"), "Завершить");
   assert.equal(I18n.uiWord("replay"), "Повторить");
+  assert.equal(I18n.uiWord("replayTag"), "Повтор");
   I18n.set("fr");
   assert.equal(I18n.uiWord("offerReplay"), "Offer replay at story end");
 });

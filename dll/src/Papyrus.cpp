@@ -137,13 +137,7 @@ namespace OSV::Papyrus
 		RE::BSFixedString RequiredFurniture(Tag*, RE::BSFixedString a_id)
 		{
 			return Safe<RE::BSFixedString>("RequiredFurniture", "", [&]() -> RE::BSFixedString {
-				const auto sc = Scripts::Get(a_id.c_str());
-				if (!sc.is_object()) return "";
-				const auto rq = sc.contains("requires") && sc["requires"].is_object() ? sc["requires"] : json::object();
-				if (rq.contains("furniture") && rq["furniture"].is_string()) return rq["furniture"].get<std::string>();
-				const auto f = Scripts::Setup(a_id.c_str()).value("furniture", json(false));
-				const bool required = f.is_object() && f.contains("required") && f["required"].is_boolean() && f["required"].get<bool>();
-				return required ? (f.contains("type") && f["type"].is_string() ? f["type"].get<std::string>() : std::string("bed")) : std::string();
+				return Scripts::RequiredFurniture(a_id.c_str());
 			});
 		}
 

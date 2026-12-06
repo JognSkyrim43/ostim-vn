@@ -106,6 +106,7 @@
     const partnerName = q.get("partnerName") || (testDef ? "Lydia" : "Partner");
     const st = {
       test: testName && testDef ? testName : "",
+      replaying: !!scenario?.replaying,
       script: !testName && testDef ? scriptName : "",   // the DLL binds a script to the thread (docs/api.md)
       // ?offers=<id>,<id>: scripts the Play button offers (the DLL lists the `trigger: manual` scripts whose requires pass)
       offers: (q.get("offers") || "").split(",").filter((id) => (window.OSV_SCRIPTS || {})[id])
@@ -150,12 +151,9 @@
           case "replay": {
             if (!st.active || st.replaying || completed !== a.script || a.script !== st.script) return Promise.reject(new Error("unavailable"));
             const story = window.OSV_SCRIPTS[st.script];
-            return this.call("requirements", { list: [story.requires || {}] }).then(([passes]) => {
-              if (!passes) throw new Error("conditions");
-              st.replaying = true;
-              st.opening = story.beats[story.start].scene || "";
-              return JSON.parse(JSON.stringify(st));
-            });
+            st.replaying = true;
+            st.opening = story.beats[story.start].scene || "";
+            return Promise.resolve(JSON.parse(JSON.stringify(st)));
           }
           case "event":
             if (a.kind === "end" && a.completed) completed = a.script;

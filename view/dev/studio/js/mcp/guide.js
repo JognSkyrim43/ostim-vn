@@ -154,8 +154,9 @@ Conditions inside a story
   choice is hidden. add_beat's "lines" and edit_beat's "say" also accept requires on each line.
 - add_beat "next" or edit_beat "set.next" can be [{"requires":{"flags":{"mymod.visits":">=2"}},"beat":"remember"},{"beat":"meet"}].
   The first passing route wins. Keep the unconditional route last. Beat and choice sets are visible to later checks.
-- Replay at a story's end reads the flags from the completed run. It skips sets and quest ending effects.
-  Give replaying players a route when a choice or next step would usually rely on a flag set earlier in the story.
+- Replay skips the story's entry conditions, sets and quest ending effects. Lines, choices and routes read the flags
+  from the completed run. Give replaying players a route when a choice or next step would usually rely on a flag set
+  earlier in the story.
 - would_play with "walk": true shows the route and visible lines. Set "flags" to try different memories.
 
 Choices and branches

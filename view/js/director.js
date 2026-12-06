@@ -233,6 +233,7 @@
     const playing = seq = { beat: id, seen: false, at: Date.now() };
     setTimeout(() => { if (seq === playing && D.st) seqTick(D.st); }, SEQ_START_MS + 200);   // no state push meanwhile
     log(D.name + ": " + id + " plays sequence " + b.sequence);
+    VN.refresh();
     Bridge.call("sequence", { id: b.sequence }).catch((e) => {
       if (seq !== playing) return;
       log("sequence: " + e.message, "error");
@@ -244,11 +245,11 @@
     if (!seq || !D.active) return;
     if (seq.beat !== D.beatId) { seq = null; return; }
     if (st.sequence) { seq.seen = true; return; }
-    if (seq.seen) {   // it ended: on to the next beat
+    if (seq.seen) {   // a terminal beat waits for Finish, Continue or Replay
       seq = null;
       log(D.name + ": sequence done");
       if (window.VN) VN.refresh();
-      if (D.canForward()) D.forward();
+      if (!D.ending() && D.canForward()) D.forward();
       return;
     }
     if (Date.now() - seq.at > SEQ_START_MS) {
@@ -332,10 +333,12 @@
   D.canBack = function () { return D.active && !finished && !D.moving && !seq && D.path.length > 0; };
   D.busy = function () { return D.active && D.moving; };
 
+  D.isReplay = function () { return D.active && replaying; };
   D.ending = function () { return D.active && !!beat()?.end; };
   D.continues = function () { return D.ending() && !replaying && !!beat().then?.story; };
   D.canReplay = function () {
-    return D.ending() && !replaying && !D.auto && !D.st?.test && Panel.settings?.offerReplay !== false;
+    return D.ending() && !replaying && !D.auto && D.st?.active === true && !D.st?.finaleReading &&
+      !D.st?.test && Panel.settings?.offerReplay !== false;
   };
 
   function complete() {

@@ -10,7 +10,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const el = { top: $("top"), title: $("pTitle"), pips: $("pPips"), speed: $("pSpeed"), slower: $("pSlower"), faster: $("pFaster"),
+  const el = { top: $("top"), title: $("pTitle"), storyName: $("pStoryName"), replayTag: $("pReplayTag"), pips: $("pPips"), speed: $("pSpeed"), slower: $("pSlower"), faster: $("pFaster"),
     actors: $("pActors"), options: $("pOptions"), camera: $("pCamera"), stop: $("pStop"), hide: $("pHide"), show: $("pShow"),
     note: $("pNote"), toast: $("toast"), test: $("pTest") };
 
@@ -29,12 +29,8 @@
   // ---------------------------------------------------------------- render
   P.render = function (st) {
     P.st = st;
+    renderTitle();
     if (!st || !st.active) return;
-    // a story playing (a script, not a dev test): its title, so the player knows why Next moves the scene
-    const D = window.Director;
-    const story = D && D.active && !st.test && D.script ? (I18n.text(D.script.title) || D.name) : "";
-    el.title.hidden = !story;
-    el.title.textContent = story ? "Story: " + story : "";
     el.actors.title = (st.name || "") + (st.sceneId ? " (" + st.sceneId + ")" : "");
 
     const max = Math.max(0, st.maxSpeed | 0), sp = Math.max(0, st.speed | 0);
@@ -52,6 +48,15 @@
     renderChoices();
     note(st);
   };
+
+  function renderTitle() {
+    const D = window.Director;
+    const story = P.st?.active && !P.st.test && D?.active && D.script ? (I18n.text(D.script.title) || D.name) : "";
+    el.title.hidden = !story;
+    el.storyName.textContent = story ? "Story: " + story : "";
+    el.replayTag.hidden = !story || !D.isReplay() || D.ending();
+    el.replayTag.textContent = el.replayTag.hidden ? "" : I18n.uiWord("replayTag");
+  }
 
   /** the playing script's choice beat, as choices above the text box */
   function renderChoices() {
@@ -204,6 +209,7 @@
     I18n.set(set.lang);
     $("setOfferReplay").checked = set.offerReplay;
     $("setOfferReplayLabel").textContent = I18n.uiWord("offerReplay");
+    renderTitle();
     renderLanguages();
     const look = set.cursorKeyName ? `Look around: give the mouse back to the camera (${set.cursorKeyName} or Esc; ${set.cursorKeyName} again for the cursor)` : "Look around: give the mouse back to the camera (Esc)";
     if (el.camera.title !== look) el.camera.title = look;

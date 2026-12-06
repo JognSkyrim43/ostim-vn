@@ -40,7 +40,7 @@ function sandbox({ refusal } = {}) {
   const calls = [], timers = [], flags = {}, toasts = [];
   let lines = [], stage = 0;
   let now = 1000, stopSequenceDone;
-  const st = { sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
+  const st = { active: true, sceneId: "S1", speed: 0, auto: false, transition: false, sequence: false,
     actors: [{ formId: 20, player: true, excitement: 10, climaxes: 0 }, { formId: 0x1234, excitement: 25, climaxes: 0 }], options: [] };
   const ctx = {
     console: { log() {} },
@@ -209,6 +209,27 @@ const STORY = {
     ok(T.D.beatId === "seq", "still on the beat while it runs");
     T.st.sequence = false; T.push();
     ok(T.D.beatId === "after", "when the sequence ends the story goes on by itself", T.D.beatId);
+  }
+  {
+    const T = sandbox(), { D } = T;
+    T.ctx.OSV_SCRIPTS = { t: { start: "end", sets: { finished: "+1" }, beats: {
+      end: { end: true, sequence: "goodbye", say: [{ text: "Goodbye." }] },
+    } } };
+    D.begin(T.st, { name: "t" });
+    T.st.sequence = true;
+    T.push();
+    ok(!D.canForward(), "a terminal sequence keeps Finish and Replay disabled while playing");
+    T.st.sequence = false;
+    T.push();
+    await new Promise(setImmediate);
+    ok(D.ending() && D.canForward() && D.canReplay() && T.stage === 0 && !T.ops("stop").length,
+      "a terminal sequence ends on the final line and waits for the player's decision");
+    T.st.finaleReading = true;
+    T.push();
+    ok(!D.canReplay() && D.canForward(), "a watch finale with a finished thread keeps Finish and hides Replay");
+    D.forward();
+    await new Promise(setImmediate);
+    ok(T.stage === 1 && T.ops("stop").length === 1, "Finish completes and closes the terminal sequence once");
   }
   for (const [ended, scene] of [[false, undefined], [false, "S1"], [false, "S2"], [true, undefined]]) {
     const T = sandbox();

@@ -8,6 +8,7 @@
      test      text for the panel's test row (the panel is then locked, as during a dev test)
      hidden    true: OStim's own interface is shown instead of the overlay (the "OStim VN" key shows)
      note      a panel note
+     replaying true: show a story already replaying
      lang      the dialogue language for this scenario (the Settings pick is not changed)
      settings  true: the Settings dropdown is open; an object also applies those settings
      scripts   mock installed script catalog instead of /api/scripts
@@ -44,7 +45,7 @@
     story: {
       title: { en: "A Quiet Road", ru: "Тихая дорога" }, start: "meet",
       beats: {
-        meet: { scene: "OStim2PStandingApartMF", say: [talk[1]], next: "farewell" },
+        meet: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: { en: "You wanted a word, my Thane?", ru: "Ты хотел поговорить, мой тан?" } }], next: "farewell" },
         farewell: { say: [{ who: "partner", text: { en: "Thank you for walking with me.", ru: "Спасибо, что прошёлся со мной." } }], end: true },
       },
     },
@@ -53,6 +54,8 @@
   window.OSV_SCENARIOS = {
     "story-ending": { ...finale },
     "story-ending-ru": { ...finale, lang: "ru" },
+    "replay-playing": { ...finale, title: "Replay in progress", beat: "meet", replaying: true },
+    "replay-playing-ru": { ...finale, title: "Replay in progress in Russian", beat: "meet", replaying: true, lang: "ru" },
     "story-ending-no-replay": { ...finale, title: "Story ending with replay turned off", settings: { offerReplay: false } },
     "story-ending-continue": {
       ...finale, title: "Story ending with Continue and Replay",

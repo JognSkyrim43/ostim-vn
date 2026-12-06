@@ -932,7 +932,8 @@ async function playAndLayout(B, stamp) {
         b: { noBack: true, sequence: "e2e-seq", say: [{ who: "partner", text: "Watch." }, { who: "player", text: "I see." }], next: "c", sets: { "e2e.result": 2 } },
         c: { scene: "fx_stand", say: [{ who: "partner", text: "Again?" }], end: true, sets: { "e2e.result": "+1" } },
         after: { noBack: true, say: [{ who: "partner", text: "That was something." }], end: true } } },
-      "e2e-memory": { title: "She remembers", pairing: "MF", start: "meet", beats: {
+      "e2e-memory": { title: "She remembers", pairing: "MF", start: "meet",
+        requires: { flags: { "e2e.visits": 0 } }, setup: { furniture: { type: "bed", required: false } }, beats: {
         meet: { scene: "fx_stand", sets: { "e2e.visits": 2 }, say: [
           { who: "partner", text: "Nice to meet you.", requires: { flags: { "e2e.visits": 0 } } },
           { who: "partner", text: "I saved you a seat.", requires: { flags: { "e2e.visits": ">=2" } } },
@@ -1111,11 +1112,15 @@ async function playAndLayout(B, stamp) {
     !${replayButton("vnFinish")}.hidden && !${replayButton("vnReplay")}.hidden`), "the final line shows The End, Finish and Replay");
   await B.eval(`(${replayButton("vnReplay")}.click(), true)`);
   await waitFor(() => B.eval(`PlayMode.host.st.replaying && ${D}.beatId === "meet" && ${D}.choices().length === 1`),
-    10000, "the completed story to replay");
+    10000, "the one-shot story to replay without its optional bed");
+  ok(await B.eval(`PlayMode.host.st.sceneId === "fx_stand" && PlayMode.host.flags["e2e.visits"] === 3 &&
+    !${replayButton("pReplayTag")}.hidden && ${replayButton("pReplayTag")}.textContent === "Replay"`),
+    "a one-shot story with an optional bed replays on the floor with a Replay tag");
   await B.eval(`(${D}.choose(0), ${D}.forward(), true)`);
   await waitFor(() => B.eval(`${D}.beatId === "remember" && !${D}.moving`), 10000, "the remembered route during replay");
   ok(await B.eval(`PlayMode.host.flags["e2e.visits"] === 3 && ${replayButton("vnReplay")}.hidden &&
-    !${replayButton("vnFinish")}.hidden`), "Studio Replay keeps the real flags and offers Finish at the replayed ending");
+    !${replayButton("vnFinish")}.hidden && ${replayButton("pReplayTag")}.hidden`),
+    "Studio Replay keeps the real flags and offers Finish at the replayed ending");
   await B.eval(`(${replayButton("vnFinish")}.click(), true)`);
   await waitFor(() => B.eval("!PlayMode.host.st?.active"), 10000, "Finish to close the rehearsal");
 
