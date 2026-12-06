@@ -336,14 +336,19 @@ namespace OSV::Camera
 
 	void WatchEnd(const char* a_why, bool a_join)
 	{
-		++g_wseq;
 		const auto thread = std::exchange(g_wthread, 0u);
+		if (!thread) {
+			// Join may be refused after its camera teardown queued a stop. Clear the handoff without cancelling that stop.
+			if (!a_join) g_wrejoin = false;
+			return;
+		}
+		++g_wseq;
 		const auto mode = std::exchange(g_wmode, WMode::None);
 		const bool toggled = std::exchange(g_wtoggled, false);
 		g_wrejoin = a_join && mode == WMode::Cinematic;
 		if (mode == WMode::OStim) OStimEnd(a_join);
-		if (thread && toggled) CocStopIfFilming(g_wseq, thread, 2);
-		if (thread) logger::info("camera: watch ended ({}): {}", a_why, mode == WMode::Cinematic ? "cinematic camera" : mode == WMode::OStim ? "OStim's scene camera put back" : "no camera of ours was on");
+		if (toggled) CocStopIfFilming(g_wseq, thread, 2);
+		logger::info("camera: watch ended ({}): {}", a_why, mode == WMode::Cinematic ? "cinematic camera" : mode == WMode::OStim ? "OStim's scene camera put back" : "no camera of ours was on");
 	}
 
 	void AfterJoin(RE::Actor* a_partner)
