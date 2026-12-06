@@ -30,13 +30,15 @@ const picker = fs.readFileSync(path.join(__dirname, "../view/js/portraits.js"), 
 vm.runInNewContext(picker, { window, Api: api });
 const { pick, entry, src, load } = window.Portraits;
 
-function overlay() {
+function overlay(artFor = {}) {
   const elements = Object.fromEntries(["vn", "vnBox", "vnName", "vnText", "vnBack", "vnNext", "stage", "vnDlg"].map((id) =>
     [id, { classList: { toggle() {} }, addEventListener() {}, getBoundingClientRect: () => ({}) }]));
   const figures = new Map();
   elements.stage.querySelectorAll = () => [...figures.values()];
   Object.defineProperty(elements.stage, "innerHTML", { set(html) {
     figures.clear();
+    elements.stage.flipped = {};
+    for (const [, flip, who] of html.matchAll(/class="fig( flip)?" data-who="([^"]+)"/g)) elements.stage.flipped[who] = !!flip;
     for (const [, who, source] of html.matchAll(/data-who="([^"]+)"[^>]*><img class="lit" src="([^"]+)"/g)) {
       const img = { src: source, addEventListener() {}, getBoundingClientRect: () => ({}),
         getAttribute(k) { return this[k]; }, setAttribute(k, v) { this[k] = v; } };
@@ -46,9 +48,9 @@ function overlay() {
     }
   } });
   const art = {
-    player: { src: "/player/default.png", emotions: { happy: "/player/happy.png", shy: "/player/shy.png" } },
-    lydia: { src: "/lydia/default.png", emotions: { shy: "/lydia/shy.png", happy: "/lydia/happy.png" } },
-    aela: { emotions: { happy: "/aela/happy.png" } },
+    player: { src: "/player/default.png", emotions: { happy: "/player/happy.png", shy: "/player/shy.png" }, ...artFor.player },
+    lydia: { src: "/lydia/default.png", emotions: { shy: "/lydia/shy.png", happy: "/lydia/happy.png" }, ...artFor.lydia },
+    aela: { emotions: { happy: "/aela/happy.png" }, ...artFor.aela },
   };
   const ctx = { document: { getElementById: (id) => elements[id] }, I18n: { text: (s) => s, word: (s) => s, list: (names) => names.join(", ") },
     location: { protocol: "http:", search: "" }, Portraits: { src, entry: (id) => art[id], load() {} },
@@ -134,6 +136,21 @@ test("console hooks inspect rendered lines, stop at choices and use their displa
   assert.equal(call("vn-state").state.text, "We made it.");
   events.reset();
   assert.equal(call("vn-state").reason, "scene-changed");
+});
+
+test("every portrait faces the middle: art that looks left is mirrored on the left side, art that looks right on the right side", () => {
+  const flipped = (art) => { const { elements } = overlay(art); return elements.stage.flipped; };
+  // all art looks left (the default): the player on the left is mirrored, the others on the right are not
+  assert.deepEqual(flipped({}), { player: true, partner: false });
+  // an NPC whose art looks right is mirrored; a player whose art looks right is not mirrored
+  assert.deepEqual(flipped({ lydia: { facing: "right" } }), { player: true, partner: true });
+  assert.deepEqual(flipped({ player: { facing: "right" }, lydia: { facing: "left" } }), { player: false, partner: false });
+  assert.deepEqual(flipped({ player: { facing: "right" }, lydia: { facing: "right" } }), { player: false, partner: true });
+  // two NPCs (a trio): both stand on the right, each by its own facing
+  const trio = (art) => { const o = overlay(art); o.VN.setCast({ actors: [{ player: true, formId: 20 }, { id: "lydia", formId: 100 }, { id: "aela", formId: 101 }] }); return o.elements.stage.flipped; };
+  assert.deepEqual(trio({ lydia: { facing: "right" }, aela: { src: "/aela/default.png" } }), { player: true, partner: true, partner2: false });
+  // anything that is not "right" counts as left
+  assert.deepEqual(flipped({ lydia: { facing: "sideways" } }), { player: true, partner: false });
 });
 
 test("dialogue applies portrait emotions to live actors and keeps them until another line changes them", () => {
