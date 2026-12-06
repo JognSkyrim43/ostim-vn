@@ -526,7 +526,7 @@
       const local = r.fid & 0xffffff;
       maxLocal = Math.max(maxLocal, local);
       if (opts.light && (local < 0x800 || local > 0xfff)) bad(where, "outside the light plugin range 000800-000FFF");
-      for (const s of r.subs) if (["EDID", "FULL", "NAM1", "NAM2", "NAM3", "RNAM", "CNAM", "NNAM", "ALID", "MAST"].includes(s.type) && !(r.type === "INFO" && s.type === "CNAM") && !(r.type === "DIAL" && s.type === "SNAM")
+      for (const s of r.subs) if (["EDID", "FULL", "NAM1", "NAM2", "NAM3", "RNAM", "CNAM", "NNAM", "ALID", "MAST"].includes(s.type) && !((r.type === "INFO" || r.type === "PACK") && s.type === "CNAM") && !(r.type === "DIAL" && s.type === "SNAM")
         && s.data[s.data.length - 1] !== 0) bad(where, `${s.type} has no terminating NUL`);
       const ed = r.subs.find((s) => s.type === "EDID");
       if (!ed && r.type !== "INFO") bad(where, "no editor id");

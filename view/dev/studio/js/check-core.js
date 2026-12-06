@@ -36,9 +36,9 @@
     return errors;
   }
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
-  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax"];
+  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax", "public"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
-  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets"];
+  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets", "public"];
   const TRIGGERS = ["scene", "manual", "quest", "test"];
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
@@ -813,6 +813,7 @@
         const pk = packOf(id), testOnly = [].concat(s0.trigger == null ? ["manual"] : s0.trigger).every((t) => t === "test");
         if (pk ? !DEV_PACKS.includes(pk) : !testOnly) err(W, `ids that start with 'osvdev-' are reserved for OStim VN's dev tests: rename it with your mod's own prefix, e.g. 'mymod-${id.slice(7)}'`);
       }
+      if (s0.public !== undefined && typeof s0.public !== "boolean") err(W + " public", "must be true or false");
       // versions (docs/versions.md section 2)
       if (s0.soloFallback !== undefined) {
         const target = typeof s0.soloFallback === "string" && all[s0.soloFallback];

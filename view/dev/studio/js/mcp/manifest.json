@@ -164,6 +164,10 @@
       ],
       "description": "manual (default), quest, scene, test"
      },
+     "public": {
+      "type": "boolean",
+      "description": "true when nearby witnesses should stay. Versions inherit it by default."
+     },
      "version_of": {
       "type": "string",
       "description": "make a version of this story for another pairing"
@@ -197,7 +201,7 @@
   },
   {
    "name": "edit_story",
-   "description": "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own). Or delete the story.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"set\": {\"trigger\": [\"manual\", \"quest\"], \"cast\": {\"lydia\": {\"id\": \"Skyrim.esm|0A2C8E\"}}, \"setup\": {\"furniture\": false}}}\nsetup: {\"furniture\": {\"type\": \"bed\"}} (the story plays on a bed: every beat's scene must fit it), {\"undress\": true} (start undressed; leave out to start dressed), \"auto\": false (OStim's auto mode off). requires (the story is offered only when all pass): {\"hour\": [18, 4]}, {\"follower\": \"lydia\"}, {\"flags\": {\"mymod.trust\": \">=2\"}}, {\"where\": {\"places\": [\"inn\"], \"indoors\": true}}, {\"nearby\": {\"lydia\": 2000}}, {\"quest\": {\"<plugin>|<6 hex>\": \">=20\"}}. trigger: \"manual\" (default: the Play button), \"scene\" (starts by itself in its start scene), \"quest\" (a quest start begins it).\nsoloFallback: on a human + creature version, the id of its solo human version for a new start when all creature scenes and stand-ins are missing.\nRemove fields: {\"remove\": [\"priority\"]}. Delete: {\"delete\": true} (delete its versions first). On a version, a field it sets overrides the main story's; remove it to inherit again.",
+   "description": "Change a story's own fields: title, trigger, public (true when nearby witnesses should stay), priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own). Or delete the story.\nExample: {\"pack\": \"my-stories\", \"story\": \"mymod-evening-walk\", \"set\": {\"trigger\": [\"manual\", \"quest\"], \"cast\": {\"lydia\": {\"id\": \"Skyrim.esm|0A2C8E\"}}, \"setup\": {\"furniture\": false}}}\nsetup: {\"furniture\": {\"type\": \"bed\"}} (the story plays on a bed: every beat's scene must fit it), {\"undress\": true} (start undressed; leave out to start dressed), \"auto\": false (OStim's auto mode off). requires (the story is offered only when all pass): {\"hour\": [18, 4]}, {\"follower\": \"lydia\"}, {\"flags\": {\"mymod.trust\": \">=2\"}}, {\"where\": {\"places\": [\"inn\"], \"indoors\": true}}, {\"nearby\": {\"lydia\": 2000}}, {\"quest\": {\"<plugin>|<6 hex>\": \">=20\"}}. trigger: \"manual\" (default: the Play button), \"scene\" (starts by itself in its start scene), \"quest\" (a quest start begins it).\nsoloFallback: on a human + creature version, the id of its solo human version for a new start when all creature scenes and stand-ins are missing.\nRemove fields: {\"remove\": [\"priority\"]}. Delete: {\"delete\": true} (delete its versions first). On a version, a field it sets overrides the main story's; remove it to inherit again.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -211,7 +215,7 @@
      },
      "set": {
       "type": "object",
-      "description": "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback"
+      "description": "fields to set (whole values): title, trigger, public, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback"
      },
      "remove": {
       "type": "array",

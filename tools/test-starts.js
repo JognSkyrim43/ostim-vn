@@ -145,6 +145,17 @@ ok("a direct topic that starts a story with an escorted actor stops the follow q
 ok("the ending story checks its remembered cast and quest speaker for an escort",
   /Quests::ReleaseStoryEscort\(std::exchange\(g_playingCast, \{\}\)\)/.test(scene) &&
   /ReleaseStoryEscort\(\{\}, p.actor\)/.test(quests));
+const bystanders = read("dll/src/Bystanders.cpp");
+const load = read("dll/src/main.cpp");
+ok("private orders follow the playing story and release on completion or thread interruption",
+  /Bystanders::Tick\(PlayingScript\(\)\)/.test(scene) &&
+  /void FinishStory[^\n]*\s*\{\s*Bystanders::Release\(\)/.test(scene) &&
+  /void OnEnd[^}]*?Bystanders::Release\(\)/.test(scene));
+ok("loading stops the private quest in the outgoing game and again in the loaded save",
+  /void OnPreLoad[^}]*?Bystanders::Release\(\)/.test(scene) &&
+  /kPreLoadGame:[\s\S]*?Scene::OnPreLoad\(\)/.test(load) &&
+  /kPostLoadGame:[\s\S]*?Bystanders::Release\(\)/.test(load) &&
+  /void StopOrders[\s\S]*?Occupants\(quest\);\s*quest->Stop\(\)/.test(bystanders));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

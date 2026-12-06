@@ -22,6 +22,8 @@ namespace OSV
 		std::string   logLevel = "info";
 		std::uint32_t webPort = 8790;       // the local web server (127.0.0.1 only): the Characters page and its API; 0 = off
 		bool          followMe = true;
+		bool          privateBystanders = true;
+		int           bystanderRadius = 1500;
 		bool          devCommands = false;  // [Dev] Commands = 1: OSVTest and the VN automation hooks (Test.cpp)
 	};
 	Settings&   GetSettings();
@@ -67,6 +69,13 @@ namespace OSV
 		void Init();                           // kDataLoaded: the ostim_furniturechanged sink
 		void Tick(std::uint32_t a_thread);     // each poll tick of the player's scene (game thread): read the camera
 		void SceneEnd();                       // the scene ended or a game loads
+	}
+
+	// Temporary AI orders for bystanders. Game thread only.
+	namespace Bystanders
+	{
+		void Tick(const std::string& a_playingStory);
+		void Release();
 	}
 
 	// OStim NG mod API (Thread + Scene interfaces). Game thread only, except Init.
@@ -128,6 +137,7 @@ namespace OSV
 		json        PortraitStories();              // { portrait pack id: first linking story pack's name }
 		std::vector<std::string> NewerApiPacks();   // packs left out: their pack.json "api" is above kApiVersion
 		json        CheckRequirements(const std::string& a_script, const json& a_list, const std::map<std::string, RE::Actor*>& a_roles);
+		bool        IsFollower(RE::Actor* a_actor);
 		json        Get(const std::string& a_id);   // null when unknown
 		std::string Status(const std::string& a_id);   // exact script's actor-independent animation status
 		void        Reload();                       // Load again (the MCM's "Reload stories"), then fallbacks, pairings, the page. Game thread

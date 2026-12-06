@@ -156,6 +156,28 @@
           }
         },
         {
+          "id": "bPrivateBystanders:Stories",
+          "text": "$Keep bystanders away in private scenes",
+          "type": "toggle",
+          "help": "$OSV_PrivateBystandersHelp",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "iBystanderRadius:Stories",
+          "text": "$Bystander radius",
+          "type": "slider",
+          "help": "$OSV_BystanderRadiusHelp",
+          "valueOptions": {
+            "min": 500,
+            "max": 2500,
+            "step": 100,
+            "formatString": "{0}",
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
           "id": "sStoriesInfo:Stories",
           "text": "Installed",
           "type": "text",

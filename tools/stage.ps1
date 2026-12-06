@@ -95,6 +95,7 @@ Use-Pex "OStimVN" (Join-Path $root "dll\papyrus\OStimVN.psc") $apiPex
 $mcm = Join-Path $root "mcm"
 Copy-Item (Join-Path $mcm "OStimVN.esp") $Out
 Copy-Item -Recurse (Join-Path $mcm "MCM") (Join-Path $Out "MCM")
+Copy-Item -Recurse (Join-Path $mcm "Interface") (Join-Path $Out "Interface")
 Use-Pex "OStimVN_MCM" (Join-Path $mcm "Source\Scripts\OStimVN_MCM.psc") @(Join-Path $mcm "Scripts\OStimVN_MCM.pex")
 
 if ($Release) {

@@ -132,6 +132,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
 		src/Settings.cpp
 		src/View.cpp
 		src/Scene.cpp
+		src/Bystanders.cpp
 		src/Climax.cpp
 		src/Camera.cpp
 		src/Dispatcher.cpp
@@ -155,6 +156,9 @@ target_link_libraries(${PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json httpl
 
 include(CTest)
 if(BUILD_TESTING)
+	add_executable(osv-bystander-test tests/Bystanders.cpp)
+	target_include_directories(osv-bystander-test PRIVATE src)
+	add_test(NAME bystanders COMMAND osv-bystander-test)
 	add_executable(osv-id-index-test tests/IdIndex.cpp)
 	target_include_directories(osv-id-index-test PRIVATE src)
 	add_test(NAME id-index COMMAND osv-id-index-test)

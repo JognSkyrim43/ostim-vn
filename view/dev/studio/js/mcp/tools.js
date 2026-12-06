@@ -499,12 +499,14 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
     partner: { type: "string", description: 'a character name or id for the cast ("Lydia"); list_characters finds them. Leave out for any partner' }, role: { type: "string", description: "the cast role name for partner (default: the name's first word, lower case)" },
     start_scene: { type: "string", description: "the first beat's OStim scene id (find_scenes); not a transition. Left out: a standing scene that fits is picked" }, start_beat: { type: "string", description: 'the first beat\'s id, default "start"' }, lines: LINES,
     trigger: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }], description: 'manual (default), quest, scene, test' },
+    public: { type: "boolean", description: "true when nearby witnesses should stay. Versions inherit it by default." },
     version_of: { type: "string", description: "make a version of this story for another pairing" }, file: { type: "string", description: 'pack file, default "<id>.json" (a version goes into its main story\'s file)' },
     pack_name: { type: "string", description: "display name of a new pack" }, author: { type: "string", description: "the author of a new pack" }, language: LANGUAGE, allow_errors: ALLOW },
   ["pack"],
   async (a) => {
     const ex = { pack: "my-stories", id: "mymod-evening-walk", title: "An evening walk", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", lines: [{ who: "lydia", text: "You're quiet tonight, {player}." }] };
     const cc = D.CheckCore(), S = await D.scenes();
+    if (a.public !== undefined && typeof a.public !== "boolean") throw new UserError("public must be true or false", 'use "public": true for nearby witnesses', ex);
     let slots = null;
     if (a.pairing != null) { const e = cc.pairingError(a.pairing); if (e) throw new UserError("pairing: " + e, 'use "MF", "FF", "MM", "M" (the player alone), "MFF", or [{"sex":"F"},{"type":"troll"}]', ex); slots = cc.pairingSlots(a.pairing); }
     const start = a.start_scene ? sceneId(S, a.start_scene, "start_scene", ex) : null;
@@ -523,6 +525,7 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
         if (!STORY_ID.test(id)) throw new UserError(`id '${id}' is not a story id`, "lower-case letters, digits and -", ex);
         if (scripts[id]) throw new UserError(`the pack already has '${id}'`, "pick another id", ex);
         const v = { versionOf: main, pairing: a.pairing };
+        if (a.public !== undefined) v.public = a.public;
         if (start) {
           v.start = sb; v.beats = { [sb]: { scene: start, say: lines(Object.assign({}, scripts, { [id]: v }), id, a.lines, ex), end: true } };
           if (!v.beats[sb].say.length) v.beats[sb].say = [{ who: "narrator", text: "TODO: write the opening line." }];
@@ -538,6 +541,7 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
       if (!scene) throw new UserError(`no installed scene without furniture fits the pairing ${cc.pairingName(a.pairing)}`, "give start_scene (find_scenes {\"pairing\": ...})", ex);
       if (!start) did.push(`start scene: ${scene} (picked: give start_scene to choose)`);
       const s = { title };
+      if (a.public !== undefined) s.public = a.public;
       let p = a.pairing;
       if (p == null) { p = cc.pairingValue(cc.sceneSlots(S.checkMap[scene]).map((x) => ({ type: x.type, sex: x.sex }))); if (p != null) did.push(`pairing ${j(p)} (${cc.pairingName(p)}), from the start scene's slots`); }
       if (p != null) s.pairing = p;
@@ -561,14 +565,14 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
     }, { create: true });
   });
 
-tool("edit_story", "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own). Or delete the story.\n" +
+tool("edit_story", "Change a story's own fields: title, trigger, public (true when nearby witnesses should stay), priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own). Or delete the story.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "set": {"trigger": ["manual", "quest"], "cast": {"lydia": {"id": "Skyrim.esm|0A2C8E"}}, "setup": {"furniture": false}}}\n' +
   'setup: {"furniture": {"type": "bed"}} (the story plays on a bed: every beat\'s scene must fit it), {"undress": true} (start undressed; leave out to start dressed), "auto": false (OStim\'s auto mode off). ' +
   'requires (the story is offered only when all pass): {"hour": [18, 4]}, {"follower": "lydia"}, {"flags": {"mymod.trust": ">=2"}}, {"where": {"places": ["inn"], "indoors": true}}, {"nearby": {"lydia": 2000}}, {"quest": {"<plugin>|<6 hex>": ">=20"}}. ' +
   'trigger: "manual" (default: the Play button), "scene" (starts by itself in its start scene), "quest" (a quest start begins it).\n' +
   'soloFallback: on a human + creature version, the id of its solo human version for a new start when all creature scenes and stand-ins are missing.\n' +
   'Remove fields: {"remove": ["priority"]}. Delete: {"delete": true} (delete its versions first). On a version, a field it sets overrides the main story\'s; remove it to inherit again.',
-  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
+  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, public, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", set: { title: "An evening walk" } };
@@ -585,6 +589,7 @@ tool("edit_story", "Change a story's own fields: title, trigger, priority, cast,
         if (!allowed.includes(k)) throw new UserError(`'${k}' is not a story field you set here`, k === "beats" ? "change beats with add_beat / edit_beat, or replace the whole story with write_story" : `fields: ${allowed.join(", ")}`, ex);
         if (k === "pairing" && cc.pairingError(v)) throw new UserError("pairing: " + cc.pairingError(v), 'use "MF", "FF", "M", or [{"sex":"F"},{"type":"troll"}]', ex);
         if (k === "start" && !(s.beats || {})[v]) throw new UserError(`start '${v}' is not a beat of '${id}'`, `use one of: ${Object.keys(s.beats || {}).join(", ")}`, ex);
+        if (k === "public" && typeof v !== "boolean") throw new UserError("public must be true or false", 'use "public": true for nearby witnesses', ex);
         if (k === "sets") sets(v, ex);
         if (k === "mute") actions(v, k, ex);
         if (k === "onClimax") onClimax(v, s.beats || {}, ex);

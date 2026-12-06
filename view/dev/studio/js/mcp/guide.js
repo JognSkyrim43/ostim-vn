@@ -360,6 +360,9 @@ const RULES = `## Format rules (check refuses or warns about these)
   ordered actors and furniture. If none fits, the story cannot start a new thread. Transitions can play on later beats.
 - A beat with "sequence" has no "scene" and no "choices".
 - trigger: "manual" (default), "quest", "scene", "test" (dev tests only).
+- public: true when the action needs bystanders to stay (a demonstration, witnesses, or a guard watching the bridge).
+  Use new_story {"public": true} or edit_story {"set": {"public": true}}. Private is the default. Versions inherit it.
+  Watch stories and cast roles such as onlooker or bystander are public automatically.
 
 ## Errors
 Every tool error says what is wrong (ERROR), how to fix it (FIX), and often gives a corrected call (EXAMPLE). Edits
