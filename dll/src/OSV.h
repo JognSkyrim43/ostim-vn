@@ -80,6 +80,7 @@ namespace OSV
 		enum class WatchExit { Restore, Join, PlayerScene };
 		void WatchEnd(const char* a_why, WatchExit a_exit = WatchExit::Restore);
 		void RestoreHandedOffSettings();       // after the incoming player scene releases the camera, even with no overlay
+		void RestoreAfterPlayerScene(std::function<bool()> a_isStillIdle);   // give a migrating player thread time to restart
 		// the player's scene started after a join: when the cinematic camera filmed the watch, it films this one too
 		void AfterJoin(RE::Actor* a_partner);
 		std::string WatchState();              // "none" | "cinematic" | "ostim": what films the watch now (logs, the dev tests)

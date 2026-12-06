@@ -490,6 +490,17 @@ namespace OSV::Camera
 		logger::info("camera: restored pre-watch settings after the player scene");
 	}
 
+	void RestoreAfterPlayerScene(std::function<bool()> a_isStillIdle)
+	{
+		if (!g_handedOffSettings.fovBefore && !g_handedOffSettings.freeSpeedBefore) return;
+		// OStim closes the old player thread before its migration delay (500 ms by default).
+		// A replacement can inherit the old thread's saved settings, so let it claim the camera first.
+		constexpr int migrationGraceMs = 1500;
+		After(migrationGraceMs, [isStillIdle = std::move(a_isStillIdle)]() {
+			if (isStillIdle()) RestoreHandedOffSettings();
+		});
+	}
+
 	void AfterJoin(RE::Actor* a_partner)
 	{
 		if (!std::exchange(g_wrejoin, false)) return;

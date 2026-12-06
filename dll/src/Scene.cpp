@@ -714,8 +714,11 @@ namespace OSV::Scene
 				case TA::ThreadEvent::ThreadEnded:
 					// OStim restores its saved camera settings before notifying ThreadEnded. That snapshot can contain
 					// the watch's values. An unrelated player scene may have no overlay, so restore outside OnEnd's guards.
-					if (g_thread && a_id == g_thread->GetPlayerThreadID() && !g_thread->IsThreadValid(a_id))
-						Camera::RestoreHandedOffSettings();
+					if (g_thread && a_id == g_thread->GetPlayerThreadID()) {
+						Camera::RestoreAfterPlayerScene([a_id, climaxThread]() {
+							return Climax::CurrentThread(climaxThread) && !g_thread->IsThreadValid(a_id);
+						});
+					}
 					OnEnd(a_id, climaxThread);
 					break;
 				case TA::ThreadEvent::NodeChanged:

@@ -98,8 +98,10 @@ ok("DLL: watch handoff retains the pre-watch FOV and free-camera speed without a
   /g_handedOffSettings.freeSpeedBefore = g_watchChanges.settings.freeSpeedBefore/.test(handedOffSettings) &&
   !/RestoreSettings\(/.test(handedOffSettings));
 ok("DLL: an unowned player thread can restore the saved camera settings after its end",
-  /case TA::ThreadEvent::ThreadEnded:[\s\S]*?if \(g_thread && a_id == g_thread->GetPlayerThreadID\(\) && !g_thread->IsThreadValid\(a_id\)\)\s*Camera::RestoreHandedOffSettings\(\);\s*OnEnd/.test(scene) &&
+  /case TA::ThreadEvent::ThreadEnded:[\s\S]*?Camera::RestoreAfterPlayerScene\(\[a_id, climaxThread\]\(\) \{\s*return Climax::CurrentThread\(climaxThread\) && !g_thread->IsThreadValid\(a_id\);[\s\S]*?OnEnd/.test(scene) &&
   /void RestoreHandedOffSettings\(\)\s*\{\s*const auto settings = std::exchange\(g_handedOffSettings, \{\}\);[\s\S]*?RestoreSettings\(settings\)/.test(camera));
+ok("DLL: a player-thread replacement leaves pre-watch settings pending",
+  /void RestoreAfterPlayerScene\([\s\S]*?After\(migrationGraceMs,[\s\S]*?if \(isStillIdle\(\)\) RestoreHandedOffSettings\(\)/.test(camera));
 const capture = scene.slice(scene.indexOf("void CaptureWatchPoses("), scene.indexOf("void ReportFailedStart("));
 ok("DLL: a builder watch captures local poses regardless of earlier picks and keeps only the live cast",
   /cell->ForEachReference/.test(capture) && /Is3DLoaded\(\)/.test(capture) && !/g_pendingActors|Scripts::LastPick/.test(capture) &&
