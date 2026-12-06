@@ -9,7 +9,7 @@
      hidden    true: OStim's own interface is shown instead of the overlay (the "OStim VN" key shows)
      note      a panel note
      lang      the dialogue language for this scenario (the Settings pick is not changed)
-     settings  true: the Settings dropdown is open
+     settings  true: the Settings dropdown is open; an object also applies those settings
      scripts   mock installed script catalog instead of /api/scripts
      endArmed  true: End has been clicked once (it asks before it ends the scene)
      page      the page of the line on screen (a long line split into pages)
@@ -150,6 +150,12 @@
       scripts: {},
       lines: talk, pos: 1, settings: true,
     },
+    "settings-lang-removed": {
+      title: "Settings: the saved language's story was removed",
+      state: { sceneId: "OStim2PStandingHugMF", name: "Standing Hug [MF]", options: holdingOptions },
+      scripts: { walk: { title: "An evening walk" } },
+      lines: talk, pos: 1, settings: { lang: "nl" },
+    },
     "end-armed": {
       title: "End clicked once: asks before it ends the scene",
       state: { sceneId: "OStim2PStandingHugMF", name: "Standing Hug [MF]", options: holdingOptions },
@@ -237,7 +243,10 @@
     VN.say(sc.lines || []);
     VN.show(sc.pos == null ? (sc.lines || []).length - 1 : sc.pos);
     for (let i = 0; i < (sc.page | 0); i++) document.getElementById("vnNext").click();
-    if (sc.settings) document.getElementById("pSettings").click();
+    if (sc.settings) {
+      if (typeof sc.settings === "object") Panel.takeSettings(sc.settings);
+      document.getElementById("pSettings").click();
+    }
     if (sc.endArmed) document.getElementById("pStop").click();
     if (sc.note) { const n = document.getElementById("pNote"); n.textContent = sc.note; n.hidden = false; }
   };

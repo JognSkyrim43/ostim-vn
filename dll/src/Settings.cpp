@@ -7,6 +7,7 @@
 // A page change is saved where the MCM reads it: through MCM Helper's own SetModSetting* (its cache and file stay
 // right) when MCM Helper and our MCM config are installed, else straight into file 3 in MCM Helper's format.
 #include "OSV.h"
+#include "OverlayLanguage.h"
 
 namespace OSV
 {
@@ -25,8 +26,7 @@ namespace OSV
 	namespace
 	{
 		constexpr const char* kMcmMod = "OStimVN";   // MCM Helper's mod name (MCM/Config/OStimVN)
-		// the MCM's language menu, in order (mcm/MCM/Config/OStimVN/config.json "Language"; view/js/i18n.js NAMES)
-		const std::array<const char*, 15> kLangs = { "auto", "en", "ru", "uk", "de", "fr", "es", "it", "pl", "pt", "cs", "tr", "ja", "zh", "ko" };
+		constexpr const char* kLanguageFile = "Data/MCM/Settings/OStimVN.language";
 		const std::array<const char*, 5>  kLevels = { "trace", "debug", "info", "warn", "err" };
 
 		// the overlay's own settings (the page's Settings panel); g_pageLock: the web server reads them on its threads
@@ -153,7 +153,15 @@ namespace OSV
 			if (key == "itextsize") return set(p.size, std::clamp(ParseInt(a_val, p.size), 0, 2));
 			if (key == "btextbackground") return set(p.textBg, ParseBool(a_val, p.textBg));
 			if (key == "ilabels") return set(p.labels, std::clamp(ParseInt(a_val, p.labels), 0, 2));
-			if (key == "ilanguage") return set(p.lang, std::string(kLangs[std::clamp(ParseInt(a_val, 0), 0, static_cast<int>(kLangs.size()) - 1)]));
+			if (key == "ilanguage") {
+				// A selection made in the MCM replaces any overlay-only language.
+				const auto path = GameRelative(kLanguageFile);
+				if (!OverlayLanguage::Save(path, "auto")) {
+					logger::warn("settings: could not clear {}", path);
+					return false;
+				}
+				return set(p.lang, OverlayLanguage::Load(path, ParseInt(a_val, 0)));
+			}
 			if (key == "iscenestarts") return set(p.starts, std::clamp(ParseInt(a_val, 0), 0, 1000));
 			return false;   // the MCM's info lines and buttons (sStoriesInfo, sReloadStories, ...)
 		}
@@ -168,6 +176,7 @@ namespace OSV
 		void ReadAll()
 		{
 			const char* files[] = { "Data/SKSE/Plugins/OStimVN.ini", "Data/MCM/Config/OStimVN/settings.ini", "Data/MCM/Settings/OStimVN.ini" };
+			int languageIndex = 0;
 			for (const auto f : files) {
 				const auto path = GameRelative(f);
 				std::error_code ec;
@@ -175,8 +184,15 @@ namespace OSV
 					logger::info("settings: {} not found", path);
 					continue;
 				}
-				for (const auto& [k, v] : ReadIni(path)) Apply(k, v);
+				for (const auto& [k, v] : ReadIni(path)) {
+					if (Lower(k) == "ilanguage") languageIndex = ParseInt(v, 0);
+					else Apply(k, v);
+				}
 				logger::info("settings: read {}", path);
+			}
+			{
+				std::scoped_lock l(g_pageLock);
+				g_page.lang = OverlayLanguage::Load(GameRelative(kLanguageFile), languageIndex);
 			}
 			const auto& s = GetSettings();
 			logger::info("settings: enabled={} show={} cursor={} cursorKey={} ({}) pollMs={} page='{}' log={} devCommands={} {}", s.enabled,
@@ -350,12 +366,17 @@ namespace OSV
 			}
 			if (a_patch.contains("lang") && a_patch["lang"].is_string()) {
 				const auto code = a_patch["lang"].get<std::string>();
-				const auto it = std::ranges::find_if(kLangs, [&](const char* c) { return code == c; });
-				if (it == kLangs.end()) {
-					a_err = "settings: language '" + code + "' is not one the MCM knows";
+				if (!OverlayLanguage::IsCode(code)) {
+					a_err = "settings: expected 'auto' or a two-letter language code";
 				} else if (code != p.lang) {
-					p.lang = code;
-					writes.push_back({ "iLanguage:Overlay", static_cast<int>(it - kLangs.begin()), false });
+					const auto path = GameRelative(kLanguageFile);
+					if (!OverlayLanguage::Save(path, code)) {
+						a_err = "settings: could not save the dialogue language";
+					} else {
+						p.lang = code;
+						if (const auto index = OverlayLanguage::McmIndex(code); index >= 0)
+							writes.push_back({ "iLanguage:Overlay", index, false });
+					}
 				}
 			}
 			if (num("starts", 0, 1000, v) && v != p.starts) {

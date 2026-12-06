@@ -169,21 +169,23 @@
   }
   Bridge.on("settings", take);
   Bridge.on("bridgeReady", () => { if (!local() || Bridge.mock) Bridge.call("settings").then(take).catch(() => {}); });
+  let languageMarkup = "";
   function renderLanguages() {
     const langs = I18n.languages().map((l) => {
       const status = l.available ? "available" : "fallback";
       const hint = l.available ? "Available in at least one installed story" : "Falls back to each story's main language";
       return `<button type="button" class="k" data-lang="${esc(l.code)}" data-story-lang="${status}" title="${hint}" aria-description="${hint}">${esc(l.name)}</button>`;
     });
-    $("setLang").innerHTML = '<button type="button" class="k" data-lang="auto" title="The game\'s language">Auto</button>' + langs.join("");
-  }
-  function selectLanguage() {
+    const markup = '<button type="button" class="k" data-lang="auto" title="The game\'s language">Auto</button>' + langs.join("");
+    if (markup !== languageMarkup) {
+      $("setLang").innerHTML = markup;
+      languageMarkup = markup;
+    }
     $("setLang").querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === set.lang)));
   }
   Bridge.on("scripts", (scripts) => {
     if (!scripts) return; // the bridge will emit the loaded scripts after a reload
     renderLanguages();
-    selectLanguage();
     if (window.VN && VN.refresh) { VN.refresh(); renderChoices(); }
   });
   function applySettings() {
@@ -200,7 +202,7 @@
     $("setLabels").checked = labelsOn();
     document.querySelectorAll("[data-size]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.size === set.size)));
     I18n.set(set.lang);
-    selectLanguage();
+    renderLanguages();
     const look = set.cursorKeyName ? `Look around: give the mouse back to the camera (${set.cursorKeyName} or Esc; ${set.cursorKeyName} again for the cursor)` : "Look around: give the mouse back to the camera (Esc)";
     if (el.camera.title !== look) el.camera.title = look;
     if (window.VN && VN.refresh) { VN.refresh(); renderChoices(); }
@@ -220,7 +222,6 @@
     const path = e.composedPath ? e.composedPath() : [];
     if (!setPanel.hidden && !path.includes(setPanel) && !path.includes(setBtn)) { setPanel.hidden = true; setBtn.setAttribute("aria-expanded", "false"); }
   });
-  renderLanguages();
   applySettings();
 
   // ---------------------------------------------------------------- the Characters page (characters.html)

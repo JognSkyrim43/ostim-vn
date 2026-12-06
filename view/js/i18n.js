@@ -66,6 +66,7 @@
   function languages() {
     const storyCodes = storyLanguages();
     const codes = new Set([...Object.keys(NAMES), ...storyCodes]);
+    if (picked !== "auto" && isCode(picked)) codes.add(picked);
     const options = Array.from(codes, (code) => ({ code, name: NAMES[code] || code, available: storyCodes.has(code) }));
     return options.filter((l) => l.available).concat(options.filter((l) => !l.available));
   }

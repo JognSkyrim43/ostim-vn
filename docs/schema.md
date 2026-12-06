@@ -77,6 +77,8 @@ language codes with the main language in it (`docs/reference.md` section 12):
   the gaps. The trigger lines (`view/data/lines.js`) are English.
 - **The languages offered:** Auto comes first. Green languages have text in at least one installed story. Red
   languages are also selectable and use each story's fallback. English trigger lines do not count as story text.
+  The overlay saves additional language codes supplied by story packs. Choose a language in the MCM to replace an
+  overlay-only choice with one of the MCM languages.
 - `{partners}` joins names with that language's "and" (`view/js/i18n.js`, `WORDS`).
 - `osvdev-basic` is in English, Russian, German, French, Spanish, Polish and Chinese, and serves as the example. The
   translations are machine-quality: a native speaker should review them.

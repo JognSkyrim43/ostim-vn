@@ -59,3 +59,13 @@ test("Auto uses an available game language and explicit choices still fall back"
   assert.equal(I18n.lang(), "ja");
   assert.equal(I18n.text({ en: "Here.", ru: "Здесь.", ja: " " }, "ru"), "Здесь.");
 });
+
+test("a saved story-supplied language stays selectable if its pack is removed", () => {
+  const { I18n } = load();
+  I18n.set("nl");
+  const picked = I18n.languages().find((l) => l.code === "nl");
+  assert.equal(picked?.available, false);
+  assert.equal(I18n.lang(), "nl");
+  I18n.set("auto");
+  assert.equal(I18n.languages().some((l) => l.code === "nl"), false);
+});
