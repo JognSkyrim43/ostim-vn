@@ -84,8 +84,21 @@ ok("Papyrus: watch marker uses thread-local string metadata, outside the migrate
 ok("Papyrus: the watch cast excludes the player", /OrderActors\(version, actors, !watch\)/.test(psc));
 const scene = read("dll/src/Scene.cpp");
 ok("DLL: watch threads are followed by mod events", /ostim_thread_scenechanged/.test(scene) && /ostim_thread_end/.test(scene));
-ok("DLL: the watch camera starts and ends with the watch", /Camera::WatchBegin\(a_id\)/.test(scene) && /Camera::WatchEnd\(a_why\)/.test(scene) && /Camera::WatchEnd\("load"\)/.test(scene));
-ok("DLL: a join hands the camera over", /Camera::WatchEnd\("join", true\)/.test(scene) && /Camera::AfterJoin\(partner\)/.test(scene));
+ok("DLL: the watch camera starts and ends with the watch", /Camera::WatchBegin\(a_id\)/.test(scene) && /Camera::WatchEnd\(a_why,/.test(scene) && /Camera::WatchEnd\("load"\)/.test(scene));
+ok("DLL: a join hands the camera over", /Camera::WatchEnd\("join", Camera::WatchExit::Join\)/.test(scene) && /Camera::AfterJoin\(partner\)/.test(scene));
+const camera = read("dll/src/Camera.cpp");
+const watchEnd = camera.slice(camera.indexOf("void WatchEnd("), camera.indexOf("void AfterJoin("));
+ok("DLL: a player scene abandons the watch before metadata lookup and keeps its camera",
+  /if \(g_watch\) AbandonWatch[^;]+;\s*const auto seq = \+\+g_startSeq/.test(scene) &&
+  /playerScene \? Camera::WatchExit::PlayerScene : Camera::WatchExit::Restore/.test(scene) &&
+  /if \(a_exit == WatchExit::PlayerScene\) \{[\s\S]*?g_watchChanges = \{\};[\s\S]*?return;\s*\}\s*RestoreWatchView\(\)/.test(watchEnd));
+const capture = scene.slice(scene.indexOf("void CaptureWatchPoses("), scene.indexOf("void ReportFailedStart("));
+ok("DLL: a builder watch captures local poses regardless of earlier picks and keeps only the live cast",
+  /cell->ForEachReference/.test(capture) && /Is3DLoaded\(\)/.test(capture) && !/g_pendingActors|Scripts::LastPick/.test(capture) &&
+  /erase_if\(g_watchPoses,[\s\S]*?none_of\(actors,[\s\S]*?actor->GetFormID\(\) == pose.actor/.test(scene));
+ok("DLL: a watch with a disabled or unavailable overlay reports a failed run before binding the quest",
+  /if \(watch && !g_script.empty\(\) && \(!GetSettings\(\)\.enabled \|\| !View::Ready\(\)\)\) \{[\s\S]*?ReportFailedStart\(g_script, g_scriptRun, questRun\);\s*SelectStory\(\{\}\);\s*\}\s*if \(!g_script.empty\(\) && Quests::BindRun/.test(scene) &&
+  /a_questRun.empty\(\)\) Scripts::SendRunEnd\(a_script, a_run, -1.0f\)/.test(scene));
 ok("DLL: every attempted join version is arranged and sorted before it can migrate",
   /ArrangeJoin\(a_check->story, cast, a_check->watchRoles, a_check->tried\)/.test(scene) &&
   /tried\.insert\(arrangement\.id\)/.test(scene) &&

@@ -677,6 +677,7 @@ Rules
   (b) Papyrus: `OStimVN.StartWatch(scriptId, actors)` and `OStimVN.StartWatchNearby(scriptId, radius)`; `StartScript(id, actors, false)` is the
   same for a watch story and still refused (-1) for any other. (c) A thread built with `OThreadBuilder` and started with `OStimVN.Start(builder, id)`.
   The start is refused (`cell`: an actor is in another cell than the player; `busy`: the player is in a scene or a watch runs).
+  If the overlay is disabled or unavailable at bind time, the watch reports `OSV_ScriptRunEnd` with status -1.
   For integrations, `OThread.GetMetaString(threadId, "osv:watch")` returns `"true"` on the NPC thread after startup.
   The joined player thread inherits the ordinary run tag and has no watch marker.
 - **Camera.** A watch scene gets the camera of a player scene (`WatchCamera` in `OStimVN.ini`, the MCM "Watch camera" menu):
@@ -684,8 +685,9 @@ Rules
   initially aimed at the cast). The MCM's default, “Use INI setting,” uses `WatchCamera`. A saved camera choice overrides it.
   OStim attaches its camera and Cinematic OStim Camera films only for the player's thread, so OStim VN starts them for the watch
   thread (COC: its `WatchToggle` path, tried up to 6 times, then OStim's scene camera in `auto`) and puts everything back on leave,
-  end, join (the same camera mode hands over to the player's scene), load, combat and a lost sight. `state.camera` says `cinematic`, `ostim` or `none`;
-  the dev command `OSVCall camera` prints it. Limits of the COC path: it stops when the player moves, opens a menu or talks, and films
+  end, join (the same camera mode hands over to the player's scene), load, combat and a lost sight. If a player scene
+  has already started, its active camera takes over from the watch. The dev command `OSVCall camera` prints
+  `state.camera` (`cinematic`, `ostim` or `none`). COC stops when the player moves, opens a menu or talks, and films
   within its own range (`iWatchRange`, 1500); OStim VN does not restart it. COC can show its Watch-key setup hint when
   it sees an NPC thread. Its `COC.ini` setting `[OStim] bWatchNotice=0` disables watch notifications globally.
   On Skyrim VR, native watch modes leave the headset view under player control.

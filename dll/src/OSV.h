@@ -76,8 +76,9 @@ namespace OSV
 		//  - else OStim's own scene mode, as its Thread does for the player (Improved Camera's forced third person, or its
 		//    free camera when OStim's MCM says so, its FOV), put back by WatchEnd.
 		void WatchBegin(std::uint32_t a_thread);
-		// every ending: leave, interrupt, join, the thread ending, a load, a cell change. a_join: the player's own scene is next
-		void WatchEnd(const char* a_why, bool a_join = false);
+		// Join restores the watch camera before migration. PlayerScene hands off to a scene that already owns the camera.
+		enum class WatchExit { Restore, Join, PlayerScene };
+		void WatchEnd(const char* a_why, WatchExit a_exit = WatchExit::Restore);
 		// the player's scene started after a join: when the cinematic camera filmed the watch, it films this one too
 		void AfterJoin(RE::Actor* a_partner);
 		std::string WatchState();              // "none" | "cinematic" | "ostim": what films the watch now (logs, the dev tests)

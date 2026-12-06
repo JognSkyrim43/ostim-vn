@@ -93,7 +93,8 @@ ok("load drops notify only listeners of the run-aware event",
   /if \(a_legacy\) SendEvent\("OSV_ScriptEnd"/.test(scripts) &&
   /SendRunEnd\(script, run, -2.0f, false\)/.test(scripts));
 ok("a refused quest scene reports its metadata version, preserving the run token",
-  /FailRun\(questRun, g_script\)/.test(scene) && /CanStartRun\(a_questRun, script\)/.test(scene));
+  /ReportFailedStart\(g_script, g_scriptRun, questRun\)/.test(scene) &&
+  /Quests::FailRun\(a_questRun, a_script\)/.test(scene) && /CanStartRun\(a_questRun, script\)/.test(scene));
 const selected = startScript?.indexOf("FurnishedVersion(scriptId, actors)") ?? -1;
 const remembered = startScript?.indexOf("RememberQuestVersion(questRun, version)") ?? -1;
 ok("a quest records a selected version before cast, builder or opening preparation can fail",

@@ -440,18 +440,26 @@ namespace OSV::Camera
 		}
 	}
 
-	void WatchEnd(const char* a_why, bool a_join)
+	void WatchEnd(const char* a_why, WatchExit a_exit)
 	{
+		const bool joining = a_exit == WatchExit::Join;
 		const auto thread = std::exchange(g_wthread, 0u);
 		if (!thread) {
 			// Join may be refused after its camera teardown queued a stop. Clear the handoff without cancelling that stop.
-			if (!a_join) g_wrejoin = false;
+			if (!joining) g_wrejoin = false;
 			return;
 		}
 		++g_wseq;
 		const auto mode = std::exchange(g_wmode, WMode::None);
 		const bool toggled = std::exchange(g_wtoggled, false);
-		g_wrejoin = a_join && mode == WMode::Cinematic;
+		g_wrejoin = joining && mode == WMode::Cinematic;
+		if (a_exit == WatchExit::PlayerScene) {
+			// OStim has already applied its scene camera by the time ThreadStarted arrives. It takes over any
+			// active free-camera input context, and COC stops watching when the player's scene starts.
+			g_watchChanges = {};
+			logger::info("camera: watch ended ({}); handed off to the player scene", a_why);
+			return;
+		}
 		RestoreWatchView();
 		if (toggled) CocStopIfFilming(g_wseq, thread, 2);
 		logger::info("camera: watch ended ({}): {}", a_why, mode == WMode::Cinematic ? "cinematic camera" : mode == WMode::OStim ? "OStim's scene camera put back" : "no camera of ours was on");
