@@ -142,8 +142,20 @@ namespace OSV::Camera
 		std::uint64_t g_wseq = 0;       // bumps on every begin and end: a late answer for an old watch is dropped
 		bool          g_wtoggled = false;   // WatchToggle was sent for this watch
 		bool          g_wrejoin = false;    // the cinematic camera filmed the watch that just joined the player
-		bool          g_wfovSet = false;
-		float         g_wfovBefore = 0.0f;
+		std::uint64_t g_playerSceneSeq = 0;
+		struct WatchCameraChanges
+		{
+			std::optional<float> fovBefore;
+			bool enabledPovScript = false;
+			bool disabledPovSwitch = false;
+			bool enteredFreeCamera = false;
+			bool pushedFreeContext = false;
+			bool wasFirstPerson = false;
+			bool forcedThirdPerson = false;
+		};
+		WatchCameraChanges g_watchChanges;
+		constexpr auto kPovSwitch = RE::UserEvents::USER_EVENT_FLAG::kPOVSwitch;
+		constexpr auto kFreeCameraContext = RE::ControlMap::InputContextID::kTFCMode;
 
 		constexpr RE::FormID kOStimFreeCam = 0xDDE, kOStimFreeCamFov = 0xDE0, kOStimImproved = 0xDE6, kOStimFirstPersonAfter = 0xE12;   // OStim.esp globals
 
@@ -200,60 +212,68 @@ namespace OSV::Camera
 			if (!vm || !vm->DispatchStaticCall("CinematicOStimCamera", a_fn, args, none)) logger::warn("camera: CinematicOStimCamera.{} could not be called", a_fn);
 		}
 
-		void ToggleFly()
-		{
-			const auto cam = RE::PlayerCamera::GetSingleton();
-			if (!cam) return;
-			cam->ToggleFreeCameraMode(false);
-			if (const auto controls = RE::ControlMap::GetSingleton()) {
-				const auto a = cam->currentState.get();
-				const auto b = cam->GetRuntimeData().cameraStates[3].get();
-				if (a == b) controls->PushInputContext(RE::ControlMap::InputContextID::kTFCMode);
-				else controls->PopInputContext(RE::ControlMap::InputContextID::kTFCMode);
-			}
-		}
-
-		// OStim's GameCamera::startSceneMode + the FOV of Thread::Thread, for the player's view of an NPC thread
+		// OStim's scene camera and FOV, with ownership tracked for each change.
 		void OStimBegin(std::uint64_t a_seq)
 		{
 			const auto cam = RE::PlayerCamera::GetSingleton();
 			const auto controls = RE::PlayerControls::GetSingleton();
 			if (!cam || !controls) return;
-			const bool improved = OStimGlobal(kOStimImproved) != 0.0f, freeCam = OStimGlobal(kOStimFreeCam) != 0.0f;
+			const bool improved = OStimGlobal(kOStimImproved) != 0.0f;
+			const bool freeCam = OStimGlobal(kOStimFreeCam) != 0.0f;
+			const auto fov = static_cast<float>(static_cast<int>(OStimGlobal(kOStimFreeCamFov)));
 			g_wmode = WMode::OStim;
-			if (improved) controls->data.povScriptMode = true;
-			if (freeCam) {
-				if (!cam->IsInFreeCameraMode()) {
-					cam->ForceThirdPerson();
-					After(250, [a_seq]() {   // the free camera starts a moment later, as OStim does
-						if (g_wseq == a_seq && g_wmode == WMode::OStim) ToggleFly();
+			g_watchChanges.wasFirstPerson = cam->IsInFirstPerson();
+			if (improved && !controls->data.povScriptMode) {
+				controls->data.povScriptMode = true;
+				g_watchChanges.enabledPovScript = true;
+			}
+			if (!cam->IsInFreeCameraMode() && (freeCam || improved)) {
+				if (!freeCam) {
+					cam->ForceFirstPerson();
+					if (const auto map = RE::ControlMap::GetSingleton(); map && map->IsPOVSwitchControlsEnabled()) {
+						map->GetRuntimeData().enabledControls.reset(kPovSwitch);
+						g_watchChanges.disabledPovSwitch = true;
+					}
+				}
+				cam->ForceThirdPerson();
+				g_watchChanges.forcedThirdPerson = cam->IsInThirdPerson();
+				if (freeCam) {
+					After(250, [a_seq]() {
+						if (g_wseq != a_seq || g_wmode != WMode::OStim) return;
+						const auto camera = RE::PlayerCamera::GetSingleton();
+						if (!camera || camera->IsInFreeCameraMode()) return;
+						camera->ToggleFreeCameraMode(false);
+						g_watchChanges.enteredFreeCamera = camera->IsInFreeCameraMode();
+						if (const auto map = RE::ControlMap::GetSingleton(); map && g_watchChanges.enteredFreeCamera) {
+							map->PushInputContext(kFreeCameraContext);
+							g_watchChanges.pushedFreeContext = true;
+						}
 					});
 				}
-			} else if (improved) {
-				cam->ForceFirstPerson();
-				RE::ControlMap::GetSingleton()->GetRuntimeData().enabledControls.reset(RE::UserEvents::USER_EVENT_FLAG::kPOVSwitch);
-				cam->ForceThirdPerson();
 			}
-			g_wfovBefore = cam->GetRuntimeData2().worldFOV;
-			g_wfovSet = true;
-			cam->GetRuntimeData2().worldFOV = static_cast<float>(static_cast<int>(OStimGlobal(kOStimFreeCamFov)));
+			if (fov > 0.0f && cam->GetRuntimeData2().worldFOV != fov) {
+				g_watchChanges.fovBefore = cam->GetRuntimeData2().worldFOV;
+				cam->GetRuntimeData2().worldFOV = fov;
+			}
 			logger::info("camera: watch: OStim's scene camera ({}{}, FOV {})", freeCam ? "free camera" : improved ? "Improved Camera third person" : "the player's own view",
-				improved ? ", Improved Camera on" : "", static_cast<int>(OStimGlobal(kOStimFreeCamFov)));
+				improved ? ", Improved Camera on" : "", cam->GetRuntimeData2().worldFOV);
 		}
 
-		// OStim's GameCamera::endSceneMode (Thread::restorePlayerSettings). a_join: the player's scene follows and starts its own.
 		void OStimEnd(bool a_join)
 		{
-			const auto cam = RE::PlayerCamera::GetSingleton();
-			const auto controls = RE::PlayerControls::GetSingleton();
-			if (!cam || !controls) return;
-			const bool improved = OStimGlobal(kOStimImproved) != 0.0f;
-			if (cam->IsInFreeCameraMode()) SKSE::GetTaskInterface()->AddTask([]() { ToggleFly(); });
-			else if (improved) RE::ControlMap::GetSingleton()->GetRuntimeData().enabledControls.set(RE::UserEvents::USER_EVENT_FLAG::kPOVSwitch);
-			if (!a_join && OStimGlobal(kOStimFirstPersonAfter) != 0.0f) SKSE::GetTaskInterface()->AddTask([]() { RE::PlayerCamera::GetSingleton()->ForceFirstPerson(); });
-			if (improved) controls->data.povScriptMode = false;
-			if (g_wfovSet) cam->GetRuntimeData2().worldFOV = g_wfovBefore;
-			g_wfovSet = false;
+			const auto changes = std::exchange(g_watchChanges, {});
+			const auto map = RE::ControlMap::GetSingleton();
+			if (const auto cam = RE::PlayerCamera::GetSingleton()) {
+				if (changes.enteredFreeCamera && cam->IsInFreeCameraMode()) {
+					cam->ToggleFreeCameraMode(false);
+					if (map && changes.pushedFreeContext && !cam->IsInFreeCameraMode()) map->PopInputContext(kFreeCameraContext);
+				}
+				if (changes.fovBefore) cam->GetRuntimeData2().worldFOV = *changes.fovBefore;
+				if (changes.forcedThirdPerson && cam->IsInThirdPerson() &&
+					(changes.wasFirstPerson || (!a_join && OStimGlobal(kOStimFirstPersonAfter) != 0.0f))) cam->ForceFirstPerson();
+			}
+			if (map && changes.disabledPovSwitch) map->GetRuntimeData().enabledControls.set(kPovSwitch);
+			if (const auto controls = RE::PlayerControls::GetSingleton(); controls && changes.enabledPovScript) controls->data.povScriptMode = false;
 		}
 
 		// press the Watch "key" until the cinematic camera films this thread (it needs the thread registered, and the scene near)
@@ -279,14 +299,16 @@ namespace OSV::Camera
 			});
 		}
 
-		void CocStopIfFilming(std::uint32_t a_thread, int a_tries)
+		void CocStopIfFilming(std::uint64_t a_seq, std::uint32_t a_thread, int a_tries)
 		{
-			CocWatchedScene([a_thread, a_tries](bool a_ok, int a_id) {
+			if (g_wseq != a_seq) return;
+			CocWatchedScene([a_seq, a_thread, a_tries](bool a_ok, int a_id) {
+				if (g_wseq != a_seq) return;
 				if (a_ok && a_id == static_cast<int>(a_thread)) {
 					CocVoid("WatchToggle");
 					logger::info("camera: watch: Cinematic OStim Camera stopped on thread {}", a_thread);
 				} else if (a_tries > 0) {
-					After(800, [a_thread, a_tries]() { CocStopIfFilming(a_thread, a_tries - 1); });   // a request made just before may start a frame later
+					After(800, [a_seq, a_thread, a_tries]() { CocStopIfFilming(a_seq, a_thread, a_tries - 1); });   // a request made just before may start a frame later
 				}
 			});
 		}
@@ -320,22 +342,28 @@ namespace OSV::Camera
 		const bool toggled = std::exchange(g_wtoggled, false);
 		g_wrejoin = a_join && mode == WMode::Cinematic;
 		if (mode == WMode::OStim) OStimEnd(a_join);
-		if (thread && toggled) CocStopIfFilming(thread, 2);
+		if (thread && toggled) CocStopIfFilming(g_wseq, thread, 2);
 		if (thread) logger::info("camera: watch ended ({}): {}", a_why, mode == WMode::Cinematic ? "cinematic camera" : mode == WMode::OStim ? "OStim's scene camera put back" : "no camera of ours was on");
 	}
 
 	void AfterJoin(RE::Actor* a_partner)
 	{
 		if (!std::exchange(g_wrejoin, false)) return;
-		const auto handle = a_partner ? a_partner->GetHandle() : RE::ActorHandle{};
-		After(1500, [handle]() {   // COC ends its watch when the player's scene starts; its auto start may film this one already
+		if (!a_partner) return;
+		const auto handle = a_partner->GetHandle();
+		const auto watchSeq = g_wseq;
+		const auto sceneSeq = g_playerSceneSeq;
+		After(1500, [handle, watchSeq, sceneSeq]() {   // COC's auto start may film the player's scene already
+			if (watchSeq != g_wseq || sceneSeq != g_playerSceneSeq) return;
 			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
-			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new IntCallback([handle](bool a_ok, int a_active) {
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new IntCallback([handle, watchSeq, sceneSeq](bool a_ok, int a_active) {
+				if (watchSeq != g_wseq || sceneSeq != g_playerSceneSeq) return;
 				if (a_ok && a_active) {
 					logger::info("camera: join: Cinematic OStim Camera already films the player's scene");
 					return;
 				}
 				const auto partner = handle.get();
+				if (!partner) return;
 				const auto vm2 = RE::BSScript::Internal::VirtualMachine::GetSingleton();
 				RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
 				RE::Actor* actor = partner.get();
@@ -376,6 +404,7 @@ namespace OSV::Camera
 
 	void SceneEnd()
 	{
+		++g_playerSceneSeq;
 		g_running = false;
 		++g_holdSeq;
 		g_holding = false;
