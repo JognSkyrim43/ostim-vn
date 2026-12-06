@@ -175,7 +175,7 @@ namespace OSV
 		std::vector<RE::Actor*> NearbyCharacters(const std::vector<std::string>& a_ids, float a_radius);
 		std::int32_t GetFlag(const std::string& a_key);
 		void        SetFlag(const std::string& a_key, std::int32_t a_value);
-		json        ApplySets(const json& a_sets);   // { key: 3 | "+1" | "-1" }; returns the values before: { key: old }
+		json        ApplySets(const json& a_sets, bool a_notifyQuests = true);   // returns { key: old }; false if the caller refreshes gates
 		std::string LastChoice(const std::string& a_script);   // per story (a version's id counts as its story's)
 		void        SetLastChoice(const std::string& a_script, const std::string& a_choice);
 		void        SendEvent(const std::string& a_name, const std::string& a_str, float a_num);   // SKSE ModEvent

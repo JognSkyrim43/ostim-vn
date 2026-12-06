@@ -6,7 +6,8 @@
 //   - the player picks a start's line (TESTopicInfoEvent, topic end, for an INFO quests.json names), or presses its
 //     prompt (TESMagicEffectApplyEvent: the start's effect lands on the actor, cast by the player): the start's story
 //     plays with that actor (OStimVN.CheckScript, then OStimVN.StartScriptWith, the same Papyrus a dialogue fragment
-//     or an effect script calls); a start without a story applies its end effects at once;
+//     or an effect script calls); a start without a story applies its end effects at once, with dialogue flags
+//     applied at topic begin so Skyrim can evaluate follow-up choices against the updated gates;
 //   - a start has several stories: the first that can play (CheckScript in order), or a menu of those that can play
 //     (the overlay's story menu: osv_event "menu", op "menu"), the player's pick plays;
 //   - a game loads (or the quests reload): the player gets each quest's perk, so its prompts can show; while a quest
@@ -1039,19 +1040,36 @@ namespace OSV::Quests
 			}
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESTopicInfoEvent* a_e, RE::BSTEventSource<RE::TESTopicInfoEvent>*) override
 			{
-				if (!a_e || a_e->type.get() != RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
+				if (!a_e) return RE::BSEventNotifyControl::kContinue;
 				const auto d = Snapshot();
 				const auto it = d->starts.find(a_e->topicInfoFormID);
 				if (it == d->starts.end() || it->second.interact || !it->second.on.empty()) return RE::BSEventNotifyControl::kContinue;
+				const auto generation = g_events.Capture();
+				if (!generation) return RE::BSEventNotifyControl::kContinue;
+				const auto& def = it->second;
+				const auto flags = def.onEnd.find("flags");
+				const bool flagsAtTopicBegin = def.stories.empty() && flags != def.onEnd.end() && flags->is_object() && !flags->empty();
+				using TopicEvent = RE::TESTopicInfoEvent::TopicInfoEventType;
+				if (a_e->type.get() == TopicEvent::kTopicBegin && flagsAtTopicBegin) {
+					// Skyrim can evaluate linked INFOs before the task queued at topic end runs.
+					// Apply only the flags here and update their ESP globals before returning to dialogue.
+					auto apply = g_events.Guard(*generation, [sets = *flags]() {
+						if (!Scripts::ApplySets(sets, false).empty()) RefreshGates();
+					});
+					const auto main = RE::Main::GetSingleton();
+					if (main && main->GetMainRuntimeData().threadID == GetCurrentThreadId()) apply();
+					else SKSE::GetTaskInterface()->AddTask(std::move(apply));
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				if (a_e->type.get() != TopicEvent::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
 				const auto ref = a_e->speakerRef.get();
 				const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
 				const RE::ActorHandle h = actor ? actor->GetHandle() : RE::ActorHandle();
-				const auto start = it->second;
-				if (const auto generation = g_events.Capture()) {
-					SKSE::GetTaskInterface()->AddTask(g_events.Guard(*generation, [start, h, generation = *generation]() {
-						OnStart(start, h.get().get(), generation);
-					}));
-				}
+				auto start = def;
+				if (flagsAtTopicBegin) start.onEnd.erase("flags");   // relative changes must run only once
+				SKSE::GetTaskInterface()->AddTask(g_events.Guard(*generation, [start, h, generation = *generation]() {
+					OnStart(start, h.get().get(), generation);
+				}));
 				return RE::BSEventNotifyControl::kContinue;
 			}
 			// an Interact start's prompt: its perk entry casts the start's spell from the player on the actor, and the

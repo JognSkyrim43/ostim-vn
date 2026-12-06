@@ -1686,7 +1686,7 @@ namespace OSV::Scripts
 		Quests::FlagsChanged();   // the dialogue gates of quest starts read flags
 	}
 
-	json ApplySets(const json& a_sets)
+	json ApplySets(const json& a_sets, bool a_notifyQuests)
 	{
 		json before = json::object();
 		if (!a_sets.is_object()) return before;
@@ -1713,7 +1713,7 @@ namespace OSV::Scripts
 				logger::info("flag {} = {}", k, value);
 			}
 		}
-		if (!before.empty()) Quests::FlagsChanged();
+		if (a_notifyQuests && !before.empty()) Quests::FlagsChanged();
 		return before;
 	}
 
