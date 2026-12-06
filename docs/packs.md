@@ -73,6 +73,20 @@ The formal schema: `docs/pack.schema.json`.
   at the largest Portrait size, so art taller than 1536 px only costs space. `node tools/portraits/portraits.js shrink`
   makes a PNG smaller (lossless; `--size`, `--palette`: `docs/portraits.md`).
 
+**Facing.** The overlay stands the main character on the left and everyone else on the right and turns each portrait
+toward the middle, so the overlay has to know which way your art looks (`facing`, pack-wide or per character). Judge
+by the body (shoulders, chest, belt), not by the eyes: art with a turned body and a camera-facing head is common, and it
+looks like it is leaving the screen when `facing` is wrong. Check a pack with
+
+```
+node tools/portraits/portraits.js facing <pack folder>
+```
+
+It lists every character with its facing and writes `out/facing-check.png`: each character as the overlay shows them on
+the right of the screen. All of them must look left, toward the middle. For one that looks right, run
+`node tools/portraits/portraits.js facing <pack folder> --set colette=right` (a folder name or a character id; it edits
+`pack.json`) and look at the sheet again. Art that is straight on can stay as it is.
+
 To make these images with an image model (one base, then each emotion as an edit of it, cut out automatically): `docs/portraits.md`.
 
 ## Which image shows

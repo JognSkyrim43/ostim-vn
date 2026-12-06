@@ -20,6 +20,10 @@
 //   node tools/portraits/portraits.js shrink   <in.png> <out.png> [--size 1024] [--palette]  re-encode a finished
 //                                                                                    image (no cut-out); out may be in
 //   node tools/portraits/portraits.js sheet    <out.png> <file or dir> ...            contact sheet on a checkerboard
+//   node tools/portraits/portraits.js facing   <pack dir> [--set colette=right,faralda=left] [--out check.png]
+//                                              which way each character's art looks (pack.json "facing"); --set changes it;
+//                                              the sheet shows every character as the overlay shows them on the right of the
+//                                              screen: they must ALL look left (toward the middle), else set that one
 //
 // --dry-run on base / emotions prints what would be sent and spends nothing.
 // base / emotions / prompt also take: --provider openrouter|openai, --model <id>, --backdrop magenta|transparent,
@@ -722,7 +726,7 @@ function sheet(out, files, cell = 256) {
     d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = 255;
   }
   files.forEach((f, n) => {
-    const img = readPng(f), s = Math.max(img.w, img.h) / cell;
+    const img = typeof f === "string" ? readPng(f) : f.img, s = Math.max(img.w, img.h) / cell;
     const cw = Math.floor(img.w / s), chh = Math.floor(img.h / s), ox = (n % cols) * cell + ((cell - cw) >> 1), oy = Math.floor(n / cols) * cell + ((cell - chh) >> 1);
     for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
       let r = 0, g = 0, b = 0, a = 0, c = 0;
@@ -736,7 +740,42 @@ function sheet(out, files, cell = 256) {
     }
   });
   writePng(out, { w: W, h: H, data: d });
-  console.log(`sheet ${out}: ${files.map((f) => path.basename(path.dirname(f)) + "/" + path.basename(f)).join(", ")} (left to right, top to bottom)`);
+  console.log(`sheet ${out}: ${files.map((f) => typeof f === "string" ? path.basename(path.dirname(f)) + "/" + path.basename(f) : f.name).join(", ")} (left to right, top to bottom)`);
+}
+
+// ---------------------------------------------------------------- facing
+
+// A pack's characters with the way their art looks: the character's own "facing", else the pack's, else "left" (docs/packs.md).
+function facingOf(pack, c) { return (c && c.facing) || (pack && pack.facing) || "left"; }
+
+// The overlay stands the player on the left and everyone else on the right, each turned toward the middle: art that looks
+// left is mirrored on the left side only, art that looks right on the right side only. So the picture of a character on
+// the RIGHT is the art as it is when facing is "left" and mirrored when it is "right"; all of them must then look left.
+// "--set a=right,b=left" (folder name or character id) writes the facing into pack.json (nothing is written when it is
+// the pack's own); the result lists every character and writes the check sheet.
+function facingCheck(packDir, set = {}, outPng = "") {
+  const pj = path.join(packDir, "pack.json");
+  if (!fs.existsSync(pj)) throw new Error(`${pj} not found`);
+  const pack = JSON.parse(fs.readFileSync(pj, "utf8"));
+  const chars = pack.characters || {};
+  const find = (key) => Object.keys(chars).find((id) => id === key || String(chars[id].folder || "").toLowerCase() === key.toLowerCase());
+  for (const [key, side] of Object.entries(set)) {
+    if (side !== "left" && side !== "right") throw new Error(`--set ${key}=${side}: facing is left or right`);
+    const id = find(key);
+    if (!id) throw new Error(`--set ${key}: no such character in ${pj} (folders: ${Object.values(chars).map((c) => c.folder).join(", ")})`);
+    if (side === (pack.facing || "left")) delete chars[id].facing; else chars[id].facing = side;
+  }
+  if (Object.keys(set).length) fs.writeFileSync(pj, JSON.stringify(pack, null, 2) + "\n");
+  const rows = [], shown = [];
+  for (const [id, c] of Object.entries(chars)) {
+    const dir = path.join(packDir, c.folder || "");
+    const file = ["default.png", ...(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /\.png$/i.test(f)).sort() : [])].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+    const facing = facingOf(pack, c);
+    rows.push({ id, folder: c.folder, facing, own: !!c.facing, image: file || "" });
+    if (file) { const img = readPng(file); shown.push({ img: facing === "right" ? flip(img) : img, name: `${c.folder} (${facing})` }); }
+  }
+  if (outPng && shown.length) { fs.mkdirSync(path.dirname(path.resolve(outPng)), { recursive: true }); sheet(outPng, shown); }
+  return rows;
 }
 
 // ---------------------------------------------------------------- commands
@@ -896,6 +935,15 @@ async function main() {
     if (!out || !items.length) die("sheet <out.png> <file or dir> ...");
     const files = items.flatMap((x) => fs.statSync(x).isDirectory() ? fs.readdirSync(x).filter((f) => /\.png$/i.test(f)).sort().map((f) => path.join(x, f)) : [x]);
     sheet(out, files);
+  } else if (cmd === "facing") {
+    const [packDir] = o._;
+    if (!packDir) die("facing <pack dir> [--set colette=right,faralda=left] [--out check.png]");
+    const set = {};
+    if (o.set) for (const part of String(o.set).split(",")) { const [k, v] = part.split("="); if (!k || !v) die(`--set wants name=left|right, not '${part}'`); set[k.trim()] = v.trim(); }
+    let rows;
+    try { rows = facingCheck(path.resolve(packDir), set, o.out === true ? "" : o.out || path.join("out", "facing-check.png")); } catch (e) { die(e.message); }
+    for (const r of rows) console.log(`${r.folder.padEnd(20)} ${r.facing}${r.own ? "" : " (pack's)"}${r.image ? "" : "  no image"}`);
+    console.log("Look at the sheet: every figure must look left, toward the middle of the screen. One that looks right: --set <folder>=right (or left for the reverse).");
   } else {
     const src = fs.readFileSync(__filename, "utf8").split("\n");
     console.log(src.slice(1, src.findIndex((l) => l.startsWith('"use strict"'))).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
@@ -904,4 +952,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => die(e.stack || String(e)));
-module.exports = { readPng, writePng, encodePng, shrink, quantize, cutout, keyOut, hasAlpha, frameCheck, basePrompt, editPrompt, config, buildRequest, generate, openaiCost, Budget, nextBase, modelRows, RACES, EMOTIONS };
+module.exports = { facingCheck, facingOf, flip, readPng, writePng, encodePng, shrink, quantize, cutout, keyOut, hasAlpha, frameCheck, basePrompt, editPrompt, config, buildRequest, generate, openaiCost, Budget, nextBase, modelRows, RACES, EMOTIONS };
