@@ -2,7 +2,8 @@
 // page, the DLL and the Papyrus API are wired for them. No game needed.
 // usage: node tools/test-watch.js   (exit code 1 on a failure)
 "use strict";
-const fs = require("fs"), path = require("path");
+const fs = require("fs"), os = require("os"), path = require("path");
+const { spawnSync } = require("child_process");
 const root = path.join(__dirname, "..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n");
 const CheckCore = require("../view/dev/studio/js/check-core.js");
@@ -93,6 +94,44 @@ const set = read("dll/src/Settings.cpp");
 ok("Settings: WatchCamera and WatchDistance are read", /watchcamera/i.test(set) && /watchdistance/i.test(set));
 ok("MCM: the watch camera menu", /iWatchCamera/.test(read("mcm/MCM/Config/OStimVN/config.json")) && /iWatchCamera/.test(read("mcm/MCM/Config/OStimVN/settings.ini")));
 ok("API version is 3 (packs that use watch need it)", /kApiVersion = 3/.test(read("dll/src/OSV.h")));
+
+// Use the same three packs in the command-line checker and mock loader.
+{
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "osv-watch-api-"));
+  const apis = [2, 3, 4];
+  const packDir = (api) => path.join(fixture, "api-" + api);
+  try {
+    for (const api of apis) {
+      const dir = packDir(api);
+      fs.mkdirSync(dir);
+      const id = "fixture-api-" + api;
+      const story = api === 3 ? base() : {
+        title: "Fixture", start: "end", beats: { end: { say: [L("narrator", "Done.")], end: true } },
+      };
+      fs.writeFileSync(path.join(dir, "pack.json"), JSON.stringify({ id, name: id, api }));
+      fs.writeFileSync(path.join(dir, "story.json"), JSON.stringify({ [id]: story }));
+    }
+    const check = spawnSync(process.execPath, [path.join(root, "tools/check-scripts.js"), fixture], { encoding: "utf8" });
+    ok("checker loads API 2 and 3 and skips API 4",
+      check.status === 0 && /^2 scripts,/m.test(check.stdout) && /needs API 4; this OStim VN has API 3/.test(check.stdout));
+    const mock = spawnSync("python", ["-c", [
+      "import json, runpy, sys",
+      "scripts = runpy.run_path(sys.argv[1])['all_scripts']",
+      "scripts.__globals__['SCRIPT_DIRS'] = [sys.argv[2]]",
+      "print(json.dumps(sorted(scripts())))",
+    ].join("\n"), path.join(root, "tools/ui-serve.py"), fixture], { encoding: "utf8" });
+    ok("mock loads API 2 and 3 and skips API 4",
+      mock.status === 0 && mock.stdout.trim() === '["fixture-api-2", "fixture-api-3"]');
+  } finally {
+    for (const api of apis) {
+      const dir = packDir(api);
+      fs.rmSync(path.join(dir, "story.json"), { force: true });
+      fs.rmSync(path.join(dir, "pack.json"), { force: true });
+      if (fs.existsSync(dir)) fs.rmdirSync(dir);
+    }
+    fs.rmdirSync(fixture);
+  }
+}
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

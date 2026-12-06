@@ -71,7 +71,7 @@ ANIM_TYPES = {".json": "application/json; charset=utf-8", ".bin": "application/o
 # examples/<mod>/OStimVN/scripts/<pack>/ (the real DLL reads Data/OStimVN/scripts/<pack>/)
 # the .json files of a pack that hold no scripts: its manifest and its quests (docs/quests.md)
 NOT_SCRIPTS = ("pack.json", "quests.json")
-API_VERSION = 2  # dll/src/OSV.h kApiVersion
+API_VERSION = 3  # dll/src/OSV.h kApiVersion
 SCRIPT_DIRS = [os.path.join(ROOT, "scripts")] + sorted(
     os.path.join(ROOT, "examples", m, "OStimVN", "scripts") for m in (os.listdir(os.path.join(ROOT, "examples")) if os.path.isdir(os.path.join(ROOT, "examples")) else []))
 
