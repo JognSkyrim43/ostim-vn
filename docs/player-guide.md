@@ -12,7 +12,7 @@ checks that the story can still play at the chosen place. Canceling leaves the o
 
 The actors stop following after 24 game hours, a wait or sleep of at least two game hours, combat involving
 a follower, or about 20 seconds too far away or across a worldspace boundary. Loading a save ends any
-temporary follow and releases the actors. The **Follow me before a story** toggle is under **OStim VN → Stories**.
+temporary follow and releases the actors. The **Follow me before a story** toggle is under **OStim VN → Story options**.
 
 ## What you need
 

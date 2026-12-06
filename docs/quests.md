@@ -98,7 +98,7 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
   or **Never mind.** Choosing the place checks the original dialogue conditions and the same story and cast
   again. If it cannot play, you can keep moving or cancel. Canceling leaves the start available and applies
   no end effects or cooldown. Turn off **Offer Follow me before the story** (set `"follow": false` in
-  `quests.json`) for starts tied to a fixed place. Players can turn it off under **OStim VN -> Stories**.
+  `quests.json`) for starts tied to a fixed place. Players can turn it off under **OStim VN -> Story options**.
   These choices work with existing Studio-exported Talk to plugins.
 - **On its own** (event starts). "Arrives at a place" fires each time the player's location changes (a town, an
   inn, a house: the place the game names, not the hold around it); "wakes up" after sleeping; "the clock reaches

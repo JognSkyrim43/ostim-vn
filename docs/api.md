@@ -245,7 +245,7 @@ the scenes' slots either way. Every failure is also logged to `OStimVN.log`. Com
 **Another mod's animations.** A beat can use any pack's scene. Give it a `fallback` (a base OStim scene, or a list) for
 players without that pack. On the first game load the DLL swaps in the first installed fallback. A beat without one
 keeps the current scene. A new thread starts with the first available story scene or lets OStim pick its opening
-scene. The overlay and the MCM Stories page name the unavailable animation sources. See the `open-animations-walk`
+scene. The overlay and the MCM Story options page name the unavailable animation sources. See the `open-animations-walk`
 example and [the script manifest reference](reference.md#2-packjson-script-pack).
 
 **State**
