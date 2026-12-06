@@ -1417,7 +1417,10 @@ namespace OSV::Scripts
 			const bool starting = a_use == CastUse::Starting;
 			const bool arrange = starting || a_use == CastUse::JoinPreflight;
 			const bool watch = sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
-			if (watch && (a_use == CastUse::JoinPreflight || a_use == CastUse::Joined)) return { "watch", 0, {}, {} };
+			if (watch) {
+				if (a_use == CastUse::JoinPreflight || a_use == CastUse::Joined) return { "watch", 0, {}, {} };
+				if (std::ranges::any_of(a_actors, [](const RE::Actor* a) { return a && a->IsPlayerRef(); })) return { "cast", 0, {}, {} };
+			}
 			const auto  off = a_st.off.find(a_id);
 			if (off != a_st.off.end() && off->second == "invalid") return { "invalid", 3, {}, {} };
 			RoleMap roles;
