@@ -169,6 +169,25 @@
   }
   Bridge.on("settings", take);
   Bridge.on("bridgeReady", () => { if (!local() || Bridge.mock) Bridge.call("settings").then(take).catch(() => {}); });
+  let languageMarkup = "";
+  function renderLanguages() {
+    const langs = I18n.languages().map((l) => {
+      const status = l.available ? "available" : "fallback";
+      const hint = l.available ? "Available in at least one installed story" : "Falls back to each story's main language";
+      return `<button type="button" class="k" data-lang="${esc(l.code)}" data-story-lang="${status}" title="${hint}" aria-description="${hint}">${esc(l.name)}</button>`;
+    });
+    const markup = '<button type="button" class="k" data-lang="auto" title="The game\'s language">Auto</button>' + langs.join("");
+    if (markup !== languageMarkup) {
+      $("setLang").innerHTML = markup;
+      languageMarkup = markup;
+    }
+    $("setLang").querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === set.lang)));
+  }
+  Bridge.on("scripts", (scripts) => {
+    if (!scripts) return; // the bridge will emit the loaded scripts after a reload
+    renderLanguages();
+    if (window.VN && VN.refresh) { VN.refresh(); renderChoices(); }
+  });
   function applySettings() {
     document.body.classList.toggle("no-portraits", !set.portraits);
     document.body.classList.toggle("text-bg", !!set.textBg);
@@ -182,13 +201,8 @@
     el.top.classList.toggle("labels", labelsOn());
     $("setLabels").checked = labelsOn();
     document.querySelectorAll("[data-size]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.size === set.size)));
-    // language: "Auto" follows the game's language; the row shows only when the lines come in more than one
     I18n.set(set.lang);
-    const langs = I18n.languages();
-    $("setLangRow").hidden = langs.length < 2;
-    const lh = [{ code: "auto", name: "Auto" }].concat(langs).map((l) =>
-      `<button type="button" class="k" data-lang="${esc(l.code)}" aria-pressed="${l.code === set.lang}"${l.code === "auto" ? ` title="The game's language"` : ""}>${esc(l.name)}</button>`).join("");
-    if ($("setLang").innerHTML !== lh) $("setLang").innerHTML = lh;
+    renderLanguages();
     const look = set.cursorKeyName ? `Look around: give the mouse back to the camera (${set.cursorKeyName} or Esc; ${set.cursorKeyName} again for the cursor)` : "Look around: give the mouse back to the camera (Esc)";
     if (el.camera.title !== look) el.camera.title = look;
     if (window.VN && VN.refresh) { VN.refresh(); renderChoices(); }

@@ -119,7 +119,7 @@ ok("a failed talk preflight queues a persistent message, and only a passing pref
   /else QueueRefusalMessage\(RefusalLine\(a_start, a_name, a_reason\), a_generation\)/.test(quests) &&
   /RE::DebugMessageBox\(text\.c_str\(\)\)/.test(quests) && !/AddSubtitle/.test(quests));
 ok("quest messages wait for idle gameplay and cannot carry replies across loads",
-  /CanShowStartMessage\(\)[\s\S]*?RE::DialogueMenu::MENU_NAME[\s\S]*?RE::MessageBoxMenu::GetQueueSize/.test(quests) &&
+  /CanOpenGameplayMessage\(\)[\s\S]*?RE::DialogueMenu::MENU_NAME[\s\S]*?RE::MessageBoxMenu::GetQueueSize/.test(quests) &&
   /auto continueWhenClosed = g_events\.Guard\(a_generation/.test(quests) &&
   /void OnPreLoad\(\)[\s\S]*?g_events\.SetLoading\(true\);\s*g_startMessages\.clear\(\);/.test(quests));
 const meetingCast = quests.slice(quests.indexOf(" MeetingActors(const Meeting&"), quests.indexOf("void BeginFollowing("));
@@ -129,12 +129,9 @@ ok("an existing escort blocks a new location choice before the accepting reply a
   /if \(RefuseFollowConflict\(a_s, a_generation\)\) return;[\s\S]*?\*step =/.test(quests) &&
   /QueueReply\([\s\S]*?if \(RefuseFollowConflict\(t->start, a_generation\)\) return false/.test(checks) &&
   /if \(!validate\(\)\) return;[\s\S]*?g_startMessages\.push_front\(\[validate, next\]\(\) \{ if \(validate\(\)\) next\(\);/.test(quests));
-ok("a refused Follow me destination keeps the escort and uses the persistent message path",
-  /"CheckStart",[\s\S]*?\|\| !why\.empty\(\)\) \{\s*RefuseMeeting\(picked, actor\.get\(\), meeting\.generation, why\);\s*return;\s*\}\s*StopFollowing\(\);/.test(placeChoice) &&
-  /void RefuseMeeting\([\s\S]*?if \(a_start\) RefuseStart\(/.test(quests));
 ok("a failed launch queues its own talk refusal once after clearing the run, only in the captured save",
   /void FailRun[\s\S]*?WaitingFor\(a_run\)[\s\S]*?g_pending\.reset\(\);[\s\S]*?g_events\.Accept\(failed\.generation\)[\s\S]*?QueueRefusalMessage\(std::move\(failed\.refusal\), failed\.generation\)/.test(quests));
-ok("Here, Follow me and This is the place use normal quest cast resolution to recheck the remembered actors",
+ok("Here, Follow me and Start the scene here use normal quest cast resolution to recheck the remembered actors",
   /CastWith\(a_meeting\.story, speaker\.get\(\)\)/.test(meetingCast) &&
   /find\(available, actor\.get\(\)\)/.test(meetingCast) &&
   /const auto actors = MeetingActors\(meeting\)/.test(locationChoice) &&
@@ -151,6 +148,22 @@ const compiledCheck = preflightPex.functions.checkstart?.calls.map((call) => cal
 ok("the shipped quest PEX checks the selected version's actual opening before offering the story",
   ["FurnishedVersion", "OrderActors", "FindFurnitureNear", "StartSceneFitsFurniture", "FallbackStartScene"].every((name) => compiledCheck.includes(name)) &&
   !compiledCheck.includes("Create"));
+const followMenu = quests.slice(quests.indexOf("bool NpcActivate::Thunk("), quests.indexOf("void CheckFollowing()"));
+ok("only player activation of the active VN speaker can open the follow menu outside combat and dialogue scenes",
+  /a_activator == player/.test(followMenu) && /g_escort->meeting.speaker == actor->GetHandle\(\)/.test(followMenu) &&
+  /Running\(FollowForm<RE::TESQuest>\(kFollowQuest\)\)/.test(followMenu) && /!actor->IsInCombat\(\)/.test(followMenu) &&
+  /!InDialogueScene\(player\) && !InDialogueScene\(actor\)/.test(followMenu) && /!MeetingBusy\(\)/.test(followMenu) &&
+  /kForceGreetingPlayer/.test(quests) && /return original\(a_npc, a_target, a_activator, a_activation, a_object, a_count\)/.test(followMenu));
+ok("native and fallback follow actions use the same location checks and Talk resumes the original activation",
+  /FollowAction\(reply.token, reply.action\)/.test(placeChoice) &&
+  /FollowAction\(token, Follow::Topic\(i\)\)/.test(topic) &&
+  /placeRequested = true;\s*TryPlace\(\)/.test(placeChoice) &&
+  /IsMenuOpen\(RE::MessageBoxMenu::MENU_NAME\)[\s\S]*NpcActivate::original\(npc, actor.get\(\), player/.test(placeChoice) &&
+  /"OStimVNQuestPreflight", "CheckStart"[\s\S]*?RefusePlace\(meeting, reason, picked\);\s*return;\s*\}\s*StopFollowing\(\)/.test(placeChoice));
+const refusePlace = quests.slice(quests.indexOf("void RefusePlace("), quests.indexOf("bool Within("));
+ok("placement refusals use the localized hint and the queued start message",
+  /OverlayLanguage::FollowHint\(text, a_reason\)/.test(refusePlace) &&
+  /QueueRefusalMessage\(std::move\(message\), a_meeting.generation\)/.test(refusePlace));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

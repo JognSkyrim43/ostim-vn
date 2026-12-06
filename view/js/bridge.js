@@ -241,6 +241,8 @@
   async function loadScripts() {
     try {
       if (inGame() || studio) return (await call("scripts")) || {};
+      const scenario = (window.OSV_SCENARIOS || {})[new URLSearchParams(location.search).get("scenario")];
+      if (scenario?.scripts) return scenario.scripts;
       const r = await fetch("/api/scripts");
       return r.ok ? mockStandIns(inherit(await r.json())) : {};
     } catch (e) { console.warn("scripts:", e.message); return {}; }

@@ -114,7 +114,7 @@
           "id": "iLanguage:Overlay",
           "text": "Dialogue language",
           "type": "menu",
-          "help": "The language of the dialogue, when a story comes in more than one. Auto follows your game's language. A language a story does not have falls back to English. The panel's own buttons stay English.",
+          "help": "Auto follows your game's language when available. Missing translations fall back to the story's main language. The overlay's Settings shows which languages have installed story text.",
           "valueOptions": {
             "options": [
               "Auto (the game's language)",

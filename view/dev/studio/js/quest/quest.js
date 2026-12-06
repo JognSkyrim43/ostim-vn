@@ -128,10 +128,10 @@
     if (QC.isCreature(n) && !QC.isPrompt(st) && !QC.isEvent(st)) toSpell(st);
     if (st.when.pairing && !QC.pairingsFor(n, st).includes(st.when.pairing)) delete st.when.pairing;
   }
-  function toInteract(st) { delete st.say; delete st.reply; delete st.spell; delete st.on; delete st.at; delete st.event; st.interact = st.interact || "Approach"; }
-  function toSpell(st) { const w = st.interact; delete st.say; delete st.reply; delete st.interact; delete st.on; delete st.at; delete st.event; st.spell = st.spell || w || "Approach"; }
+  function toInteract(st) { delete st.topicPriority; delete st.say; delete st.reply; delete st.spell; delete st.on; delete st.at; delete st.event; st.interact = st.interact || "Approach"; }
+  function toSpell(st) { const w = st.interact; delete st.topicPriority; delete st.say; delete st.reply; delete st.interact; delete st.on; delete st.at; delete st.event; st.spell = st.spell || w || "Approach"; }
   function toTalk(st) { delete st.interact; delete st.spell; delete st.on; delete st.at; delete st.event; st.say = st.say || ""; st.reply = st.reply || ""; }
-  function toEvent(st) { delete st.interact; delete st.spell; delete st.say; delete st.reply; delete st.refuse; st.on = st.on || "arrive"; }
+  function toEvent(st) { delete st.topicPriority; delete st.interact; delete st.spell; delete st.say; delete st.reply; delete st.refuse; st.on = st.on || "arrive"; }
   /** an actor's kind: Human, or one of the installed creature types (a type the pack has that isn't installed shows
       as typed) */
   function kindSelect(m, k, n) {
@@ -620,6 +620,17 @@
     return field("Then the story", h("div", { class: "md-col" }, ...rows, more, pick), help);
   }
 
+  function topicPriorityField(st) {
+    const input = h("input", { type: "number", min: 0, max: 100, step: "any", value: st.topicPriority ?? "", placeholder: "Automatic" });
+    input.oninput = () => {
+      if (!input.validity.valid) return;
+      if (input.value === "") delete st.topicPriority; else st.topicPriority = input.valueAsNumber;
+      changed(false);
+    };
+    input.onblur = () => { if (!input.validity.valid) input.value = st.topicPriority ?? ""; };
+    return field("Dialogue priority", input, "Higher appears first. Leave blank for automatic.");
+  }
+
   // ---------------------------------------------------------------- cooldown and affection
   /** Again: any time, only once, once a day, after N hours or days (start.cooldown: "once" | hours) */
   function againField(st) {
@@ -759,6 +770,7 @@
       ...(creature && kind !== "event" ? [h("p", { class: "qm-help qm-why", text: `${QC.isCreature(m.npcs[st.npc]) ? QC.actorLabel(m, st.npc) + " is a creature" : who + " is in a creature form here"}. Creatures can't talk in Skyrim (and someone in beast form can't either), so this start is a spell the player casts at them, or a prompt on them.` })] : []),
       h("div", { class: "qm-grid" },
         ...words,
+        kind === "talk" ? topicPriorityField(st) : null,
         kind === "talk" && QC.storiesOf(st).length ? h("label", { class: "qm-check" }, follow, " Offer Follow me before the story") : null,
         storyPicker(m, st),
         QC.storiesOf(st).length && kind !== "event" ? field(interact ? "If no story can play now, a notice says" : "If no story can play now, they say", text(st.refuse, (v) => { if (v) st.refuse = v; else delete st.refuse; changed(false); }, { placeholder: "Not now." })) : null),
