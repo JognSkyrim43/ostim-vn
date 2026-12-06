@@ -130,6 +130,8 @@
   function build(model0, opts) {
     opts = opts || {};
     const { model } = QC.assignIds(model0);
+    if (model.dialogueRefusals === true) model.deferredReplies = true;
+    else delete model.deferredReplies;
     const m = QC.normalize(model);
     const plugin = m.plugin;
     // masters: Skyrim.esm always (the follower faction, the player), the others an id points into
@@ -232,15 +234,19 @@
           continue;
         }
         const infoEd = edid(base + "Topic_L1"), topicEd = edid(base + "Topic"), branchEd = edid(base + "Branch");
-        const goodbye = QC.storiesOf(st).length ? 1 : 0;
+        const stories = QC.storiesOf(st);
+        const goodbye = stories.length ? 1 : 0;
+        // Keep a response record so Skyrim plays the INFO and sends its topic-end event.
+        // The authored line belongs to the outcome of CheckScript, which runs after that event.
+        const deferred = goodbye && m.deferredReplies;
         const trdt = concat([u32(0), u32(50), u32(0), u8(1), new Uint8Array(3), u32(0), u8(0), new Uint8Array(3)]);
         const info = record("INFO", mine(st.fids.info), [sub("EDID", zstring(infoEd)), sub("ENAM", concat([u16(goodbye), u16(0)])), sub("CNAM", u8(0)), sub("TRDT", trdt),
-          sub("NAM1", zstring(st.reply)), sub("NAM2", zstring("")), sub("NAM3", zstring("")), ...ctda, sub("RNAM", zstring(st.say))]);
+          sub("NAM1", zstring(deferred ? "…" : st.reply)), sub("NAM2", zstring("")), sub("NAM3", zstring("")), ...ctda, sub("RNAM", zstring(st.say))]);
         const dial = record("DIAL", mine(st.fids.topic), [sub("EDID", zstring(topicEd)), sub("FULL", zstring(st.say)), sub("PNAM", f32(QC.topicPriorityOf(st))), sub("BNAM", u32(mine(st.fids.branch))),
           sub("QNAM", u32(qid)), sub("DATA", concat([u8(0), u8(0), u16(0)])), sub("SNAM", ascii4("CUST")), sub("TIFC", u32(1))]);
         dials.push(dial, group(mine(st.fids.topic), 7, [info]));
         note("DIAL", st.fids.topic, topicEd, `topic "${st.say}"`);
-        note("INFO", st.fids.info, infoEd, `reply of '${st.id}'` + (QC.storiesOf(st).length ? `, then story ${QC.storiesOf(st).join(" / ")}` : ""));
+        note("INFO", st.fids.info, infoEd, `${deferred ? "story check" : "reply"} of '${st.id}'` + (stories.length ? `, then story ${stories.join(" / ")}` : ""));
         branches.push(record("DLBR", mine(st.fids.branch), [sub("EDID", zstring(branchEd)), sub("QNAM", u32(qid)), sub("TNAM", u32(0)), sub("DNAM", u32(1)), sub("SNAM", u32(mine(st.fids.topic)))]));
         note("DLBR", st.fids.branch, branchEd, `top-level branch of '${st.id}'`);
         branchIds.push(mine(st.fids.branch));

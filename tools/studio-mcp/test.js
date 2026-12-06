@@ -615,6 +615,10 @@ async function quests() {
     r.json.steps[2].result_flags?.["osvtest.marker"] === 3 && r.json.flags["osvtest.command"] === 7,
     "preview_quest delivers merged result flags only on completion without changing saved flags", r.text);
   ok(good(r) && r.json.steps[2].plays === "osvtest-talk-ff" && r.json.steps[2].journal[0].stage === 15, "preview_quest applies the played version's ending", r.text);
+  const questsFile = path.join(QPACK_ABS, "quests.json");
+  const optedIn = JSON.parse(fs.readFileSync(questsFile, "utf8"));
+  optedIn.dialogueRefusals = true;
+  fs.writeFileSync(questsFile, JSON.stringify(optedIn, null, 2));
   r = await call("export_esp", { pack: QPACK });
   const espFile = path.join(QMOD_ABS, "OSVQ_" + QPACK_ID.split("-").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("") + ".esp");
   ok(good(r) && r.json.lint === "clean" && fs.existsSync(espFile) && r.json.files.length === 2, "export_esp writes the plugin and the SEQ file", r.text);
@@ -625,7 +629,11 @@ async function quests() {
   const first = fs.existsSync(espFile) ? fs.readFileSync(espFile) : Buffer.alloc(0);
   const parsed = Esp.parse(new Uint8Array(first));
   ok(!parsed.errors.length && parsed.tes4.header.light && Esp.lint(parsed, { light: true }).length === 0, "the plugin parses, is light and lints clean");
-  const perk = Esp.describe(parsed).find((x) => x.type === "PERK");
+  const records = Esp.describe(parsed);
+  const evening = records.find((x) => x.type === "INFO" && x.formId.endsWith(saved.quests.favor.starts[0].fids.info));
+  ok(saved.deferredReplies && saved.quests.favor.starts[0].reply === "Of course." && evening?.reply === "…",
+    "export_esp defers the opted-in reply and saves its export marker", JSON.stringify(evening));
+  const perk = records.find((x) => x.type === "PERK");
   ok(perk && perk.entries.length === 1 && perk.entries[0].word === "Pet" && perk.entries[0].tabs === 2 && saved.quests.favor.fids.perk && saved.quests.favor.starts.find((s) => s.id === "pet").fids.effect,
     "export_esp: the Interact start is a perk entry (Activate, 2 condition tabs) with its spell and effect", JSON.stringify(perk));
   r = await call("export_esp", { pack: QPACK });

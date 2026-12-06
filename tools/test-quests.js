@@ -154,6 +154,32 @@ const info = (id) => words.find((x) => x.type === "INFO" && x.formId.endsWith(b.
 const ev = info("evening");
 ok(ev && ev.goodbye && ev.reply === "Then come.", "the story's reply ends the dialogue (Goodbye)");
 ok(info("ask") && !info("ask").goodbye, "a talk without a story does not");
+{
+  const optedIn = JSON.parse(JSON.stringify(b.model));
+  optedIn.dialogueRefusals = true;
+  optedIn.quests.evening.starts[1].refuse = "Come back later.";
+  const deferred = Esp.build(optedIn, { description: "test" });
+  const parsed = Esp.parse(deferred.bytes);
+  const infos = Esp.describe(parsed).filter((x) => x.type === "INFO");
+  const evening = infos.find((x) => x.formId === ev.formId);
+  const state = QC.initial(deferred.model);
+  const refused = QC.talk(deferred.model, state, "evening", "evening", "refused");
+  const accepted = QC.talk(deferred.model, state, "evening", "evening", "end");
+  const problems = Esp.lint(parsed, { light: true });
+  ok(!problems.length && deferred.model.deferredReplies && evening?.goodbye && evening.reply === "…" &&
+    same(evening.conditions, ev.conditions), "a deferred story reply keeps the INFO, goodbye and gates without its accepting text",
+    JSON.stringify({ problems, evening }));
+  ok(infos.find((x) => x.formId === info("ask").formId)?.reply === "Later. After dark.",
+    "storyless dialogue still has its regular reply");
+  ok(deferred.model.quests.evening.starts[1].reply === "Then come." &&
+    same(Esp.build(deferred.model, { description: "test" }).bytes, deferred.bytes), "the export keeps the authored reply and stable record IDs");
+  ok(refused.log.some((line) => line.includes("Come back later.")) &&
+    !refused.log.some((line) => line.includes("Then come.")) && QC.journal(deferred.model, refused)[0].stage === QC.journal(deferred.model, state)[0].stage &&
+    accepted.log.some((line) => line.includes("Then come.")) && QC.journal(deferred.model, accepted)[0].stage === 30,
+    "the preview refuses without an accepting line or any quest progress, and replies on success", refused.log);
+  const restored = Esp.build({ ...deferred.model, dialogueRefusals: false }, { description: "test" });
+  ok(!restored.model.deferredReplies && same(restored.bytes, b.bytes), "exporting with deferral off restores the original reply at the same form ID");
+}
 ok(ev && JSON.stringify(ev.conditions.map((c) => c.replace(/\(.*?\)/, "()"))) === JSON.stringify([
   "GetIsID() == 1", "GetPCIsSex() == 1 OR", "GetIsSex() == 1", "GetPCIsSex() == 1 OR", "GetIsSex() == 1", "GetStage() >= 20", "GetStage() < 30",
   "GetCurrentTime() >= 18 OR", "GetCurrentTime() < 4", "GetPlayerTeammate() == 1 OR", "GetFactionRank() >= 0", "GetGlobalValue() == 1"]), "the evening's conditions", ev && ev.conditions.join("\n"));

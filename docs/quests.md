@@ -98,9 +98,10 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
   speaker and the selected story's other actors somewhere else. If the start offers several stories, choose
   the story first. Activate the same speaker to choose **Start the scene here**, **Keep following**,
   **Stop following**, or **Talk**. Starting here rechecks the original dialogue conditions, story and cast.
-  A refused start keeps the actors following and gives a hint, such as finding a free bed. **Talk** opens
-  ordinary dialogue, including the fallback follow topics. Stopping leaves the start available and applies
-  no end effects or cooldown. Turn off **Offer Follow me before the story** (set `"follow": false` in
+  A refusal box gives a hint, such as finding a free bed, and keeps the actors following. **Talk** opens
+  ordinary dialogue, including the fallback follow topics. Finish or cancel the current plan before accepting
+  another **Follow me** start. Stopping leaves the start available and applies no end effects or cooldown.
+  Turn off **Offer Follow me before the story** (set `"follow": false` in
   `quests.json`) for starts tied to a fixed place. Players can turn it off under **OStim VN -> Story options**.
   These choices work with existing Studio-exported Talk to plugins.
 - **On its own** (event starts). "Arrives at a place" fires each time the player's location changes (a town, an
@@ -268,12 +269,22 @@ checks: `view/dev/studio/js/quest-core.js` (the Studio, the MCP and `tools/check
 }
 ```
 
-Set `"dialogueRefusals": true` at the top of `quests.json` to show a refused Talk to start as
-a forced NPC subtitle. Use `refuse` for the actor's line. An absent line uses "Not now.".
-Refused Interact or spell starts, and refusals without a loaded speaker, use a message box.
-The box waits until the player is out of OStim and dialogue is closed. It also waits for menus
-that pause the game, use the cursor or menu input, or are modal. Passive HUD overlays can stay open.
-Automatic event starts stay silent when no story can play.
+When no story can play after a Talk to start, the player gets a message box that stays up until dismissed.
+Use `refuse` for the actor's line. An absent line uses "Not now.". The box waits for dialogue and other
+interactive menus to close and for the player to leave any OStim thread. Passive HUD overlays can stay open.
+
+To defer the accepting reply as well, set `"dialogueRefusals": true` at the top of `quests.json` and re-export
+the plugin with the Studio or `export_esp`. Ship the updated plugin and `quests.json` together and use the
+updated OStim VN DLL and its `Scripts/OStimVNQuestPreflight.pex`. The export keeps the existing form IDs and writes
+`deferredReplies` to mark the paired export.
+Story topics use a neutral ellipsis while Skyrim closes dialogue. If a story passes its checks, the authored
+`reply` appears in an acknowledgement box before the story, story picker, or **Here / Follow me** choice.
+If every story fails, the box shows the refusal only. Storyless topics still play their reply in dialogue.
+An existing plugin still starts its stories and gets persistent refusals with an OStim VN update. Its
+original dialogue reply stays in the plugin until it is re-exported.
+
+`dialogueRefusals` also gives Interact and spell starts a message box. Automatic event starts stay silent
+when no story can play.
 
 A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
 
@@ -378,10 +389,10 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   them on every load; once each is at its stage, it sets the quest's first stage (Papyrus `SetStage`, which starts it).
   `onEnd.globals` sets the globals' values when a story ends (`days+N` reads the game's days passed).
 - The player picks a start's line: the DLL sees the topic end (`TESTopicInfoEvent`) for an INFO that a `quests.json`
-  names, and calls `OStimVN.CheckScript(story, actors)`, then `OStimVN.StartScript(story, actors)` (the speaker and
-  the story's other cast near the player): the same calls a dialogue fragment would make. With several stories it
+  names, checks the story and its opening with `OStimVNQuestPreflight.CheckStart`, and launches a passing story
+  through `OStimVN.StartQuestScript` with the speaker and the other cast near the player. With several stories it
   tries them in order; with a menu it shows the overlay's story menu of those that can play. When none can, the
-  actor's refusal line shows as a notification. A start without a story applies its flag changes when the reply
+  actor's refusal line appears in a message box. A start without a story applies its flag changes when the reply
   begins, so linked choices can read the updated gates. Its other end effects apply after the reply.
 - The player casts a start's spell: the DLL sees its effect land on an actor, checks the effect's conditions on them,
   and starts the story the same way. The player has each spell while its quest runs (`AddSpell` / `RemoveSpell`).

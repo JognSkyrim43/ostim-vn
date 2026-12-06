@@ -509,7 +509,9 @@
     if (!isObj(model)) { add("error", "quests.json", "is not a JSON object"); return done(items); }
     if (model.dialogueRefusals != null && typeof model.dialogueRefusals !== "boolean")
       add("error", "quests.json", "dialogueRefusals must be true or false");
-    for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema", "extends", "dialogueRefusals"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
+    if (model.deferredReplies != null && typeof model.deferredReplies !== "boolean")
+      add("error", "quests.json", "deferredReplies must be true or false");
+    for (const k of Object.keys(model)) if (!["plugin", "nextFormId", "npcs", "quests", "description", "$schema", "extends", "dialogueRefusals", "deferredReplies"].includes(k)) add("warn", "quests.json", `unknown field '${k}'`);
     if (typeof m.plugin !== "string" || !PLUGIN.test(m.plugin)) add("error", "quests.json", `plugin '${m.plugin == null ? "" : m.plugin}' is not a plugin file name: letters, digits, spaces and . _ ' ( ) & + -, ending in .esp`);
     else if (/^(skyrim|update|dawnguard|hearthfires|dragonborn|ostimvn)\.es[pml]$/i.test(m.plugin)) add("error", "quests.json", `plugin '${m.plugin}' is the name of another plugin: pick your own`);
     if (m.extends != null) {
@@ -1245,12 +1247,16 @@
     const q = m.quests[qk];
     const st = q && q.starts.find((x) => isObj(x) && x.id === startId);
     if (!st) throw new Error(`no start '${startId}' in quest '${qk}'`);
+    const stories = storiesOf(st);
     if (isInteract(st)) state.log.push(`player: ${st.interact} (${npcName(m, st.npc)})`);
     else if (isSpell(st)) state.log.push(`player casts ${st.spell} at ${npcName(m, st.npc)}`);
     else if (isEvent(st)) state.log.push(eventWords(st).replace(/^./, (c) => c.toUpperCase()) + (st.npc ? ` (${npcName(m, st.npc)} is near)` : ""));
-    else state.log.push(`player: "${st.say}"`, `${npcName(m, st.npc)}: "${st.reply}"`);
+    else {
+      state.log.push(`player: "${st.say}"`);
+      const deferred = stories.length && (m.dialogueRefusals === true || m.deferredReplies === true);
+      if (!deferred || result !== "refused") state.log.push(`${npcName(m, st.npc)}: "${st.reply}"`);
+    }
     if (isEvent(st) && result === "refused") { state.log.push("no story can play now: nothing happens (an event says nothing)"); return state; }
-    const stories = storiesOf(st);
     if (stories.length) {
       const sid = story && stories.includes(story) ? story : stories[0];
       if (result === "refused") { state.log.push(`${npcName(m, st.npc)}: "${st.refuse || "Not now."}" (no story can play now; nothing changes)`); return state; }

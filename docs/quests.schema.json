@@ -152,7 +152,8 @@
   "properties": {
     "$schema": { "type": "string" },
     "description": { "type": "string" },
-    "dialogueRefusals": { "type": "boolean", "description": "Show refused Talk to starts as NPC subtitles and refused Interact or spell starts as message boxes" },
+    "dialogueRefusals": { "type": "boolean", "description": "Export Talk to story replies for display after preflight, and show refused Interact or spell starts as message boxes" },
+    "deferredReplies": { "type": "boolean", "description": "Written by the exporter when the plugin defers Talk to story replies until after preflight" },
     "extends": { "type": "object", "required": ["plugin"], "additionalProperties": false, "description": "the mod this pack extends (docs/extend-a-mod.md): its plugin is a master of this pack's plugin",
       "properties": { "plugin": { "type": "string" }, "name": { "type": "string" }, "url": { "type": "string" } } },
     "plugin": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.'()&+-]{0,58}\\.(esp|esl)$", "description": "the exported plugin's file name; keep it once players have it" },

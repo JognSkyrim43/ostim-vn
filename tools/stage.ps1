@@ -4,6 +4,7 @@
 #   <Out>\OStimVN\portraits\<pack>\         (the built-in portrait packs from packs\)
 #   <Out>\OStimVN\scripts\<pack>\           (the built-in script packs from scripts\)
 #   <Out>\Scripts\OStimVN.pex, Source\Scripts\OStimVN.psc   (the Papyrus API)
+#   <Out>\Scripts\OStimVNQuestPreflight.pex, Source\Scripts\OStimVNQuestPreflight.psc
 #   <Out>\OStimVN.esp, <Out>\MCM\Config\OStimVN\, <Out>\Scripts\OStimVN_MCM.pex, <Out>\Source\Scripts\OStimVN_MCM.psc
 #                                           (the MCM, from mcm\: MCM Helper's config, the ESL plugin with its quest, its script)
 # -Release (tools\release.ps1 uses it) builds the player file instead of a dev install:
@@ -88,6 +89,9 @@ function Use-Pex([string]$name, [string]$psc, [string[]]$candidates) {
 $apiPex = @(Join-Path $root "dll\papyrus\OStimVN.pex")
 if (-not $Release) { $apiPex += Join-Path $root "out\papyrus\Scripts\OStimVN.pex" }
 Use-Pex "OStimVN" (Join-Path $root "dll\papyrus\OStimVN.psc") $apiPex
+$questPex = @(Join-Path $root "dll\papyrus\OStimVNQuestPreflight.pex")
+if (-not $Release) { $questPex += Join-Path $root "out\papyrus\Scripts\OStimVNQuestPreflight.pex" }
+Use-Pex "OStimVNQuestPreflight" (Join-Path $root "dll\papyrus\OStimVNQuestPreflight.psc") $questPex
 
 # the MCM (mcm\): OStimVN.esp (ESL, quest OSV_MCMQuest, made with houseCARL), MCM Helper's config, the MCM script.
 # Compile mcm\Source\Scripts\OStimVN_MCM.psc with houseCARL compile_script (import_dirs = dll\papyrus;dll\papyrus\stubs,
