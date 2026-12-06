@@ -107,6 +107,13 @@ There are two places, and they show the same values: change one and the other fo
 camera, the next brings the cursor back. Then it does nothing else in the game. After you switch to OStim's own
 interface (the **OStim** button), the key is left to Prism.
 
+### Watch scenes
+
+Some stories are scenes between other people that you watch (two followers behind a door). The panel looks the same, your
+own lines are thoughts, and the End button reads **Leave**: leaving lets them carry on. Their choices (stay, knock, step in) are
+yours. The camera frames them the way it frames your own scenes (MCM > OStim VN > Stories > **Watch camera**: Auto, Cinematic
+OStim Camera, OStim's scene camera, or your own view). Walking far away, changing cell, combat or loading a save ends the watch.
+
 ### The gear
 
 - **Portraits:** show or hide them. **Portrait size:** how big they stand.

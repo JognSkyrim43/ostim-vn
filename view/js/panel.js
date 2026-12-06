@@ -36,6 +36,14 @@
     el.title.hidden = !story;
     el.title.textContent = story ? "Story: " + story : "";
     el.actors.title = (st.name || "") + (st.sceneId ? " (" + st.sceneId + ")" : "");
+    // a watch story (the player is not in the scene): End reads "Leave"; the NPCs carry on
+    const watch = !!st.watch;
+    document.body.classList.toggle("watch", watch);
+    if (el.stop.dataset.label !== (watch ? "Leave" : "End")) {
+      el.stop.dataset.label = watch ? "Leave" : "End";
+      el.stop.setAttribute("aria-label", watch ? "Leave the scene" : "End the scene");
+      if (!el.stop.classList.contains("armed")) el.stop.title = watch ? "Leave the scene" : "End the scene";
+    }
 
     const max = Math.max(0, st.maxSpeed | 0), sp = Math.max(0, st.speed | 0);
     el.speed.hidden = max <= 0;
@@ -111,13 +119,16 @@
   el.camera.onclick = () => act("cursor", { on: false }).catch(() => {});
   el.stop.onclick = () => {
     if (!el.stop.classList.contains("armed")) {
-      el.stop.classList.add("armed"); el.stop.title = "Click again to end the scene";
-      clearTimeout(stopArmT); stopArmT = setTimeout(() => { el.stop.classList.remove("armed"); el.stop.title = "End the scene"; }, 3000);
+      const watch = !!(P.st && P.st.watch);
+      el.stop.classList.add("armed"); el.stop.title = watch ? "Click again to leave; they carry on" : "Click again to end the scene";
+      clearTimeout(stopArmT); stopArmT = setTimeout(() => { el.stop.classList.remove("armed"); el.stop.title = watch ? "Leave the scene" : "End the scene"; }, 3000);
       return;
     }
     clearTimeout(stopArmT); el.stop.classList.remove("armed");
+    // a watch story: the watcher slips away and the NPCs carry on (the DLL gives OStim's auto mode back)
+    const watch = !!(P.st && P.st.watch), name = window.Director && Director.name, beat = window.Director && Director.beatId;
     if (window.Director) Director.stop();
-    act("stop").catch(() => {});
+    act(watch ? "leave" : "stop", watch ? { script: name, beat } : undefined).catch(() => {});
   };
 
   /** one or the other: this overlay, or OStim's own interface (Prism and its meters) */

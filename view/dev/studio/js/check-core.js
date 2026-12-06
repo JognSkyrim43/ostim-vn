@@ -36,17 +36,17 @@
     return errors;
   }
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
-  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax"];
+  const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax", "watch"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
-  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets"];
+  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets", "watch"];
   const TRIGGERS = ["scene", "manual", "quest", "test"];
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];
   const PAIRING = /^[MF*]+$/;
   const nextTargets = (next) => Array.isArray(next) ? next.map((n) => n && n.beat).filter((n) => typeof n === "string") : typeof next === "string" ? [next] : [];
   const BEAT_KEYS = ["scene", "fallback", "speed", "say", "next", "choices", "prompt", "end", "then", "sets", "test", "hold", "undress", "dress",
-    "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack"];
-  const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback"];
+    "expression", "excitement", "climax", "equip", "unequip", "mute", "onClimax", "sequence", "noBack", "leave"];
+  const THEN_KEYS = ["story", "furniture", "ref", "radius", "fallback", "join"];
   const REQUIRE_KEYS = ["quest", "global", "follower", "rank", "item", "hour", "flags", "condition", "nearby", "furniture", "where"];
   // requires.where: the kinds of place (each a Skyrim.esm location keyword, LocType*; js/quest-core.js PLACES and
   // dll/src/Scripts.cpp have the same list), the weathers, and the player's situation
@@ -507,6 +507,7 @@
     const mainHere = () => (cur.scriptId ? mainOf(cur.scriptId) || "en" : "en");
     const items = [], langs = new Set(["en"]), texts = [];
     let errors = 0, warnings = 0, roleNames = new Set(), cur = { scriptId: "", beatId: "" };
+    let watchNow = false;   // the script being checked is a watch story: the thread holds only NPCs (docs/api.md section 12)
     // how many actors besides the player the script's scenes have (its pairing, else its start scene); null = unknown
     // (trigger lines, no scene data). A solo story (the player alone) has 0: no partner speaks or is named in it
     let others = null;
@@ -538,7 +539,7 @@
       // setup.positions (or setup.dominant) names the player, and lines that give the player one place read wrong
       const psl = pairingSlots(s.pairing), pst = s.setup || {};
       const pinned = ["positions", "dominant"].some((k) => Array.isArray(pst[k]) && pst[k].includes("player"));
-      if (psl && psl.length >= 3 && !pinned) {
+      if (psl && psl.length >= 3 && !pinned && s.watch !== true) {
         const sx = ["F", "M"].find((x) => psl.filter((y) => y.type === "npc" && y.sex === x).length >= 2);
         if (sx) warn(W + " setup", `${pairingName(s.pairing)}: a ${sx === "F" ? "female" : "male"} player fits ${psl.filter((y) => y.type === "npc" && y.sex === sx).length} slots, and nothing says which one, so OStim may put the player in any of them. ` +
           `When the lines give the player one place (held, in the middle, on top), pin it: setup.positions lists the roles in slot order, the player included, e.g. ["<role in slot 1>", "<role in slot 2>", "player"]`);
@@ -693,7 +694,8 @@
 
     // partner, partner2...: the 1st, 2nd... actor that is not the player; partners: all of them. 0 for none
     const partnerIndex = (n) => { const m = /^partner(\d*)$/.exec(n || ""); return m ? (m[1] ? +m[1] : 1) : n === "partners" ? 1 : 0; };
-    const nobody = () => (others === 0 ? "the story is for the player alone" : `the story has ${others} actor${others > 1 ? "s" : ""} besides the player`);
+    const nobody = () => (watchNow ? `the story has ${others} actor${others > 1 ? "s" : ""} (the watcher is not one of them)` :
+      others === 0 ? "the story is for the player alone" : `the story has ${others} actor${others > 1 ? "s" : ""} besides the player`);
     function checkPlaceholders(where, s) {
       for (const m of String(s).matchAll(/\{([^}]*)\}/g)) {
         if (!isKnown(m[1])) err(where, `unknown placeholder {${m[1]}}`);
@@ -836,7 +838,21 @@
       if (pairingError(s0.pairing)) err(W + " pairing", pairingError(s0.pairing));
       const s = effective(all, s0);
       const beats = s.beats || {};
+      const watch = s.watch === true;
+      watchNow = watch;
+      if (s0.watch !== undefined && typeof s0.watch !== "boolean") err(W + " watch", "must be true or false");
+      if (isVersion && s0.watch !== undefined && all[s0.versionOf] && typeof all[s0.versionOf] === "object" && s0.watch !== (all[s0.versionOf].watch === true))
+        err(W + " watch", "a version can't change watch: it is the main script's (a watch story and a player story are separate stories)");
       const triggers = checkScriptFields(W, s);
+      if (watch) {
+        // a watch story's thread holds only the cast: the player watches from outside (docs/api.md section 12)
+        Object.entries(s.cast || {}).forEach(([r, c]) => { if (r === "player" || (c && c.id === "player")) err(W + " cast", `role '${r}': a watch story has no player in the scene: the player watches. Their lines use who "player" (a thought)`); });
+        const pst = (s.setup && typeof s.setup === "object") ? s.setup : {};
+        ["positions", "dominant"].forEach((k) => { if (Array.isArray(pst[k]) && pst[k].includes("player")) err(W + " setup", `${k} names the player: a watch story has no player in the scene`); });
+        if (triggers.includes("scene")) warn(W, 'trigger "scene" starts a story in the player scene: a watch story never matches one. Start it from a quest, a talk or OStimVN.StartWatch');
+        const sb = (s.beats || {})[s.start];
+        if (sb && Array.isArray(sb.say) && sb.say.length && !sb.say.some((l) => l && (l.who || "narrator") === "narrator")) warn(W + ` beat '${s.start}'`, "the first beat has no narrator line: the player appears in the scene from nowhere. Open with the narrator saying where the watcher stands and what they hear or see");
+      }
       // the story's moans and onClimax (view/js/actions.js)
       const whoOk = (where, who) => { if (who !== "everyone" && !roleNames.has(who) && !/^(player|partner\d*)$/.test(who)) err(where, `'${who}' is not player, partner, partner2..., a cast role or everyone`); };
       const onClimax = (where, v) => {
@@ -857,8 +873,10 @@
       const first = pslots ? firstScene(s, sceneData) : null;
       if (pslots) {
         const roles = Object.entries(s.cast || {}).filter(([r, c]) => r !== "player" && !(c && c.id === "player"));
-        const need = 1 + roles.filter(([, c]) => !(c && c.optional)).length;
-        if (need > pslots.length) err(W + " pairing", `the cast needs ${need} actors (the player and ${need - 1} role${need > 2 ? "s" : ""}); the pairing '${pairing}' has ${pslots.length}`);
+        const need = (watch ? 0 : 1) + roles.filter(([, c]) => !(c && c.optional)).length;
+        if (need > pslots.length) err(W + " pairing", watch ? `the cast needs ${need} actors; the pairing '${pairing}' has ${pslots.length} (a watch story's pairing counts the NPCs only)`
+          : `the cast needs ${need} actors (the player and ${need - 1} role${need > 2 ? "s" : ""}); the pairing '${pairing}' has ${pslots.length}`);
+        else if (watch && roles.length < pslots.length) err(W + " pairing", `the pairing '${pairing}' has ${pslots.length} slots but the cast names ${roles.length} role${roles.length === 1 ? "" : "s"}: a watch story has no slot for the player, so every actor needs a cast role`);
         const pos = (s.setup && s.setup.positions) || [];
         if (pos.length > pslots.length) err(W + " setup", `positions names ${pos.length} actors; the pairing '${pairing}' has ${pslots.length}`);
       }
@@ -866,12 +884,12 @@
       // the scene the thread starts in (the start beat's; without one, the first scene: B)
       const startId = startScene(s, sceneData), startData = startId ? dataOf(sceneData, startId) : null;
       const count = pslots ? pslots.length : startData && (startData.actors || []).length ? startData.actors.length : 0;
-      others = count ? count - 1 : null;
+      others = count ? (watch ? count : count - 1) : null;
       // no pairing: the start scene says how many actors a thread takes (the DLL refuses others: "actors"); a cast
       // bigger than that never binds (a solo scene with a cast role, say)
       if (!pslots && count) {
-        const need = 1 + Object.entries(s.cast || {}).filter(([r, c]) => r !== "player" && !(c && c.id === "player") && !(c && c.optional)).length;
-        if (need > count) err(W + " cast", `the cast needs ${need} actors (the player and ${need - 1} role${need > 2 ? "s" : ""}); the start scene '${startId}' has ${count}`);
+        const need = (watch ? 0 : 1) + Object.entries(s.cast || {}).filter(([r, c]) => r !== "player" && !(c && c.id === "player") && !(c && c.optional)).length;
+        if (need > count) err(W + " cast", watch ? `the cast needs ${need} actors; the start scene '${startId}' has ${count}` : `the cast needs ${need} actors (the player and ${need - 1} role${need > 2 ? "s" : ""}); the start scene '${startId}' has ${count}`);
       }
       // (a manual story with no character in the cast is offered with any partner: that is a story for any partner, not
       // a fault, so the checker says nothing about it)
@@ -923,6 +941,26 @@
         const t = b.then, T = B + " then";
         if (!t || typeof t !== "object" || Array.isArray(t)) return err(T, "must be { story, furniture, fallback }");
         if (!b.end) err(T, "only an end beat leads on: add \"end\": true");
+        if (t.join != null && typeof t.join !== "boolean") err(T, "join must be true or false");
+        if (t.join === true) {
+          if (!watch) err(T, "join adds the player to a watch story's thread: it belongs in a story with \"watch\": true");
+          if (b.leave) err(T, "a beat can't both join and leave");
+          const tgt = all[t.story] && typeof all[t.story] === "object" ? all[t.story] : null;
+          if (tgt) {
+            const e = effective(all, tgt);
+            if (e.watch === true) err(T, `join: '${t.story}' is a watch story; the next story has the player in it (a normal story)`);
+            const mine = pairingSlots(s.pairing), theirs = pairingSlots(e.pairing);
+            if (mine && theirs && theirs.length !== mine.length + 1) err(T, `join: '${t.story}' is for ${pairingName(e.pairing)} (${theirs.length} actors); the watch story's ${pairingName(s.pairing)} plus the player is ${mine.length + 1}`);
+            else if (mine && theirs) {
+              // the watch pairing plus one slot for the player: removing one slot of the next story's pairing leaves it
+              const key = (sl) => sl.map((x) => x.type + ":" + x.sex).sort().join(",");
+              const fitsPlayer = theirs.some((x, i) => (x.type === "npc") && (x.sex === "*" || true) && key(theirs.filter((_, j) => j !== i)) === key(mine));
+              if (!fitsPlayer) err(T, `join: '${t.story}' (${pairingName(e.pairing)}) is not the watch pairing (${pairingName(s.pairing)}) plus one slot for the player`);
+            }
+            const ecast = e.cast || {};
+            Object.keys(s.cast || {}).filter((r) => r !== "player" && !(ecast[r])).forEach((r) => err(T, `join: '${t.story}' has no cast role '${r}': the same people play on (name the roles alike)`));
+          }
+        }
         for (const k of Object.keys(t)) if (!THEN_KEYS.includes(k)) warn(T, `unknown field '${k}' (${THEN_KEYS.join(", ")})`);
         if (typeof t.story !== "string" || !t.story) return err(T, "story: the id of the story that plays next");
         if (t.furniture != null && (typeof t.furniture !== "string" || !t.furniture)) err(T, "furniture must be an OStim furniture type (bed, chair, table...)");
@@ -1070,6 +1108,19 @@
         if (Array.isArray(b.say) && b.say.length && b.say.every((l) => l && opt(l.who)))
           warn(B, `every line is by an optional role (${[...new Set(b.say.map((l) => l.who))].join(", ")}): without that actor the beat shows no line`);
         checkSets(`${B} sets`, b.sets);
+        if (watch) {
+          const naming = (k, entries) => entries.forEach((e) => { if (e.who === "player") err(`${B} ${k}`, "'player' is not in a watch scene (no body to undress, dress, move or climax): name a cast role"); });
+          ["undress", "dress"].forEach((k) => { if (b[k] != null && Clothes) naming(k, Clothes.parse(b[k]).entries); });
+          if (Actions) Actions.FIELDS.forEach((k) => { if (b[k] != null) naming(k, Actions.parse(k, b[k]).entries); });
+          if (b.climax != null && Actions) {
+            const vals = Actions.parse("climax", b.climax).entries.map((e) => e.value);
+            if (vals.includes("now") && !b.end) err(`${B} climax`, 'in a watch story "now" belongs on an end beat: the story holds the climax until it ends (OStim ends an NPC scene a few seconds after a climax)');
+            if (vals.includes("allow")) warn(`${B} climax`, '"allow" on a watch beat lets the climax end the scene under the story: put the release on an end beat with "now"');
+          }
+          if (b.leave !== undefined && !b.end) err(`${B} leave`, "leave belongs on an end beat: it says the NPCs carry on after the story");
+        } else if (b.leave !== undefined) {
+          err(`${B} leave`, 'leave is for watch stories ("watch": true): in a player story the scene ends or goes on with then');
+        }
         ["undress", "dress"].forEach((k) => {
           if (b[k] == null || !Clothes) return;
           const p = Clothes.parse(b[k]);

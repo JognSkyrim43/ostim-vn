@@ -206,6 +206,40 @@ namespace OSV::Scenes
 		return g_list;
 	}
 
+	// the scene's moves as OStim's navigation list shows them for a player thread (a watch thread's list is the player UI's)
+	json Moves(const std::string& a_sceneId)
+	{
+		json out = json::array();
+		if (!g_ready.load()) return out;
+		std::scoped_lock l(g_lock);
+		static std::unordered_map<std::string, std::size_t> idx;
+		static std::size_t built = 0;
+		if (built != g_list.size()) {   // g_list is complete once ready; indexed once
+			idx.clear();
+			for (std::size_t i = 0; i < g_list.size(); ++i)
+				if (g_list[i].is_object() && g_list[i].contains("id") && g_list[i]["id"].is_string()) idx[Lower(g_list[i]["id"].get<std::string>())] = i;
+			built = g_list.size();
+		}
+		const auto at = idx.find(Lower(a_sceneId));
+		if (at == idx.end()) return out;
+		for (const auto& nav : g_list[at->second]["navigations"]) {
+			if (!nav.is_string()) continue;
+			const auto dest = nav.get<std::string>();
+			std::string name = dest, final = dest;
+			bool transition = false;
+			if (const auto d = idx.find(Lower(dest)); d != idx.end()) {
+				const auto& e = g_list[d->second];
+				if (e.contains("name") && e["name"].is_string()) name = e["name"].get<std::string>();
+				if (e.contains("destination") && e["destination"].is_string()) {
+					final = e["destination"].get<std::string>();
+					transition = true;
+				}
+			}
+			out.push_back({ { "sceneId", dest }, { "dest", final }, { "label", name }, { "transition", transition } });
+		}
+		return out;
+	}
+
 	std::optional<std::vector<std::string>> SlotTypes(const std::string& a_sceneId)
 	{
 		if (!g_ready.load()) return std::nullopt;

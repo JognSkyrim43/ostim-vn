@@ -140,6 +140,12 @@ namespace OSV
 			if (key == "webport" || key == "swebport") return set(s.webPort, std::min(ParseUInt(a_val, s.webPort), 65535u));
 			if (key == "loglevel") return set(s.logLevel, a_val);
 			if (key == "bfollowme") return set(s.followMe, ParseBool(a_val, s.followMe));
+			if (key == "watchcamera" || key == "iwatchcamera") {   // [General] WatchCamera = auto | cinematic | ostim | off; the MCM's 0-3
+				const auto v = Lower(a_val);
+				const int  n = v == "auto" ? 0 : v == "cinematic" ? 1 : v == "ostim" ? 2 : v == "off" ? 3 : std::clamp(ParseInt(a_val, s.watchCamera), 0, 3);
+				return set(s.watchCamera, n);
+			}
+			if (key == "watchdistance") return set(s.watchDistance, std::clamp(ParseUInt(a_val, s.watchDistance), 500u, 20000u));
 			if (key == "commands") return set(s.devCommands, ParseBool(a_val, s.devCommands));   // [Dev]
 			// the MCM
 			if (key == "ishow") {

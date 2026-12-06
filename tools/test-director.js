@@ -349,6 +349,60 @@ const STORY = {
     await settle();
     ok(T.D.beatId === "remember", "conditional next evaluates live flags and takes the first passing route");
   }
+  // ---- watch stories (docs/api.md section 12): the thread holds only NPCs; leave / join / interrupt are ops, not stop
+  {
+    const settle = () => new Promise(setImmediate);
+    const watchStory = () => ({ title: "W", watch: true, start: "s", beats: {
+      s: { scene: "S1", say: [{ who: "narrator", text: "Behind the door." }, { who: "player", text: "Hm." }], choices: [{ text: "Stay", next: "e" }, { text: "Go", next: "l" }, { text: "Step in", next: "j" }] },
+      e: { say: [{ who: "narrator", text: "Done." }], end: true },
+      l: { say: [{ who: "player", text: "Not mine." }], end: true, leave: true },
+      j: { say: [{ who: "narrator", text: "In." }], end: true, then: { story: "next", join: true } },
+    } });
+    const play = async (route) => {
+      const T = sandbox();
+      T.ctx.OSV_SCRIPTS = { w: watchStory() };
+      T.st.watch = true;
+      T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "w" });
+      await settle();
+      T.D.choose(route);
+      await settle();
+      T.clear();
+      T.D.forward();
+      await settle();
+      return T;
+    };
+    let T = await play(0);
+    ok(T.ops("stop").length === 1 && !T.ops("leave").length && !T.ops("join").length, "watch: a plain end beat stops the scene (interrupt / caught)");
+    T = await play(1);
+    ok(T.ops("leave").length === 1 && !T.ops("stop").length && T.ops("leave")[0].args.beat === "l", "watch: an end beat with leave sends leave, not stop", JSON.stringify(T.calls));
+    T = await play(2);
+    ok(T.ops("join").length === 1 && !T.ops("stop").length && !T.ops("chain").length && T.ops("join")[0].args.script === "w", "watch: then.join sends join, not chain", JSON.stringify(T.calls));
+    {
+      const W = sandbox();
+      W.ctx.OSV_SCRIPTS = { w: watchStory() };
+      W.st.watch = true;
+      W.D.begin(JSON.parse(JSON.stringify(W.st)), { name: "w" });
+      await settle();
+      W.D.choose(0);
+      await settle();
+      ok(W.ops("event").some((c) => c.args.kind === "endbeat" && c.args.beat === "e"), "watch: showing an end beat tells the DLL (endbeat)");
+      ok(W.D.completeFromThread() === true, "watch: the thread ending on the end beat completes the story");
+    }
+    {
+      // the same story without watch on the state: an ordinary story stops, whatever its beat says
+      const N = sandbox();
+      const st = watchStory(); delete st.watch;
+      N.ctx.OSV_SCRIPTS = { w: st };
+      N.D.begin(JSON.parse(JSON.stringify(N.st)), { name: "w" });
+      await settle();
+      N.D.choose(1);
+      await settle();
+      N.clear();
+      N.D.forward();
+      await settle();
+      ok(N.ops("stop").length === 1 && !N.ops("leave").length, "a story without watch ignores leave (old stories play the same)");
+    }
+  }
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log("FAIL " + (e && e.stack)); process.exit(1); });

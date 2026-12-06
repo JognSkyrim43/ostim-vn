@@ -119,6 +119,240 @@ namespace OSV::Camera
 		};
 	}
 
+	// ---------------------------------------------------------------- watch stories (the thread holds only NPCs)
+	//
+	// OStim starts its scene camera (Thread::Thread: GameCamera::startSceneMode, FOV, free camera speed) and Cinematic OStim
+	// Camera films only for the player's thread. A watch story's thread is an NPC thread, so OStim VN does for it what
+	// those do for a player thread:
+	//  1. Cinematic OStim Camera (CinematicOStimCamera.dll) has a "Watch" path for scenes the player isn't in: its Watch
+	//     key calls the DLL's Papyrus native CinematicOStimCamera.WatchToggle, which films the scene most in front of
+	//     the player within its iWatchRange (COC_KeyAlias registers every OStim NPC thread it hears about). We press that
+	//     "key" for the story's thread and check CinematicOStimCamera.WatchedScene("OStim") until it is this thread.
+	//  2. Without that mod (or when the player picks it): OStim's own scene mode as GameCamera.cpp writes it: Improved
+	//     Camera's forced third person, or its free camera (OStim's MCM "free camera"), and OStim's FOV, all put back
+	//     by WatchEnd. OStim's MCM values are read from OStim.esp's globals (OStim NG MCM/MCMTable.h).
+	// The camera is put back on every ending (leave, interrupt, the thread ending, join, a load); on a join the
+	// cinematic camera starts again on the player's scene, and OStim's own mode is ended first (the new player thread
+	// starts it again; two toggles of the free camera would turn it off).
+	namespace
+	{
+		enum class WMode { None, Cinematic, OStim };
+		WMode         g_wmode = WMode::None;
+		std::uint32_t g_wthread = 0;
+		std::uint64_t g_wseq = 0;       // bumps on every begin and end: a late answer for an old watch is dropped
+		bool          g_wtoggled = false;   // WatchToggle was sent for this watch
+		bool          g_wrejoin = false;    // the cinematic camera filmed the watch that just joined the player
+		bool          g_wfovSet = false;
+		float         g_wfovBefore = 0.0f;
+
+		constexpr RE::FormID kOStimFreeCam = 0xDDE, kOStimFreeCamFov = 0xDE0, kOStimImproved = 0xDE6, kOStimFirstPersonAfter = 0xE12;   // OStim.esp globals
+
+		float OStimGlobal(RE::FormID a_id)
+		{
+			const auto dh = RE::TESDataHandler::GetSingleton();
+			const auto g = dh ? dh->LookupForm<RE::TESGlobal>(a_id, "OStim.esp") : nullptr;
+			return g ? g->value : 0.0f;
+		}
+
+		bool CocLoaded() { return GetModuleHandleW(L"CinematicOStimCamera.dll") != nullptr; }
+
+		class IntCallback : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			explicit IntCallback(std::function<void(bool, int)> a_then) :
+				_then(std::move(a_then)) {}
+			void operator()(RE::BSScript::Variable a_result) override
+			{
+				const bool ok = a_result.IsInt() || a_result.IsBool();
+				const int  v = a_result.IsInt() ? a_result.GetSInt() : a_result.IsBool() ? (a_result.GetBool() ? 1 : 0) : 0;
+				SKSE::GetTaskInterface()->AddTask([then = _then, ok, v]() { then(ok, v); });
+			}
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+		private:
+			std::function<void(bool, int)> _then;
+		};
+
+		void After(int a_ms, std::function<void()> a_fn)
+		{
+			std::thread([a_ms, fn = std::move(a_fn)]() {
+				std::this_thread::sleep_for(std::chrono::milliseconds(a_ms));
+				SKSE::GetTaskInterface()->AddTask(fn);
+			}).detach();
+		}
+
+		// CinematicOStimCamera's natives. Each only records a request; the camera acts on its next frame.
+		void CocWatchedScene(std::function<void(bool, int)> a_then)
+		{
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new IntCallback(std::move(a_then)) };
+			const auto args = RE::MakeFunctionArguments(RE::BSFixedString("OStim"));
+			if (!vm || !vm->DispatchStaticCall("CinematicOStimCamera", "WatchedScene", args, cb)) {
+				logger::warn("camera: CinematicOStimCamera.WatchedScene could not be called (its scripts?)");
+				cb->operator()(RE::BSScript::Variable{});   // answers "not ok" on the game thread
+			}
+		}
+		void CocVoid(const char* a_fn)
+		{
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+			const auto args = RE::MakeFunctionArguments();
+			if (!vm || !vm->DispatchStaticCall("CinematicOStimCamera", a_fn, args, none)) logger::warn("camera: CinematicOStimCamera.{} could not be called", a_fn);
+		}
+
+		void ToggleFly()
+		{
+			const auto cam = RE::PlayerCamera::GetSingleton();
+			if (!cam) return;
+			cam->ToggleFreeCameraMode(false);
+			if (const auto controls = RE::ControlMap::GetSingleton()) {
+				const auto a = cam->currentState.get();
+				const auto b = cam->GetRuntimeData().cameraStates[3].get();
+				if (a == b) controls->PushInputContext(RE::ControlMap::InputContextID::kTFCMode);
+				else controls->PopInputContext(RE::ControlMap::InputContextID::kTFCMode);
+			}
+		}
+
+		// OStim's GameCamera::startSceneMode + the FOV of Thread::Thread, for the player's view of an NPC thread
+		void OStimBegin(std::uint64_t a_seq)
+		{
+			const auto cam = RE::PlayerCamera::GetSingleton();
+			const auto controls = RE::PlayerControls::GetSingleton();
+			if (!cam || !controls) return;
+			const bool improved = OStimGlobal(kOStimImproved) != 0.0f, freeCam = OStimGlobal(kOStimFreeCam) != 0.0f;
+			g_wmode = WMode::OStim;
+			if (improved) controls->data.povScriptMode = true;
+			if (freeCam) {
+				if (!cam->IsInFreeCameraMode()) {
+					cam->ForceThirdPerson();
+					After(250, [a_seq]() {   // the free camera starts a moment later, as OStim does
+						if (g_wseq == a_seq && g_wmode == WMode::OStim) ToggleFly();
+					});
+				}
+			} else if (improved) {
+				cam->ForceFirstPerson();
+				RE::ControlMap::GetSingleton()->GetRuntimeData().enabledControls.reset(RE::UserEvents::USER_EVENT_FLAG::kPOVSwitch);
+				cam->ForceThirdPerson();
+			}
+			g_wfovBefore = cam->GetRuntimeData2().worldFOV;
+			g_wfovSet = true;
+			cam->GetRuntimeData2().worldFOV = static_cast<float>(static_cast<int>(OStimGlobal(kOStimFreeCamFov)));
+			logger::info("camera: watch: OStim's scene camera ({}{}, FOV {})", freeCam ? "free camera" : improved ? "Improved Camera third person" : "the player's own view",
+				improved ? ", Improved Camera on" : "", static_cast<int>(OStimGlobal(kOStimFreeCamFov)));
+		}
+
+		// OStim's GameCamera::endSceneMode (Thread::restorePlayerSettings). a_join: the player's scene follows and starts its own.
+		void OStimEnd(bool a_join)
+		{
+			const auto cam = RE::PlayerCamera::GetSingleton();
+			const auto controls = RE::PlayerControls::GetSingleton();
+			if (!cam || !controls) return;
+			const bool improved = OStimGlobal(kOStimImproved) != 0.0f;
+			if (cam->IsInFreeCameraMode()) SKSE::GetTaskInterface()->AddTask([]() { ToggleFly(); });
+			else if (improved) RE::ControlMap::GetSingleton()->GetRuntimeData().enabledControls.set(RE::UserEvents::USER_EVENT_FLAG::kPOVSwitch);
+			if (!a_join && OStimGlobal(kOStimFirstPersonAfter) != 0.0f) SKSE::GetTaskInterface()->AddTask([]() { RE::PlayerCamera::GetSingleton()->ForceFirstPerson(); });
+			if (improved) controls->data.povScriptMode = false;
+			if (g_wfovSet) cam->GetRuntimeData2().worldFOV = g_wfovBefore;
+			g_wfovSet = false;
+		}
+
+		// press the Watch "key" until the cinematic camera films this thread (it needs the thread registered, and the scene near)
+		void CocTry(std::uint64_t a_seq, std::uint32_t a_thread, int a_attempt)
+		{
+			if (g_wseq != a_seq) return;
+			CocWatchedScene([a_seq, a_thread, a_attempt](bool a_ok, int a_id) {
+				if (g_wseq != a_seq) return;
+				if (a_ok && a_id == static_cast<int>(a_thread)) {
+					g_wmode = WMode::Cinematic;
+					logger::info("camera: watch: Cinematic OStim Camera films thread {} (attempt {})", a_thread, a_attempt + 1);
+					return;
+				}
+				if (a_attempt >= 6) {
+					logger::warn("camera: watch: Cinematic OStim Camera did not start on thread {} ({} tries; WatchedScene {}): {}", a_thread, a_attempt, a_ok ? a_id : -2,
+						GetSettings().watchCamera == 0 ? "OStim's scene camera instead" : "the player's own view");
+					if (GetSettings().watchCamera == 0) OStimBegin(a_seq);
+					return;
+				}
+				g_wtoggled = true;
+				CocVoid("WatchToggle");   // films the scene most in front within its range; stops another one it was filming
+				After(800, [a_seq, a_thread, a_attempt]() { CocTry(a_seq, a_thread, a_attempt + 1); });
+			});
+		}
+
+		void CocStopIfFilming(std::uint32_t a_thread, int a_tries)
+		{
+			CocWatchedScene([a_thread, a_tries](bool a_ok, int a_id) {
+				if (a_ok && a_id == static_cast<int>(a_thread)) {
+					CocVoid("WatchToggle");
+					logger::info("camera: watch: Cinematic OStim Camera stopped on thread {}", a_thread);
+				} else if (a_tries > 0) {
+					After(800, [a_thread, a_tries]() { CocStopIfFilming(a_thread, a_tries - 1); });   // a request made just before may start a frame later
+				}
+			});
+		}
+	}
+
+	void WatchBegin(std::uint32_t a_thread)
+	{
+		WatchEnd("a new watch");
+		const auto seq = ++g_wseq;
+		g_wthread = a_thread;
+		g_wtoggled = false;
+		g_wrejoin = false;
+		const int  setting = GetSettings().watchCamera;
+		const bool coc = CocLoaded();
+		if (setting == 3) {
+			logger::info("camera: watch: WatchCamera = off; the player's own view");
+		} else if (setting == 2 || (setting == 0 && !coc)) {
+			OStimBegin(seq);
+		} else if (!coc) {
+			logger::warn("camera: watch: WatchCamera = cinematic, but Cinematic OStim Camera is not installed; the player's own view");
+		} else {
+			After(1500, [seq, a_thread]() { CocTry(seq, a_thread, 0); });   // its script registers the thread on OStim's start event
+		}
+	}
+
+	void WatchEnd(const char* a_why, bool a_join)
+	{
+		++g_wseq;
+		const auto thread = std::exchange(g_wthread, 0u);
+		const auto mode = std::exchange(g_wmode, WMode::None);
+		const bool toggled = std::exchange(g_wtoggled, false);
+		g_wrejoin = a_join && mode == WMode::Cinematic;
+		if (mode == WMode::OStim) OStimEnd(a_join);
+		if (thread && toggled) CocStopIfFilming(thread, 2);
+		if (thread) logger::info("camera: watch ended ({}): {}", a_why, mode == WMode::Cinematic ? "cinematic camera" : mode == WMode::OStim ? "OStim's scene camera put back" : "no camera of ours was on");
+	}
+
+	void AfterJoin(RE::Actor* a_partner)
+	{
+		if (!std::exchange(g_wrejoin, false)) return;
+		const auto handle = a_partner ? a_partner->GetHandle() : RE::ActorHandle{};
+		After(1500, [handle]() {   // COC ends its watch when the player's scene starts; its auto start may film this one already
+			const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new IntCallback([handle](bool a_ok, int a_active) {
+				if (a_ok && a_active) {
+					logger::info("camera: join: Cinematic OStim Camera already films the player's scene");
+					return;
+				}
+				const auto partner = handle.get();
+				const auto vm2 = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+				RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
+				RE::Actor* actor = partner.get();
+				const auto args = RE::MakeFunctionArguments(std::move(actor));
+				if (!vm2 || !vm2->DispatchStaticCall("CinematicOStimCamera", "Start", args, none)) logger::warn("camera: join: CinematicOStimCamera.Start could not be called");
+				else logger::info("camera: join: Cinematic OStim Camera started on the player's scene (as it filmed the watch)");
+			}) };
+			const auto args = RE::MakeFunctionArguments();
+			if (!vm || !vm->DispatchStaticCall("CinematicOStimCamera", "IsActive", args, cb)) logger::warn("camera: join: CinematicOStimCamera.IsActive could not be called");
+		});
+	}
+
+	std::string WatchState()
+	{
+		return g_wmode == WMode::Cinematic ? "cinematic" : g_wmode == WMode::OStim ? "ostim" : "none";
+	}
+
 	void Init()
 	{
 		static Sink sink;

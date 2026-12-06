@@ -690,3 +690,10 @@ The workflow is the same as the steps above:
 9. **Test:** play it in the Studio (step 10) and in game (step 11).
 
 Give the assistant `docs/rules.md` and this file. The tools' arguments are in `docs/mcp.md`.
+
+## Watch stories (a scene between other people)
+
+Add `"watch": true`, give the cast two or more NPCs, count only them in `pairing`, and write the player as the watcher: their
+lines are thoughts and their choices are stay, leave, knock or step in. End beats: plain `end` (caught: the scene stops), `end` with
+`leave` (they carry on), `then` with `join` (the player steps in and a normal story takes over). Start with a narrator line saying where the
+watcher stands. See `docs/api.md` section 12; `tests/packs/ostimvn-dev/osvdev-watch.json` is a working example.

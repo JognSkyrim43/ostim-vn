@@ -52,6 +52,7 @@
     last = null;
     const scripted = Director.active;
     if (window.Test && Test.running) Test.cancel("the scene ended");
+    if (scripted && Director.st && Director.st.watch) Director.completeFromThread();   // a watch story's thread ended on its end beat
     Director.stop();
     if (!scripted) VN.trigger("end");
     Panel.end();

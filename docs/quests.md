@@ -405,3 +405,10 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
 A quest can start the same story at several meetings. Set a story flag on completion or through a quest hook,
 then use the flag in a line, choice or beat route. The [She remembers recipe](recipes.md#she-remembers) shows the
 story side of that setup.
+
+## Watch stories as quest starts
+
+A start whose story is a watch story (`"watch": true`, `docs/api.md` section 12) starts the NPC-only scene with the cast found near
+the player; the player watches. It needs no player scene: the start's usual rules (place, time, conditions, cooldown) apply, and the
+Walk-in and Talk starts work as for other stories. "Follow me" and furniture leads stay for player stories. Endings: the end beat's
+id is matched as usual; leaving, a caught end and a join are end beats of the story.

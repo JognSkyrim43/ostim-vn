@@ -706,3 +706,11 @@ The file it wrote, `out/studio/doc-session/mymod-lydia-walk.json`:
 
 Next steps: play it in the Studio (`tools\ui-serve.ps1`, http://127.0.0.1:8777/dev/studio/, the mod
 `out/studio/doc-session`), export it as a mod there, or move it into a pack of your own mod.
+
+## Watch stories (API 3)
+
+A watch story is an NPC-only scene the player watches (`docs/api.md` section 12). `new_story` does not take an NPC-only cast yet: make the story
+with its first NPC as `partner`, then `edit_story {"set": {"watch": true, "pairing": "FF", "cast": {"lydia": {"id": "..."}, "aela": {"id": "..."}},
+"setup": {"positions": ["aela", "lydia"]}}}` and `check`: the checker reports every player reference (cast, positions, per-person fields), `climax: now`
+outside an end beat and a `leave` outside an end beat. Beat endings: `"end": true` (the scene stops), `"end": true, "leave": true`, and
+`"then": {"story": "...", "join": true}`. `would_play` and `find_scenes` do not know NPC-only casts yet.

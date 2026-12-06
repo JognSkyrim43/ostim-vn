@@ -31,7 +31,8 @@ My Lydia Story/                                 the MO2 mod
   7, "Quests"; `docs/quests.md`) and a story's end that leads on to another story (`then`, section 5); a pack with
   either sets `"api": 2`. Papyrus `OStimVN.GetApiVersion()` and the web server's
   `/api/info` (`"api"`) return the version. On your mod page, write "Requires OStim VN 0.9.0+ (API 1)", or for a pack
-  with quests or `then`, "Requires OStim VN 0.10.0+ (API 2)".
+  with quests or `then`, "Requires OStim VN 0.10.0+ (API 2)". API 3 adds watch stories (`"watch": true`, `leave`, `then.join`,
+  `setup.duration`, `StartWatch`; section 12): a pack with one sets `"api": 3`.
 
 ## 2. Cast: lines tied to characters
 
@@ -56,7 +57,7 @@ My Lydia Story/                                 the MO2 mod
 `[Dev] Commands = 1` in `OStimVN.ini`) / `OSVCall`. A scene the player or another mod starts on its own gets nothing: no overlay, no story (`OStimVN.log`:
 `scene start (thread 0): not started through OStim VN, ignored (Show=api)`). Players who want the panel in every scene
 set `Show = all` in `OStimVN.ini`; then every player scene gets the overlay, and `"scene"` scripts may start by
-themselves in any of them. Only the player's own scene ever gets the overlay (OStim sends no events for NPC-only scenes).
+themselves in any of them. Only the player's own scene gets the overlay, and a watch story's NPC-only scene (section 12), which the DLL follows through OStim's mod events.
 
 | `trigger` | Plays when |
 |---|---|
@@ -100,8 +101,7 @@ beats; the main script is the story's id, and the versions name it with `version
   without a `pairing` whose start scene has one actor is solo too: the DLL compares the actor count with the start
   scene's (`"actors"` otherwise), so it is never offered or started with a partner. A story can mix sizes: a pair
   main script with a `"F"` version (give it `"cast": {}` if the main one has roles) plays the version when the player
-  is alone. **Not supported:** a one-actor scene of an NPC with the player watching. OStim VN only follows the player's
-  own thread, and `StartScript` refuses `includePlayer = false` (OStim sends no events for scenes without the player).
+  is alone. A one-actor scene of an NPC with the player watching is a watch story with a one-slot pairing (section 12).
 - **Actor types, as OStim gives them.** OStim gives each actor a type from its "actor properties" files
   (`Data/SKSE/Plugins/OStim/actor properties/*.json`: a perk whose conditions OStim runs on the actor, and a `type`).
   Of the files whose perk conditions are true for the actor, the one whose perk has the highest level wins. Base
@@ -173,8 +173,10 @@ OStim's own sources.
 ```papyrus
 ; Build the thread from the script's `setup` and start it, with the player. scriptId is a story (the version that
 ; fits the actors plays, and they are ordered for it) or one version. Returns the thread id, or -1 (OStimVN.log says why).
-; includePlayer = false is refused (-1): scenes without the player get no events from OStim, so no story could play.
+; includePlayer = false is for watch stories (section 12); any other story is refused (-1): a story without the player in it would get no events.
 int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = true) global
+int Function StartWatch(string scriptId, Actor[] actors) global   ; a watch story (section 12): the NPCs, the player watches
+int Function StartWatchNearby(string scriptId, float radius = 2000.0) global
 int Function StartScriptWith(string scriptId, Actor a1, Actor a2 = None, Actor a3 = None, Actor a4 = None) global
 int Function StartScriptNearby(string scriptId, float radius = 2000.0) global   ; finds the cast by id near the player
 
@@ -626,3 +628,61 @@ OStim VN is GPL-3.0-or-later, with an additional permission (GPL section 7, in `
 packs, Papyrus scripts that call `OStimVN.psc` or receive its ModEvents, plugins that start scenes through it, and
 programs that use its local web API may use any licence. The permission does not cover modified versions of OStim VN.
 Never ship `Scripts/OStimVN.pex` or `OStimVN.psc` in your own mod: it would overwrite the API.
+
+## 12. Watch stories: an NPC-only scene the player watches (API 3)
+
+A story with `"watch": true` is played in a thread that holds only its cast (NPCs and creatures). The player is not in
+it: they stand and watch. The page is the same as in a player scene: NPC lines with names, portraits and emotions,
+narration, the back-log, the hotkeys, the cursor and Esc. The player's own lines (`"who": "player"`) are shown as
+thoughts (italic, "You"), and the player's choices are the watcher's: stay, leave, knock, step in.
+
+```json
+{ "title": "Behind the door", "watch": true, "pairing": "FF",
+  "cast": { "lydia": { "id": "Skyrim.esm|0A2C8E" }, "aela": { "id": "Skyrim.esm|01A696" } },
+  "setup": { "positions": ["aela", "lydia"], "duration": 30 },
+  "start": "door",
+  "beats": {
+    "door":  { "scene": "OStim2PStandingCloseFF", "say": [ {"who": "narrator", "text": "Two voices behind the door."}, {"who": "player", "text": "Should I hear this?"} ],
+               "choices": [ {"text": "Keep watching", "next": "more"}, {"text": "Slip away", "next": "away"}, {"text": "Knock", "next": "caught"} ] },
+    "away":  { "say": [ {"who": "narrator", "text": "They carry on without an audience."} ], "end": true, "leave": true },
+    "caught":{ "say": [ {"who": "lydia", "text": "My Thane!"} ], "end": true },
+    "more":  { "say": [ {"who": "narrator", "text": "..."} ], "end": true, "then": { "story": "mymod-three", "join": true } }
+  } }
+```
+
+Rules
+- `pairing` counts the NPCs only (`"FF"`, `"MF"`, a list with creature slots; 1 to 8). The cast holds no `player` role, and `setup.positions`
+  / `dominant`, `undress`, `expression`, `climax` and the other per-person fields never name `player` (checker errors).
+- The pack needs `"api": 3` in `pack.json` (checker error otherwise): an older OStim VN would not know `watch`.
+- `watch` is the main script's, like `trigger`: a version cannot change it. A watch story and a player story are separate stories.
+- **Climax.** OStim's NPC threads end a few seconds after a climax. The DLL holds every actor's climax (`StallClimax`) for the
+  whole story; only an end beat with `"climax": "now"` lets it happen. `"allow"` in a watch story is a checker warning.
+  OStim VN's climax guard for the player's thread does not apply to NPC threads (see Limits).
+- **Time.** OStim stops an NPC thread after 5 minutes by default; OStim VN sets `setup.duration` minutes (default 120, 1-600) on the builder.
+- **Moves.** OStim offers navigation only to the player's UI, so a watch thread's moves come from OStim VN's own scene index
+  (the same list `GET /api/scenes` serves). Beats move, jump and fall back exactly as in a player story.
+- **Endings.** An end beat decides what happens next:
+  | End beat | What happens |
+  |---|---|
+  | `"end": true` | The scene stops. The story counts as completed. This is "caught / interrupted": put the flags in `sets`. |
+  | `"end": true, "leave": true` | The watcher walks away. The NPCs carry on on their own: climax allowed, OStim's auto mode back on. |
+  | `"then": { "story": "id", "join": true }` | The player joins: OStim's `MigrateThread` moves the NPCs' thread to include the player (a fade, the same furniture) and `story` plays, an ordinary story whose pairing is the watch pairing plus the player. The roles must be the same. If the player does not fit the next scene, the join fails with a corner message and the NPCs carry on. |
+  The player's panel button reads "Leave" in a watch story; its armed second click leaves the same way as `leave`.
+- **Other endings.** The player walking further than `WatchDistance` (default 3000 units) away, leaving the cell, combat, a death and loading a save end the
+  watch: the run ends as not completed (status -1, or -2 on load), the camera is put back and the page closes.
+- **Starting.** (a) A quest start (walk-in "arrive" or a Talk start) whose story is a watch story starts it with the cast found near.
+  (b) Papyrus: `OStimVN.StartWatch(scriptId, actors)` and `OStimVN.StartWatchNearby(scriptId, radius)`; `StartScript(id, actors, false)` is the
+  same for a watch story and still refused (-1) for any other. (c) A thread built with `OThreadBuilder` and started with `OStimVN.Start(builder, id)`.
+  The start is refused (`cell`: an actor is in another cell than the player; `busy`: the player is in a scene or a watch runs).
+- **Camera.** A watch scene gets the camera of a player scene (`WatchCamera` in `OStimVN.ini`, the MCM "Watch camera" menu):
+  `auto` = Cinematic OStim Camera when it is installed, else OStim's own scene camera; `cinematic`; `ostim`; `off` (the player's own view).
+  OStim attaches its camera and Cinematic OStim Camera films only for the player's thread, so OStim VN starts them for the watch
+  thread (COC: its `WatchToggle` path, tried up to 6 times, then OStim's scene camera in `auto`) and puts everything back on leave,
+  end, join (the same camera mode hands over to the player's scene), load, combat and a lost sight. `state.camera` says `cinematic`, `ostim` or `none`;
+  the dev command `OSVCall camera` prints it. Limits of the COC path: it stops when the player moves, opens a menu or talks, and films
+  within its own range (`iWatchRange`, 1500); OStim VN does not restart it.
+- **Dev tests.** `tests/packs/ostimvn-dev/osvdev-watch.json` (Lydia and Aela, every ending but join); `OSVCall watch osvdev-watch` starts it.
+
+Limits (v1): the climax guard that keeps a player thread alive for a story is player-thread only, so the watch story stalls climaxes instead; a thread
+OStim ends (combat, death, the NPCs leaving the cell) ends the story; Studio's `new_story` / `would_play` / `find_scenes` do not yet take NPC-only casts
+(use `edit_story` with `"set": {"watch": true, "cast": {...}}`; the checker validates it).

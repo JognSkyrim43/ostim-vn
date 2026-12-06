@@ -260,7 +260,7 @@ namespace OSV::Scripts
 		std::mutex                  g_pickLock;
 		std::map<std::string, Pick> g_lastPicks;   // version -> the last Choose for a new thread that picked it (OrderActors)
 
-		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets" };
+		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets", "watch" };
 
 		// a string field, "" when missing or not a string
 		std::string StrOf(const json& a_j, const char* a_key)
@@ -446,11 +446,14 @@ namespace OSV::Scripts
 					for (const char* k : { "furniture", "ref", "fallback" })
 						if (t.contains(k) && !t[k].is_string()) return at + "then." + k + " is not a string";
 					if (t.contains("radius") && !t["radius"].is_number()) return at + "then.radius is not a number";
+					if (t.contains("join") && !t["join"].is_boolean()) return at + "then.join is not true / false";
 				}
+				if (beat.contains("leave") && !beat["leave"].is_boolean()) return at + "leave is not true / false";
 			}
 			if (a_sc.contains("priority") && !a_sc["priority"].is_number()) return "priority is not a number";
 			if (a_sc.contains("trigger") && !(a_sc["trigger"].is_string() || strList(a_sc["trigger"]))) return "trigger is not a string or a list of strings";
 			if (a_sc.contains("sets") && !a_sc["sets"].is_object()) return "sets is not an object";
+			if (a_sc.contains("watch") && !a_sc["watch"].is_boolean()) return "watch is not true / false";
 			if (a_sc.contains("cast")) {
 				if (!a_sc["cast"].is_object()) return "cast is not an object { role: { id, optional } }";
 				for (const auto& [r, c] : a_sc["cast"].items()) {
@@ -467,6 +470,7 @@ namespace OSV::Scripts
 					if (su.contains(k) && !strList(su[k])) return std::string("setup.") + k + " is not a list of roles";
 				for (const auto k : { "undress", "auto", "postDialogue" })
 					if (su.contains(k) && !su[k].is_boolean()) return std::string("setup.") + k + " is not true / false";
+				if (su.contains("duration") && !su["duration"].is_number()) return "setup.duration is not a number (minutes)";
 				if (su.contains("furniture")) {
 					const auto& f = su["furniture"];
 					if (!(f.is_boolean() || f.is_string() || f.is_null() || f.is_object())) return "setup.furniture is not false or { type, radius, required }";
@@ -1053,6 +1057,16 @@ namespace OSV::Scripts
 		return out;
 	}
 
+	bool IsWatch(const std::string& a_id)
+	{
+		try {
+			const auto sc = Get(a_id);
+			return sc.is_object() && sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
+		} catch (...) {
+			return false;
+		}
+	}
+
 	bool TestOnly(const json& a_script)
 	{
 		const auto t = Triggers(a_script);
@@ -1433,6 +1447,15 @@ namespace OSV::Scripts
 			if (a_newThread)
 				for (const auto a : a_actors)
 					if (Scene::InAnyThread(a)) return { "busy", 3, {}, {} };
+			// a watch story: the player is not in the thread, but watches and may join: no thread of theirs runs, and the
+			// cast is in the player's cell (OStim ends an NPC thread whose scene the player has left)
+			if (a_newThread && sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>()) {
+				if (Scene::PlayerThreadRunning()) return { "busy", 3, {}, {} };
+				const auto pc = RE::PlayerCharacter::GetSingleton();
+				const auto cell = pc ? pc->GetParentCell() : nullptr;
+				for (const auto a : a_actors)
+					if (!cell || a->GetParentCell() != cell) return { "cell", 3, {}, {} };
+			}
 			if (auto why = RequiresWhy(sc.value("requires", json()), sc.value("cast", json::object()), roles); !why.empty()) return { why, 3, {}, {} };
 			return { "", 4, std::move(ordered), std::move(roles) };
 		}

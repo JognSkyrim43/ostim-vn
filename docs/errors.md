@@ -213,3 +213,16 @@ foreplay, sex.
 
 `CheckScript` and the Studio's "Would it play?" return reason keys such as `cast`, `actors`, `sexes`, `scenes`,
 `pending`, `busy`, `flags`. Their meaning and fixes: `docs/api.md` section 4, "Reason keys".
+
+## Watch stories
+
+Checker (errors unless marked): `a watch story has no player in the scene` (a `player` role or id in the cast),
+`names the player` (`setup.positions` / `dominant`), `'player' is not in a watch scene` (a beat's `undress`, `dress`,
+`expression`, `excitement`, `climax`, `equip`, `mute` for `player`), `"now" belongs on an end beat`, `leave belongs on an end
+beat`, `leave is for watch stories`, `a version can't change watch`, `join: ...` (the next story must not be a watch story,
+its pairing is the watch pairing plus the player, the cast roles are the same), `a watch story needs "api": 3`.
+Warnings: `no narrator line` on the first beat, `"allow"` on a watch beat, `trigger "scene"` on a watch story.
+
+Game reasons: `cell` (a cast actor is in another cell than the player), `busy` (a scene of the player or another watch runs),
+`not-watch` / `watch` (a watch story started in a player's scene, or the other way round), `join` (the player does not fit the
+next story's scene). In `OStimVN.log`: `watch start`, `watch bind`, `watch end (thread n): <why>`, `join: ...` and `camera: watch ...`.

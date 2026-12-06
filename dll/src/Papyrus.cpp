@@ -52,8 +52,10 @@ namespace OSV::Papyrus
 
 		void Log(Tag*, RE::BSFixedString a_msg) { logger::info("papyrus: {}", std::string_view(a_msg.c_str()).substr(0, 2000)); }
 
-		std::vector<RE::Actor*> WithPlayer(const std::vector<RE::Actor*>& a_actors, bool a_includePlayer)
+		// a_id: a watch story's thread holds only the NPCs (the player watches), so the player is not added
+		std::vector<RE::Actor*> WithPlayer(const std::vector<RE::Actor*>& a_actors, bool a_includePlayer, const char* a_id = nullptr)
 		{
+			if (a_id && Scripts::IsWatch(a_id)) a_includePlayer = false;
 			auto actors = Clean(a_actors);
 			if (const auto pc = RE::PlayerCharacter::GetSingleton(); a_includePlayer && pc && std::ranges::find(actors, pc) == actors.end())
 				actors.insert(actors.begin(), pc);
@@ -69,7 +71,7 @@ namespace OSV::Papyrus
 				std::string       why;
 				const auto        sc = Scripts::Get(id);
 				if (sc.is_object() && Scripts::TestOnly(sc) && !Scripts::TestAllowed()) why = "test";
-				else why = Scripts::Check(id, WithPlayer(a_actors, true), true);
+				else why = Scripts::Check(id, WithPlayer(a_actors, true, id.c_str()), true);
 				if (!why.empty()) logger::info("papyrus: CheckScript {}: {}", id, why);
 				return why;
 			});
@@ -78,7 +80,7 @@ namespace OSV::Papyrus
 		// the version of the story that plays with these actors (docs/versions.md), or "" when none can
 		RE::BSFixedString PickVersion(Tag*, RE::BSFixedString a_id, std::vector<RE::Actor*> a_actors, bool a_includePlayer)
 		{
-			return Safe<RE::BSFixedString>("PickVersion", "", [&]() -> RE::BSFixedString { return Scripts::Choose(a_id.c_str(), WithPlayer(a_actors, a_includePlayer), true).id; });
+			return Safe<RE::BSFixedString>("PickVersion", "", [&]() -> RE::BSFixedString { return Scripts::Choose(a_id.c_str(), WithPlayer(a_actors, a_includePlayer, a_id.c_str()), true).id; });
 		}
 
 		// PickVersion without the versions in a_except (comma separated): OStimVN.psc asks for the next version when the
@@ -96,7 +98,7 @@ namespace OSV::Papyrus
 					if (!v.empty()) except.insert(v);
 					at = end + 1;
 				}
-				return Scripts::Choose(a_id.c_str(), WithPlayer(a_actors, a_includePlayer), true, nullptr, &except).id;
+				return Scripts::Choose(a_id.c_str(), WithPlayer(a_actors, a_includePlayer, a_id.c_str()), true, nullptr, &except).id;
 			});
 		}
 
@@ -104,7 +106,7 @@ namespace OSV::Papyrus
 		// positions doesn't pin them), the player added unless a_includePlayer is false. Empty when none fits.
 		std::vector<RE::Actor*> OrderActors(Tag*, RE::BSFixedString a_id, std::vector<RE::Actor*> a_actors, bool a_includePlayer)
 		{
-			return Safe<std::vector<RE::Actor*>>("OrderActors", {}, [&] { return Scripts::Order(a_id.c_str(), WithPlayer(a_actors, a_includePlayer)); });
+			return Safe<std::vector<RE::Actor*>>("OrderActors", {}, [&] { return Scripts::Order(a_id.c_str(), WithPlayer(a_actors, a_includePlayer, a_id.c_str())); });
 		}
 
 		std::vector<RE::Actor*> DominantActors(Tag*, RE::BSFixedString a_id, std::vector<RE::Actor*> a_actors)
@@ -192,6 +194,22 @@ namespace OSV::Papyrus
 
 		RE::BSFixedString CharacterId(Tag*, RE::Actor* a_actor) { return Characters::IdOf(a_actor); }
 
+			// a watch story ("watch": true): the NPC thread started without the player (OStimVN.StartWatch)
+			bool IsWatchScript(Tag*, RE::BSFixedString a_id) { return Scripts::IsWatch(a_id.c_str()); }
+			// OThreadBuilder.Start answered this thread id for the run: the DLL follows the thread (Scene.cpp BindWatch)
+			void BindWatch(Tag*, std::int32_t a_thread, RE::BSFixedString a_run)
+			{
+				if (a_thread > 0) Scene::BindWatch(static_cast<std::uint32_t>(a_thread), a_run.c_str());
+			}
+			// the watch story's thread duration in minutes (setup.duration, default 120): OStim's NPC timer would end it at 5
+			float WatchMinutes(Tag*, RE::BSFixedString a_id)
+			{
+				return Safe("WatchMinutes", 120.0f, [&] {
+					const auto d = Scripts::Setup(a_id.c_str()).value("duration", json(120));
+					return d.is_number() ? std::clamp(d.get<float>(), 1.0f, 600.0f) : 120.0f;
+				});
+			}
+
 		bool FireQuestEvent(Tag*, RE::BSFixedString a_pack, RE::BSFixedString a_event)
 		{
 			return Quests::FireQuestEvent(a_pack.c_str(), a_event.c_str());
@@ -246,6 +264,9 @@ namespace OSV::Papyrus
 			a_vm->RegisterFunction("CastIds", c, CastIds);
 			a_vm->RegisterFunction("NearbyCharacters", c, NearbyCharacters);
 			a_vm->RegisterFunction("CharacterId", c, CharacterId);
+				a_vm->RegisterFunction("IsWatchScript", c, IsWatchScript);
+				a_vm->RegisterFunction("BindWatch", c, BindWatch);
+				a_vm->RegisterFunction("WatchMinutes", c, WatchMinutes);
 			a_vm->RegisterFunction("FireQuestEvent", c, FireQuestEvent);
 			a_vm->RegisterFunction("GetFlag", c, GetFlag);
 			a_vm->RegisterFunction("SetFlag", c, SetFlag);

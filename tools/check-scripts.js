@@ -58,6 +58,7 @@ function warnLater(w, m) { later.push(() => warn(w, m)); }
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8").replace(/^\uFEFF/, ""));
 const scripts = {}, origin = {}, packOf = {};
 const questPacks = [];
+const packApiOf = {};   // pack name -> its pack.json "api"
 const langOf = {};   // script id -> its pack's main language (pack.json "language", default "en")   // [{ dir, data, api, own: { id: script } }]: checked once every pack is read
 for (const d of packDirs) {
   let packName = path.basename(d), packApi = 1, packLang = "en";
@@ -76,6 +77,7 @@ for (const d of packDirs) {
       else if (m.language) packLang = m.language;
     }
   } catch (e) { errLater(rel(d) + "/pack.json", "does not load: " + e.message); }
+  packApiOf[packName] = packApi;
   const inPack = {}, own = {};
   // quests.json: the pack's quests (docs/quests.md), not scripts
   if (fs.existsSync(path.join(d, "quests.json"))) {
@@ -117,6 +119,11 @@ D.notInstalled(S, scripts).forEach((i) => warn(i.where, i.msg));
 const langs = result.langs, texts = result.texts;
 
 later.forEach((f) => f());
+// watch stories (docs/api.md section 12) need API 3: an older OStim VN would play them as player stories
+for (const [id, s] of Object.entries(scripts)) {
+  const pk = packOf[id];
+  if (s && s.watch === true && pk && (packApiOf[pk] || 1) < 3) err(`script '${id}'`, `a watch story needs "api": 3 in its pack.json (pack '${pk}')`);
+}
 // quests (docs/quests.md): each pack's quests.json against the pack's own stories
 for (const qp of questPacks) {
   const r = QuestCore.check(qp.data, { scripts: qp.own });

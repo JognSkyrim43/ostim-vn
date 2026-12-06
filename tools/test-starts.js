@@ -75,7 +75,7 @@ ok("a stale builder failure cannot clear a newer request for the same script",
   /if \(a_run.empty\(\) \|\| a_run != g_pendingRun\) return/.test(scene));
 const startThread = scene.slice(scene.indexOf("void OnStart("), scene.indexOf("void Decide(", scene.indexOf("void OnStart(")));
 const decide = scene.slice(scene.indexOf("void Decide(", scene.indexOf("void OnStart(")), scene.indexOf("void FinishStory("));
-const endThread = scene.slice(scene.indexOf("void OnEnd("), scene.indexOf("void OnThreadEvent("));
+const endThread = scene.slice(scene.indexOf("void OnEnd("), scene.indexOf("watch stories (an NPC-only thread"));
 ok("failed metadata from an older builder cannot claim the replacement pending run",
   !/g_pending/.test(startThread) &&
   /if \(a_metaOk\) \{[\s\S]*?request = key.substr\(std::strlen\(kMetaRun\)\);\s*\}\s*\}\s*const bool apiStart = !request.empty\(\) && request == g_pendingRun;/.test(decide) &&

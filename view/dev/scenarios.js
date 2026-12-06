@@ -158,6 +158,16 @@
       state: { sceneId: "OStim2PStandingHugMF", name: "Standing Hug [MF]", options: holdingOptions },
       lines: talk, hidden: true,
     },
+    "watch-ff": {
+      title: "A watch story: two NPCs, the player watches (the watcher's thought is italic, End reads Leave)",
+      state: { watch: true, sceneId: "OStim2PStandingKissFF", name: "Standing Kiss [FF]",
+        actors: [{ formId: 77, id: "Skyrim.esm|01A696", name: "Aela the Huntress", female: true, excitement: 34, climaxes: 0, player: false },
+          { formId: 99, id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true, excitement: 22, climaxes: 0, player: false }],
+        options: [{ sceneId: "OStim2PStandingApartFF", label: "step back" }] },
+      lines: [{ who: "narrator", text: "The bedroom door isn't quite shut. Through the gap you see two shadows by the bed." },
+        { who: "partner", text: "You've wanted this since the Bannered Mare, shield-maiden." },
+        { who: "player", text: "Lydia? And Aela?" }], pos: 2,
+    },
     "three-actors": {
       title: "Three actors",
       state: { sceneId: "OStim3PStandingHugFFM", name: "Standing Group Hug [FFM]",
