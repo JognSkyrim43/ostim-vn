@@ -162,7 +162,8 @@ int Function StartQuestScript(string scriptId, Actor[] actors, string questRun) 
 	elseif SetupFlag(version, "undress", false)
 		OThreadBuilder.UndressActors(b)
 	endif
-	if !SetupFlag(version, "auto", true)
+	; The DLL pauses auto mode when it binds a watch. The builder flag would also forbid resuming it when the watcher leaves.
+	if !watch && !SetupFlag(version, "auto", true)
 		OThreadBuilder.NoAutoMode(b)
 	endif
 	if !SetupFlag(version, "postDialogue", true)
