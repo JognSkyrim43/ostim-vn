@@ -79,6 +79,8 @@ const psc = read("dll/papyrus/OStimVN.psc");
 ok("Papyrus: StartWatch and StartWatchNearby exist", /Function StartWatch\(/.test(psc) && /Function StartWatchNearby\(/.test(psc));
 ok("Papyrus: includePlayer = false only for watch stories", /if !includePlayer && !IsWatchScript\(scriptId\)/.test(psc));
 ok("Papyrus: a watch thread gets a long duration and is handed to the DLL", /SetDuration\(b, WatchMinutes\(version\) \* 60\.0\)/.test(psc) && /BindWatch\(threadId, runId\)/.test(psc));
+ok("Papyrus: watch marker uses thread-local string metadata, outside the migrated CSV tags",
+  /OThread\.SetMetaString\(threadId, "osv:watch", "true"\)/.test(psc) && !/meta \+= ",osv:watch"/.test(psc));
 ok("Papyrus: the watch cast excludes the player", /OrderActors\(version, actors, !watch\)/.test(psc));
 const scene = read("dll/src/Scene.cpp");
 ok("DLL: watch threads are followed by mod events", /ostim_thread_scenechanged/.test(scene) && /ostim_thread_end/.test(scene));
@@ -98,6 +100,10 @@ ok("DLL: the same version and role bindings are checked before and after migrati
   /ChooseFor\(a_version, a_actors, CastUse::Joined, a_roles, nullptr, true\)/.test(scripts) &&
   /!a_exactVersion && !sc->contains\("versionOf"\)/.test(scripts));
 ok("DLL: a watch thread stalls the climax and turns auto mode off", /SetAutoMode\(kPlugin, a_id, false\)/.test(scene) && /"stall"/.test(scene));
+ok("DLL: the watch enables and clears the thread-specific climax guard", /Climax::SetWatchThread\(a_id\)/.test(scene) &&
+  /void ClearWatch\(\)\s*\{\s*Climax::SetWatchThread\(0\)/.test(scene));
+ok("DLL: a cell exit is handled before a disappeared thread in the watch poll",
+  /void WatchTick\(\)\s*\{\s*if \(WatchCellChanged\(\)\) return WatchLostSight/.test(scene));
 ok("DLL: leaving releases the climax and turns auto mode back on", /"permit"/.test(scene) && /SetAutoMode\(kPlugin, id, true\)/.test(scene));
 const disp = read("dll/src/Dispatcher.cpp");
 ok("Dispatcher: leave, join and endbeat", /op == "leave"/.test(disp) && /op == "join"/.test(disp) && /kind == "endbeat"/.test(disp));
@@ -108,6 +114,9 @@ const dir = read("view/js/director.js");
 ok("Director: leave / join / endbeat", /"leave"/.test(dir) && /"join"/.test(dir) && /endbeat/.test(dir));
 const set = read("dll/src/Settings.cpp");
 ok("Settings: WatchCamera and WatchDistance are read", /watchcamera/i.test(set) && /watchdistance/i.test(set));
+ok("Settings: a shipped MCM camera default defers to the INI and the live MCM supports switching back",
+  /i == 1 && Lower\(k\) == "iwatchcamera"\) continue/.test(set) && /kWatchUseIni\) return set\(s.watchCamera, g_iniWatchCamera\)/.test(set) &&
+  /iWatchCamera = 4/.test(read("mcm/MCM/Config/OStimVN/settings.ini")));
 ok("MCM: the watch camera menu", /iWatchCamera/.test(read("mcm/MCM/Config/OStimVN/config.json")) && /iWatchCamera/.test(read("mcm/MCM/Config/OStimVN/settings.ini")));
 ok("API version is 3 (packs that use watch need it)", /kApiVersion = 3/.test(read("dll/src/OSV.h")));
 

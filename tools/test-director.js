@@ -417,6 +417,48 @@ const STORY = {
       ok(W.D.completeFromThread() === true, "watch: the thread ending on the end beat completes the story");
     }
     {
+      const W = sandbox();
+      const w = watchStory();
+      w.beats.e.climax = "now";
+      W.ctx.OSV_SCRIPTS = { w };
+      W.st.watch = true;
+      W.D.begin({ ...W.st }, { name: "w" });
+      await settle();
+      W.D.choose(0);
+      await settle();
+      ok(W.ops("actors").some((call) => call.args.list.some((op) => op.act === "climax")) && !W.ops("stop").length,
+        "watch: a scripted climax plays when the finale appears");
+      W.st.finaleReading = true;
+      W.push();
+      W.tick(30000);
+      ok(W.D.active && W.lines() === "Done." && W.D.canForward() && !W.D.canBack(),
+        "watch: the text stays readable after the fallback thread ends and only forward remains");
+      W.D.forward();
+      ok(!W.D.active && W.ops("stop").length === 1 &&
+        W.ops("event").some((call) => call.args.kind === "end" && call.args.completed),
+        "watch: advancing after the fallback closes the completed finale");
+    }
+    {
+      const W = sandbox();
+      const w = watchStory();
+      w.sets = { completedWatch: 1 };
+      const handlers = {};
+      W.ctx.Bridge.on = (name, handler) => { handlers[name] = handler; };
+      W.ctx.Panel.end = () => {};
+      W.ctx.addEventListener = () => {};
+      vm.runInContext(fs.readFileSync(path.join(ROOT, "view/js/app.js"), "utf8"), W.ctx);
+      W.ctx.OSV_SCRIPTS = { w };
+      W.st.watch = true;
+      W.D.begin({ ...W.st }, { name: "w" });
+      await settle();
+      W.D.choose(0);
+      await settle();
+      handlers.end({ completed: false });
+      ok(!W.D.active && !W.flags.completedWatch &&
+        W.ops("event").some((call) => call.args.kind === "end" && call.args.completed === false),
+        "watch: a lost-sight end does not apply completion flags even from the final beat");
+    }
+    {
       // the same story without watch on the state: an ordinary story stops, whatever its beat says
       const N = sandbox();
       const st = watchStory(); delete st.watch;

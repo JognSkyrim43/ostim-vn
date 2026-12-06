@@ -50,15 +50,14 @@ int Function StartManaged(int builderID, string scriptId, string extraMetadata, 
 		return -1
 	endif
 	bool watch = scriptId != "" && IsWatchScript(scriptId)
-	if watch
-		meta += ",osv:watch"
-	endif
 	OThreadBuilder.SetMetadataCSV(builderID, meta + ",osv:run=" + runId)
 	int threadId = OThreadBuilder.Start(builderID)
 	if threadId < 0
 		ClearPendingScript(runId)
 		Log("OStimVN.Start(" + scriptId + "): OStim refused the start")
 	elseif watch
+		; OStim copies its CSV tags during migration. Per-thread string metadata stays with the NPC thread.
+		OThread.SetMetaString(threadId, "osv:watch", "true")
 		; an NPC thread sends no event to OStim VN's DLL: OStim gives the id at once, the DLL takes the thread over from here
 		BindWatch(threadId, runId)
 	endif

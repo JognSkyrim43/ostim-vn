@@ -54,6 +54,22 @@ namespace OSV::Scene
 		std::uint64_t         g_watchNodeRevision = 0;
 		bool                  g_watchReadPending = false;
 		std::string           g_watchEndBeat;        // the page is on this end beat of the watch story ("" = not on one)
+		RE::FormID            g_pendingWatchCell = 0;
+		RE::FormID            g_watchCell = 0;
+		RE::NiPoint3          g_watchCenter;
+		json                  g_watchFinale;        // last live state if the installed OStim can end the watch on climax
+		bool                  g_watchReading = false;
+		struct WatchActorPose
+		{
+			RE::FormID actor;
+			RE::FormID cell;
+			RE::NiPoint3 before;
+			RE::NiPoint3 angle;
+			RE::NiPoint3 inScene;
+		};
+		std::vector<WatchActorPose> g_pendingWatchPoses;
+		std::vector<WatchActorPose> g_watchPoses;
+		std::vector<WatchActorPose> g_loadedWatchPoses;
 		struct JoinState { bool on = false; std::string run; std::uint64_t epoch = 0; };
 		JoinState             g_join;                // a join is under way: the player's thread that starts next carries the next story
 		void WatchTick();
@@ -71,6 +87,29 @@ namespace OSV::Scene
 		}
 
 		std::string Str(const char* a_s) { return a_s ? std::string(a_s) : std::string(); }
+
+		RE::FormID CellId(const RE::TESObjectREFR* a_ref)
+		{
+			const auto cell = a_ref ? a_ref->GetParentCell() : nullptr;
+			return cell ? cell->GetFormID() : 0;
+		}
+
+		void CaptureWatchPoses()
+		{
+			g_pendingWatchPoses.clear();
+			if (!g_pendingWatchCell) return;
+			const auto remember = [](RE::Actor* a_actor) {
+				if (a_actor && !a_actor->IsPlayerRef() && CellId(a_actor) == g_pendingWatchCell) {
+					g_pendingWatchPoses.push_back({ a_actor->GetFormID(), g_pendingWatchCell, a_actor->GetPosition(), a_actor->GetAngle(), {} });
+				}
+			};
+			if (!g_pendingActors.empty()) {
+				for (const auto id : g_pendingActors) remember(RE::TESForm::LookupByID<RE::Actor>(id));
+			} else if (const auto process = RE::ProcessLists::GetSingleton()) {
+				// Start(builder, id) does not expose the builder's cast. Keep the local actors until OStim tells us who joined.
+				for (const auto& handle : process->highActorHandles) remember(handle.get().get());
+			}
+		}
 
 		std::string CurrentScene(std::uint32_t a_id)
 		{
@@ -257,6 +296,8 @@ namespace OSV::Scene
 			const auto pendingRoles = apiStart ? g_pendingRoles : decltype(g_pendingRoles){};
 			const auto pendingActors = apiStart ? g_pendingActors : decltype(g_pendingActors){};
 			const auto pendingStart = apiStart ? g_pendingStart : std::string();
+			g_watchCell = watch ? g_pendingWatchCell : 0;
+			if (watch) g_watchPoses = std::move(g_pendingWatchPoses);
 			if (apiStart) ClearPendingScript(request);
 			g_roles.clear();
 			g_owned = apiStart;
@@ -280,10 +321,17 @@ namespace OSV::Scene
 				return;
 			}
 			const auto actors = Actors();
+			if (watch) {
+				std::erase_if(g_watchPoses, [&](const auto& pose) {
+					return std::ranges::none_of(actors, [&](const RE::Actor* actor) { return actor->GetFormID() == pose.actor; });
+				});
+			}
 			const auto sceneNow = CurrentScene(a_id);
 			// OStim starts in the given scene only when the actors, in the order given, fulfil it (ThreadStarter.cpp);
 			// otherwise it sorts them, may ask questions, and picks a random scene
-			if (apiStart && !pendingStart.empty() && Lower(sceneNow) != Lower(pendingStart))
+			if (watch && !pendingStart.empty() && Lower(sceneNow) != Lower(pendingStart))
+				logger::debug("watch start (thread {}): current scene {}, requested {}", a_id, sceneNow, pendingStart);
+			else if (apiStart && !pendingStart.empty() && Lower(sceneNow) != Lower(pendingStart))
 				logger::warn("scene start (thread {}): OStim did not start in {} but in {}: the actors in that order don't fulfil it (their actor types, sexes or "
 							 "requirements), so OStim dropped it and ordered the actors itself", a_id, pendingStart, sceneNow);
 			// a bound story is checked again with the actors OStim really started (it may have changed their order or set). A
@@ -338,12 +386,18 @@ namespace OSV::Scene
 				g_test.empty() ? "" : " - test " + g_test, g_script.empty() ? "" : " - script " + g_script);
 			if (!GetSettings().enabled) {
 				logger::info("OStimVN.ini Enabled = 0: overlay stays hidden");
+				if (watch) {
+					Quests::AbortBoundRun(epoch);
+					g_active = false;
+					ClearWatch();
+					if (g_scene) g_scene->StopScene(kPlugin, a_id);
+				}
 				return;
 			}
 			if (watch) {
-				// an NPC thread starts in OStim's auto mode and OStim VN's climax guard watches only the player's thread: the story
-				// moves the scene, and nobody climaxes until an end beat says so (climax: now) or the watcher leaves
-				if (g_scene) g_scene->SetAutoMode(kPlugin, a_id, false);
+				// The watch guards this thread while the player reads. Stall natural climaxes until the watcher leaves.
+				Climax::SetWatchThread(a_id);
+				if (!actors.empty()) g_watchCenter = actors.front()->GetPosition();
 				json stall = json::array();
 				for (const auto a : actors) stall.push_back({ { "formId", a->GetFormID() }, { "act", "stall" } });
 				std::string err;
@@ -406,12 +460,17 @@ namespace OSV::Scene
 
 		void ClearWatch()
 		{
+			Climax::SetWatchThread(0);
 			g_watch = false;
 			g_watchThread = 0;
 			g_watchRun.clear();
 			g_watchScene.clear();
 			g_watchReadPending = false;
 			g_watchEndBeat.clear();
+			g_watchCell = 0;
+			g_watchReading = false;
+			g_watchFinale = nullptr;
+			g_watchPoses.clear();
 		}
 
 		void Notify(const std::string& a_text)
@@ -429,7 +488,8 @@ namespace OSV::Scene
 		{
 			if (!g_watch || !g_active.load()) return;
 			const auto id = g_threadId.load();
-			if (a_release && g_thread && g_thread->IsThreadValid(id)) {
+			Climax::SetWatchThread(0);
+			if (a_release && !g_watchReading && g_thread && g_thread->IsThreadValid(id)) {
 				json permit = json::array();
 				for (const auto a : Actors()) permit.push_back({ { "formId", a->GetFormID() }, { "act", "permit" } });
 				std::string err;
@@ -454,7 +514,7 @@ namespace OSV::Scene
 			g_roles.clear();
 			g_owned = false;
 			g_offers = json::array();
-			View::Send(R"({"type":"end","data":{}})");
+			View::Send(json{ { "type", "end" }, { "data", { { "completed", a_completed } } } }.dump());
 			View::SetCursor(false, "watch end");
 			if (!a_linger) {
 				View::Hide("watch end");
@@ -470,6 +530,31 @@ namespace OSV::Scene
 		}
 
 		void AbandonWatch(const char* a_why) { TeardownWatch(a_why, false, true, false); }
+
+		bool WatchCellChanged()
+		{
+			return g_watchCell && CellId(RE::PlayerCharacter::GetSingleton()) != g_watchCell;
+		}
+
+		void WatchLostSight(const char* a_why, bool a_release)
+		{
+			Notify("You've lost sight of them.");
+			TeardownWatch(a_why, false, a_release, true, false);
+		}
+
+		void WatchThreadEnded(const char* a_why)
+		{
+			if (WatchCellChanged()) return WatchLostSight("the watcher left the cell", false);
+			if (!g_watchEndBeat.empty() && g_watchFinale.is_object()) {
+				g_watchReading = true;
+				g_watchThread = 0;
+				Camera::WatchEnd(a_why);
+				logger::info("watch finale: the NPC scene ended; waiting for the last line to be read");
+				Push("watch finale", true);
+				return;
+			}
+			TeardownWatch(a_why, !g_watchEndBeat.empty(), false);
+		}
 
 		void WatchNode(std::string a_scene)
 		{
@@ -515,8 +600,15 @@ namespace OSV::Scene
 		// Recover missed node/end events and check the distance the player may watch from.
 		void WatchTick()
 		{
+			if (WatchCellChanged()) return WatchLostSight("the watcher left the cell", true);
 			const auto id = g_threadId.load();
-			if (!g_thread || !g_thread->IsThreadValid(id)) return TeardownWatch("the NPC scene is gone", !g_watchEndBeat.empty(), false);
+			const auto pc = RE::PlayerCharacter::GetSingleton();
+			const float limit = static_cast<float>(GetSettings().watchDistance);
+			if (g_watchReading) {
+				if (pc && pc->GetPosition().GetDistance(g_watchCenter) > limit) WatchLostSight("the watcher walked away", false);
+				return;
+			}
+			if (!g_thread || !g_thread->IsThreadValid(id)) return WatchThreadEnded("the NPC scene is gone");
 			if (!g_watchReadPending) {
 				g_watchReadPending = true;
 				const auto epoch = g_epoch.load();
@@ -527,17 +619,13 @@ namespace OSV::Scene
 					if (a_ok && g_watchNodeRevision == revision) WatchNode(std::move(a_scene));
 				});
 			}
-			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto actors = Actors();
 			if (!pc || actors.empty()) return;
-			const float limit = static_cast<float>(GetSettings().watchDistance);
+			g_watchCenter = actors.front()->GetPosition();
 			const auto  here = pc->GetPosition();
 			float       nearest = 1e12f;
 			for (const auto a : actors) nearest = std::min(nearest, here.GetDistance(a->GetPosition()));
-			if (nearest > limit) {
-				Notify("You've lost sight of them.");
-				TeardownWatch("the watcher walked away", !g_watchEndBeat.empty(), true);
-			}
+			if (nearest > limit) WatchLostSight("the watcher walked away", true);
 		}
 
 		class WatchSink : public RE::BSTEventSink<SKSE::ModCallbackEvent>
@@ -560,7 +648,7 @@ namespace OSV::Scene
 						++g_watchNodeRevision;
 						WatchNode(scene);
 					} else {
-						TeardownWatch("the NPC scene ended", !g_watchEndBeat.empty(), false);
+						WatchThreadEnded("the NPC scene ended");
 					}
 				});
 				return RE::BSEventNotifyControl::kContinue;
@@ -577,8 +665,8 @@ namespace OSV::Scene
 			if (g_scene && g_thread && g_thread->IsThreadValid(a_id)) g_scene->StopScene(kPlugin, a_id);
 		}
 
-		// OThreadBuilder.Start gave the id at once, the thread's actors and scene come a moment later: retry until they do
-		void TryBindWatch(std::uint32_t a_id, const std::string& a_run, int a_attempt, std::optional<std::string> a_scene = std::nullopt)
+		// OStim's NPC builder returns only after the thread has started. GetScene still needs a Papyrus round trip.
+		void TryBindWatch(std::uint32_t a_id, const std::string& a_run, std::optional<std::string> a_scene = std::nullopt)
 		{
 			if (!g_thread) return;
 			if (a_run.empty() || a_run != g_pendingRun) {
@@ -589,27 +677,27 @@ namespace OSV::Scene
 				logger::warn("watch bind (thread {}): another scene is running; the NPC scene is stopped", a_id);
 				return FailWatchStart(a_id, a_run);
 			}
-			const bool hasActors = g_thread->IsThreadValid(a_id) && g_thread->GetActorCount(a_id) > 0;
-			if (hasActors && !a_scene) {
-				ReadWatchScene(a_id, [a_id, a_run, a_attempt](bool a_ok, std::string a_node) {
-					TryBindWatch(a_id, a_run, a_attempt, a_ok ? std::move(a_node) : std::string());
+			if (!g_thread->IsThreadValid(a_id) || (g_pendingWatchCell &&
+				CellId(RE::PlayerCharacter::GetSingleton()) != g_pendingWatchCell)) {
+				logger::info("watch bind (thread {}): the NPC scene ended or the watcher left the cell during start", a_id);
+				Notify("You've lost sight of them.");
+				return FailWatchStart(a_id, a_run);
+			}
+			if (!a_scene) {
+				if (g_scene) g_scene->SetAutoMode(kPlugin, a_id, false);
+				ReadWatchScene(a_id, [a_id, a_run](bool a_ok, std::string a_node) {
+					TryBindWatch(a_id, a_run, a_ok ? std::move(a_node) : std::string());
 				});
 				return;
 			}
-			if (!hasActors || a_scene->empty()) {
-				if (a_attempt >= 40) {
-					logger::warn("watch bind (thread {}): the NPC scene never came up; the story is dropped", a_id);
-					return FailWatchStart(a_id, a_run);
-				}
-				std::thread([a_id, a_run, a_attempt]() {
-					std::this_thread::sleep_for(std::chrono::milliseconds(250));
-					SKSE::GetTaskInterface()->AddTask([a_id, a_run, a_attempt]() { TryBindWatch(a_id, a_run, a_attempt + 1); });
-				}).detach();
-				return;
+			if (a_scene->empty()) {
+				logger::warn("watch bind (thread {}): OStim returned no scene", a_id);
+				Notify("The watch scene couldn't start.");
+				return FailWatchStart(a_id, a_run);
 			}
 			g_climaxThread = Climax::ThreadBoundary();
 			++g_startSeq;
-			Decide(a_id, true, { std::string(kMetaRun) + a_run, "osv:watch" }, std::move(*a_scene));
+			Decide(a_id, true, { std::string(kMetaRun) + a_run }, std::move(*a_scene));
 		}
 
 		void OnThreadEvent(TA::ThreadEvent a_type, std::uint32_t a_id, void*)
@@ -639,7 +727,7 @@ namespace OSV::Scene
 				a_err = "OStim API not available";
 				return false;
 			}
-			if (!g_active.load() || !g_thread->IsThreadValid(g_threadId.load())) {
+			if (g_watchReading || !g_active.load() || !g_thread->IsThreadValid(g_threadId.load())) {
 				a_err = "no OStim scene is running";
 				return false;
 			}
@@ -686,6 +774,11 @@ namespace OSV::Scene
 
 	json State()
 	{
+		if (g_watchReading || (g_watch && g_watchFinale.is_object() && g_thread && !g_thread->IsThreadValid(g_threadId.load()))) {
+			auto state = g_watchFinale;
+			state["cursor"] = View::CursorOn();
+			return state;
+		}
 		json s = json::object();
 		s["active"] = g_active.load();
 		s["cursor"] = View::CursorOn();
@@ -935,6 +1028,11 @@ namespace OSV::Scene
 			} else if (act == "climax") {
 				auto args = RE::MakeFunctionArguments(std::move(actor), bool{ true });
 				sent = vm->DispatchStaticCall("OActor", "Climax", args, none);
+				if (sent && g_watch && !g_watchEndBeat.empty() && !Climax::WatchSupported()) {
+					g_watchFinale = State();
+					g_watchFinale.update({ { "active", true }, { "finaleReading", true }, { "camera", "none" },
+						{ "auto", false }, { "sequence", false }, { "speed", 0 }, { "maxSpeed", 0 } });
+				}
 			} else if ((act == "equip" || act == "unequip") && !text.empty()) {
 				auto args = RE::MakeFunctionArguments(std::move(actor), RE::BSFixedString(text));
 				sent = vm->DispatchStaticCall("OActor", act == "equip" ? "EquipObject" : "UnequipObject", args, none);
@@ -1013,6 +1111,10 @@ namespace OSV::Scene
 
 	bool Stop(std::string& a_err)
 	{
+		if (Watching() && (g_watchReading || (g_thread && !g_thread->IsThreadValid(g_threadId.load())))) {
+			TeardownWatch("the watcher finished reading", true, false);
+			return true;
+		}
 		if (!Ready(a_err)) return false;
 		if (!g_scene) {
 			a_err = "OStim scene API missing";
@@ -1022,6 +1124,7 @@ namespace OSV::Scene
 			a_err = "OStim refused to stop";
 			return false;
 		}
+		if (g_watch) g_watchFinale = nullptr;
 		logger::info("stop requested");
 		return true;
 	}
@@ -1098,8 +1201,10 @@ namespace OSV::Scene
 	void StoryEnded(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed)
 	{
 		if (!g_active.load() || g_epoch.load() != a_epoch) return;
-		if (g_storyLifetime.EndFromPage(a_epoch, a_script, [] { return Climax::StoryPlaying(g_climaxThread, false); }))
+		if (g_storyLifetime.EndFromPage(a_epoch, a_script, [] { return Climax::StoryPlaying(g_climaxThread, false); })) {
+			if (g_watch && !g_watchReading) g_watchFinale = nullptr;
 			FinishStory(a_script, a_epoch, a_beat, a_completed);
+		}
 	}
 
 	bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err)
@@ -1136,6 +1241,8 @@ namespace OSV::Scene
 			for (const auto a : last->actors) g_pendingActors.push_back(a->GetFormID());
 		}
 		g_pendingStart = Scripts::StartScene(script);
+		g_pendingWatchCell = Scripts::IsWatch(script) ? CellId(RE::PlayerCharacter::GetSingleton()) : 0;
+		CaptureWatchPoses();
 		return run;
 	}
 
@@ -1148,6 +1255,8 @@ namespace OSV::Scene
 		g_pendingRoles.clear();
 		g_pendingActors.clear();
 		g_pendingStart.clear();
+		g_pendingWatchCell = 0;
+		g_pendingWatchPoses.clear();
 	}
 
 	// the page's Play button: a story id; the version that fits this thread's actors (in OStim's slot order) plays
@@ -1382,7 +1491,7 @@ namespace OSV::Scene
 	void BindWatch(std::uint32_t a_thread, const std::string& a_run)
 	{
 		if (!a_thread) return;
-		SKSE::GetTaskInterface()->AddTask([a_thread, a_run]() { TryBindWatch(a_thread, a_run, 0); });
+		SKSE::GetTaskInterface()->AddTask([a_thread, a_run]() { TryBindWatch(a_thread, a_run); });
 	}
 
 	bool Watching() { return g_watch && g_active.load(); }
@@ -1391,6 +1500,7 @@ namespace OSV::Scene
 	{
 		if (!g_watch || !g_active.load() || g_epoch.load() != a_epoch || g_script != a_script) return;
 		g_watchEndBeat = a_beat;
+		if (a_beat.empty() && !g_watchReading) g_watchFinale = nullptr;
 	}
 
 	// the watcher walks away: the NPCs carry on without the story
@@ -1540,6 +1650,11 @@ namespace OSV::Scene
 
 	void Join(const std::string& a_script, const std::string& a_beat, std::function<void(std::string)> a_done)
 	{
+		if (g_watchReading) {
+			Notify("The scene has already ended.");
+			a_done("The scene has already ended.");
+			return;
+		}
 		if (!Watching() || !g_thread || g_join.on || g_script != a_script) {
 			a_done("This watch scene is no longer available to join.");
 			return;
@@ -1579,6 +1694,7 @@ namespace OSV::Scene
 
 	void OnPreLoad()
 	{
+		RevertWatchPoses();
 		Camera::WatchEnd("load");
 		ClearWatch();
 		g_join = {};
@@ -1601,5 +1717,52 @@ namespace OSV::Scene
 		if (View::Shown()) View::Send(R"({"type":"reset","data":{}})");   // the page drops its story without an end event
 		if (g_active.exchange(false)) ++g_epoch;
 		View::Hide("load");
+	}
+
+	void SaveWatchPoses(SKSE::SerializationInterface* a_intfc, std::uint32_t a_type)
+	{
+		if (!Watching() || g_watchReading || g_watchPoses.empty() || !g_thread->IsThreadValid(g_threadId.load())) return;
+		std::vector<WatchActorPose> poses;
+		for (auto pose : g_watchPoses) {
+			const auto actor = RE::TESForm::LookupByID<RE::Actor>(pose.actor);
+			if (!actor || CellId(actor) != pose.cell) continue;
+			pose.inScene = actor->GetPosition();
+			poses.push_back(pose);
+		}
+		if (!poses.empty() && a_intfc->OpenRecord(a_type, 1)) {
+			for (const auto& pose : poses) a_intfc->WriteRecordData(&pose, sizeof(pose));
+		}
+	}
+
+	void LoadWatchPoses(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length)
+	{
+		if (a_version != 1 || a_length % sizeof(WatchActorPose) || a_length > 8 * sizeof(WatchActorPose)) return;
+		for (std::size_t i = 0; i < a_length / sizeof(WatchActorPose); ++i) {
+			WatchActorPose pose{};
+			if (a_intfc->ReadRecordData(&pose, sizeof(pose)) != sizeof(pose)) return;
+			if (a_intfc->ResolveFormID(pose.actor, pose.actor) && a_intfc->ResolveFormID(pose.cell, pose.cell))
+				g_loadedWatchPoses.push_back(pose);
+		}
+	}
+
+	void RevertWatchPoses() { g_loadedWatchPoses.clear(); }
+
+	void RestoreWatchPoses()
+	{
+		const auto poses = std::exchange(g_loadedWatchPoses, {});
+		if (poses.empty()) return;
+		const auto seq = g_startSeq;
+		SKSE::GetTaskInterface()->AddTask([poses, seq]() {
+			// By the next game task, OStim has processed PostLoadGame and released the serialized actors.
+			if (g_startSeq != seq) return;
+			for (const auto& pose : poses) {
+				const auto actor = RE::TESForm::LookupByID<RE::Actor>(pose.actor);
+				if (!actor || actor->IsPlayerRef() || actor->IsDead() || CellId(actor) != pose.cell || InAnyThread(actor) ||
+					actor->GetPosition().GetDistance(pose.inScene) > 32.0f) continue;
+				actor->SetPosition(pose.before, true);
+				actor->SetAngle(pose.angle);
+				logger::info("watch load: restored actor {:08X} to their pre-watch position", pose.actor);
+			}
+		});
 	}
 }

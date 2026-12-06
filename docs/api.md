@@ -655,9 +655,10 @@ Rules
   / `dominant`, `undress`, `expression`, `climax` and the other per-person fields never name `player` (checker errors).
 - The pack needs `"api": 3` in `pack.json` (checker error otherwise): an older OStim VN would not know `watch`.
 - `watch` is the main script's, like `trigger`: a version cannot change it. A watch story and a player story are separate stories.
-- **Climax.** OStim's NPC threads end a few seconds after a climax. The DLL holds every actor's climax (`StallClimax`) for the
-  whole story; only an end beat with `"climax": "now"` lets it happen. `"allow"` in a watch story is a checker warning.
-  OStim VN's climax guard for the player's thread does not apply to NPC threads (see Limits).
+- **Climax.** The DLL holds natural climaxes with `StallClimax`. An end beat can trigger one with `"climax": "now"`.
+  On OStim 7.5.2a, the guard keeps the NPC thread running while the player reads. On other builds, if OStim ends the
+  scene after a scripted climax, the last beat stays readable until the player advances or leaves. A join still needs
+  a live NPC thread. `"allow"` in a watch story is a checker warning.
 - **Time.** OStim stops an NPC thread after 5 minutes by default; OStim VN sets `setup.duration` minutes (default 120, 1-600) on the builder.
 - **Moves.** OStim offers navigation only to the player's UI, so a watch thread's moves come from OStim VN's own scene index
   (the same list `GET /api/scenes` serves). Beats move, jump and fall back exactly as in a player story.
@@ -668,21 +669,28 @@ Rules
   | `"end": true, "leave": true` | The watcher walks away. The NPCs carry on on their own: climax allowed, OStim's auto mode back on. |
   | `"then": { "story": "id", "join": true }` | The player joins: OStim's `MigrateThread` moves the NPCs' thread to include the player (a fade, the same furniture) and `story` plays, an ordinary story whose pairing is the watch pairing plus the player. The roles must be the same. If the player does not fit the next scene, the join fails with a corner message and the NPCs carry on. |
   The player's panel button reads "Leave" in a watch story; its armed second click leaves the same way as `leave`.
-- **Other endings.** The player walking further than `WatchDistance` (default 3000 units) away, leaving the cell, combat, a death and loading a save end the
-  watch: the run ends as not completed (status -1, or -2 on load), the camera is put back and the page closes.
+- **Other endings.** Walking beyond `WatchDistance` (default 3000 units) or leaving the cell after the story starts ends the run
+  with status 0. A cell exit during startup shows the same lost-sight message and reports a failed start (status -1).
+  Combat or death can end the NPC thread. Loading a save drops the run (status -2), and a save made during a watch
+  records the cast's pre-watch positions for cleanup on load. All these endings release the camera and close the page.
 - **Starting.** (a) A quest start (walk-in "arrive" or a Talk start) whose story is a watch story starts it with the cast found near.
   (b) Papyrus: `OStimVN.StartWatch(scriptId, actors)` and `OStimVN.StartWatchNearby(scriptId, radius)`; `StartScript(id, actors, false)` is the
   same for a watch story and still refused (-1) for any other. (c) A thread built with `OThreadBuilder` and started with `OStimVN.Start(builder, id)`.
   The start is refused (`cell`: an actor is in another cell than the player; `busy`: the player is in a scene or a watch runs).
+  For integrations, `OThread.GetMetaString(threadId, "osv:watch")` returns `"true"` on the NPC thread after startup.
+  The joined player thread inherits the ordinary run tag and has no watch marker.
 - **Camera.** A watch scene gets the camera of a player scene (`WatchCamera` in `OStimVN.ini`, the MCM "Watch camera" menu):
-  `auto` = Cinematic OStim Camera when it is installed, else OStim's own scene camera; `cinematic`; `ostim`; `off` (the player's own view).
+  `auto` = Cinematic OStim Camera when it is installed, else OStim's own scene camera; `cinematic`; `ostim`; `off` (the player's own camera,
+  initially aimed at the cast). The MCM's default, “Use INI setting,” uses `WatchCamera`. A saved camera choice overrides it.
   OStim attaches its camera and Cinematic OStim Camera films only for the player's thread, so OStim VN starts them for the watch
   thread (COC: its `WatchToggle` path, tried up to 6 times, then OStim's scene camera in `auto`) and puts everything back on leave,
   end, join (the same camera mode hands over to the player's scene), load, combat and a lost sight. `state.camera` says `cinematic`, `ostim` or `none`;
   the dev command `OSVCall camera` prints it. Limits of the COC path: it stops when the player moves, opens a menu or talks, and films
-  within its own range (`iWatchRange`, 1500); OStim VN does not restart it.
+  within its own range (`iWatchRange`, 1500); OStim VN does not restart it. COC can show its Watch-key setup hint when
+  it sees an NPC thread. Its `COC.ini` setting `[OStim] bWatchNotice=0` disables watch notifications globally.
+  On Skyrim VR, native watch modes leave the headset view under player control.
 - **Dev tests.** `tests/packs/ostimvn-dev/osvdev-watch.json` (Lydia and Aela, every ending but join); `OSVCall watch osvdev-watch` starts it.
 
-Limits (v1): the climax guard that keeps a player thread alive for a story is player-thread only, so the watch story stalls climaxes instead; a thread
-OStim ends (combat, death, the NPCs leaving the cell) ends the story; Studio's `new_story` / `would_play` / `find_scenes` do not yet take NPC-only casts
+Limits (v1): a thread OStim ends (combat, death, the NPCs leaving the cell) ends the story outside the scripted finale fallback.
+Studio's `new_story` / `would_play` / `find_scenes` do not yet take NPC-only casts
 (use `edit_story` with `"set": {"watch": true, "cast": {...}}`; the checker validates it).

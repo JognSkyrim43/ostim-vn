@@ -168,6 +168,13 @@
         { who: "partner", text: "You've wanted this since the Bannered Mare, shield-maiden." },
         { who: "player", text: "Lydia? And Aela?" }], pos: 2,
     },
+    "watch-finale-reading": {
+      title: "Reading a watch finale after the NPC thread closes",
+      state: { watch: true, finaleReading: true, maxSpeed: 0, speed: 0, options: [],
+        actors: [{ formId: 77, id: "Skyrim.esm|01A696", name: "Aela the Huntress", female: true, player: false },
+          { formId: 99, id: "Skyrim.esm|0A2C8E", name: "Lydia", female: true, player: false }] },
+      lines: [{ who: "narrator", text: "The voices fall quiet." }], pos: 0,
+    },
     "three-actors": {
       title: "Three actors",
       state: { sceneId: "OStim3PStandingHugFFM", name: "Standing Group Hug [FFM]",

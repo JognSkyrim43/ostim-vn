@@ -159,13 +159,14 @@
           "id": "iWatchCamera:Stories",
           "text": "Camera for watch stories",
           "type": "menu",
-          "help": "Stories where the player watches NPCs (no player in the scene). Auto: Cinematic OStim Camera when it is installed, else OStim's own scene camera (its free camera, Improved Camera and FOV settings from OStim's MCM). The camera goes back to your own view when the story ends.",
+          "help": "Auto uses Cinematic OStim Camera when available. My own view aims your current camera at the actors. Use INI setting follows WatchCamera in OStimVN.ini.",
           "valueOptions": {
             "options": [
               "Auto",
               "Cinematic OStim Camera",
               "OStim's scene camera",
-              "My own view"
+              "My own view",
+              "Use INI setting"
             ],
             "sourceType": "ModSettingInt"
           }

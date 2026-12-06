@@ -105,6 +105,10 @@ namespace OSV
 		bool StopSequence(std::function<void()> a_done, std::string& a_err);
 		bool Stop(std::string& a_err);
 		void OnPreLoad();
+		void SaveWatchPoses(SKSE::SerializationInterface* a_intfc, std::uint32_t a_type);
+		void LoadWatchPoses(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
+		void RevertWatchPoses();
+		void RestoreWatchPoses();
 		bool IntendedSexOnly();                           // OStim's MCM setting: actors only take slots of their own sex
 		// the actor's sex as OStim fills slots (Trait/Condition.cpp ActorCondition::create): 'M', 'F', or 'B' (both: a
 		// female with a schlong while OStim's "futa uses male role" is on). In the running player thread from OStim's own

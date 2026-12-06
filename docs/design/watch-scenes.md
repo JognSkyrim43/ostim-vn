@@ -1,6 +1,6 @@
 # Watch scenes: stories between NPCs, the player watching (design, 2026-12-06)
 
-Status: built as v1 in the PR that carries this file (not play-tested in game yet; section 6 lists the plan). Feasibility: **yes, with limits** (section 1.4).
+Status: implemented in v1 and exercised in [playtest 14](../build/playtest-14-watch.md). Section 6 lists in-game checks.
 
 The ask, in the user's words: "play a visual novel without the player, between say Lydia and Aela; the player may
 just be watching them... a scene between 2 or more characters without the player being on the scene, that provides
@@ -57,7 +57,8 @@ included). The player is the **watcher**: they read the lines, may have inner-vo
 ### 1.3 How the DLL follows a watch thread
 
 1. `StartWatch` builds the thread with `OThreadBuilder` (actors without the player, the start scene, furniture,
-   `SetDuration` long, metadata `osv:run=<id>,osv:watch`) and calls `OThreadBuilder.Start`, which returns the id.
+   a long `SetDuration` and an `osv:run=<id>` tag) and calls `OThreadBuilder.Start`, which returns the id.
+   The NPC thread then gets `OThread.SetMetaString(id, "osv:watch", "true")`, which OStim leaves behind on migration.
 2. It hands the id to a new native `OStimVN.BindWatch(threadId, runId)`; the DLL runs the same `Decide` as for a
    player start (cast binding, version pick, `View::Show`, page `start`), with `watch: true` in the state.
 3. Scene changes: the `ModCallbackEvent` sink for `ostim_thread_scenechanged` with our id sends `node` to the page
@@ -104,21 +105,22 @@ the player's thread, so OStim VN's `Camera.cpp` does it for the watch thread (`C
 - **Modes** (setting `WatchCamera`, MCM Stories > Watch camera): `auto` (COC when `CinematicOStimCamera.dll` is loaded, else OStim's
   scene camera; also OStim's camera when COC fails to start after 6 tries), `cinematic` (COC only; the player's own view with a log
   warning when COC is missing), `ostim` (OStim's scene camera: the free camera, FOV and speed from OStim.esp's MCM globals 0xDDE / 0xDDF / 0xDE0 /
-  0xDE6), `off` (the player's own view).
+  0xDE6), `off` (the player's own view, aimed at the cast at startup). The MCM defaults to “Use INI setting.”
 - **COC path:** COC registers NPC threads from OStim's `ostim_thread_start` event and has a Watch path. OStim VN calls its Papyrus natives
   (`CinematicOStimCamera.WatchToggle()`, `WatchedScene("OStim")` to see whether it films; `-1` = no) 1.5 s after the start and retries every
   0.8 s up to 6 times; `IsActive()` / `Start(actor)` hand over after a join. Limits (COC's own): it ends when the player moves, opens a menu
-  or talks, films within `iWatchRange` (1500), and is not resumed by OStim VN. NPC Sex Lives "Stop When Found" can end an NPC thread.
+  or talks and films within `iWatchRange` (1500). It can show a Watch-key hint when it hears about the thread.
+  `[OStim] bWatchNotice=0` in `COC.ini` disables that notification globally. NPC Sex Lives "Stop When Found" can end an NPC thread.
 - **Restore:** `WatchEnd` runs on leave, interrupt/caught (the thread ends), join, the watch distance, the thread's end (a mod event or the
-  poll), combat, a cell change and a load (`OnPreLoad`). OStim's mode puts back what it changed (FOV, free camera) and COC is stopped if it
-  was started by us (`WatchToggle` again, checked with `WatchedScene`).
+  poll), combat, a cell change and a load (`OnPreLoad`). The native camera restores the saved POV, framing, FOV and free-camera input.
+  COC is stopped if it was started by us (`WatchToggle` again, checked with `WatchedScene`).
 - **Join:** `WatchEnd("join", true)` keeps the cinematic mode armed; when the player's thread starts, `AfterJoin(partner)` waits 1.5 s, asks COC
   `IsActive()` and, if it does not film yet, `Start(partner)`. OStim's own mode needs nothing: the player's thread starts its scene camera as usual.
 - **Observable:** `state.camera` is `cinematic`, `ostim` or `none`; the dev command `OSVCall camera` prints it and logs
   `camera: watch ...` lines (also in `OStimVN.log`).
 - **Distance:** while the story plays the DLL measures the player to the scene each poll. Beyond `WatchDistance` (default 3000 units) a
   notification says "You've lost sight of them." and the watch ends as a leave; OStim's own cell rule may end it sooner.
-- The earlier idea of turning the player to face the scene was dropped: the camera does the framing.
+- OStim and Off aim toward the cast's centre at startup. VR keeps the player's headset view.
 
 ### 2.3 The VN panel and the watcher's choices
 
@@ -263,8 +265,8 @@ working. Choices, flags, routes, versions, `then` chains (a watch story may chai
 | Combat nearby (guards, a dragon, a vampire attack) | OStim stops the thread | interrupted; start conditions should include "not in combat" (quest starts already add `IsInCombat == 0`) |
 | AI packages | OStim locks the actors for the thread; after the end (and after `leave`) their packages resume (they may walk off half-dressed until OStim redresses them) | OStim redresses on end; nothing more |
 | Performance | an NPC thread costs what a player thread costs; the overlay is the same page | one watch at a time; no extra cost |
-| Save/load mid-scene | OStim closes the thread on load | same as player scenes (run status -2); "Back" can't recover it. Save is allowed (the game's own rules) |
-| Climax ends the scene | 4 s after any climax (OStim default) | stall all actors; climax only on end beats (v1); guard extension (v2) |
+| Save/load mid-scene | OStim closes the thread on load | run status -2. Saves made during a watch store pre-watch actor positions and restore actors still at the scene location. |
+| Climax ends the scene | 4 s after any climax (OStim default) | Stall natural climaxes. The OStim 7.5.2a guard holds the watched thread through the finale. On other builds the overlay holds the last beat if the NPC thread ends after a scripted climax. |
 | Auto mode | NPC threads start in auto | turned off at start, back on for `leave` |
 | OStimNet / SkyrimNet | OStimNet may react to `ostim_thread_start` for NPC threads (its own NPC-scene features, possibly a dialog); SkyrimNet may narrate or comment on the NPCs' scene, and its LLM lines can contradict the story | test with the full profile once (OStimNet's dialog: Cancel); document "SkyrimNet may comment" for players; mark the thread with metadata `osv:watch` so mods that read metadata can skip it. Never change their settings |
 | Other mods start an NPC scene with our cast | `busy` | refused at start with the usual reason |
@@ -275,8 +277,8 @@ working. Choices, flags, routes, versions, `then` chains (a watch story may chai
 **Left out of v1:** automatic detection ("caught" by sneak/line of sight), free/peek cameras, scenes the player
 can't reach (true off-screen "while you were away" while the player is elsewhere: impossible with OStim, it stops
 the thread; v2 can tell it as a told flashback watch story instead), several watch scenes at once, a watch scene
-running beside the player's own scene, NPC barks/radiant ambient sex (OStimNet does that already), the climax-guard
-patch for NPC threads, a "days away" built-in condition.
+running beside the player's own scene, NPC barks/radiant ambient sex (OStimNet does that already), and a "days away"
+built-in condition.
 
 ## 6. Phased plan
 
@@ -303,7 +305,7 @@ Claude writer.
 
 ### v2
 
-- Climax guard for NPC threads (third patch site, compare with our id) so climaxes can sit mid-story.
+- Consider allowing scripted climaxes on non-final beats once the watch guard covers more OStim builds.
 - Watch camera setting: free camera, author peek spot (`setup.watchFrom`).
 - Detection: a `requires`/route condition `hidden` (the cast's detection level of the player) so "caught" can
   happen by itself when the player is careless; sneak skill matters.

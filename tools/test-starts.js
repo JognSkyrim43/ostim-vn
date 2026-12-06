@@ -130,6 +130,9 @@ ok("the shipped PEX records the pending request before setting metadata and star
   compiledManaged.indexOf("SetPendingScript") < compiledManaged.indexOf("SetMetadataCSV") &&
   compiledManaged.indexOf("SetMetadataCSV") < compiledManaged.indexOf("Start") &&
   compiledManaged.indexOf("ClearPendingScript") > compiledManaged.indexOf("Start"));
+ok("the shipped PEX marks the live watch through string metadata before binding it",
+  compiledManaged.indexOf("Start") < compiledManaged.indexOf("SetMetaString") &&
+  compiledManaged.indexOf("SetMetaString") < compiledManaged.indexOf("BindWatch"));
 const compiledStart = compiled.functions.startquestscript?.calls.map((call) => call.name) || [];
 const recordVersion = compiledStart.indexOf("RememberQuestVersion");
 ok("the shipped PEX records the chosen version before builder creation and opening-scene lookup",

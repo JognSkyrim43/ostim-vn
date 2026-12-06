@@ -305,6 +305,7 @@
   D.onState = function (st) {
     if (!st) return;
     D.st = st;
+    if (st.finaleReading) { seq = null; return; }   // the stopped NPC thread cannot finish a sequence or take another route
     const playing = seq;
     // a transition scene (OStim's undressing scenes): it plays once and OStim moves on to where it leads; the beat
     // shows there
@@ -327,7 +328,7 @@
     const b = beat();
     return !D.moving && !seq && !!b && (b.choices ? !visibleChoices.length : !!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
   };
-  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0; };
+  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0 && !(D.st && D.st.finaleReading); };
   D.busy = function () { return D.active && D.moving; };
 
   D.forward = function () {
