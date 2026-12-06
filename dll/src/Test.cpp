@@ -205,6 +205,7 @@ namespace OSV::Test
 		// scene). OSVCall check / start then leave out the actor selected in the console, which it can't take ("actors")
 		bool Solo(const std::string& a_id)
 		{
+			if (Scripts::IsWatch(a_id)) return false;
 			const auto self = Scripts::Get(a_id);
 			if (!self.is_object()) return false;
 			const auto ids = self.contains("versionOf") ? std::vector<std::string>{ a_id } : Scripts::Versions(a_id);
