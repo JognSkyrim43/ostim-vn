@@ -84,13 +84,19 @@ const scene = read("dll/src/Scene.cpp");
 ok("DLL: watch threads are followed by mod events", /ostim_thread_scenechanged/.test(scene) && /ostim_thread_end/.test(scene));
 ok("DLL: the watch camera starts and ends with the watch", /Camera::WatchBegin\(a_id\)/.test(scene) && /Camera::WatchEnd\(a_why\)/.test(scene) && /Camera::WatchEnd\("load"\)/.test(scene));
 ok("DLL: a join hands the camera over", /Camera::WatchEnd\("join", true\)/.test(scene) && /Camera::AfterJoin\(partner\)/.test(scene));
-ok("DLL: the arranged actors are used for both the predicted sort and migration",
-  /ArrangeJoin\(story, cast, watchRoles\)/.test(scene) &&
+ok("DLL: every attempted join version is arranged and sorted before it can migrate",
+  /ArrangeJoin\(a_check->story, cast, a_check->watchRoles, a_check->tried\)/.test(scene) &&
+  /tried\.insert\(arrangement\.id\)/.test(scene) &&
   /transform\(arrangement\.actors, std::back_inserter\(ids\)/.test(scene) &&
   /MakeFunctionArguments\(std::move\(arrangement\.actors\)/.test(scene) &&
-  /MigrateWatch\(story, beatId, ids, pick\)/.test(scene));
-ok("DLL: the join reuses role bindings when it checks predicted and actual slots",
-  /ChooseJoin\(story, sorted, &roles\)/.test(scene) && /ChooseJoin\(g_script, actors, roles\)/.test(scene));
+  /if \(!pick\.why\.empty\(\)\) \{\s*check->refusal = pick\.why;\s*TryJoinVersion\(check\);/.test(scene) &&
+  /MigrateWatch\(check->beat, ids, pick\)/.test(scene));
+const scripts = read("dll/src/Scripts.cpp");
+ok("DLL: the same version and role bindings are checked before and after migration",
+  /CheckJoinVersion\(id, sorted, &roles\)/.test(scene) && /g_pendingScript = a_pick\.id/.test(scene) &&
+  /CheckJoinVersion\(g_script, actors, roles\)/.test(scene) &&
+  /ChooseFor\(a_version, a_actors, CastUse::Joined, a_roles, nullptr, true\)/.test(scripts) &&
+  /!a_exactVersion && !sc->contains\("versionOf"\)/.test(scripts));
 ok("DLL: a watch thread stalls the climax and turns auto mode off", /SetAutoMode\(kPlugin, a_id, false\)/.test(scene) && /"stall"/.test(scene));
 ok("DLL: leaving releases the climax and turns auto mode back on", /"permit"/.test(scene) && /SetAutoMode\(kPlugin, id, true\)/.test(scene));
 const disp = read("dll/src/Dispatcher.cpp");

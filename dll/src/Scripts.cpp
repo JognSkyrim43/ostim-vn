@@ -1522,7 +1522,7 @@ namespace OSV::Scripts
 	}
 
 	static Pick ChooseFor(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, CastUse a_use, const RoleMap* a_roles,
-		const std::set<std::string>* a_except)
+		const std::set<std::string>* a_except, bool a_exactVersion = false)
 	{
 		try {
 			const bool starting = a_use == CastUse::Starting;
@@ -1531,7 +1531,7 @@ namespace OSV::Scripts
 			const auto sc = st->all.find(id);
 			if (sc == st->all.end()) return { "", {}, "unknown-script", {} };
 			std::vector<std::string> cands{ id };
-			if (!sc->contains("versionOf")) {   // a version asked by its own id: only that one
+			if (!a_exactVersion && !sc->contains("versionOf")) {   // a version asked by its own id: only that one
 				if (const auto g = st->groups.find(id); g != st->groups.end()) cands = g->second;
 			}
 			std::set<std::string> except;
@@ -1590,14 +1590,15 @@ namespace OSV::Scripts
 		return ChooseFor(a_id, a_actors, a_newThread ? CastUse::Starting : CastUse::Running, a_roles, a_except);
 	}
 
-	Pick ArrangeJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap& a_roles)
+	Pick ArrangeJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap& a_roles,
+		const std::set<std::string>& a_tried)
 	{
-		return ChooseFor(a_id, a_actors, CastUse::JoinInput, &a_roles, nullptr);
+		return ChooseFor(a_id, a_actors, CastUse::JoinInput, &a_roles, &a_tried);
 	}
 
-	Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap* a_roles)
+	Pick CheckJoinVersion(const std::string& a_version, const std::vector<RE::Actor*>& a_actors, const RoleMap* a_roles)
 	{
-		return ChooseFor(a_id, a_actors, CastUse::Joined, a_roles, nullptr);
+		return ChooseFor(a_version, a_actors, CastUse::Joined, a_roles, nullptr, true);
 	}
 
 	std::optional<Pick> LastPick(const std::string& a_version)

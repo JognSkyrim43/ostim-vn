@@ -94,12 +94,27 @@ const beat = (scene, extra) => Object.assign({ scene, say: [{ who: "narrator", t
 
 {
   const actors = [{ id: AELA, sex: "F" }, { id: LYDIA, sex: "F" }, { id: "player", player: true, sex: "M" }];
-  const story = { cast: { aela: { id: AELA }, lydia: { id: LYDIA } }, setup: { positions: ["player", "lydia", "aela"] } };
-  const pick = CC.seatOrder(story, actors, { pairing: CC.pairingSlots("MFF") });
-  eq("watch join: target positions order the cast before OStim's stable sort",
-    pick.order.map((i) => actors[i].id), ["player", LYDIA, AELA]);
-  eq("watch join: named roles identify the original actors across the slot change",
-    [actors[pick.roles.lydia].id, actors[pick.roles.aela].id], [LYDIA, AELA]);
+  const cast = { aela: { id: AELA }, lydia: { id: LYDIA } };
+  const versions = [
+    { id: "join", pairing: "FFM", cast, setup: { positions: ["aela", "lydia", "player"] } },
+    { id: "join-mff", versionOf: "join", pairing: "MFF", cast, setup: { positions: ["player", "lydia", "aela"] } },
+  ];
+  // For this cast OStim's migration sort moves the player first and keeps the NPCs' relative order.
+  const predictSort = (input) => input.slice().sort((a, b) => Number(!!b.player) - Number(!!a.player));
+  const plans = versions.map((version) => {
+    const seats = CC.seatOrder(version, actors, { pairing: CC.pairingSlots(version.pairing) });
+    const input = seats.order.map((i) => actors[i]);
+    const sorted = predictSort(input);
+    return { version, seats, input, sorted, fits: CC.fitsSlots(version.pairing, sorted) };
+  });
+  eq("versioned watch join: the FFM input sorts into MFF with Aela first",
+    [plans[0].sorted.map((a) => a.id), plans[0].fits], [["player", AELA, LYDIA], false]);
+  const accepted = plans.find((plan) => plan.fits);
+  eq("versioned watch join: use the MFF version's own input after FFM fails",
+    [accepted?.version.id, accepted?.input.map((a) => a.id), accepted?.sorted.map((a) => a.id)],
+    ["join-mff", ["player", LYDIA, AELA], ["player", LYDIA, AELA]]);
+  eq("versioned watch join: role names retain the original actors",
+    [actors[accepted?.seats.roles.lydia]?.id, actors[accepted?.seats.roles.aela]?.id], [LYDIA, AELA]);
 }
 
 // ---------------------------------------------------------------- 4. a creature-first scene
