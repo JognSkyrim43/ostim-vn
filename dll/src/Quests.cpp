@@ -1279,30 +1279,13 @@ namespace OSV::Quests
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESTopicInfoEvent* a_e, RE::BSTEventSource<RE::TESTopicInfoEvent>*) override
 			{
 				if (!a_e) return RE::BSEventNotifyControl::kContinue;
-				const auto d = Snapshot();
-				const auto it = d->starts.find(a_e->topicInfoFormID);
-				if (it == d->starts.end() || it->second.interact || !it->second.on.empty()) return RE::BSEventNotifyControl::kContinue;
 				const auto generation = g_events.Capture();
 				if (!generation) return RE::BSEventNotifyControl::kContinue;
-				const auto& def = it->second;
-				const auto flags = def.onEnd.find("flags");
-				const bool flagsAtTopicBegin = def.stories.empty() && flags != def.onEnd.end() && flags->is_object() && !flags->empty();
 				using TopicEvent = RE::TESTopicInfoEvent::TopicInfoEventType;
-				if (a_e->type.get() == TopicEvent::kTopicBegin && flagsAtTopicBegin) {
-					// Skyrim can evaluate linked INFOs before the task queued at topic end runs.
-					// Apply only the flags here and update their ESP globals before returning to dialogue.
-					auto apply = g_events.Guard(*generation, [sets = *flags]() {
-						if (!Scripts::ApplySets(sets, false).empty()) RefreshGates();
-					});
-					const auto main = RE::Main::GetSingleton();
-					if (main && main->GetMainRuntimeData().threadID == GetCurrentThreadId()) apply();
-					else SKSE::GetTaskInterface()->AddTask(std::move(apply));
-					return RE::BSEventNotifyControl::kContinue;
-				}
-				if (a_e->type.get() != TopicEvent::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
 				const auto ref = a_e->speakerRef.get();
 				const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
-				if (g_escort && actor && g_escort->meeting.speaker == actor->GetHandle()) {
+				// The shared follow INFOs belong to OStimVN.esp, outside the story-pack start lookup.
+				if (a_e->type.get() == TopicEvent::kTopicEnd && g_escort && actor && g_escort->meeting.speaker == actor->GetHandle()) {
 					for (std::size_t i = 0; i < kFollowInfos.size(); ++i) {
 						if (a_e->topicInfoFormID != RuntimeId(fmt::format("{:06X}", kFollowInfos[i]), "OStimVN.esp")) continue;
 						const auto token = g_escort->meeting.token;
@@ -1317,6 +1300,24 @@ namespace OSV::Quests
 						return RE::BSEventNotifyControl::kContinue;
 					}
 				}
+				const auto d = Snapshot();
+				const auto it = d->starts.find(a_e->topicInfoFormID);
+				if (it == d->starts.end() || it->second.interact || !it->second.on.empty()) return RE::BSEventNotifyControl::kContinue;
+				const auto& def = it->second;
+				const auto flags = def.onEnd.find("flags");
+				const bool flagsAtTopicBegin = def.stories.empty() && flags != def.onEnd.end() && flags->is_object() && !flags->empty();
+				if (a_e->type.get() == TopicEvent::kTopicBegin && flagsAtTopicBegin) {
+					// Skyrim can evaluate linked INFOs before the task queued at topic end runs.
+					// Apply only the flags here and update their ESP globals before returning to dialogue.
+					auto apply = g_events.Guard(*generation, [sets = *flags]() {
+						if (!Scripts::ApplySets(sets, false).empty()) RefreshGates();
+					});
+					const auto main = RE::Main::GetSingleton();
+					if (main && main->GetMainRuntimeData().threadID == GetCurrentThreadId()) apply();
+					else SKSE::GetTaskInterface()->AddTask(std::move(apply));
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				if (a_e->type.get() != TopicEvent::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
 				const RE::ActorHandle h = actor ? actor->GetHandle() : RE::ActorHandle();
 				auto start = def;
 				if (flagsAtTopicBegin) start.onEnd.erase("flags");   // relative changes must run only once
