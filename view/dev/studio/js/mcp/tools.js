@@ -561,14 +561,14 @@ tool("new_story", "Make a new story (or a version of one for other actors) from 
     }, { create: true });
   });
 
-tool("edit_story", "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own). Or delete the story.\n" +
+tool("edit_story", "Change a story's own fields: title, trigger, priority, cast, setup, requires, sets, start, pairing, mute (moans for the whole story: true, or {\"lydia\": true}), onClimax ({\"<who>\": \"<beat>\"}, on every beat, after the beat's own), watch (true: the player watches an NPC-only scene, API 3). Or delete the story.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "set": {"trigger": ["manual", "quest"], "cast": {"lydia": {"id": "Skyrim.esm|0A2C8E"}}, "setup": {"furniture": false}}}\n' +
   'setup: {"furniture": {"type": "bed"}} (the story plays on a bed: every beat\'s scene must fit it), {"undress": true} (start undressed; leave out to start dressed), "auto": false (OStim\'s auto mode off). ' +
   'requires (the story is offered only when all pass): {"hour": [18, 4]}, {"follower": "lydia"}, {"flags": {"mymod.trust": ">=2"}}, {"where": {"places": ["inn"], "indoors": true}}, {"nearby": {"lydia": 2000}}, {"quest": {"<plugin>|<6 hex>": ">=20"}}. ' +
   'trigger: "manual" (default: the Play button), "scene" (starts by itself in its start scene), "quest" (a quest start begins it).\n' +
   'soloFallback: on a human + creature version, the id of its solo human version for a new start when all creature scenes and stand-ins are missing.\n' +
   'Remove fields: {"remove": ["priority"]}. Delete: {"delete": true} (delete its versions first). On a version, a field it sets overrides the main story\'s; remove it to inherit again.',
-  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
+  { pack: P, story: STORY, set: { type: "object", description: "fields to set (whole values): title, trigger, priority, cast, setup, requires, sets, start, pairing, mute, onClimax, language, versionOf, soloFallback, watch" }, remove: { type: "array", items: { type: "string" }, description: 'field names to remove, e.g. ["priority"]' }, delete: { type: "boolean", description: "delete the story (its versions first)" }, allow_errors: ALLOW, dry_run: DRY },
   ["pack", "story"],
   async (a) => {
     const ex = { pack: "my-stories", story: "mymod-evening-walk", set: { title: "An evening walk" } };
@@ -792,8 +792,9 @@ tool("add_beat", "Add a beat (a step: one OStim scene and its lines) to a story.
 
 tool("edit_beat", "Change, rename or delete one beat.\n" +
   'Example: {"pack": "my-stories", "story": "mymod-evening-walk", "beat": "talk", "set": {"scene": "OStim2PStandingHugMF", "speed": 1}}\n' +
-  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence, noBack. Setting next, end or choices drops the other two.\n' +
+  'Fields for "set": scene, fallback, speed, say (all lines), next, end, then, choices, prompt, sets, test, hold, undress, dress, expression, excitement, climax, equip, unequip, mute, onClimax, sequence, noBack, leave. Setting next, end or choices drops the other two.\n' +
   'then (on an end beat): the same people go on to another story, on other furniture: {"story": "mymod-by-the-fire", "furniture": "chair", "fallback": "mymod-standing-end"} (guide {"topic": "features"}, Furniture and chains).\n' +
+  'leave: true on a watch story\'s end beat lets the NPCs carry on after the player leaves.\n' +
   '"remove": ["fallback"]. "rename": "new-id" (links follow). "delete": true (only when no beat links to it).\n' +
   BEAT_EXTRAS,
   { pack: P, story: STORY, beat: BEAT, set: { type: "object", properties: { noBack: NO_BACK, say: LINES }, description: 'beat fields to set, e.g. {"scene": "<id>", "undress": {"lydia": ["top"]}, "speed": 1} or {"end": true, "then": {"story": "<next story>", "furniture": "bed"}}' },

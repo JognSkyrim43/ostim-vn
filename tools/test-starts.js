@@ -75,7 +75,7 @@ ok("a stale builder failure cannot clear a newer request for the same script",
   /if \(a_run.empty\(\) \|\| a_run != g_pendingRun\) return/.test(scene));
 const startThread = scene.slice(scene.indexOf("void OnStart("), scene.indexOf("void Decide(", scene.indexOf("void OnStart(")));
 const decide = scene.slice(scene.indexOf("void Decide(", scene.indexOf("void OnStart(")), scene.indexOf("void FinishStory("));
-const endThread = scene.slice(scene.indexOf("void OnEnd("), scene.indexOf("void OnThreadEvent("));
+const endThread = scene.slice(scene.indexOf("void OnEnd("), scene.indexOf("watch stories (an NPC-only thread"));
 ok("failed metadata from an older builder cannot claim the replacement pending run",
   !/g_pending/.test(startThread) &&
   /if \(a_metaOk\) \{[\s\S]*?request = key.substr\(std::strlen\(kMetaRun\)\);\s*\}\s*\}\s*const bool apiStart = !request.empty\(\) && request == g_pendingRun;/.test(decide) &&
@@ -93,7 +93,8 @@ ok("load drops notify only listeners of the run-aware event",
   /if \(a_legacy\) SendEvent\("OSV_ScriptEnd"/.test(scripts) &&
   /SendRunEnd\(script, run, -2.0f, false\)/.test(scripts));
 ok("a refused quest scene reports its metadata version, preserving the run token",
-  /FailRun\(questRun, g_script\)/.test(scene) && /CanStartRun\(a_questRun, script\)/.test(scene));
+  /ReportFailedStart\(g_script, g_scriptRun, questRun\)/.test(scene) &&
+  /Quests::FailRun\(a_questRun, a_script\)/.test(scene) && /CanStartRun\(a_questRun, script\)/.test(scene));
 const selected = startScript?.indexOf("FurnishedVersion(scriptId, actors)") ?? -1;
 const remembered = startScript?.indexOf("RememberQuestVersion(questRun, version)") ?? -1;
 ok("a quest records a selected version before cast, builder or opening preparation can fail",
@@ -142,6 +143,9 @@ ok("the shipped PEX records the pending request before setting metadata and star
   compiledManaged.indexOf("SetPendingScript") < compiledManaged.indexOf("SetMetadataCSV") &&
   compiledManaged.indexOf("SetMetadataCSV") < compiledManaged.indexOf("Start") &&
   compiledManaged.indexOf("ClearPendingScript") > compiledManaged.indexOf("Start"));
+ok("the shipped PEX marks the live watch through string metadata before binding it",
+  compiledManaged.indexOf("Start") < compiledManaged.indexOf("SetMetaString") &&
+  compiledManaged.indexOf("SetMetaString") < compiledManaged.indexOf("BindWatch"));
 const compiledStart = compiled.functions.startquestscript?.calls.map((call) => call.name) || [];
 const recordVersion = compiledStart.indexOf("RememberQuestVersion");
 ok("the shipped PEX records the chosen version before builder creation and opening-scene lookup",

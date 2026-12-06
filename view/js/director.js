@@ -34,6 +34,7 @@
   let portraits = []; // one entry per D.path step: portrait state before that visit's first line
   let portraitStart;  // ... of the beat on screen
   let climaxes = {};   // formId -> the climax count already seen (onClimax)
+  const isWatch = () => !!(D.st && D.st.watch);   // a watch story: the thread holds only NPCs, the player watches (docs/api.md section 12)
   let seq = null;      // a beat's sequence that runs: { beat, seen (OStim said it runs), at }
   const SEQ_START_MS = 5000;   // a sequence that never starts (not installed, the actors don't fit) unlocks Next
 
@@ -176,6 +177,8 @@
     if (!backwards && b.noBack === true) clearHistory();
     if (window.Panel) Panel.progress(D.auto, (I18n.text(D.script.title) || D.name) + ": " + id + " (" + D.path.length + " back)");
     if (!backwards) { sets(b.sets, D.path.length ? undo[undo.length - 1] : null); event({ kind: "beat", beat: id }); }
+    // a watch story's end beat: the DLL knows, so a thread that ends under the lines still counts as completed
+    if (isWatch() && b.end) event({ kind: "endbeat", beat: id });
     const lines = b.say || [];
     const choices = b.choices || [];
     visibleChoices = [];
@@ -302,6 +305,7 @@
   D.onState = function (st) {
     if (!st) return;
     D.st = st;
+    if (st.finaleReading) { seq = null; return; }   // the stopped NPC thread cannot finish a sequence or take another route
     const playing = seq;
     // a transition scene (OStim's undressing scenes): it plays once and OStim moves on to where it leads; the beat
     // shows there
@@ -324,7 +328,7 @@
     const b = beat();
     return !D.moving && !seq && !!b && (b.choices ? !visibleChoices.length : !!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
   };
-  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0; };
+  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0 && !(D.st && D.st.finaleReading); };
   D.busy = function () { return D.active && D.moving; };
 
   D.forward = function () {
@@ -336,8 +340,22 @@
       log(D.name + ": PASS (" + D.visited + " beats, " + Math.round((Date.now() - t0) / 1000) + " s)");
       sets(D.script.sets); event({ kind: "end", beat: D.beatId, completed: true });
       finished = true;
-      const then = b.then && b.then.story ? b.then : null, beatId = D.beatId, name = D.name;
+      const then = b.then && b.then.story ? b.then : null, beatId = D.beatId, name = D.name, watch = isWatch();
       D.stop();
+      if (watch && then && then.join) {
+        // the watcher steps in: the DLL adds the player to the same thread (OStim's MigrateThread: a fade, its camera and
+        // UI) and plays the next story, a normal player story with the same people
+        log(name + ": join -> " + then.story);
+        const my = token;
+        Bridge.call("join", { script: name, beat: beatId }).catch((e) => {
+          if (token !== my) return;
+          log("join failed: " + e.message, "error");
+          // The DLL displays the refusal in Skyrim. The mock and bridge timeouts use the overlay's own notice.
+          if (window.Panel && (!Bridge.inGame() || e.message.startsWith("join:"))) Panel.toast(e.message);
+          Bridge.call("leave", { script: name, beat: beatId }).catch(() => {});
+        });
+        return;
+      }
       if (then) {
         // `then`: the same scene moves on to the next story (on other furniture); the DLL starts it (state.script), or
         // plays the fallback, or ends the scene when neither can play (docs/api.md section 5, "Then")
@@ -346,7 +364,9 @@
         Bridge.call("chain", { script: name, beat: beatId }).catch((e) => { log("chain failed: " + e.message, "error"); Bridge.call("stop").catch(() => {}); });
         return;
       }
-      Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
+      // a watch story's `leave`: the NPCs carry on; else the scene stops as for any story
+      if (watch && b.leave === true) Bridge.call("leave", { script: name, beat: beatId }).catch((e) => log("leave failed: " + e.message, "error"));
+      else Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
       return;
     }
     if (!Array.isArray(b.next)) { advance(b.next); return; }
@@ -409,6 +429,18 @@
   }
 
   // silent: a game is loading, so no end event (it would reach the newly loaded save)
+  /** the thread ended while the story is on an end beat (OStim stopped it: a climax, a fight): the story is completed.
+      The DLL counts the run as completed (it saw `endbeat`); the story's own sets still apply here */
+  D.completeFromThread = function () {
+    if (!D.active || !D.script) return false;
+    const b = beat();
+    if (!b || !b.end) return false;
+    log(D.name + ": the thread ended on the end beat '" + D.beatId + "'; completed");
+    sets(D.script.sets);
+    finished = true;   // no "not completed" event from stop()
+    return true;
+  };
+
   D.stop = function (silent) {
     if (D.active && !finished && !silent) event({ kind: "end", beat: D.beatId, completed: false });   // the story did not reach its end
     finished = false;

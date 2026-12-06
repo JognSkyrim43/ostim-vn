@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Watch stories (API 3): `"watch": true` plays a story in an NPC-only scene the player watches. The player's lines are thoughts and
+  their choices are the watcher's: stay, leave (`leave`), get caught (a plain `end`), or join (`then.join`). The scene camera
+  frames the NPCs like a player scene (Cinematic OStim Camera or OStim's own; MCM Watch camera). Papyrus `StartWatch` and
+  `StartWatchNearby`; `setup.duration`. Docs: `docs/api.md` section 12.
+
 - Any dialogue or narrator line can set portrait emotions for multiple actors with `emotions`, including in Studio.
 
 - A stage-only quest event start can opt in to running alongside the first other passing start with `parallelStages`.

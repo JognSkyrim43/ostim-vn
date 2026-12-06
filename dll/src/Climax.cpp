@@ -12,19 +12,19 @@ namespace OSV::Climax
 {
 	namespace
 	{
-		// OStim Standalone 7.5.2a (OStim.dll 7.5.2.1). These are the two timer stores reachable
-		// on a player thread: player-only, then male/female or all actors. The NPC-only store is separate.
+		// OStim Standalone 7.5.2a (OStim.dll 7.5.2.1): player-only, male/female or all actors, and NPC-only.
 		constexpr std::uint32_t kTimestamp = 0x6AF6CB29;
 		constexpr std::uint32_t kImageSize = 0x884000;
-		constexpr std::array kSites{ 0xCA36Du, 0xCA3BEu };
+		constexpr std::array kSites{ 0xCA36Du, 0xCA3BEu, 0xCA3FCu };
 		constexpr std::array<std::uint8_t, 17> kOriginal{
 			0x48, 0x8B, 0x86, 0xB0, 0x00, 0x00, 0x00,                    // mov rax, [rsi+0xB0] (ThreadActor::thread)
 			0xC7, 0x80, 0x24, 0x01, 0x00, 0x00, 0xA0, 0x0F, 0x00, 0x00  // mov dword [rax+0x124], 4000
 		};
-		// Both continuations overwrite flags before reading them (cmp, or an ABI call).
-		constexpr std::array<std::array<std::uint8_t, 13>, 2> kResume{{
+		// The continuations overwrite flags before reading them or tail-call.
+		constexpr std::array<std::array<std::uint8_t, 13>, 3> kResume{{
 			{ 0x80, 0xBE, 0xD5, 0x00, 0x00, 0x00, 0x00, 0x74, 0x1B, 0x80, 0xBE, 0xD6, 0x00 },
 			{ 0x48, 0x8B, 0x8E, 0xB0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x08 },
+			{ 0x48, 0x8B, 0x8E, 0xB0, 0x00, 0x00, 0x00, 0x4C, 0x8D, 0x5C, 0x24, 0x60, 0x49 },
 		}};
 		// This nearby thread-ID load also checks the layout used by the guard.
 		constexpr std::array<std::uint8_t, 6> kThreadIDLoad{ 0x48, 0x8B, 0xD0, 0x8B, 0x49, 0x10 };
@@ -35,6 +35,9 @@ namespace OSV::Climax
 		// cannot guard a replacement thread. The x64 stub reads the flag from this aligned atomic.
 		alignas(8) std::atomic<std::uint64_t> g_state{ 0 };
 		static_assert(decltype(g_state)::is_always_lock_free && sizeof(g_state) == 8);
+		std::atomic<std::uint32_t> g_watchThread{ 0 };
+		static_assert(decltype(g_watchThread)::is_always_lock_free && sizeof(g_watchThread) == 4);
+		bool g_installed = false;
 
 		bool Matches(const std::uint8_t* a_image)
 		{
@@ -63,6 +66,10 @@ namespace OSV::Climax
 		return SetThreadPlaying(g_state, a_thread, a_playing);
 	}
 
+	bool WatchSupported() { return g_installed; }
+
+	void SetWatchThread(std::uint32_t a_id) { g_watchThread = a_id; }
+
 	void Install(void* a_ostim)
 	{
 		const auto image = static_cast<std::uint8_t*>(a_ostim);
@@ -71,7 +78,7 @@ namespace OSV::Climax
 			return;
 		}
 
-		constexpr std::size_t kCodeSize = 256;
+		constexpr std::size_t kCodeSize = 512;
 		const auto code = VirtualAlloc(nullptr, kCodeSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 		if (!code) {
 			logger::warn("climax guard: could not allocate code");
@@ -81,12 +88,22 @@ namespace OSV::Climax
 		Xbyak::CodeGenerator stub(kCodeSize, code);
 		for (std::size_t i = 0; i < kSites.size(); ++i) {
 			entries[i] = stub.getCurr();
-			Xbyak::Label write, resume, target;
+			Xbyak::Label npc, write, resume, target;
+			stub.mov(stub.rax, stub.ptr[stub.rsi + 0xB0]);   // the original thread load
+			stub.cmp(stub.dword[stub.rax + 0x10], kPlayerThreadId);
+			stub.jne(npc);
 			stub.mov(stub.rax, reinterpret_cast<std::uintptr_t>(&g_state));
 			stub.test(stub.byte[stub.rax], 1);
-			stub.mov(stub.rax, stub.ptr[stub.rsi + 0xB0]);   // the original thread load
-			stub.jz(write);
-			stub.cmp(stub.dword[stub.rax + 0x10], kPlayerThreadId);
+			stub.mov(stub.rax, stub.ptr[stub.rsi + 0xB0]);
+			stub.jnz(resume);
+			stub.jmp(write);
+			stub.L(npc);
+			stub.push(stub.rcx);
+			stub.mov(stub.ecx, stub.dword[stub.rax + 0x10]);
+			stub.mov(stub.rax, reinterpret_cast<std::uintptr_t>(&g_watchThread));
+			stub.cmp(stub.ecx, stub.dword[stub.rax]);
+			stub.pop(stub.rcx);
+			stub.mov(stub.rax, stub.ptr[stub.rsi + 0xB0]);
 			stub.je(resume);
 			stub.L(write);
 			stub.mov(stub.dword[stub.rax + 0x124], 4000);
@@ -116,6 +133,7 @@ namespace OSV::Climax
 		FlushInstructionCache(GetCurrentProcess(), first, span);
 		DWORD ignored;
 		VirtualProtect(first, span, protection, &ignored);
-		logger::info("climax guard: enabled for OStim 7.5.2a");
+		g_installed = true;
+		logger::info("climax guard: enabled for player and watch stories on OStim 7.5.2a");
 	}
 }

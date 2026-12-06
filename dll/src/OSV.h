@@ -5,7 +5,7 @@ namespace OSV
 	// The API version for story packs and Papyrus (docs/api.md section 1): an integer that grows only when the script
 	// format, the Papyrus API or the ModEvents gain something packs depend on. Never reused or lowered. A pack.json
 	// "api" above it turns the pack off (Scripts.cpp). Papyrus GetApiVersion(), /api/info "api", the load log line.
-	inline constexpr int kApiVersion = 2;
+	inline constexpr int kApiVersion = 3;
 
 	// Settings.cpp. One source of truth: SKSE/Plugins/OStimVN.ini, then the MCM's files on top (MCM wins):
 	// Data/MCM/Config/OStimVN/settings.ini (defaults), Data/MCM/Settings/OStimVN.ini (the player's values, MCM Helper).
@@ -22,6 +22,11 @@ namespace OSV
 		std::string   logLevel = "info";
 		std::uint32_t webPort = 8790;       // the local web server (127.0.0.1 only): the Characters page and its API; 0 = off
 		bool          followMe = true;
+		// watch stories (NPC-only scenes the player watches, docs/api.md section 12): which camera films them:
+		// 0 auto (Cinematic OStim Camera when installed, else OStim's own scene camera), 1 Cinematic OStim Camera only,
+		// 2 OStim's scene camera (its free camera / Improved Camera / FOV settings), 3 the player's own view
+		int           watchCamera = 0;
+		std::uint32_t watchDistance = 3000;   // a watch story ends as "left" when the player is this far (game units) from the scene
 		bool          devCommands = false;  // [Dev] Commands = 1: OSVTest and the VN automation hooks (Test.cpp)
 	};
 	Settings&   GetSettings();
@@ -64,6 +69,21 @@ namespace OSV
 	// which drops the third-person zoom to the player's head; the view before the move is put back for a few seconds.
 	namespace Camera
 	{
+		// Watch stories (the thread holds only NPCs): OStim's scene camera, the cinematic camera and the player's scene
+		// UI belong to player threads, so OStim VN gives the NPC thread the same camera. All on the game thread.
+		//  - Cinematic OStim Camera installed (and WatchCamera auto / cinematic): its own Watch path, the one the Watch key
+		//    uses (CinematicOStimCamera.WatchToggle), checked with WatchedScene until it films this thread.
+		//  - else OStim's own scene mode, as its Thread does for the player (Improved Camera's forced third person, or its
+		//    free camera when OStim's MCM says so, its FOV), put back by WatchEnd.
+		void WatchBegin(std::uint32_t a_thread);
+		// Join restores the watch camera before migration. PlayerScene hands off to a scene that already owns the camera.
+		enum class WatchExit { Restore, Join, PlayerScene };
+		void WatchEnd(const char* a_why, WatchExit a_exit = WatchExit::Restore);
+		void RestoreHandedOffSettings();       // after the incoming player scene releases the camera, even with no overlay
+		void RestoreAfterPlayerScene(std::function<bool()> a_isStillIdle);   // give a migrating player thread time to restart
+		// the player's scene started after a join: when the cinematic camera filmed the watch, it films this one too
+		void AfterJoin(RE::Actor* a_partner);
+		std::string WatchState();              // "none" | "cinematic" | "ostim": what films the watch now (logs, the dev tests)
 		void Init();                           // kDataLoaded: the ostim_furniturechanged sink
 		void Tick(std::uint32_t a_thread);     // each poll tick of the player's scene (game thread): read the camera
 		void SceneEnd();                       // the scene ended or a game loads
@@ -88,6 +108,10 @@ namespace OSV
 		bool StopSequence(std::function<void()> a_done, std::string& a_err);
 		bool Stop(std::string& a_err);
 		void OnPreLoad();
+		void SaveWatchPoses(SKSE::SerializationInterface* a_intfc, std::uint32_t a_type);
+		void LoadWatchPoses(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version, std::uint32_t a_length);
+		void RevertWatchPoses();
+		void RestoreWatchPoses();
 		bool IntendedSexOnly();                           // OStim's MCM setting: actors only take slots of their own sex
 		// the actor's sex as OStim fills slots (Trait/Condition.cpp ActorCondition::create): 'M', 'F', or 'B' (both: a
 		// female with a schlong while OStim's "futa uses male role" is on). In the running player thread from OStim's own
@@ -115,6 +139,19 @@ namespace OSV
 		// a story reached an end beat with `then` (docs/api.md section 5, "Then"): the same thread moves to that furniture
 		// (OStim's ChangeFurniture, via Papyrus OStimVN.ChainMove) and plays the next story, else its fallback, else stops
 		bool Chain(const std::string& a_script, const std::string& a_beat, std::string& a_err);
+
+		// ---- watch stories (docs/api.md section 12): the thread holds only NPCs and the player watches
+		// OStimVN.StartScript built and started the NPC thread (OThreadBuilder.Start answers its id at once); OStim sends its ModAPI
+		// events for player threads only, so the DLL binds the story here and follows the thread through OStim's mod events
+		// (ostim_thread_scenechanged / ostim_thread_end) and the poll. Papyrus BindWatch. Any thread (queued onto the game thread).
+		void BindWatch(std::uint32_t a_thread, const std::string& a_run);
+		bool Watching();                                  // a watch story's thread is the running one
+		void WatchEndBeat(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat);   // the page is on an end beat
+		// the watcher walks away (page op "leave"): the story is over, the overlay and camera go, the NPCs carry on
+		bool Leave(std::string& a_err);
+		// the watcher steps in (page op "join", after an end beat with then.join): the player is added to the thread (OStim's
+		// MigrateThread), the next story binds on the new player thread
+		void Join(const std::string& a_script, const std::string& a_beat, std::function<void(std::string)> a_done);
 	}
 
 	// Script packs, cast binding, `requires`, `setup`, flags in the SKSE co-save, ModEvents (Scripts.cpp, docs/api.md).
@@ -159,6 +196,12 @@ namespace OSV
 		// a_except: versions left out (OStimVN.psc tries the next one when one's furniture is missing).
 		Pick        Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread,
 				   const std::map<std::string, RE::Actor*>* a_roles = nullptr, const std::set<std::string>* a_except = nullptr);
+		// Arrange the next candidate version's cast before OStim applies its migration sort.
+		Pick ArrangeJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors,
+			const std::map<std::string, RE::Actor*>& a_roles, const std::set<std::string>& a_tried);
+		// Check one candidate against OStim's predicted or actual slot order.
+		Pick CheckJoinVersion(const std::string& a_version, const std::vector<RE::Actor*>& a_actors,
+			const std::map<std::string, RE::Actor*>* a_roles = nullptr);
 		// the last Choose for a new thread that picked this version (OrderActors): its actors and roles, or nullopt
 		std::optional<Pick> LastPick(const std::string& a_version);
 		// the cast bound to the actors in their order (a dev test, or a thread without a carried binding)
@@ -169,6 +212,7 @@ namespace OSV
 		Pick        AutoFor(const std::string& a_sceneId, const std::vector<RE::Actor*>& a_actors);   // best `trigger: scene` version (id "" = none)
 		json        Offers(const std::vector<RE::Actor*>& a_actors);   // [{id, title}] of playable `trigger: manual` stories
 		bool        TestOnly(const json& a_script);                     // trigger "test" only: OSVTest / OSVCall start it
+		bool        IsWatch(const std::string& a_id);                   // "watch": true (a version has its main script's): the thread holds only NPCs
 		void        AllowTest();                                        // OSVCall: the next few seconds may start `trigger: test` scripts
 		bool        TestAllowed();
 		std::vector<RE::Actor*> Order(const std::string& a_id, const std::vector<RE::Actor*>& a_actors);      // Choose(..., true).actors
@@ -269,6 +313,10 @@ namespace OSV
 		json All();     // [{ id, name, pack, actors: [{ intendedSex, type }], navigations, destination, furniture, length, speeds }]; blocks until read
 		void Preload(std::function<void()> a_done);   // read them on a background thread; a_done runs there afterwards
 		bool Ready();   // read (All() returns at once)
+		// the scene's moves from the scene files: [{ sceneId, dest, label, transition }], as OStim's navigation list gives them for a
+		// player thread. A watch thread's own list is the player UI's (OStim NG ModAPI GetNavigationOptions), so the page uses this.
+		json Moves(const std::string& a_sceneId);
+		bool IsTransition(const std::string& a_sceneId);
 		// the scene's slot types (lower case, "npc" by default) in slot order; nullopt until read, or for a scene without a file
 		std::optional<std::vector<std::string>> SlotTypes(const std::string& a_sceneId);
 		// the scene's furniture type in lower case ("" = none, "bed", ...); nullopt until the files are read or for an unknown id

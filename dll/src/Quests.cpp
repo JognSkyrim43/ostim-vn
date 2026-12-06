@@ -739,6 +739,7 @@ namespace OSV::Quests
 		// dog stays in the lines")
 		bool Solo(const std::string& a_story)
 		{
+			if (Scripts::IsWatch(a_story)) return false;
 			const auto sc = Scripts::Get(Scripts::Story(a_story));
 			if (!sc.is_object() || !sc.contains("pairing")) return false;
 			const auto& p = sc["pairing"];

@@ -166,7 +166,8 @@
             "furniture": { "type": "string", "description": "an OStim furniture type (bed, chair, table...); default: the next story's setup.furniture, else they stay where they are" },
             "ref": { "$ref": "#/$defs/formRef", "description": "a placed furniture reference to use first, when it is near and free" },
             "radius": { "type": "number", "exclusiveMinimum": 0, "description": "search radius in game units, default 1500" },
-            "fallback": { "type": "string", "description": "the story that plays where they are when no such furniture is near; none: the scene ends" }
+            "fallback": { "type": "string", "description": "the story that plays where they are when no such furniture is near; none: the scene ends" },
+            "join": { "type": "boolean", "description": "watch stories only: the player joins the NPCs' thread and the next story (a story with the player) plays (docs/api.md section 12)" }
           },
           "additionalProperties": false
         },
@@ -182,6 +183,7 @@
         "unequip": { "$ref": "#/$defs/equip", "description": "equip objects OStim takes off when the beat shows" },
         "mute": { "$ref": "#/$defs/mute" },
         "onClimax": { "$ref": "#/$defs/onClimax", "description": "while this beat shows (before the story's onClimax)" },
+        "leave": { "type": "boolean", "description": "an end beat of a watch story: the watcher walks away and the NPCs carry on (docs/api.md section 12)" },
         "noBack": { "type": "boolean", "default": false, "description": "true: when this beat shows, it becomes the earliest beat Back can reach" },
         "sequence": { "$ref": "#/$defs/name", "description": "an OStim sequence id: it plays when the beat shows; when it ends the story goes on (next or end). Not with scene or choices" }
       },
@@ -215,6 +217,7 @@
         "soloFallback": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "solo human version to use at a new start when this human + creature version has no installed animations" },
         "versionOf": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "the id of the main script of the story (same pack, not itself a version). The version takes the main script's title, trigger, priority, cast, requires, setup and sets unless it sets them (docs/reference.md section 6)" },
         "start": { "type": "string" },
+        "watch": { "type": "boolean", "description": "true: a watch story (API 3): the thread holds only the cast, the player watches (docs/api.md section 12). The main script's; a version can't change it" },
         "mute": { "$ref": "#/$defs/mute", "description": "moans when the story starts (docs/reference.md section 9d)" },
         "onClimax": { "$ref": "#/$defs/onClimax", "description": "on every beat, for the climaxes the beat's own onClimax doesn't name" },
         "trigger": {
@@ -237,6 +240,7 @@
         "setup": {
           "type": "object",
           "properties": {
+            "duration": { "type": "number", "minimum": 1, "maximum": 600, "description": "watch stories: minutes the NPC thread may run (default 120)" },
             "positions": { "type": "array", "items": { "type": "string" } },
             "dominant": { "type": "array", "items": { "type": "string" } },
             "furniture": {

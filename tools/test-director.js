@@ -349,6 +349,130 @@ const STORY = {
     await settle();
     ok(T.D.beatId === "remember", "conditional next evaluates live flags and takes the first passing route");
   }
+  // ---- watch stories (docs/api.md section 12): the thread holds only NPCs; leave / join / interrupt are ops, not stop
+  {
+    const settle = () => new Promise(setImmediate);
+    const watchStory = () => ({ title: "W", watch: true, start: "s", beats: {
+      s: { scene: "S1", say: [{ who: "narrator", text: "Behind the door." }, { who: "player", text: "Hm." }], choices: [{ text: "Stay", next: "e" }, { text: "Go", next: "l" }, { text: "Step in", next: "j" }] },
+      e: { say: [{ who: "narrator", text: "Done." }], end: true },
+      l: { say: [{ who: "player", text: "Not mine." }], end: true, leave: true },
+      j: { say: [{ who: "narrator", text: "In." }], end: true, then: { story: "next", join: true } },
+    } });
+    const play = async (route, T = sandbox()) => {
+      T.ctx.OSV_SCRIPTS = { w: watchStory() };
+      T.st.watch = true;
+      T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "w" });
+      await settle();
+      T.D.choose(route);
+      await settle();
+      T.clear();
+      T.D.forward();
+      await settle();
+      return T;
+    };
+    let T = await play(0);
+    ok(T.ops("stop").length === 1 && !T.ops("leave").length && !T.ops("join").length, "watch: a plain end beat stops the scene (interrupt / caught)");
+    T = await play(1);
+    ok(T.ops("leave").length === 1 && !T.ops("stop").length && T.ops("leave")[0].args.beat === "l", "watch: an end beat with leave sends leave, not stop", JSON.stringify(T.calls));
+    T = await play(2);
+    ok(T.ops("join").length === 1 && !T.ops("stop").length && !T.ops("chain").length && T.ops("join")[0].args.script === "w", "watch: then.join sends join, not chain", JSON.stringify(T.calls));
+    {
+      const reason = "You can't join. OStim's positions don't fit the next story.";
+      const cases = [{ ok: false, error: reason }, { ok: true, data: {} }];
+      for (const reply of cases) {
+        const wire = sandbox();
+        let joining;
+        // Only the Magelight transport is stubbed. The page registers the request and decodes the native reply.
+        wire.ctx.addEventListener = () => {};
+        wire.ctx.osv_call = (raw) => {
+          const request = JSON.parse(raw);
+          wire.calls.push(request);
+          if (request.op === "join") joining = request.id;
+          else wire.ctx.osv_reply(JSON.stringify({ id: request.id, ok: true, data: {} }));
+        };
+        vm.runInContext(fs.readFileSync(path.join(ROOT, "view/js/bridge.js"), "utf8"), wire.ctx);
+        await play(2, wire);
+        ok(joining != null && !wire.ops("leave").length, "watch: waits for the native join reply");
+        wire.ctx.osv_reply(JSON.stringify({ id: joining, ...reply }));
+        await settle();
+        const refusal = wire.ops("log").find((c) => c.args.msg.includes(reason));
+        const leave = wire.ops("leave")[0];
+        if (reply.ok) {
+          ok(!refusal && !leave, "watch: a successful native join reply leaves the migration in progress");
+        } else {
+          ok(refusal && leave && wire.calls.indexOf(refusal) < wire.calls.indexOf(leave) && !wire.ops("stop").length,
+            "watch: a refusal through osv_reply reports the reason and releases the watch", wire.calls);
+        }
+      }
+    }
+    {
+      const W = sandbox();
+      W.ctx.OSV_SCRIPTS = { w: watchStory() };
+      W.st.watch = true;
+      W.D.begin(JSON.parse(JSON.stringify(W.st)), { name: "w" });
+      await settle();
+      W.D.choose(0);
+      await settle();
+      ok(W.ops("event").some((c) => c.args.kind === "endbeat" && c.args.beat === "e"), "watch: showing an end beat tells the DLL (endbeat)");
+      ok(W.D.completeFromThread() === true, "watch: the thread ending on the end beat completes the story");
+    }
+    {
+      const W = sandbox();
+      const w = watchStory();
+      w.beats.e.climax = "now";
+      W.ctx.OSV_SCRIPTS = { w };
+      W.st.watch = true;
+      W.D.begin({ ...W.st }, { name: "w" });
+      await settle();
+      W.D.choose(0);
+      await settle();
+      ok(W.ops("actors").some((call) => call.args.list.some((op) => op.act === "climax")) && !W.ops("stop").length,
+        "watch: a scripted climax plays when the finale appears");
+      W.st.finaleReading = true;
+      W.push();
+      W.tick(30000);
+      ok(W.D.active && W.lines() === "Done." && W.D.canForward() && !W.D.canBack(),
+        "watch: the text stays readable after the fallback thread ends and only forward remains");
+      W.D.forward();
+      ok(!W.D.active && W.ops("stop").length === 1 &&
+        W.ops("event").some((call) => call.args.kind === "end" && call.args.completed),
+        "watch: advancing after the fallback closes the completed finale");
+    }
+    {
+      const W = sandbox();
+      const w = watchStory();
+      w.sets = { completedWatch: 1 };
+      const handlers = {};
+      W.ctx.Bridge.on = (name, handler) => { handlers[name] = handler; };
+      W.ctx.Panel.end = () => {};
+      W.ctx.addEventListener = () => {};
+      vm.runInContext(fs.readFileSync(path.join(ROOT, "view/js/app.js"), "utf8"), W.ctx);
+      W.ctx.OSV_SCRIPTS = { w };
+      W.st.watch = true;
+      W.D.begin({ ...W.st }, { name: "w" });
+      await settle();
+      W.D.choose(0);
+      await settle();
+      handlers.end({ completed: false });
+      ok(!W.D.active && !W.flags.completedWatch &&
+        W.ops("event").some((call) => call.args.kind === "end" && call.args.completed === false),
+        "watch: a lost-sight end does not apply completion flags even from the final beat");
+    }
+    {
+      // the same story without watch on the state: an ordinary story stops, whatever its beat says
+      const N = sandbox();
+      const st = watchStory(); delete st.watch;
+      N.ctx.OSV_SCRIPTS = { w: st };
+      N.D.begin(JSON.parse(JSON.stringify(N.st)), { name: "w" });
+      await settle();
+      N.D.choose(1);
+      await settle();
+      N.clear();
+      N.D.forward();
+      await settle();
+      ok(N.ops("stop").length === 1 && !N.ops("leave").length, "a story without watch ignores leave (old stories play the same)");
+    }
+  }
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log("FAIL " + (e && e.stack)); process.exit(1); });

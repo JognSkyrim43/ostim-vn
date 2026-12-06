@@ -1,4 +1,4 @@
-// Settings. One source of truth (the DLL), read in this order, later files win:
+// Settings. One source of truth (the DLL), read in this order; WatchCamera skips the shipped MCM default:
 //   1. Data/SKSE/Plugins/OStimVN.ini          key = value, ; comments, [sections] ignored (Enabled, Show, Cursor, ...)
 //   2. Data/MCM/Config/OStimVN/settings.ini   the MCM's defaults (MCM Helper's format: [Overlay] iTextSize = 1)
 //   3. Data/MCM/Settings/OStimVN.ini          the player's MCM values (MCM Helper writes it; so do we, see below)
@@ -26,6 +26,8 @@ namespace OSV
 	namespace
 	{
 		constexpr const char* kMcmMod = "OStimVN";   // MCM Helper's mod name (MCM/Config/OStimVN)
+		constexpr int kWatchUseIni = 4;              // MCM "Use INI setting"
+		int g_iniWatchCamera = 0;
 		constexpr const char* kLanguageFile = "Data/MCM/Settings/OStimVN.language";
 		const std::array<const char*, 5>  kLevels = { "trace", "debug", "info", "warn", "err" };
 
@@ -140,6 +142,13 @@ namespace OSV
 			if (key == "webport" || key == "swebport") return set(s.webPort, std::min(ParseUInt(a_val, s.webPort), 65535u));
 			if (key == "loglevel") return set(s.logLevel, a_val);
 			if (key == "bfollowme") return set(s.followMe, ParseBool(a_val, s.followMe));
+			if (key == "watchcamera" || key == "iwatchcamera") {   // auto | cinematic | ostim | off; MCM values 0-3 plus Use INI
+				const auto v = Lower(a_val);
+				if (key == "iwatchcamera" && ParseInt(v, -1) == kWatchUseIni) return set(s.watchCamera, g_iniWatchCamera);
+				const int  n = v == "auto" ? 0 : v == "cinematic" ? 1 : v == "ostim" ? 2 : v == "off" ? 3 : std::clamp(ParseInt(a_val, s.watchCamera), 0, 3);
+				return set(s.watchCamera, n);
+			}
+			if (key == "watchdistance") return set(s.watchDistance, std::clamp(ParseUInt(a_val, s.watchDistance), 500u, 20000u));
 			if (key == "commands") return set(s.devCommands, ParseBool(a_val, s.devCommands));   // [Dev]
 			// the MCM
 			if (key == "ishow") {
@@ -177,7 +186,9 @@ namespace OSV
 		{
 			const char* files[] = { "Data/SKSE/Plugins/OStimVN.ini", "Data/MCM/Config/OStimVN/settings.ini", "Data/MCM/Settings/OStimVN.ini" };
 			int languageIndex = 0;
-			for (const auto f : files) {
+			g_iniWatchCamera = GetSettings().watchCamera = 0;
+			for (std::size_t i = 0; i < std::size(files); ++i) {
+				const auto f = files[i];
 				const auto path = GameRelative(f);
 				std::error_code ec;
 				if (!std::filesystem::exists(path, ec)) {
@@ -185,9 +196,11 @@ namespace OSV
 					continue;
 				}
 				for (const auto& [k, v] : ReadIni(path)) {
+					if (i == 1 && Lower(k) == "iwatchcamera") continue;   // only a saved MCM choice overrides the INI
 					if (Lower(k) == "ilanguage") languageIndex = ParseInt(v, 0);
 					else Apply(k, v);
 				}
+				if (i == 0) g_iniWatchCamera = GetSettings().watchCamera;
 				logger::info("settings: read {}", path);
 			}
 			{

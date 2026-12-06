@@ -10,6 +10,8 @@
 //   sequence {id}             -> OStim OThread.PlaySequence (a beat's `sequence`)
 //   stopSequence              -> clear OStim's sequence before moving to the climax beat
 //   stop                      -> OStim StopScene
+//   leave {script, beat}      -> a watch story: the watcher walks away; the NPCs carry on (Scene::Leave, docs/api.md section 12)
+//   join {script, beat}       -> a watch story's end beat with then.join: the player joins the NPCs' thread (Scene::Join)
 //   cursor {on}               -> take / give back the cursor (off = the mouse turns the camera again)
 //   open-characters           -> the Characters page in the default browser
 //   ostimui {on}              -> the page switched to (on) or from OStim's own interface: Prism shows / steps aside
@@ -20,7 +22,8 @@
 //   requirements {script, list} -> one boolean per requires object, evaluated for the running story
 //   sets {sets}               -> change OStim VN flags (saved in the SKSE co-save); returns {before: {key: old value}}
 //                                (the Director undoes a step with them on Back)
-//   event {script, kind, beat, choice, completed, sceneEpoch} -> story lifetime and quest ModEvents
+//   event {script, kind, beat, choice, completed, sceneEpoch} -> story lifetime and quest ModEvents (kind start / beat /
+//                                choice / back / end / endbeat: a watch story is on an end beat, so its thread ending counts as completed)
 //   log {level, msg}          -> one line in OStimVN.log
 //   menu {token, story}       -> the story menu of a quest start (Quests.cpp): the story the player picked, "" = closed
 //   settings {set?}           -> the overlay's own settings (Settings.cpp PageSettings); with `set` (a partial object)
@@ -68,6 +71,14 @@ namespace OSV::Dispatcher
 				if (ok) return;   // reply after Papyrus actually clears the sequence
 			} else if (op == "stop") {
 				ok = Scene::Stop(err);
+			} else if (op == "leave") {
+				ok = Scene::Leave(err);
+			} else if (op == "join") {
+				Scene::Join(Scripts::CanonicalId(args.value("script", std::string())), args.value("beat", std::string()), [id](std::string a_err) {
+					const bool ok = a_err.empty();
+					View::Reply(id, ok, ok ? json::object() : json(std::move(a_err)));
+				});
+				return;
 			} else if (op == "cursor") {
 				View::SetCursor(args.value("on", true), "page");
 				data = { { "on", View::CursorOn() } };
@@ -97,12 +108,16 @@ namespace OSV::Dispatcher
 				if (kind == "start") {
 					Scene::StoryStarted(script, args.value("sceneEpoch", std::uint64_t{ 0 }));
 				} else if (kind == "beat") {
+					Scene::WatchEndBeat(script, args.value("sceneEpoch", std::uint64_t{ 0 }), {});   // off the end beat again
 					Scripts::SendEvent("OSV_Beat", script + ":" + beat, 0.0f);
 				} else if (kind == "choice") {
 					const auto choice = args.value("choice", 0);
 					Scripts::SetLastChoice(script, beat + ":" + std::to_string(choice));
 					Scripts::SendEvent("OSV_Choice", script + ":" + beat + ":" + std::to_string(choice), static_cast<float>(choice));
+				} else if (kind == "endbeat") {
+					Scene::WatchEndBeat(script, args.value("sceneEpoch", std::uint64_t{ 0 }), beat);
 				} else if (kind == "back") {
+					Scene::WatchEndBeat(script, args.value("sceneEpoch", std::uint64_t{ 0 }), {});
 					Scripts::SendEvent("OSV_Back", script + ":" + beat, 0.0f);   // the player went back to this beat
 				} else if (kind == "end") {
 					Scene::StoryEnded(script, args.value("sceneEpoch", std::uint64_t{ 0 }), beat, args.value("completed", false));

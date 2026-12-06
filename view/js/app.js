@@ -48,10 +48,11 @@
   Bridge.on("start", begin);
   Bridge.on("node", (st) => onState(st, "node"));
   Bridge.on("state", (st) => onState(st, "state"));
-  Bridge.on("end", () => {
+  Bridge.on("end", (d) => {
     last = null;
     const scripted = Director.active;
     if (window.Test && Test.running) Test.cancel("the scene ended");
+    if (scripted && Director.st && Director.st.watch && (!d || d.completed !== false)) Director.completeFromThread();
     Director.stop();
     if (!scripted) VN.trigger("end");
     Panel.end();

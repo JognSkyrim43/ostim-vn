@@ -20,7 +20,7 @@
   const $ = (id) => document.getElementById(id);
   const el = { vn: $("vn"), box: $("vnBox"), name: $("vnName"), text: $("vnText"), back: $("vnBack"), next: $("vnNext"), stage: $("stage") };
 
-  const VN = window.VN = { history: [], pos: -1, auto: false, cast: { player: "", partners: [], ids: [], race: "" } };
+  const VN = window.VN = { history: [], pos: -1, auto: false, watch: false, cast: { player: "", partners: [], ids: [], race: "" } };
   let playerActor, partnerActors = [];
   let castKey = "";
   const lastBeat = {};
@@ -40,7 +40,7 @@
   const absent = (who) => !!who && Object.prototype.hasOwnProperty.call(roles, who) && !roles[who];
   VN.setRoles = function (m) { roles = m || {}; render(); };
   function speaker(who) {
-    if (who === "player") return VN.cast.player || I18n.word("You");
+    if (who === "player") return VN.watch ? I18n.word("You") : VN.cast.player || I18n.word("You");   // a watcher's thought is "You"
     const m = /^partner(\d*)$/.exec(who || "");
     if (m) return VN.cast.partners[(m[1] ? +m[1] : 1) - 1] || "";
     return "";
@@ -101,8 +101,9 @@
   let emotion = portraitStart;
   VN.portraitState = () => emotion;
   function castList() {
-    return [{ who: "player", id: "player", female: playerActor && playerActor.female }]
-      .concat(partnerActors.map((a, i) => ({ who: i ? "partner" + (i + 1) : "partner", id: a.id, female: a.female })));
+    const you = [{ who: "player", id: "player", female: playerActor && playerActor.female }];
+    const others = partnerActors.map((a, i) => ({ who: i ? "partner" + (i + 1) : "partner", id: a.id, female: a.female }));
+    return VN.watch ? others.concat(you) : you.concat(others);   // a watch story: the watcher is not in the scene
   }
   function entryFor(a) {
     const story = scripted() ? (window.OSV_SCRIPTS[D().name] || { portraitPacks: [] }) : null;
@@ -116,7 +117,7 @@
   function dimSrc(src) { return src.replace("/portraits/", "/portraits-dim/"); }
   function figureHtml(a, src, flip) {
     const dim = serverDim() && src.includes("/portraits/") ? `<img class="dim" src="${dimSrc(src)}" alt="">` : `<canvas class="dim"></canvas>`;
-    return `<div class="fig${flip ? " flip" : ""}" data-who="${a.who}" data-side="${a.side}" data-slot="${a.slot}" style="--pscale:${+a.p.scale || 1}">` +
+    return `<div class="fig${flip ? " flip" : ""}${a.watcher ? " watcher" : ""}" data-who="${a.who}" data-side="${a.side}" data-slot="${a.slot}" style="--pscale:${(+a.p.scale || 1) * (a.watcher ? 0.7 : 1)}">` +
       `<img class="lit" src="${src}" alt="" crossorigin="anonymous">${dim}</div>`;
   }
   let darkLogged = false;
@@ -146,12 +147,17 @@
   function buildStage() {
     const all = castList();
     const cast = all.map((a) => ({ ...a, p: entryFor(a) })).filter((a) => a.p && Portraits.src(a.p, emotion[a.who]));
-    const key = cast.map((a) => a.who + ":" + a.id + ":" + Portraits.src(a.p, "") + ":" + (a.p.facing || "") + ":" + (a.p.scale || 1)).join("|");
+    const key = (VN.watch ? "watch|" : "") + cast.map((a) => a.who + ":" + a.id + ":" + Portraits.src(a.p, "") + ":" + (a.p.facing || "") + ":" + (a.p.scale || 1)).join("|");
     if (key === stageKey) return;
     stageKey = key;
     const others = cast.filter((a) => a.who !== "player");
-    const placed = cast.filter((a) => a.who === "player").map((a) => ({ ...a, side: "left", slot: 0 }))
-      .concat(others.map((a, i) => ({ ...a, side: "right", slot: i })));
+    // a watch story: the first actor on the left, the others on the right; the watcher's small figure shows only while
+    // they speak (CSS .fig.watcher), outside the first actor
+    const placed = VN.watch
+      ? others.map((a, i) => ({ ...a, side: i ? "right" : "left", slot: i ? i - 1 : 0 }))
+        .concat(cast.filter((a) => a.who === "player").map((a) => ({ ...a, side: "left", slot: 1, watcher: true })))
+      : cast.filter((a) => a.who === "player").map((a) => ({ ...a, side: "left", slot: 0 }))
+        .concat(others.map((a, i) => ({ ...a, side: "right", slot: i })));
     el.stage.innerHTML = placed.map((a) => {
       const facing = a.p.facing === "right" ? "right" : "left";
       const flip = (a.side === "left") === (facing === "left");   // turn toward the middle
@@ -280,6 +286,7 @@
       el.name.textContent = speaker(who);
       el.text.textContent = pages[page];
       el.text.classList.toggle("narrator", who === "narrator");
+      el.text.classList.toggle("thought", VN.watch && who === "player");   // the watcher's inner voice
       speaking(who);
       if (l !== lastLine) { lastLine = l; if (l.expression && D() && D().lineShown) D().lineShown(l); }   // a line's face (js/actions.js)
     } else { el.name.textContent = ""; el.text.textContent = ""; speaking(""); }
@@ -358,6 +365,8 @@
 
   VN.setCast = function (st) {
     const actors = (st && st.actors) || [];
+    const watch = !!(st && st.watch);
+    if (watch !== VN.watch) { VN.watch = watch; stageKey = ""; castKey = ""; document.body.classList.toggle("watch", watch); }
     playerActor = actors.find((a) => a.player);
     partnerActors = actors.filter((a) => !a.player);
     VN.cast.player = (playerActor && playerActor.name) || (st && st.player && st.player.name) || "";

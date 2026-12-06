@@ -49,26 +49,55 @@ int Function StartManaged(int builderID, string scriptId, string extraMetadata, 
 		OThreadBuilder.Cancel(builderID)
 		return -1
 	endif
+	bool watch = scriptId != "" && IsWatchScript(scriptId)
 	OThreadBuilder.SetMetadataCSV(builderID, meta + ",osv:run=" + runId)
 	int threadId = OThreadBuilder.Start(builderID)
 	if threadId < 0
 		ClearPendingScript(runId)
 		Log("OStimVN.Start(" + scriptId + "): OStim refused the start")
+	elseif watch
+		; OStim copies its CSV tags during migration. Per-thread string metadata stays with the NPC thread.
+		OThread.SetMetaString(threadId, "osv:watch", "true")
+		; an NPC thread sends no event to OStim VN's DLL: OStim gives the id at once, the DLL takes the thread over from here
+		BindWatch(threadId, runId)
 	endif
 	return threadId
 EndFunction
 
 ; Build the thread from the script's own `setup` (positions, dominant, furniture, undress, auto) and start it, with the
 ; player. scriptId is a story (its version that fits the actors plays; they are ordered for it) or one version.
-; Only scenes with the player are supported: includePlayer = false returns -1 (OStim sends no events for NPC-only
-; scenes, so no story could play there). A solo story (the player alone): actors = None.
+; A watch story ("watch": true, docs/api.md section 12) is an NPC-only scene the player watches: actors are its NPCs
+; or creatures (the player is not added). Any other story needs the player: includePlayer = false returns -1.
+; A solo story (the player alone): actors = None.
 ; Returns the thread id, or -1 (the reason is in OStimVN.log).
 int Function StartScript(string scriptId, Actor[] actors, bool includePlayer = true) global
-	if !includePlayer
-		Log("OStimVN.StartScript(" + scriptId + "): includePlayer = false is not supported (scenes without the player get no story)")
+	if !includePlayer && !IsWatchScript(scriptId)
+		Log("OStimVN.StartScript(" + scriptId + "): includePlayer = false is only for watch stories (a scene without the player gets no other story)")
 		return -1
 	endif
 	return StartQuestScript(scriptId, actors, "")
+EndFunction
+
+; Start a watch story with these NPCs / creatures (docs/api.md section 12). The player watches: the camera films them
+; like a player's scene, and the page shows the story with the player's lines as thoughts and choices.
+; Returns the thread id, or -1 (the reason is in OStimVN.log; a story that is not a watch story is refused).
+int Function StartWatch(string scriptId, Actor[] actors) global
+	if !IsWatchScript(scriptId)
+		Log("OStimVN.StartWatch(" + scriptId + "): not a watch story (watch: true)")
+		return -1
+	endif
+	return StartQuestScript(scriptId, actors, "")
+EndFunction
+
+; StartWatch with the story's cast found near the player (every non-optional role with a character id).
+int Function StartWatchNearby(string scriptId, float radius = 2000.0) global
+	string[] ids = CastIds(scriptId)
+	Actor[] actors = NearbyCharacters(ids, radius)
+	if actors.Length < ids.Length
+		Log("OStimVN.StartWatchNearby(" + scriptId + "): the cast is not all near")
+		return -1
+	endif
+	return StartWatch(scriptId, actors)
 EndFunction
 
 ; Internal entry point for the quest engine.
@@ -84,7 +113,8 @@ int Function StartQuestScript(string scriptId, Actor[] actors, string questRun) 
 			return -1
 		endif
 	endif
-	Actor[] ordered = OrderActors(version, actors, true)
+	bool watch = IsWatchScript(version)
+	Actor[] ordered = OrderActors(version, actors, !watch)
 	if version == "" || ordered.Length == 0
 		Log("OStimVN.StartScript(" + scriptId + "): the actors don't fit the cast")
 		return -1
@@ -131,11 +161,15 @@ int Function StartQuestScript(string scriptId, Actor[] actors, string questRun) 
 	elseif SetupFlag(version, "undress", false)
 		OThreadBuilder.UndressActors(b)
 	endif
-	if !SetupFlag(version, "auto", true)
+	; The DLL pauses auto mode when it binds a watch. The builder flag would also forbid resuming it when the watcher leaves.
+	if !watch && !SetupFlag(version, "auto", true)
 		OThreadBuilder.NoAutoMode(b)
 	endif
 	if !SetupFlag(version, "postDialogue", true)
 		OThreadBuilder.NoPostDialogue(b)
+	endif
+	if watch
+		OThreadBuilder.SetDuration(b, WatchMinutes(version) * 60.0)   ; OStim's NPC threads end after 5 minutes by default
 	endif
 	return StartManaged(b, version, "", questRun)
 EndFunction
@@ -294,6 +328,9 @@ EndFunction
 ; ---------------------------------------------------------------------------------------------------------------------
 
 bool Function HasScript(string scriptId) global native
+bool Function IsWatchScript(string scriptId) global native            ; a watch story (NPC-only scene the player watches, docs/api.md section 12)
+Function BindWatch(int threadId, string runId) global native          ; internal: StartManaged hands an NPC thread over to the DLL
+float Function WatchMinutes(string scriptId) global native            ; a watch story's thread duration in minutes (setup.duration)
 ; Animation availability for this exact id without actors. "" is ready; see docs/api.md for the other results.
 string Function ScriptStatus(string scriptId) global native
 string Function GetPlayingScript() global native                      ; the player's running scene's script (the version that plays), or ""

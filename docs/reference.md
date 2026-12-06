@@ -78,6 +78,7 @@ A **main script** has a `title`. A **version** has `versionOf` (section 6) and m
 | `title` | text (section 12) | none (warning `no title`) | `"A walk with Lydia"` | Shown as "Story: <title>" while it plays and on the Play button. Required unless the script is a version |
 | `start` | string | required | `"meet"` | The id of the first beat. It must exist. A start beat without a `scene` starts the thread in the story's first scene (the first beat, in file order, with an installed scene) |
 | `beats` | object: beat id → beat | required, at least one | `{ "meet": { ... } }` | Section 9. Beat ids are any string; use lower-case words |
+| `watch` | `true` | none | `true` | A watch story (API 3, `docs/api.md` section 12): the thread holds only the cast, the player watches. `pairing` counts the NPCs only; no `player` role or per-person field for `player`; player lines are thoughts. The main script's, like `trigger`. Needs `"api": 3` in `pack.json` |
 | `trigger` | `"manual"`, `"quest"`, `"scene"`, `"test"`, or a list of them | `"manual"` | `["manual", "quest"]` | How the story starts. Section 5 |
 | `priority` | number | `0` | `10` | Higher first: the order of Play buttons, and which `"scene"` story wins a start scene |
 | `pairing` | letters or a list of slots | none (any actors) | `"MF"` | Who the script is for. Section 7 |
@@ -180,8 +181,9 @@ Named roles. Keys are role names; values are role entries.
 | `choices` | list of choices (section 9b), at least 1 | none | see below | After the last line, the choices show |
 | `prompt` | text | `"What do you do?"` | `"What do you say?"` | The line over the choices |
 | `end` | `true` | none | `true` | After the last line, Next ends the story: the script's `sets` apply, `OSV_ScriptEnd` is sent with 1, and the OStim scene stops. A quest start's `endings` match the played end beat's id case-insensitively across the main story and its versions (see [Their scene or yours](extend-a-mod.md) for handoffs). |
-| `then` | object | none | `{ "story": "mymod-by-the-fire", "furniture": "chair" }` | Only with `end`: instead of stopping, the same OStim scene moves to that furniture and plays the next story with the same people. Fields `story` (required), `furniture`, `ref`, `radius`, `fallback`: `docs/api.md` section 5, "Then" |
+| `then` | object | none | `{ "story": "mymod-by-the-fire", "furniture": "chair" }` | Only with `end`: instead of stopping, the same OStim scene moves to that furniture and plays the next story with the same people. Fields `story` (required), `furniture`, `ref`, `radius`, `fallback`: `docs/api.md` section 5, "Then". In a watch story `"join": true` adds the player to the NPCs' thread and plays `story`, a story with the player (`docs/api.md` section 12) |
 | `speed` | integer ≥ 0 | none | `1` | OStim's speed when the beat shows |
+| `leave` | `true` | none | `true` | Only with `end`, only in a watch story: the watcher walks away and the NPCs carry on (climax allowed, auto mode back on) instead of the scene stopping. Section 12 of `docs/api.md` |
 | `undress` | clothes (section 9c) | none | `{ "lydia": ["top"] }` | OStim takes these clothes off when the beat shows going forward |
 | `dress` | clothes (section 9c) | none | `"all"` | OStim puts back on what it took off in this scene, when the beat shows going forward |
 | `expression` | faces (section 9d) | none | `{ "lydia": "kiss" }` | Faces when the beat shows going forward |
@@ -297,6 +299,7 @@ Used by `StartScript`, `StartScriptWith` and `StartScriptNearby` (`dll/papyrus/O
 | `furniture.type` | string | required | `"chair"` | Any OStim furniture type (`bed`, `chair`, `bench`, `table`, ...) |
 | `furniture.radius` | number > 0 | `1500` | `2000` | Search radius in game units |
 | `furniture.required` | boolean | `false` | `true` | `true`: `CheckScript` returns `no-<type>` when none is near |
+| `duration` | number (minutes) | `120` in a watch story | `30` | Watch stories only: how long the NPC thread may run (OStim's NPC threads end after 5 minutes by default). 1 to 600 |
 | `undress` | boolean | OStim's setting | `false` | `true`: everyone fully undressed at the start (`OThreadBuilder.UndressActors`). `false`: OStim undresses nobody all scene, not even for a beat's `undress` (`NoUndressing`). Unset: OStim's settings (by default dressed at the start, undressed as the scenes need it). In the Studio: "Clothes at the start" |
 | `auto` | boolean | OStim's setting | `false` | `false`: OStim's auto mode off |
 | `postDialogue` | boolean | OStim's setting | `false` | `false`: no OStim post-scene dialogue |

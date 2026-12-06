@@ -6,6 +6,7 @@ Function SetFurniture(int BuilderID, ObjectReference FurnitureRef) Global Native
 Function SetStartingAnimation(int BuilderID, string Animation) Global Native
 Function UndressActors(int BuilderID) Global Native
 Function NoAutoMode(int BuilderID) Global Native
+Function SetDuration(int BuilderID, float Duration) Global Native
 Function NoPostDialogue(int BuilderID) Global Native
 Function NoUndressing(int BuilderID) Global Native
 Function NoFurniture(int BuilderID) Global Native

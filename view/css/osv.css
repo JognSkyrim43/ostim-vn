@@ -95,6 +95,8 @@ body { font-family: var(--hud); color: var(--ink); font-size: calc(var(--u) * 1.
 .stage .fig img.lit { display: block; height: 100%; width: auto; }
 .stage .fig .dim { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; transition: opacity 0.2s ease-out; }
 .stage .fig.speaking .dim { opacity: 0; }
+.stage .fig.watcher { opacity: 0; transition: opacity 0.2s ease-out; }
+.stage .fig.watcher.speaking { opacity: 1; }
 body.no-portraits .stage { display: none; }
 
 /* ---------------------------------------------------------------- bottom: the dialogue
@@ -128,6 +130,7 @@ body.text-bg .dlg { background: rgba(8, 7, 6, 0.74); box-shadow: 0 0 calc(var(--
 .line .say.tbc::after { content: " …"; color: var(--ash); }
 .line .say.cont::before { content: "… "; color: var(--ash); }
 .line .say.narrator { font-style: italic; color: #d6ccb6; }
+.line .say.thought { font-style: italic; color: #cfc6b0; }
 .bottom.empty .dlg { visibility: hidden; }
 .dlg-foot { display: contents; }
 

@@ -24,7 +24,7 @@ const CheckCore = require("../view/dev/studio/js/check-core.js");
 const QuestCore = require("../view/dev/studio/js/quest-core.js");
 
 const root = path.join(__dirname, "..");
-const API_VERSION = 2;   // the API version of this OStim VN (dll/src/OSV.h kApiVersion; docs/api.md section 1)
+const API_VERSION = 3;   // the API version of this OStim VN (dll/src/OSV.h kApiVersion; docs/api.md section 1)
 let errors = 0, warnings = 0;
 const rel = (f) => path.relative(root, f) || f;
 // trigger lines (a JS file)
@@ -58,6 +58,7 @@ function warnLater(w, m) { later.push(() => warn(w, m)); }
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8").replace(/^\uFEFF/, ""));
 const scripts = {}, origin = {}, packOf = {};
 const questPacks = [];
+const packApiOf = {};   // pack name -> its pack.json "api"
 const langOf = {};   // script id -> its pack's main language (pack.json "language", default "en")   // [{ dir, data, api, own: { id: script } }]: checked once every pack is read
 for (const d of packDirs) {
   let packName = path.basename(d), packApi = 1, packLang = "en";
@@ -69,13 +70,17 @@ for (const d of packDirs) {
       if (m.id) packName = String(m.id);
       // "api": the lowest OStim VN API version the pack needs (docs/api.md section 1); quests need API 2
       if ("api" in m && !(Number.isInteger(m.api) && m.api >= 1)) errLater(rel(d) + "/pack.json", "\"api\" is not a whole number >= 1");
-      else if (m.api > API_VERSION) warnLater(rel(d) + "/pack.json", `needs API ${m.api}; this OStim VN has API ${API_VERSION}, which leaves the pack out`);
+      else if (m.api > API_VERSION) {
+        warnLater(rel(d) + "/pack.json", `needs API ${m.api}; this OStim VN has API ${API_VERSION}, which leaves the pack out`);
+        continue;
+      }
       if (Number.isInteger(m.api)) packApi = m.api;
       // "language": the main language every text is written in (docs/reference.md, "Text and translations")
       if ("language" in m && !(typeof m.language === "string" && /^[a-z]{2}$/.test(m.language))) errLater(rel(d) + "/pack.json", "\"language\" is not a two-letter lower-case code (\"en\", \"de\")");
       else if (m.language) packLang = m.language;
     }
   } catch (e) { errLater(rel(d) + "/pack.json", "does not load: " + e.message); }
+  packApiOf[packName] = packApi;
   const inPack = {}, own = {};
   // quests.json: the pack's quests (docs/quests.md), not scripts
   if (fs.existsSync(path.join(d, "quests.json"))) {
@@ -117,6 +122,11 @@ D.notInstalled(S, scripts).forEach((i) => warn(i.where, i.msg));
 const langs = result.langs, texts = result.texts;
 
 later.forEach((f) => f());
+// watch stories (docs/api.md section 12) need API 3: an older OStim VN would play them as player stories
+for (const [id, s] of Object.entries(scripts)) {
+  const pk = packOf[id];
+  if (s && s.watch === true && pk && (packApiOf[pk] || 1) < 3) err(`script '${id}'`, `a watch story needs "api": 3 in its pack.json (pack '${pk}')`);
+}
 // quests (docs/quests.md): each pack's quests.json against the pack's own stories
 for (const qp of questPacks) {
   const r = QuestCore.check(qp.data, { scripts: qp.own });

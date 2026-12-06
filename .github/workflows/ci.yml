@@ -71,6 +71,8 @@ jobs:
         run: node --test tools/test-nexus-release.js
       - name: Thread starts (no questions from OStim)
         run: node tools/test-starts.js
+      - name: Watch stories
+        run: node tools/test-watch.js
       - name: Quest plugins and starts
         run: node tools/test-quests.js
       - name: Studio MCP server

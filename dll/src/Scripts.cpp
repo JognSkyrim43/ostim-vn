@@ -26,6 +26,7 @@ namespace OSV::Scripts
 		constexpr std::uint32_t kChoices = 'CHOI';
 		constexpr std::uint32_t kTransforms = 'TRNS';   // Transform.cpp: actors in another form
 		constexpr std::uint32_t kRunSequence = 'RUNS';
+		constexpr std::uint32_t kWatchPoses = 'WTCH';
 		constexpr std::uint32_t kVersion = 1;
 
 		std::filesystem::path Root() { return GameRelative("Data/OStimVN/scripts"); }
@@ -121,6 +122,7 @@ namespace OSV::Scripts
 		void Save(SKSE::SerializationInterface* a_intfc)
 		{
 			Transform::Save(a_intfc, kTransforms, kVersion);
+			Scene::SaveWatchPoses(a_intfc, kWatchPoses);
 			std::scoped_lock l(g_lock);
 			const auto lastRun = g_runSequence.Last();
 			a_intfc->WriteRecord(kRunSequence, kVersion, &lastRun, sizeof(lastRun));
@@ -162,7 +164,12 @@ namespace OSV::Scripts
 			};
 			std::uint32_t type = 0, version = 0, length = 0;
 			Transform::Revert();
+			Scene::RevertWatchPoses();
 			while (a_intfc->GetNextRecordInfo(type, version, length)) {
+				if (type == kWatchPoses) {
+					Scene::LoadWatchPoses(a_intfc, version, length);
+					continue;
+				}
 				if (type == kRunSequence) {
 					std::uint64_t lastRun = 0;
 					if (version == kVersion && length == sizeof(lastRun) &&
@@ -201,6 +208,7 @@ namespace OSV::Scripts
 		void Revert(SKSE::SerializationInterface*)
 		{
 			Transform::Revert();
+			Scene::RevertWatchPoses();
 			std::scoped_lock l(g_lock);
 			g_flags.clear();
 			g_choices.clear();
@@ -260,7 +268,7 @@ namespace OSV::Scripts
 		std::mutex                  g_pickLock;
 		std::map<std::string, Pick> g_lastPicks;   // version -> the last Choose for a new thread that picked it (OrderActors)
 
-		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets" };
+		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets", "watch" };
 
 		// a string field, "" when missing or not a string
 		std::string StrOf(const json& a_j, const char* a_key)
@@ -446,11 +454,14 @@ namespace OSV::Scripts
 					for (const char* k : { "furniture", "ref", "fallback" })
 						if (t.contains(k) && !t[k].is_string()) return at + "then." + k + " is not a string";
 					if (t.contains("radius") && !t["radius"].is_number()) return at + "then.radius is not a number";
+					if (t.contains("join") && !t["join"].is_boolean()) return at + "then.join is not true / false";
 				}
+				if (beat.contains("leave") && !beat["leave"].is_boolean()) return at + "leave is not true / false";
 			}
 			if (a_sc.contains("priority") && !a_sc["priority"].is_number()) return "priority is not a number";
 			if (a_sc.contains("trigger") && !(a_sc["trigger"].is_string() || strList(a_sc["trigger"]))) return "trigger is not a string or a list of strings";
 			if (a_sc.contains("sets") && !a_sc["sets"].is_object()) return "sets is not an object";
+			if (a_sc.contains("watch") && !a_sc["watch"].is_boolean()) return "watch is not true / false";
 			if (a_sc.contains("cast")) {
 				if (!a_sc["cast"].is_object()) return "cast is not an object { role: { id, optional } }";
 				for (const auto& [r, c] : a_sc["cast"].items()) {
@@ -467,6 +478,7 @@ namespace OSV::Scripts
 					if (su.contains(k) && !strList(su[k])) return std::string("setup.") + k + " is not a list of roles";
 				for (const auto k : { "undress", "auto", "postDialogue" })
 					if (su.contains(k) && !su[k].is_boolean()) return std::string("setup.") + k + " is not true / false";
+				if (su.contains("duration") && !su["duration"].is_number()) return "setup.duration is not a number (minutes)";
 				if (su.contains("furniture")) {
 					const auto& f = su["furniture"];
 					if (!(f.is_boolean() || f.is_string() || f.is_null() || f.is_object())) return "setup.furniture is not false or { type, radius, required }";
@@ -1053,6 +1065,16 @@ namespace OSV::Scripts
 		return out;
 	}
 
+	bool IsWatch(const std::string& a_id)
+	{
+		try {
+			const auto sc = Get(a_id);
+			return sc.is_object() && sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
+		} catch (...) {
+			return false;
+		}
+	}
+
 	bool TestOnly(const json& a_script)
 	{
 		const auto t = Triggers(a_script);
@@ -1063,11 +1085,14 @@ namespace OSV::Scripts
 	{
 		std::int64_t NowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
+		using RoleMap = std::map<std::string, RE::Actor*>;
+
 		// The cast bound to the actors, once, on the order they are given in (so `positions` and `dominant` name actors,
 		// whatever slot they end up in; CheckCore.bindCast): "player" (or id "player") is the player; a role with a
 		// character id takes the first actor with that id (any letter case); the other roles, in cast (file) order, take
 		// the actors left that are not the player, in the given order. False when a role that is not optional finds none.
-		bool BindIn(const std::vector<std::string>& a_order, const json& a_sc, const std::vector<RE::Actor*>& a_actors, std::map<std::string, RE::Actor*>& a_out)
+		bool BindIn(const std::vector<std::string>& a_order, const json& a_sc, const std::vector<RE::Actor*>& a_actors, RoleMap& a_out,
+			const RoleMap* a_preferred = nullptr)
 		{
 			a_out.clear();
 			if (!a_sc.is_object() || !a_sc.contains("cast") || !a_sc["cast"].is_object()) return true;
@@ -1078,6 +1103,11 @@ namespace OSV::Scripts
 				if (a && a != pc) others.emplace_back(a, Characters::IdOf(a));
 			std::set<RE::Actor*> used;
 			const auto optional = [](const json& c) { return c.is_object() && c.contains("optional") && c["optional"].is_boolean() && c["optional"].get<bool>(); };
+			const auto prefer = [&](const std::string& a_role) -> RE::Actor* {
+				if (!a_preferred) return nullptr;
+				const auto it = a_preferred->find(a_role);
+				return it != a_preferred->end() ? it->second : nullptr;
+			};
 			for (const auto& role : a_order) {
 				const auto& c = cast[role];
 				const auto  id = StrOf(c, "id");
@@ -1086,13 +1116,26 @@ namespace OSV::Scripts
 					continue;
 				}
 				if (id.empty()) continue;
-				const auto it = std::ranges::find_if(others, [&](const auto& o) { return !used.contains(o.first) && SameIdNoCase(o.second, id); });
+				const auto matches = [&](const auto& o) { return !used.contains(o.first) && SameIdNoCase(o.second, id); };
+				auto it = others.end();
+				if (const auto actor = prefer(role))
+					it = std::ranges::find_if(others, [&](const auto& o) { return o.first == actor && matches(o); });
+				if (it == others.end()) it = std::ranges::find_if(others, matches);
 				if (it == others.end()) {
 					if (optional(c)) continue;
 					return false;
 				}
 				used.insert(it->first);
 				a_out[role] = it->first;
+			}
+			// Retain actors for shared unnamed roles before giving unbound roles the remaining slots.
+			if (a_preferred) {
+				for (const auto& role : a_order) {
+					if (a_out.contains(role) || !StrOf(cast[role], "id").empty()) continue;
+					const auto actor = prefer(role);
+					if (actor && std::ranges::find(others, actor, [](const auto& a_entry) { return a_entry.first; }) != others.end() && used.insert(actor).second)
+						a_out[role] = actor;
+				}
 			}
 			for (const auto& role : a_order) {
 				const auto& c = cast[role];
@@ -1295,8 +1338,6 @@ namespace OSV::Scripts
 			return true;
 		}
 
-		using RoleMap = std::map<std::string, RE::Actor*>;
-
 		RE::Actor* RoleActor(const std::string& a_name, const RoleMap& a_roles)
 		{
 			if (a_name == "player") return RE::PlayerCharacter::GetSingleton();
@@ -1318,9 +1359,9 @@ namespace OSV::Scripts
 		//   2. setup.positions kept (most of its actors in their slot),
 		//   3. the given order (the first permutation).
 		// Then OStim itself is asked, best first, whether the order fulfils the start scene (Scene::FulfilsStart: its
-		// actor requirements too); OStim would drop the start scene otherwise. "requirements" when it accepts none.
+		// actor requirements too) for new threads. Migration keeps the arrangement but OStim picks its own opening.
 		Arranged Arrange(const Loaded& a_st, const std::string& a_id, const json& a_sc, const RoleMap& a_roles, const std::vector<RE::Actor*>& a_actors,
-			const Slots& a_pairing, const Slots* a_first, const std::string& a_start, const WhoMap& a_who, bool a_loose)
+			const Slots& a_pairing, const Slots* a_first, const std::string& a_start, const WhoMap& a_who, bool a_loose, bool a_checkStart)
 		{
 			const auto n = a_actors.size();
 			const auto setup = a_sc.contains("setup") && a_sc["setup"].is_object() ? a_sc["setup"] : json::object();
@@ -1374,7 +1415,7 @@ namespace OSV::Scripts
 				return a.rank < b.rank;
 			});
 			for (const auto& c : cands) {
-				const auto ok = Scene::FulfilsStart(c.actors, a_start);
+				const auto ok = a_checkStart ? Scene::FulfilsStart(c.actors, a_start) : std::nullopt;
 				if (!ok || *ok) {
 					if (dom && static_cast<std::size_t>(c.dom) < n)
 						logger::info("script {}: {} of {} actors sit in a slot that matches their dom / sub (no order that fits allows more)", a_id, c.dom, n);
@@ -1393,18 +1434,28 @@ namespace OSV::Scripts
 			RoleMap                 roles;
 		};
 
-		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, bool a_newThread, bool a_loose,
+		enum class CastUse { Running, Starting, JoinInput, Joined };
+
+		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, CastUse a_use, bool a_loose,
 			const RoleMap* a_given)
 		{
 			if (!a_st.all.contains(a_id)) return { "unknown-script", 0, {}, {} };
 			const auto& sc = a_st.all[a_id];
+			const bool starting = a_use == CastUse::Starting;
+			const bool arrange = starting || a_use == CastUse::JoinInput;
+			const bool joining = a_use == CastUse::JoinInput || a_use == CastUse::Joined;
+			const bool watch = sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
+			if (watch) {
+				if (joining) return { "watch", 0, {}, {} };
+				if (std::ranges::any_of(a_actors, [](const RE::Actor* a) { return a && a->IsPlayerRef(); })) return { "cast", 0, {}, {} };
+			}
 			const auto  off = a_st.off.find(a_id);
 			if (off != a_st.off.end() && off->second == "invalid") return { "invalid", 3, {}, {} };
 			RoleMap roles;
 			// a binding made before (StartScript's, for the same actors): kept, so each role keeps its actor
 			const bool given = a_given && std::ranges::all_of(*a_given, [&](const auto& kv) { return kv.second && std::ranges::find(a_actors, kv.second) != a_actors.end(); });
-			if (given) roles = *a_given;
-			else if (!BindIn(CastIds(a_st, a_id, sc), sc, a_actors, roles)) return { "cast", 0, {}, {} };
+			if (given && !joining) roles = *a_given;
+			else if (!BindIn(CastIds(a_st, a_id, sc), sc, a_actors, roles, joining ? a_given : nullptr)) return { "cast", 0, {}, {} };
 			const auto p = PairingOf(sc);
 			const auto fs = a_st.firstSlots.find(a_id);
 			const Slots* first = fs == a_st.firstSlots.end() ? nullptr : &fs->second;
@@ -1419,20 +1470,38 @@ namespace OSV::Scripts
 				if (want && want != a_actors.size()) return { "actors", 1, {}, {} };
 			}
 			auto ordered = a_actors;
-			if (a_newThread) {
-				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose);
+			if (arrange) {
+				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose, starting);
 				if (!ar.why.empty()) return { ar.why, 2, {}, {} };
 				ordered = std::move(ar.actors);
 			} else if (!p.empty() && !Fits(p, ordered, a_who, a_loose)) {
 				return { "sexes", 2, {}, {} };   // a running scene: OStim's slot order
 			}
+			if (a_use == CastUse::Joined && first &&
+				(!TypesFit(*first, ordered, a_who) || (Scene::IntendedSexOnly() && !Fits(*first, ordered, a_who, a_loose))))
+				return { "sexes", 2, {}, {} };
 			if (off != a_st.off.end()) return { off->second, 3, {}, {} };
 			// A new thread needs the resolved opening. Existing threads with a pairing also need the slot check.
-			if ((!p.empty() || a_newThread) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
+			if ((!p.empty() || starting || joining) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
 			// a new thread can't take an actor that is already in an OStim thread (OStim would refuse the start)
-			if (a_newThread)
+			if (starting)
 				for (const auto a : a_actors)
-					if (Scene::InAnyThread(a)) return { "busy", 3, {}, {} };
+					if (Scene::InAnyThread(a)) {
+						logger::debug("start {}: OStim reports actor {:08X} in a thread", a_id, a->GetFormID());
+						return { "busy", 3, {}, {} };
+					}
+			// a watch story: the player is not in the thread, but watches and may join: no thread of theirs runs, and the
+			// cast is in the player's cell (OStim ends an NPC thread whose scene the player has left)
+			if (starting && watch) {
+				if (Scene::PlayerThreadRunning()) {
+					logger::debug("start {}: another scene owns the overlay or OStim's player thread is active", a_id);
+					return { "busy", 3, {}, {} };
+				}
+				const auto pc = RE::PlayerCharacter::GetSingleton();
+				const auto cell = pc ? pc->GetParentCell() : nullptr;
+				for (const auto a : a_actors)
+					if (!cell || a->GetParentCell() != cell) return { "cell", 3, {}, {} };
+			}
 			if (auto why = RequiresWhy(sc.value("requires", json()), sc.value("cast", json::object()), roles); !why.empty()) return { why, 3, {}, {} };
 			return { "", 4, std::move(ordered), std::move(roles) };
 		}
@@ -1457,7 +1526,7 @@ namespace OSV::Scripts
 					}
 				}
 			}
-			return Evaluate(a_st, a_id, a_actors, who, true, a_loose, nullptr);
+			return Evaluate(a_st, a_id, a_actors, who, CastUse::Starting, a_loose, nullptr);
 		}
 
 		bool SameActors(const std::vector<RE::Actor*>& a_a, const std::vector<RE::Actor*>& a_b)
@@ -1466,16 +1535,17 @@ namespace OSV::Scripts
 		}
 	}
 
-	Pick Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread, const std::map<std::string, RE::Actor*>* a_roles,
-		const std::set<std::string>* a_except)
+	static Pick ChooseFor(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, CastUse a_use, const RoleMap* a_roles,
+		const std::set<std::string>* a_except, bool a_exactVersion = false)
 	{
 		try {
+			const bool starting = a_use == CastUse::Starting;
 			const auto st = State();
 			const auto id = st->ids.Resolve(a_id);
 			const auto sc = st->all.find(id);
 			if (sc == st->all.end()) return { "", {}, "unknown-script", {} };
 			std::vector<std::string> cands{ id };
-			if (!sc->contains("versionOf")) {   // a version asked by its own id: only that one
+			if (!a_exactVersion && !sc->contains("versionOf")) {   // a version asked by its own id: only that one
 				if (const auto g = st->groups.find(id); g != st->groups.end()) cands = g->second;
 			}
 			std::set<std::string> except;
@@ -1490,7 +1560,7 @@ namespace OSV::Scripts
 			const bool both = std::ranges::any_of(who, [](const auto& w) { return w.second.sex == 'B'; });
 			const auto remember = [&](const std::string& id, Eval e) {
 				Pick pick{ id, std::move(e.actors), "", std::move(e.roles) };
-				if (a_newThread) {
+				if (starting) {
 					std::scoped_lock l(g_pickLock);
 					g_lastPicks[id] = pick;
 				}
@@ -1499,9 +1569,9 @@ namespace OSV::Scripts
 			std::vector<std::string> solo;
 			for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
 				for (const auto& c : cands) {
-					auto e = Evaluate(*st, c, a_actors, who, a_newThread, loose == 1, a_roles);
+					auto e = Evaluate(*st, c, a_actors, who, a_use, loose == 1, a_roles);
 					const auto fallback = st->soloFallbacks.find(c);
-					if (a_newThread && !a_roles && fallback != st->soloFallbacks.end() && a_actors.size() == 2) {
+					if (starting && !a_roles && fallback != st->soloFallbacks.end() && a_actors.size() == 2) {
 						e = EvaluateSoloSource(*st, c, a_actors, who, loose == 1);
 						if (e.why.empty()) {
 							if (!except.contains(fallback->second) &&
@@ -1518,7 +1588,7 @@ namespace OSV::Scripts
 			const auto player = RE::PlayerCharacter::GetSingleton();
 			if (who.contains(player))
 				for (const auto& c : solo) {
-					auto e = Evaluate(*st, c, { player }, who, true, both, nullptr);
+					auto e = Evaluate(*st, c, { player }, who, CastUse::Starting, both, nullptr);
 					if (e.why.empty()) return remember(c, std::move(e));
 				}
 			return { "", {}, best.why.empty() ? std::string("unknown-script") : best.why, {} };
@@ -1526,6 +1596,23 @@ namespace OSV::Scripts
 			logger::error("script {}: {} (a field of an unexpected type?): it can't play", a_id, e.what());
 			return { "", {}, "invalid", {} };
 		}
+	}
+
+	Pick Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread, const RoleMap* a_roles,
+		const std::set<std::string>* a_except)
+	{
+		return ChooseFor(a_id, a_actors, a_newThread ? CastUse::Starting : CastUse::Running, a_roles, a_except);
+	}
+
+	Pick ArrangeJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap& a_roles,
+		const std::set<std::string>& a_tried)
+	{
+		return ChooseFor(a_id, a_actors, CastUse::JoinInput, &a_roles, &a_tried);
+	}
+
+	Pick CheckJoinVersion(const std::string& a_version, const std::vector<RE::Actor*>& a_actors, const RoleMap* a_roles)
+	{
+		return ChooseFor(a_version, a_actors, CastUse::Joined, a_roles, nullptr, true);
 	}
 
 	std::optional<Pick> LastPick(const std::string& a_version)
@@ -1558,7 +1645,7 @@ namespace OSV::Scripts
 	{
 		try {
 			const auto st = State();
-			return Evaluate(*st, st->ids.Resolve(a_versionId), a_actors, WhoOf(a_actors), false, true, nullptr).why;   // OStim has seated them: its sex rule
+			return Evaluate(*st, st->ids.Resolve(a_versionId), a_actors, WhoOf(a_actors), CastUse::Running, true, nullptr).why;   // OStim has seated them: its sex rule
 		} catch (const std::exception& e) {
 			logger::error("script {}: {}", a_versionId, e.what());
 			return "invalid";
@@ -1582,7 +1669,7 @@ namespace OSV::Scripts
 					if (std::ranges::find(t, "scene") == t.end() || Lower(StartSceneOf(*st, v)) != Lower(a_sceneId)) continue;
 					Eval e;
 					for (int loose = 0; loose < (both ? 2 : 1); ++loose) {
-						e = Evaluate(*st, v, a_actors, who, false, loose == 1, nullptr);
+						e = Evaluate(*st, v, a_actors, who, CastUse::Running, loose == 1, nullptr);
 						if (e.why.empty()) break;
 					}
 					if (!e.why.empty()) continue;

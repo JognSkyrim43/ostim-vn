@@ -205,6 +205,7 @@ namespace OSV::Test
 		// scene). OSVCall check / start then leave out the actor selected in the console, which it can't take ("actors")
 		bool Solo(const std::string& a_id)
 		{
+			if (Scripts::IsWatch(a_id)) return false;
 			const auto self = Scripts::Get(a_id);
 			if (!self.is_object()) return false;
 			const auto ids = self.contains("versionOf") ? std::vector<std::string>{ a_id } : Scripts::Versions(a_id);
@@ -303,11 +304,19 @@ namespace OSV::Test
 				Automation(op, hasArg ? at(2) : std::string(), hasArg ? value : at(2));
 				return true;
 			}
-			const auto arg = op == "check" || op == "start" || op == "choice" || op == "version" ? Scripts::CanonicalId(at(2)) : at(2);
+			const auto arg = op == "check" || op == "start" || op == "watch" || op == "choice" || op == "version" ? Scripts::CanonicalId(at(2)) : at(2);
 			const auto selRef = RE::Console::GetSelectedRef();
 			const auto sel = selRef ? selRef->As<RE::Actor>() : nullptr;
 			const bool with = sel && !sel->IsPlayerRef() && !((op == "check" || op == "start") && Solo(arg));
-			if (op == "check" || op == "start") Scripts::AllowTest();   // dev tests: `trigger: "test"` scripts may start
+			if (op == "check" || op == "start" || op == "watch") Scripts::AllowTest();   // dev tests: `trigger: "test"` scripts may start
+			if (op == "watch") {
+				// OSVTest watch <script>: a watch story with its cast found near (Lydia + Aela in osvdev-watch): OStimVN.StartWatchNearby
+				CallPapyrus("StartWatchNearby", arg, 2000.0f);
+			} else if (op == "camera") {
+				// the watch camera now: "cinematic" (Cinematic OStim Camera films), "ostim" (OStim's scene camera), or "none"
+				Print(std::string("watching: ") + (Scene::Watching() ? "yes" : "no") + ", camera: " + Camera::WatchState());
+				logger::info("OSVTest camera: watching {}, watch camera {}", Scene::Watching(), Camera::WatchState());
+			} else
 			if (op == "check" && with) CallPapyrus("CheckScript", arg, std::vector<RE::Actor*>{ sel });
 			else if (op == "start" && with) CallPapyrus("StartScriptWith", arg, static_cast<RE::Actor*>(sel), static_cast<RE::Actor*>(nullptr),
 				static_cast<RE::Actor*>(nullptr), static_cast<RE::Actor*>(nullptr));

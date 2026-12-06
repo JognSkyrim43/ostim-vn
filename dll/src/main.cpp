@@ -86,8 +86,10 @@ namespace
 				OSV::Transform::OnGameLoaded();
 				// SKSE sends the result in the pointer value. Registrations from the
 				// destination co-save have been restored by the successful load.
-				if (a_msg->type == SKSE::MessagingInterface::kPostLoadGame && a_msg->data)
+				if (a_msg->type == SKSE::MessagingInterface::kPostLoadGame && a_msg->data) {
+					OSV::Scene::RestoreWatchPoses();
 					OSV::Scripts::FlushDroppedRuns(true);
+				}
 				Notice();
 				break;
 			default:

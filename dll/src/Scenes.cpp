@@ -25,6 +25,7 @@ namespace OSV::Scenes
 		bool       g_loaded = false;
 		std::atomic<bool> g_ready{ false };   // g_list is complete
 		json       g_list = json::array();
+		std::unordered_map<std::string, std::size_t> g_sceneIndices;
 		std::unordered_map<std::string, std::vector<std::string>> g_slotTypes;   // lower-case scene id -> its slots' types
 		std::unordered_map<std::string, std::string> g_furniture;              // lower-case scene id -> furniture type, lower case ("" = none)
 		std::unordered_map<std::string, std::string> g_superType;              // furniture type -> its supertype (OStim "furniture types" files)
@@ -154,6 +155,7 @@ namespace OSV::Scenes
 					auto& types = g_slotTypes[lower];
 					for (const auto& a : entry["actors"]) types.push_back(a["type"].get<std::string>());
 					g_furniture[lower] = entry["furniture"].is_string() ? Lower(entry["furniture"].get<std::string>()) : std::string();
+					g_sceneIndices[lower] = g_list.size();
 					g_list.push_back(std::move(entry));
 				} catch (const std::exception& ex) {
 					++bad;
@@ -204,6 +206,40 @@ namespace OSV::Scenes
 			g_ready = true;
 		}
 		return g_list;
+	}
+
+	// the scene's moves as OStim's navigation list shows them for a player thread (a watch thread's list is the player UI's)
+	json Moves(const std::string& a_sceneId)
+	{
+		json out = json::array();
+		if (!g_ready.load()) return out;
+		std::scoped_lock l(g_lock);
+		const auto at = g_sceneIndices.find(Lower(a_sceneId));
+		if (at == g_sceneIndices.end()) return out;
+		for (const auto& nav : g_list[at->second]["navigations"]) {
+			if (!nav.is_string()) continue;
+			const auto dest = nav.get<std::string>();
+			std::string name = dest, final = dest;
+			bool transition = false;
+			if (const auto d = g_sceneIndices.find(Lower(dest)); d != g_sceneIndices.end()) {
+				const auto& e = g_list[d->second];
+				if (e.contains("name") && e["name"].is_string()) name = e["name"].get<std::string>();
+				if (e.contains("destination") && e["destination"].is_string()) {
+					final = e["destination"].get<std::string>();
+					transition = true;
+				}
+			}
+			out.push_back({ { "sceneId", dest }, { "dest", final }, { "label", name }, { "transition", transition } });
+		}
+		return out;
+	}
+
+	bool IsTransition(const std::string& a_sceneId)
+	{
+		if (!g_ready.load()) return false;
+		std::scoped_lock l(g_lock);
+		const auto at = g_sceneIndices.find(Lower(a_sceneId));
+		return at != g_sceneIndices.end() && g_list[at->second]["destination"].is_string();
 	}
 
 	std::optional<std::vector<std::string>> SlotTypes(const std::string& a_sceneId)
