@@ -711,7 +711,13 @@ namespace OSV::Scene
 			SKSE::GetTaskInterface()->AddTask([a_type, a_id, climaxThread]() {
 				switch (a_type) {
 				case TA::ThreadEvent::ThreadStarted: OnStart(a_id, climaxThread); break;
-				case TA::ThreadEvent::ThreadEnded: OnEnd(a_id, climaxThread); break;
+				case TA::ThreadEvent::ThreadEnded:
+					// OStim restores its saved camera settings before notifying ThreadEnded. That snapshot can contain
+					// the watch's values. An unrelated player scene may have no overlay, so restore outside OnEnd's guards.
+					if (g_thread && a_id == g_thread->GetPlayerThreadID() && !g_thread->IsThreadValid(a_id))
+						Camera::RestoreHandedOffSettings();
+					OnEnd(a_id, climaxThread);
+					break;
 				case TA::ThreadEvent::NodeChanged:
 					if (g_active.load()) {
 						if (View::Shown()) View::Send(json{ { "type", "node" }, { "data", State() } }.dump());
@@ -1699,6 +1705,7 @@ namespace OSV::Scene
 	{
 		RevertWatchPoses();
 		Camera::WatchEnd("load");
+		Camera::RestoreHandedOffSettings();
 		ClearWatch();
 		g_join = {};
 		Scripts::CaptureDroppedRun(g_storyLifetime.Playing(g_epoch.load()), g_playingRun);

@@ -92,6 +92,14 @@ ok("DLL: a player scene abandons the watch before metadata lookup and keeps its 
   /if \(g_watch\) AbandonWatch[^;]+;\s*const auto seq = \+\+g_startSeq/.test(scene) &&
   /playerScene \? Camera::WatchExit::PlayerScene : Camera::WatchExit::Restore/.test(scene) &&
   /if \(a_exit == WatchExit::PlayerScene\) \{[\s\S]*?g_watchChanges = \{\};[\s\S]*?return;\s*\}\s*RestoreWatchView\(\)/.test(watchEnd));
+const handedOffSettings = watchEnd.slice(watchEnd.indexOf("if (a_exit == WatchExit::PlayerScene)"), watchEnd.indexOf("RestoreWatchView();"));
+ok("DLL: watch handoff retains the pre-watch FOV and free-camera speed without applying them",
+  /g_handedOffSettings.fovBefore = g_watchChanges.settings.fovBefore/.test(handedOffSettings) &&
+  /g_handedOffSettings.freeSpeedBefore = g_watchChanges.settings.freeSpeedBefore/.test(handedOffSettings) &&
+  !/RestoreSettings\(/.test(handedOffSettings));
+ok("DLL: an unowned player thread can restore the saved camera settings after its end",
+  /case TA::ThreadEvent::ThreadEnded:[\s\S]*?if \(g_thread && a_id == g_thread->GetPlayerThreadID\(\) && !g_thread->IsThreadValid\(a_id\)\)\s*Camera::RestoreHandedOffSettings\(\);\s*OnEnd/.test(scene) &&
+  /void RestoreHandedOffSettings\(\)\s*\{\s*const auto settings = std::exchange\(g_handedOffSettings, \{\}\);[\s\S]*?RestoreSettings\(settings\)/.test(camera));
 const capture = scene.slice(scene.indexOf("void CaptureWatchPoses("), scene.indexOf("void ReportFailedStart("));
 ok("DLL: a builder watch captures local poses regardless of earlier picks and keeps only the live cast",
   /cell->ForEachReference/.test(capture) && /Is3DLoaded\(\)/.test(capture) && !/g_pendingActors|Scripts::LastPick/.test(capture) &&

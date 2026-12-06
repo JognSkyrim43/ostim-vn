@@ -686,7 +686,8 @@ Rules
   OStim attaches its camera and Cinematic OStim Camera films only for the player's thread, so OStim VN starts them for the watch
   thread (COC: its `WatchToggle` path, tried up to 6 times, then OStim's scene camera in `auto`) and puts everything back on leave,
   end, join (the same camera mode hands over to the player's scene), load, combat and a lost sight. If a player scene
-  has already started, its active camera takes over from the watch. The dev command `OSVCall camera` prints
+  has already started, its active camera takes over from the watch. OStim VN restores the pre-watch FOV and
+  free-camera speed after that player scene ends. The dev command `OSVCall camera` prints
   `state.camera` (`cinematic`, `ostim` or `none`). COC stops when the player moves, opens a menu or talks, and films
   within its own range (`iWatchRange`, 1500); OStim VN does not restart it. COC can show its Watch-key setup hint when
   it sees an NPC thread. Its `COC.ini` setting `[OStim] bWatchNotice=0` disables watch notifications globally.

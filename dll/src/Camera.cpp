@@ -151,10 +151,16 @@ namespace OSV::Camera
 			bool freeRotationEnabled;
 		};
 
-		struct WatchCameraChanges
+		struct CameraSettings
 		{
 			std::optional<float> fovBefore;
 			std::optional<float> freeSpeedBefore;
+		};
+		CameraSettings g_handedOffSettings;
+
+		struct WatchCameraChanges
+		{
+			CameraSettings settings;
 			std::optional<RE::NiPoint3> angleBefore;
 			std::optional<ThirdPersonView> thirdBefore;
 			std::optional<RE::BSTPoint2<float>> freeRotationBefore;
@@ -327,17 +333,28 @@ namespace OSV::Camera
 			}
 			if (!freeCam || cam->IsInFreeCameraMode()) AimAtCast(cam);
 			if (freeCam) {
-				if (const auto speed = RE::GetINISetting("fFreeCameraTranslationSpeed:Camera"); speed && OStimGlobal(kOStimFreeCamSpeed) > 0.0f) {
-					g_watchChanges.freeSpeedBefore = speed->data.f;
-					speed->data.f = OStimGlobal(kOStimFreeCamSpeed);
+				const auto value = OStimGlobal(kOStimFreeCamSpeed);
+				if (const auto speed = RE::GetINISetting("fFreeCameraTranslationSpeed:Camera"); speed && value > 0.0f && speed->data.f != value) {
+					g_watchChanges.settings.freeSpeedBefore = speed->data.f;
+					speed->data.f = value;
 				}
 			}
 			if (fov > 0.0f && cam->GetRuntimeData2().worldFOV != fov) {
-				g_watchChanges.fovBefore = cam->GetRuntimeData2().worldFOV;
+				g_watchChanges.settings.fovBefore = cam->GetRuntimeData2().worldFOV;
 				cam->GetRuntimeData2().worldFOV = fov;
 			}
 			logger::info("camera: watch: OStim's scene camera ({}{}, FOV {})", freeCam ? "free camera" : improved ? "Improved Camera third person" : "the player's own view",
 				improved ? ", Improved Camera on" : "", cam->GetRuntimeData2().worldFOV);
+		}
+
+		void RestoreSettings(const CameraSettings& a_settings)
+		{
+			if (a_settings.fovBefore) {
+				if (const auto cam = RE::PlayerCamera::GetSingleton()) cam->GetRuntimeData2().worldFOV = *a_settings.fovBefore;
+			}
+			if (a_settings.freeSpeedBefore) {
+				if (const auto speed = RE::GetINISetting("fFreeCameraTranslationSpeed:Camera")) speed->data.f = *a_settings.freeSpeedBefore;
+			}
 		}
 
 		void RestoreWatchView()
@@ -369,11 +386,8 @@ namespace OSV::Camera
 					free->rotation = *changes.freeRotationBefore;
 					free->translation = changes.freePositionBefore;
 				}
-				if (changes.fovBefore) cam->GetRuntimeData2().worldFOV = *changes.fovBefore;
 			}
-			if (changes.freeSpeedBefore) {
-				if (const auto speed = RE::GetINISetting("fFreeCameraTranslationSpeed:Camera")) speed->data.f = *changes.freeSpeedBefore;
-			}
+			RestoreSettings(changes.settings);
 			if (map && changes.pushedFreeContext) map->PopInputContext(kFreeCameraContext);
 			if (map && changes.disabledPovSwitch) map->GetRuntimeData().enabledControls.set(kPovSwitch);
 			if (const auto controls = RE::PlayerControls::GetSingleton(); controls && changes.enabledPovScript) controls->data.povScriptMode = false;
@@ -421,6 +435,7 @@ namespace OSV::Camera
 	void WatchBegin(std::uint32_t a_thread)
 	{
 		WatchEnd("a new watch");
+		RestoreHandedOffSettings();   // binding a watch requires the player thread to be gone
 		const auto seq = ++g_wseq;
 		g_wthread = a_thread;
 		g_wtoggled = false;
@@ -456,6 +471,8 @@ namespace OSV::Camera
 		if (a_exit == WatchExit::PlayerScene) {
 			// OStim has already applied its scene camera by the time ThreadStarted arrives. It takes over any
 			// active free-camera input context, and COC stops watching when the player's scene starts.
+			if (!g_handedOffSettings.fovBefore) g_handedOffSettings.fovBefore = g_watchChanges.settings.fovBefore;
+			if (!g_handedOffSettings.freeSpeedBefore) g_handedOffSettings.freeSpeedBefore = g_watchChanges.settings.freeSpeedBefore;
 			g_watchChanges = {};
 			logger::info("camera: watch ended ({}); handed off to the player scene", a_why);
 			return;
@@ -463,6 +480,14 @@ namespace OSV::Camera
 		RestoreWatchView();
 		if (toggled) CocStopIfFilming(g_wseq, thread, 2);
 		logger::info("camera: watch ended ({}): {}", a_why, mode == WMode::Cinematic ? "cinematic camera" : mode == WMode::OStim ? "OStim's scene camera put back" : "no camera of ours was on");
+	}
+
+	void RestoreHandedOffSettings()
+	{
+		const auto settings = std::exchange(g_handedOffSettings, {});
+		if (!settings.fovBefore && !settings.freeSpeedBefore) return;
+		RestoreSettings(settings);
+		logger::info("camera: restored pre-watch settings after the player scene");
 	}
 
 	void AfterJoin(RE::Actor* a_partner)
