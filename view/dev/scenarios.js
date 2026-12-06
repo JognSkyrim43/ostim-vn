@@ -10,6 +10,7 @@
      note      a panel note
      lang      the dialogue language for this scenario (the Settings pick is not changed)
      settings  true: the Settings dropdown is open
+     scripts   mock installed script catalog instead of /api/scripts
      endArmed  true: End has been clicked once (it asks before it ends the scene)
      page      the page of the line on screen (a long line split into pages)
      labels    true: the button labels under the top icons show (the first scenes show them); default off
@@ -138,8 +139,15 @@
       lines: [{ who: "partner", text: { en: "(no English)", zh: "我们应该在天黑之前回到路上。河木镇的旅店老板不会把房间留到黄昏之后，我可不想再在松树底下睡一晚了，领主大人。明天一早我们还要赶去雪漫城，路上可能还会遇到强盗和野狼，所以今晚一定要好好休息。我会先去看看马匹，再去买些干粮和药水，您不用担心这些小事情，只管好好睡一觉就行了。" } }],
     },
     "settings-lang": {
-      title: "Settings open: the Language row",
+      title: "Settings: installed story languages first",
       state: { sceneId: "OStim2PStandingHugMF", name: "Standing Hug [MF]", options: holdingOptions },
+      scripts: { raven: { language: "de", title: { de: "Der Rabe", ru: "Ворон" } } },
+      lines: talk, pos: 1, settings: true,
+    },
+    "settings-lang-empty": {
+      title: "Settings: no installed story languages",
+      state: { sceneId: "OStim2PStandingHugMF", name: "Standing Hug [MF]", options: holdingOptions },
+      scripts: {},
       lines: talk, pos: 1, settings: true,
     },
     "end-armed": {

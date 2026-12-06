@@ -69,13 +69,14 @@ language codes with the main language in it (`docs/reference.md` section 12):
 { who: "partner", text: { en: "Your hands are cold.", ru: "У вас холодные руки.", de: "Eure Hände sind kalt." } }
 ```
 
-- **Which language:** Settings → Language (the row shows only when the lines come in more than one language).
+- **Which language:** Settings → Language.
   "Auto" follows the game's language (`sLanguage` in Skyrim.ini, which the DLL reports as `state.lang`), else the
   browser's, else English.
 - **Missing text:** a line without the language in use shows its pack's main language (else English, else the first
   language it has). Each miss is logged once to `OStimVN.log` (`i18n: no 'de' text for: …`), so a translator can find
   the gaps. The trigger lines (`view/data/lines.js`) are English.
-- **The languages offered:** each pack's main language, every language a text has, and English (the trigger lines).
+- **The languages offered:** Auto comes first. Green languages have text in at least one installed story. Red
+  languages are also selectable and use each story's fallback. English trigger lines do not count as story text.
 - `{partners}` joins names with that language's "and" (`view/js/i18n.js`, `WORDS`).
 - `osvdev-basic` is in English, Russian, German, French, Spanish, Polish and Chinese, and serves as the example. The
   translations are machine-quality: a native speaker should review them.
