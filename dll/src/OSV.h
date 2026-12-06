@@ -21,6 +21,7 @@ namespace OSV
 		std::string   page = "OStimVN/index.html";
 		std::string   logLevel = "info";
 		std::uint32_t webPort = 8790;       // the local web server (127.0.0.1 only): the Characters page and its API; 0 = off
+		bool          followMe = true;
 		bool          devCommands = false;  // [Dev] Commands = 1: the OSVTest console command (read at data load; Test.cpp)
 	};
 	Settings&   GetSettings();

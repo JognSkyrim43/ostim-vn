@@ -260,6 +260,8 @@ Suggestions only; skip what doesn't fit the story.
 - would_play with the actors you have in mind, with "choices" to walk each branch and see what it does in game; preview_quest when the pack has quest starts (its talk items take "choices" too, so the story's flags apply).`;
 
 const QUESTS = `## Quest starts (add_start)
+
+Set "follow": false for a Talk to start tied to a fixed place. Eligible Talk to starts offer Here / Follow me by default.
 A start is how the player begins a story with an actor, while a quest runs.
 - how: "talk" (default for a human): the player talks to the actor, picks the line "say", the actor answers "reply",
   then the story plays. "spell" (best for creatures; can't clash with other mods' prompts): the player gets a lesser

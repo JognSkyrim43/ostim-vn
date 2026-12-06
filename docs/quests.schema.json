@@ -65,6 +65,7 @@
         "story": { "type": "string", "description": "a story id of this pack (its version for the player and the actor plays)" },
         "stories": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "several stories instead of story: the first that can play now, or a menu (pick)" },
         "pick": { "enum": ["first", "menu"], "description": "with stories: \"first\" (default) plays the first that can play; \"menu\" lets the player choose from those that can (the overlay's story menu)" },
+        "follow": { "type": "boolean", "default": true, "description": "Allow the Follow me choice for a Talk to start with a story. Set false for a fixed place." },
         "refuse": { "type": "string", "description": "what the actor says when the story can't play now" },
         "cooldown": { "oneOf": [{ "const": "once" }, { "type": "number", "exclusiveMinimum": 0 }], "description": "after the story reaches its end: \"once\" (never again) or game hours until the start shows again (24: once a day). A float global per start in the plugin, compared with GameDaysPassed" },
         "when": {

@@ -4,6 +4,16 @@ OStim VN shows OStim scenes like a visual novel. A text box with dialogue and po
 the scene, and a small bar of controls sits at the top. You read at your own pace. With a story (a "script"), reading
 on also moves the scene on.
 
+## Pick where a story begins
+
+After a story's dialogue, choose **Here** to start or **Follow me** to lead the actors. Talk to the same
+speaker again to choose **This is the place.**, **Follow me a bit further.**, or **Never mind.** The game
+checks that the story can still play at the chosen place. Canceling leaves the original story available.
+
+The actors stop following after 24 game hours, a wait or sleep of at least two game hours, combat involving
+a follower, or about 20 seconds too far away or across a worldspace boundary. Loading a save ends any
+temporary follow and releases the actors. The **Follow me before a story** toggle is under **OStim VN → Story options**.
+
 ## What you need
 
 - Skyrim SE or AE with SKSE and Address Library

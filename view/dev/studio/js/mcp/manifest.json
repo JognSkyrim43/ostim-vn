@@ -1714,6 +1714,10 @@
       ],
       "description": "\"first\" (default) or \"menu\""
      },
+     "follow": {
+      "type": "boolean",
+      "description": "Set false for a Talk to story tied to a fixed place. Defaults to true. Replace keeps the previous value when omitted."
+     },
      "refuse": {
       "type": "string",
       "description": "what the actor says (a notice for a prompt or a spell) when no story can play now"

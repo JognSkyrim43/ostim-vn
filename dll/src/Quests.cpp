@@ -39,8 +39,10 @@
 #include "OSV.h"
 #include "IdIndex.h"
 #include "QuestActors.h"
+#include "QuestCast.h"
 #include "QuestEventQueue.h"
 #include "QuestEvents.h"
+#include "QuestFollow.h"
 #include "RunResult.h"
 #include "StoryLifetime.h"
 
@@ -78,6 +80,7 @@ namespace OSV::Quests
 		{
 			std::string pack, quest, id, refuse, npc;
 			std::vector<std::string> stories;   // story, or stories in order
+			bool        follow = true;
 			bool        menu = false;       // pick "menu": the player picks one of those that can play
 			bool        dialogueRefusals = false;
 			bool        interact = false;   // a prompt or a spell on the actor (its effect), not a dialogue line (its INFO)
@@ -150,6 +153,30 @@ namespace OSV::Quests
 			std::string text;
 		};
 		std::shared_ptr<const RefusalSubtitle> g_refusalSubtitle;
+
+		// Matches the records in mcm/OStimVN.esp (tools/build-follow-plugin.js).
+		constexpr RE::FormID kFollowQuest = 0x801, kFollowMessage = 0x80B;
+		constexpr std::array<RE::FormID, 3> kFollowInfos{ 0x803, 0x806, 0x809 };
+		struct Meeting
+		{
+			std::uint64_t token, generation;
+			RE::FormID info;
+			std::string story;
+			RE::ActorHandle speaker;
+			std::vector<RE::ActorHandle> actors;   // exact non-player cast, empty for solo
+		};
+		struct Escort
+		{
+			Meeting meeting;
+			Follow::Progress progress;
+			std::optional<float> restStarted;
+			bool placeRequested = false;
+			bool checking = false;
+		};
+		std::optional<Meeting> g_where;
+		bool g_whereShowing = false;
+		std::optional<Escort> g_escort;
+		std::uint64_t g_meetingToken = 0;
 
 		std::shared_ptr<const Data> Snapshot()
 		{
@@ -705,37 +732,26 @@ namespace OSV::Quests
 			return (p.is_string() && p.get<std::string>().size() == 1) || (p.is_array() && p.size() == 1);
 		}
 
-		// the actors a story plays with: the start's actor, then the story's other named cast found near the player
-		// (requires.nearby gives the distance, else 2000 units), so a three-person story brings Aela along
 		std::vector<RE::Actor*> CastWith(const std::string& a_story, RE::Actor* a_actor)
 		{
-			std::vector<RE::Actor*> out;
-			if (!a_actor) return out;
-			out.push_back(a_actor);
-			const auto sc = Scripts::Get(Scripts::Story(a_story));
-			if (!sc.is_object() || !sc.contains("cast") || !sc["cast"].is_object()) return out;
-			const auto mine = Characters::IdOf(a_actor);
-			const json nearby = sc.contains("requires") && sc["requires"].is_object() && sc["requires"].contains("nearby") && sc["requires"]["nearby"].is_object() ? sc["requires"]["nearby"] : json::object();
-			for (auto& [role, r] : sc["cast"].items()) {
-				if (!r.is_object() || !r.contains("id") || !r["id"].is_string() || r.value("optional", false)) continue;
-				const auto id = r["id"].get<std::string>();
-				if (id == "player" || _stricmp(id.c_str(), mine.c_str()) == 0 || out.size() >= 4) continue;
-				const float radius = nearby.contains(role) && nearby[role].is_number() ? nearby[role].get<float>() : 2000.0f;
-				for (const auto a : Scripts::NearbyCharacters({ id }, radius))
-					if (std::find(out.begin(), out.end(), a) == out.end()) out.push_back(a);
-			}
-			return out;
+			if (!a_actor) return {};
+			return ResolveQuestCast(Scripts::Get(Scripts::Story(a_story)), a_actor, Characters::IdOf(a_actor),
+				[](const std::string& a_id, float a_radius) -> RE::Actor* {
+					const auto found = Scripts::NearbyCharacters({ a_id }, a_radius);
+					return found.empty() ? nullptr : found.front();
+				});
 		}
 
 		// plays one story with the actor (and the rest of its cast near) or alone: OStimVN.StartScript; its end applies
 		// the start's end effects
 		void Play(const StartDef& a_s, const std::string& a_story, bool a_solo, RE::ActorHandle a_actor,
-			std::uint64_t a_generation, std::shared_ptr<EventLaunch> a_launch)
+			std::uint64_t a_generation, std::shared_ptr<EventLaunch> a_launch,
+			const std::vector<RE::Actor*>* a_exact = nullptr)
 		{
 			if (!g_events.Accept(a_generation) || g_pending) return;
 			const auto actor = a_actor.get();
 			logger::info("quests: '{}' ({} / {}): starting story {}{}", a_s.id, a_s.pack, a_s.quest, a_story, a_solo ? " (the player alone)" : "");
-			const auto actors = a_solo ? std::vector<RE::Actor*>{} : CastWith(a_story, actor.get());
+			const auto actors = a_exact ? *a_exact : a_solo ? std::vector<RE::Actor*>{} : CastWith(a_story, actor.get());
 			const auto run = Scripts::NewRunId();
 			g_pending = Pending{ { run, a_story }, a_s.info, a_actor };
 			const bool ok = CallStatic("OStimVN", "StartQuestScript", [run, a_story, a_launch](const Var& t) {
@@ -751,6 +767,226 @@ namespace OSV::Quests
 				logger::error("quests: OStimVN.StartQuestScript could not be called (is Scripts/OStimVN.pex installed?)");
 				FailRun(run);
 			}
+		}
+
+		template <class T>
+		T* FollowForm(RE::FormID a_local)
+		{
+			const auto dh = RE::TESDataHandler::GetSingleton();
+			const auto form = dh ? dh->LookupForm(a_local, "OStimVN.esp") : nullptr;
+			return form ? form->As<T>() : nullptr;
+		}
+
+		const StartDef* MeetingStart(const Data& a_data, const Meeting& a_meeting)
+		{
+			const auto it = a_data.starts.find(a_meeting.info);
+			if (it == a_data.starts.end() || it->second.interact || !it->second.on.empty() ||
+				std::ranges::find(it->second.stories, a_meeting.story) == it->second.stories.end()) return nullptr;
+			return &it->second;
+		}
+
+		bool TopicAllows(const Data& a_data, const StartDef& a_start, RE::Actor* a_speaker)
+		{
+			const auto it = a_data.keys.find(a_start.pack + "|" + a_start.quest);
+			if (it == a_data.keys.end() || !a_speaker || a_speaker->IsDead() || a_speaker->IsInCombat()) return false;
+			const auto quest = RE::TESForm::LookupByID<RE::TESQuest>(it->second);
+			const auto info = RE::TESForm::LookupByID<RE::TESTopicInfo>(a_start.info);
+			return Running(quest) && info && info->objConditions.IsTrue(a_speaker, RE::PlayerCharacter::GetSingleton());
+		}
+
+		// Stop only our quest. Skyrim releases its aliases and returns each actor to their usual packages.
+		// This also cleans up aliases kept by a save made while following.
+		void StopFollowing(const char* a_notice = nullptr)
+		{
+			g_escort.reset();
+			const auto q = FollowForm<RE::TESQuest>(kFollowQuest);
+			if (Running(q)) q->Stop();
+			if (a_notice) Notify(a_notice);
+		}
+
+		bool DialogueOpen()
+		{
+			const auto ui = RE::UI::GetSingleton();
+			return ui && ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME);
+		}
+
+		bool MeetingBusy()
+		{
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			return !player || player->IsDead() || player->IsInCombat() || Scene::PlayerThreadRunning() || g_pending || g_menu;
+		}
+
+		bool Within(RE::Actor* a_actor, RE::PlayerCharacter* a_player, float a_distance)
+		{
+			const auto world = a_player->GetWorldspace();
+			return a_actor->GetWorldspace() == world && (world || a_actor->GetParentCell() == a_player->GetParentCell()) &&
+				a_actor->GetDistance(a_player) <= a_distance;
+		}
+
+		std::optional<std::vector<RE::Actor*>> MeetingActors(const Meeting& a_meeting)
+		{
+			std::vector<RE::Actor*> actors;
+			if (a_meeting.actors.empty()) return actors;  // solo story
+			const auto speaker = a_meeting.speaker.get();
+			const auto available = CastWith(a_meeting.story, speaker.get());
+			// Recheck the remembered cast at the current place. Keep their original order and references.
+			for (const auto& handle : a_meeting.actors) {
+				const auto actor = handle.get();
+				if (!actor || actor->IsDead() || actor->IsDisabled() || actor->IsInCombat() ||
+					std::ranges::find(available, actor.get()) == available.end()) return std::nullopt;
+				actors.push_back(actor.get());
+			}
+			return actors;
+		}
+
+		void BeginFollowing(Meeting a_meeting, const std::vector<RE::Actor*>& a_actors)
+		{
+			const auto q = FollowForm<RE::TESQuest>(kFollowQuest);
+			const auto cal = RE::Calendar::GetSingleton();
+			const auto speaker = a_meeting.speaker.get();
+			if (!q || !cal || !speaker || q->IsStopping() || (!Running(q) && !q->Start())) {
+				Notify("They cannot follow you right now.");
+				return;
+			}
+			// Alias 0 is the speaker. Other aliases have the same package without the dialogue.
+			std::vector<RE::Actor*> followers{ speaker.get() };
+			for (auto* actor : a_actors)
+				if (actor != speaker.get()) followers.push_back(actor);
+			for (std::uint32_t i = 0; i < followers.size(); ++i) {
+				q->ForceRefIntoAlias(i, followers[i]);
+				if (q->GetAliasedRef(i).get().get() != followers[i]) {
+					StopFollowing("They cannot follow you right now.");
+					return;
+				}
+				followers[i]->EvaluatePackage();
+			}
+			g_escort.emplace(Escort{ std::move(a_meeting), Follow::Progress{ cal->GetDaysPassed() } });
+		}
+
+		void ShowWhere()
+		{
+			if (!g_where || g_whereShowing || DialogueOpen()) return;
+			auto meeting = *g_where;
+			const auto say = FollowForm<RE::BGSMessage>(kFollowMessage);
+			const auto ui = RE::UI::GetSingleton();
+			if (!g_events.Accept(meeting.generation) || MeetingBusy() || !say ||
+				(ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME)))) {
+				g_where.reset();
+				return;
+			}
+			g_whereShowing = true;
+			if (!CallMethod(say, "Show", [meeting](const Var& a_result) {
+					if (!g_events.Accept(meeting.generation) || !g_where || g_where->token != meeting.token) return;
+					g_where.reset();
+					g_whereShowing = false;
+					const auto action = Follow::Choice(a_result.IsInt() ? a_result.GetSInt() : -1);
+					if (action == Follow::Action::cancel || MeetingBusy()) return;
+					const auto data = Snapshot();
+					const auto start = MeetingStart(*data, meeting);
+					const auto speaker = meeting.speaker.get();
+					const auto actors = MeetingActors(meeting);
+					if (!start || !TopicAllows(*data, *start, speaker.get()) || !actors) {
+						Notify("The story is unavailable here.");
+						return;
+					}
+					if (action == Follow::Action::start)
+						Play(*start, meeting.story, actors->empty(), meeting.speaker, meeting.generation, {}, &*actors);
+					else if (GetSettings().followMe && start->follow && !g_escort)
+						BeginFollowing(meeting, *actors);
+				}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f)) {
+				g_where.reset();
+				g_whereShowing = false;
+				Notify("The story's location choice could not open.");
+			}
+		}
+
+		void PlayOrOfferFollow(const StartDef& a_start, const std::string& a_story, bool a_solo, RE::ActorHandle a_speaker,
+			std::uint64_t a_generation, std::shared_ptr<EventLaunch> a_launch)
+		{
+			if (!Follow::OffersChoice(GetSettings().followMe, a_start.follow, !a_start.interact && a_start.on.empty()) ||
+				!FollowForm<RE::TESQuest>(kFollowQuest) || !FollowForm<RE::BGSMessage>(kFollowMessage)) {
+				Play(a_start, a_story, a_solo, a_speaker, a_generation, std::move(a_launch));
+				return;
+			}
+			if (g_escort) {
+				Notify("Speak to the person following you to finish or cancel the previous plan.");
+				return;
+			}
+			if (g_where) return;
+			Meeting meeting{ ++g_meetingToken, a_generation, a_start.info, a_story, a_speaker, {} };
+			if (!a_solo)
+				for (auto* actor : CastWith(a_story, a_speaker.get().get())) meeting.actors.push_back(actor->GetHandle());
+			g_where = std::move(meeting);
+			ShowWhere();
+		}
+
+		void TryPlace()
+		{
+			if (!g_escort || !g_escort->placeRequested || DialogueOpen()) return;
+			g_escort->placeRequested = false;
+			if (g_escort->checking) return;
+			const auto meeting = g_escort->meeting;
+			const auto data = Snapshot();
+			const auto start = MeetingStart(*data, meeting);
+			const auto speaker = meeting.speaker.get();
+			const auto actors = MeetingActors(meeting);
+			if (!start || !GetSettings().followMe || !start->follow) {
+				StopFollowing("The plan to start the story was canceled.");
+				return;
+			}
+			if (MeetingBusy() || !TopicAllows(*data, *start, speaker.get()) || !actors) {
+				Notify("The story is unavailable here.");
+				return;
+			}
+			g_escort->checking = true;
+			if (!CallStatic("OStimVN", "CheckScript", [meeting](const Var& a_result) {
+					if (!g_events.Accept(meeting.generation) || !g_escort || g_escort->meeting.token != meeting.token) return;
+					g_escort->checking = false;
+					const auto current = Snapshot();
+					const auto picked = MeetingStart(*current, meeting);
+					const auto actor = meeting.speaker.get();
+					const auto cast = MeetingActors(meeting);
+					if (MeetingBusy() || !picked || !picked->follow || !GetSettings().followMe ||
+						!TopicAllows(*current, *picked, actor.get()) || !cast || !a_result.IsString() || !a_result.GetString().empty()) {
+						Notify(picked && !picked->refuse.empty() && actor ? std::string(actor->GetDisplayFullName()) + ": " + picked->refuse : "The story is unavailable here.");
+						return;
+					}
+					StopFollowing();
+					Play(*picked, meeting.story, cast->empty(), meeting.speaker, meeting.generation, {}, &*cast);
+				}, RE::BSFixedString(meeting.story), *actors)) {
+				g_escort->checking = false;
+				Notify("The story is unavailable here.");
+			}
+		}
+
+		void CheckFollowing()
+		{
+			if (!g_escort) return;
+			const auto cal = RE::Calendar::GetSingleton();
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto q = FollowForm<RE::TESQuest>(kFollowQuest);
+			if (!cal || !player || !player->GetParentCell() || !q) return;
+			const auto ui = RE::UI::GetSingleton();
+			if (ui && (ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) || ui->IsMenuOpen(RE::SleepWaitMenu::MENU_NAME))) return;
+			bool separated = false;
+			bool unavailable = !Running(q);
+			bool combat = false;
+			const auto check = [&](const RE::ActorHandle& a_handle) {
+				const auto actor = a_handle.get();
+				if (!actor || actor->IsDead() || actor->IsDisabled()) { unavailable = true; return; }
+				combat = combat || actor->IsInCombat();
+				separated = separated || !Within(actor.get(), player, Follow::kLostDistance);
+			};
+			check(g_escort->meeting.speaker);
+			for (const auto& actor : g_escort->meeting.actors) check(actor);
+			if (!GetSettings().followMe || unavailable)
+				StopFollowing("The plan to start the story was canceled.");
+			else if (combat)
+				StopFollowing("The actors stopped following because of combat.");
+			else if (g_escort->progress.Expired(cal->GetDaysPassed()))
+				StopFollowing("The actors stopped following after a day.");
+			else if (g_escort->progress.Separated(separated, std::chrono::steady_clock::now()))
+				StopFollowing("The actors stopped following after falling behind.");
 		}
 
 		// the story menu: the overlay shows the stories that can play now; the player's pick comes back as op "menu"
@@ -818,7 +1054,7 @@ namespace OSV::Quests
 						logger::info("quests: no story of '{}' can play now: {}", st.id, t->firstWhy.empty() ? "the actor is gone" : t->firstWhy);
 						RefuseStart(st, t->actor.get().get(), t->who, t->firstWhy, a_generation);
 					} else if (st.menu && t->fit.size() > 1) ShowMenu(st, t->actor, t->fit, t->solo, a_generation);
-					else Play(st, t->fit[0], t->solo[0], t->actor, a_generation, launch);
+					else PlayOrOfferFollow(st, t->fit[0], t->solo[0], t->actor, a_generation, launch);
 					SKSE::GetTaskInterface()->AddTask([step]() { *step = nullptr; });   // the chain is done: free the closure (not while it runs)
 					return;
 				}
@@ -907,7 +1143,7 @@ namespace OSV::Quests
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto ui = RE::UI::GetSingleton();
 			if (!pc || !pc->Get3D() || !pc->GetParentCell()) return false;
-			if (Scene::PlayerThreadRunning() || g_pending || g_menu || !g_eventLaunch.expired()) return false;
+			if (Scene::PlayerThreadRunning() || g_pending || g_menu || g_where || !g_eventLaunch.expired()) return false;
 			if (ui && (ui->GameIsPaused() || ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME))) return false;
 			return !pc->IsInCombat() && !pc->IsDead();
 		}
@@ -1030,7 +1266,9 @@ namespace OSV::Quests
 			public RE::BSTEventSink<RE::TESTopicInfoEvent>,
 			public RE::BSTEventSink<RE::TESMagicEffectApplyEvent>,
 			public RE::BSTEventSink<RE::TESQuestStageEvent>,
-			public RE::BSTEventSink<RE::TESQuestStartStopEvent>
+			public RE::BSTEventSink<RE::TESQuestStartStopEvent>,
+			public RE::BSTEventSink<RE::TESCombatEvent>,
+			public RE::BSTEventSink<RE::MenuOpenCloseEvent>
 		{
 		public:
 			static Sink* Get()
@@ -1041,15 +1279,33 @@ namespace OSV::Quests
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESTopicInfoEvent* a_e, RE::BSTEventSource<RE::TESTopicInfoEvent>*) override
 			{
 				if (!a_e) return RE::BSEventNotifyControl::kContinue;
+				const auto generation = g_events.Capture();
+				if (!generation) return RE::BSEventNotifyControl::kContinue;
+				using TopicEvent = RE::TESTopicInfoEvent::TopicInfoEventType;
+				const auto ref = a_e->speakerRef.get();
+				const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
+				// The shared follow INFOs belong to OStimVN.esp, outside the story-pack start lookup.
+				if (a_e->type.get() == TopicEvent::kTopicEnd && g_escort && actor && g_escort->meeting.speaker == actor->GetHandle()) {
+					for (std::size_t i = 0; i < kFollowInfos.size(); ++i) {
+						if (a_e->topicInfoFormID != RuntimeId(fmt::format("{:06X}", kFollowInfos[i]), "OStimVN.esp")) continue;
+						const auto token = g_escort->meeting.token;
+						SKSE::GetTaskInterface()->AddTask(g_events.Guard(*generation, [i, token]() {
+							if (!g_escort || g_escort->meeting.token != token) return;
+							switch (Follow::Topic(i)) {
+							case Follow::Action::start: g_escort->placeRequested = true; TryPlace(); break;
+							case Follow::Action::cancel: StopFollowing(); break;
+							default: break;
+							}
+						}));
+						return RE::BSEventNotifyControl::kContinue;
+					}
+				}
 				const auto d = Snapshot();
 				const auto it = d->starts.find(a_e->topicInfoFormID);
 				if (it == d->starts.end() || it->second.interact || !it->second.on.empty()) return RE::BSEventNotifyControl::kContinue;
-				const auto generation = g_events.Capture();
-				if (!generation) return RE::BSEventNotifyControl::kContinue;
 				const auto& def = it->second;
 				const auto flags = def.onEnd.find("flags");
 				const bool flagsAtTopicBegin = def.stories.empty() && flags != def.onEnd.end() && flags->is_object() && !flags->empty();
-				using TopicEvent = RE::TESTopicInfoEvent::TopicInfoEventType;
 				if (a_e->type.get() == TopicEvent::kTopicBegin && flagsAtTopicBegin) {
 					// Skyrim can evaluate linked INFOs before the task queued at topic end runs.
 					// Apply only the flags here and update their ESP globals before returning to dialogue.
@@ -1062,8 +1318,6 @@ namespace OSV::Quests
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				if (a_e->type.get() != TopicEvent::kTopicEnd) return RE::BSEventNotifyControl::kContinue;
-				const auto ref = a_e->speakerRef.get();
-				const auto actor = ref ? ref->As<RE::Actor>() : nullptr;
 				const RE::ActorHandle h = actor ? actor->GetHandle() : RE::ActorHandle();
 				auto start = def;
 				if (flagsAtTopicBegin) start.onEnd.erase("flags");   // relative changes must run only once
@@ -1114,6 +1368,44 @@ namespace OSV::Quests
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStartStopEvent* a_e, RE::BSTEventSource<RE::TESQuestStartStopEvent>*) override
 			{
 				if (a_e) Queue(a_e->formID);   // started: objectives and powers; stopped: the powers go
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESCombatEvent* a_e, RE::BSTEventSource<RE::TESCombatEvent>*) override
+			{
+				if (!a_e || !a_e->actor || a_e->newState.get() != RE::ACTOR_COMBAT_STATE::kCombat) return RE::BSEventNotifyControl::kContinue;
+				const auto actor = a_e->actor->As<RE::Actor>();
+				const auto target = a_e->targetActor ? a_e->targetActor->As<RE::Actor>() : nullptr;
+				if (const auto gen = g_events.Capture(); gen && g_escort && actor) {
+					const auto token = g_escort->meeting.token;
+					const auto h = actor->GetHandle();
+					const auto other = target ? target->GetHandle() : RE::ActorHandle();
+					SKSE::GetTaskInterface()->AddTask(g_events.Guard(*gen, [token, h, other]() {
+						if (!g_escort || g_escort->meeting.token != token) return;
+						const auto& meeting = g_escort->meeting;
+						if (h == meeting.speaker || other == meeting.speaker ||
+							std::ranges::find(meeting.actors, h) != meeting.actors.end() ||
+							std::ranges::find(meeting.actors, other) != meeting.actors.end())
+							StopFollowing("The actors stopped following because of combat.");
+					}));
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+			RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_e, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+			{
+				if (!a_e) return RE::BSEventNotifyControl::kContinue;
+				if (a_e->menuName == RE::DialogueMenu::MENU_NAME && !a_e->opening)
+					if (const auto gen = g_events.Capture())
+						SKSE::GetTaskInterface()->AddTask(g_events.Guard(*gen, []() { ShowWhere(); TryPlace(); }));
+				if (a_e->menuName == RE::SleepWaitMenu::MENU_NAME && g_escort) {
+					const auto cal = RE::Calendar::GetSingleton();
+					if (cal && a_e->opening) g_escort->restStarted = cal->GetDaysPassed();
+					else if (cal && g_escort->restStarted) {
+						const bool rested = Follow::LongRest(*g_escort->restStarted, cal->GetDaysPassed());
+						g_escort->restStarted.reset();
+						if (rested) StopFollowing("The actors stopped following while you rested.");
+					}
+				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
 
@@ -1238,6 +1530,7 @@ namespace OSV::Quests
 							if (x.is_string() && !x.get<std::string>().empty()) sd.stories.push_back(x.get<std::string>());
 					} else if (const auto one = StrOf(st, "story"); !one.empty()) sd.stories.push_back(one);
 					sd.menu = StrOf(st, "pick") == "menu";
+					sd.follow = !st.contains("follow") || st["follow"] != false;
 					sd.refuse = StrOf(st, "refuse");
 					sd.dialogueRefusals = m.contains("dialogueRefusals") && m["dialogueRefusals"] == true;
 					sd.npc = StrOf(st, "npc");
@@ -1321,13 +1614,21 @@ namespace OSV::Quests
 		src->AddEventSink<RE::TESMagicEffectApplyEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStageEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStartStopEvent>(Sink::Get());
+		src->AddEventSink<RE::TESCombatEvent>(Sink::Get());
+		if (const auto ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(Sink::Get());
 		// event starts: arriving somewhere, waking up, and a clock for the hours (every 5 seconds, on the game thread)
 		src->AddEventSink<RE::TESActorLocationChangeEvent>(EventSink::Get());
 		src->AddEventSink<RE::TESSleepStopEvent>(EventSink::Get());
 		std::thread([]() {
 			for (;;) {
 				std::this_thread::sleep_for(std::chrono::seconds(5));
-				if (const auto t = SKSE::GetTaskInterface()) t->AddTask([]() { CheckClock(); });
+				if (const auto t = SKSE::GetTaskInterface()) t->AddTask([]() {
+					if (!g_events.Capture()) return;
+					CheckFollowing();
+					ShowWhere();
+					TryPlace();
+					CheckClock();
+				});
 			}
 		}).detach();
 	}
@@ -1338,6 +1639,9 @@ namespace OSV::Quests
 		g_refusalMessages.clear();
 		g_refusalPollQueued = false;
 		ClearRefusalSubtitle();
+		g_where.reset();
+		g_whereShowing = false;
+		g_escort.reset();  // the destination save's aliases are cleared in OnGameLoaded
 		g_eventLaunch.reset();
 		if (g_pending) {
 			const auto script = g_pending->launch.FailureScript(g_pending->playing);
@@ -1349,6 +1653,8 @@ namespace OSV::Quests
 
 	void OnGameLoaded()
 	{
+		const auto follow = FollowForm<RE::TESQuest>(kFollowQuest);
+		if (Running(follow)) StopFollowing("The plan to start the story was canceled on load.");
 		g_pending.reset();
 		g_menu.reset();
 		g_lastDays = -1.0;   // the clock starts again from the loaded game's time
@@ -1471,7 +1777,7 @@ namespace OSV::Quests
 			launch = std::make_shared<EventLaunch>();
 			g_eventLaunch = launch;
 		}
-		Play(st->second, *it, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor, m.generation, launch);
+		PlayOrOfferFollow(st->second, *it, m.solo[static_cast<std::size_t>(it - m.stories.begin())], m.actor, m.generation, launch);
 	}
 
 	void CancelMenu(const char* a_why)

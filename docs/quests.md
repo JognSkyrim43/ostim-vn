@@ -92,6 +92,14 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
 
 ## Good to know
 
+- **Follow me.** After a Talk to start's reply, pick **Here** to start now or **Follow me** to lead the
+  speaker and the selected story's other actors somewhere else. If the start offers several stories, choose
+  the story first. Talk to the speaker again and pick **This is the place.**, **Follow me a bit further.**,
+  or **Never mind.** Choosing the place checks the original dialogue conditions and the same story and cast
+  again. If it cannot play, you can keep moving or cancel. Canceling leaves the start available and applies
+  no end effects or cooldown. Turn off **Offer Follow me before the story** (set `"follow": false` in
+  `quests.json`) for starts tied to a fixed place. Players can turn it off under **OStim VN -> Story options**.
+  These choices work with existing Studio-exported Talk to plugins.
 - **On its own** (event starts). "Arrives at a place" fires each time the player's location changes (a town, an
   inn, a house: the place the game names, not the hold around it); "wakes up" after sleeping; "the clock reaches
   20:00" once a game day (waiting and sleeping count). It starts about 3 seconds later, and only when the game is
@@ -371,6 +379,10 @@ The plugin has no scripts; the DLL does their work (`dll/src/Quests.cpp`, `api.m
   and starts the story the same way. The player has each spell while its quest runs (`AddSpell` / `RemoveSpell`).
 - The player presses an Interact start's prompt: the entry casts the start's spell on the actor, and the DLL sees its
   effect land (`TESMagicEffectApplyEvent`, cast by the player) and starts the story with that actor the same way.
+- For **Follow me**, the DLL fills the optional aliases in `OSV_FollowQuest` with the speaker and the
+  other actors of the chosen story. The aliases supply Skyrim's `DefaultFollowPlayer` package until the
+  DLL stops its quest. The pending start lives in memory and is canceled on load. The DLL stops that
+  quest if the loaded save has it running, so the saved aliases and packages are removed as well.
 - A game loads (and after Reload stories): the player gets each quest's perk (`AddPerk`; it stays in the save), so the
   prompts can show.
 

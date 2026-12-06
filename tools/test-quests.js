@@ -46,6 +46,29 @@ for (const f of ["examples/jenassa-showcase/OSVEx_JenassaShowcase.esp", "tests/f
   ok(!l.length, `${f}: passes the lint`, show(l));
   ok(same(Esp.serialize(p), bytes), `${f}: serializes back to the same bytes`);
 }
+console.log("shared Follow me plugin");
+{
+  const bytes = fs.readFileSync(path.join(ROOT, "mcm/OStimVN.esp"));
+  const p = Esp.parse(bytes);
+  const find = (id) => p.records.find((r) => (r.fid & 0xffffff) === id);
+  const str = (s) => Esp.decode(s.data).replace(/\x00$/, "");
+  const quest = find(0x801);
+  const message = find(0x80b);
+  ok(bytes.equals(require("./build-follow-plugin").build(bytes)),
+    "Follow me records regenerate byte for byte");
+  ok(quest && quest.subs.filter((s) => s.type === "ALPC").map((s) => Buffer.from(s.data).readUInt32LE()).join() ===
+    [0x04b037, 0x04b037, 0x04b037, 0x04b037].join(), "speaker and three cast aliases get the Skyrim follow package");
+  ok(message && message.subs.filter((s) => s.type === "ITXT").map(str).join("|") === "Here|Follow me",
+    "location message offers Here and Follow me in callback order");
+  for (const [id, label] of [[0x803, "This is the place."], [0x806, "Follow me a bit further."], [0x809, "Never mind."]]) {
+    const info = find(id);
+    const condition = Esp.ctda(info.subs.find((s) => s.type === "CTDA").data);
+    ok(info.subs.some((s) => s.type === "RNAM" && str(s) === label) &&
+      info.subs.find((s) => s.type === "ENAM").data[0] === 1 &&
+      condition.fnIndex === 566 && condition.value === 1 && condition.p1 === 0,
+      label + " ends dialogue and is gated to the speaker alias");
+  }
+}
 const good = Esp.parse(new Uint8Array(fs.readFileSync(path.join(ROOT, "examples/jenassa-showcase/OSVEx_JenassaShowcase.esp"))));
 const goodLayout = {};
 for (const r of good.records) if (!goodLayout[r.type]) goodLayout[r.type] = Esp.layout(r).filter((t) => t !== "VMAD");

@@ -139,12 +139,21 @@
       ]
     },
     {
-      "pageDisplayName": "Stories",
+      "pageDisplayName": "Story options",
       "cursorFillMode": "topToBottom",
       "content": [
         {
           "text": "Stories",
           "type": "header"
+        },
+        {
+          "id": "bFollowMe:Stories",
+          "text": "Follow me before a story",
+          "type": "toggle",
+          "help": "Offer a choice to start here or ask the actors to follow you after eligible story dialogue.",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
         },
         {
           "id": "sStoriesInfo:Stories",
