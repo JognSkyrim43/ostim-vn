@@ -54,7 +54,7 @@ namespace OSV::Scene
 		std::uint64_t         g_watchNodeRevision = 0;
 		bool                  g_watchReadPending = false;
 		std::string           g_watchEndBeat;        // the page is on this end beat of the watch story ("" = not on one)
-		struct JoinState { bool on = false; std::string run; };
+		struct JoinState { bool on = false; std::string run; std::uint64_t epoch = 0; };
 		JoinState             g_join;                // a join is under way: the player's thread that starts next carries the next story
 		void WatchTick();
 		void AbandonWatch(const char* a_why);
@@ -110,6 +110,7 @@ namespace OSV::Scene
 					if (g_epoch.load() != a_epoch) break;
 					SKSE::GetTaskInterface()->AddTask([a_epoch]() {
 						if (g_epoch.load() == a_epoch && g_active.load()) {
+							if (g_join.on && !g_watch) return;
 							if (g_watch) {
 								WatchTick();   // the backstop for a missed end event, and the distance
 								if (g_epoch.load() != a_epoch || !g_active.load()) return;
@@ -416,7 +417,7 @@ namespace OSV::Scene
 
 		// The watch is over: close the story, put the camera back, hide the page like a player scene's end. a_release: the NPC
 		// thread goes on without the story (the climax allowed, OStim's auto mode back on); else it is over or stopped already.
-		void TeardownWatch(const char* a_why, bool a_completed, bool a_release, bool a_boundary = true)
+		void TeardownWatch(const char* a_why, bool a_completed, bool a_release, bool a_boundary = true, bool a_linger = true)
 		{
 			if (!g_watch || !g_active.load()) return;
 			const auto id = g_threadId.load();
@@ -447,6 +448,10 @@ namespace OSV::Scene
 			g_offers = json::array();
 			View::Send(R"({"type":"end","data":{}})");
 			View::SetCursor(false, "watch end");
+			if (!a_linger) {
+				View::Hide("watch end");
+				return;
+			}
 			const auto epoch = g_epoch.load();
 			std::thread([epoch]() {
 				std::this_thread::sleep_for(std::chrono::milliseconds(kEndLingerMs));
@@ -466,6 +471,37 @@ namespace OSV::Scene
 			if (View::Shown()) View::Send(json{ { "type", "node" }, { "data", state } }.dump());
 			g_lastSent = state.dump();
 			ChainOnNode();
+		}
+
+		void FailJoin(const std::string& a_run, const char* a_reason)
+		{
+			if (!g_join.on || g_join.run != a_run) return;
+			const auto epoch = g_join.epoch;
+			g_join = {};
+			ClearPendingScript(a_run);
+			logger::warn("join: {}", a_reason);
+			if (g_epoch.load() != epoch) return;
+
+			const bool stillWatching = g_watch && g_watchRun == a_run && g_active.load();
+			const bool canContinue = stillWatching && g_thread && g_thread->IsThreadValid(g_threadId.load());
+			Notify(canContinue ? "You can't join this scene. They'll carry on." : "You can't join this scene.");
+			if (stillWatching) {
+				TeardownWatch("the join failed", true, canContinue, true, false);
+				return;
+			}
+			if (!g_active.exchange(false)) return;
+			++g_epoch;
+			ChainClear();
+			Quests::AbortBoundRun(epoch);
+			Camera::WatchEnd("join failed");
+			SelectStory({});
+			g_test.clear();
+			g_roles.clear();
+			g_owned = false;
+			g_offers = json::array();
+			View::Send(R"({"type":"end","data":{}})");
+			View::SetCursor(false, "join failed");
+			View::Hide("join failed");
 		}
 
 		// Recover missed node/end events and check the distance the player may watch from.
@@ -1397,18 +1433,13 @@ namespace OSV::Scene
 		g_pendingRoles = FormIds(pick.roles);
 		g_pendingActors = ids;
 		g_pendingStart = Scripts::StartScene(pick.id);
-		g_join = { true, run };
-		struct Ctx { std::uint32_t thread; std::string run; };
-		auto* ctx = new Ctx{ thread, run };
+		g_join = { true, run, g_epoch.load() };
+		auto* ctx = new std::string(run);
 		const auto done = [](std::int32_t a_new, void* a_ctx) {
-			const std::unique_ptr<Ctx> c(static_cast<Ctx*>(a_ctx));
-			SKSE::GetTaskInterface()->AddTask([a_new, thread = c->thread, run = c->run]() {
-				if (a_new >= 0 || !g_join.on || g_join.run != run) return;
-				logger::warn("join: OStim could not migrate thread {} (the player does not fit its scene); the NPCs carry on", thread);
-				g_join = {};
-				ClearPendingScript(run);
-				Notify("You can't join this scene.");
-				if (g_watch && g_active.load() && g_watchRun == run) TeardownWatch("the join failed", true, true);
+			const std::unique_ptr<std::string> pendingRun(static_cast<std::string*>(a_ctx));
+			if (a_new >= 0) return;
+			SKSE::GetTaskInterface()->AddTask([run = std::move(*pendingRun)]() {
+				FailJoin(run, "OStim could not migrate the watch thread");
 			});
 		};
 		// the watch's story is over now: its camera hands over (the player's scene starts on the same camera mode)
@@ -1420,23 +1451,11 @@ namespace OSV::Scene
 		// the old watch thread ends on its own: its events are ignored from here; the page shows the story that ended
 		const auto closingEpoch = g_epoch.load();
 		if (const auto script = g_storyLifetime.EndFromThread(closingEpoch); !script.empty()) FinishStory(script, closingEpoch, a_beat, true);
-		g_watch = false;
-		g_watchThread = 0;
-		g_watchEndBeat.clear();
+		ClearWatch();
 		std::thread([run]() {
 			std::this_thread::sleep_for(std::chrono::seconds(15));
 			SKSE::GetTaskInterface()->AddTask([run]() {
-				if (g_join.on && g_join.run == run) {
-					logger::warn("join: no scene of the player started within 15 s; given up");
-					g_join = {};
-					ClearPendingScript(run);
-					if (g_active.exchange(false)) {
-						++g_epoch;
-						View::Send(R"({"type":"end","data":{}})");
-						View::SetCursor(false, "join failed");
-						View::Hide("join failed");
-					}
-				}
+				FailJoin(run, "no player scene started within 15 s");
 			});
 		}).detach();
 		return true;
