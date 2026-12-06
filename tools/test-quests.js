@@ -55,7 +55,17 @@ console.log("shared Follow me plugin");
   const quest = find(0x801);
   const message = find(0x80b);
   ok(bytes.equals(require("./build-follow-plugin").build(bytes)),
-    "Follow me records regenerate byte for byte");
+    "Follow me and privacy records regenerate byte for byte");
+  const privacyQuest = find(0x80c), privacyPack = find(0x80d);
+  const ownPackage = (p.tes4.header.masters.length << 24) + 0x80d;
+  const bystanderAliases = privacyQuest.subs.filter((s) => s.type === "ALPC");
+  ok(privacyQuest.subs.find((s) => s.type === "DNAM").data[0] === 8 &&
+    bystanderAliases.length === 32 && bystanderAliases.every((s) => Buffer.from(s.data).readUInt32LE() === ownPackage),
+    "the runtime-only quest owns 32 bystander package aliases");
+  ok(privacyPack.type === "PACK" &&
+    Buffer.from(privacyPack.subs.find((s) => s.type === "PKCU").data).readUInt32LE(4) === 0x046ba9 &&
+    Buffer.from(privacyPack.subs.find((s) => s.type === "PTDA").data).readUInt32LE(4) === 0x14,
+    "the bystander package uses Skyrim's KeepDistanceFrom template and targets the player");
   ok(quest && quest.subs.filter((s) => s.type === "ALPC").map((s) => Buffer.from(s.data).readUInt32LE()).join() ===
     [0x04b037, 0x04b037, 0x04b037, 0x04b037].join(), "speaker and three cast aliases get the Skyrim follow package");
   ok(message && message.subs.filter((s) => s.type === "ITXT").map(str).join("|") === "Here|Follow me",

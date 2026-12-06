@@ -443,6 +443,31 @@ async function handPath(B, stamp) {
 
   // a creature actor: its starts are Interact (a prompt on the actor), Talk to is off with the reason shown
   await B.click(".md .md-foot button", "Close");
+  await B.click('#steps [data-mode="build"]');
+  await B.click(".set-toggle", "Settings");
+  const setAudience = (value) => B.eval(`(() => {
+    const select = document.querySelector('select[aria-label="Audience"]');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event("change"));
+    return true;
+  })()`);
+  await setAudience("true");
+  ok(await B.eval('Store.script().public === true'), "the Studio editor marks a story public");
+  for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
+    await B.viewport(w, h);
+    await B.eval(`document.querySelector('select[aria-label="Audience"]').scrollIntoView({ block: "center" })`);
+    await B.settle();
+    ok(await B.eval(`(() => {
+      const r = document.querySelector('select[aria-label="Audience"]').getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+    })()`), `the Audience selector fits at ${w}×${h}`);
+    log("  shot " + path.relative(ROOT, await B.shot(`11e-public-story-${w}x${h}`)));
+  }
+  await B.viewport(...viewport);
+  await setAudience("");
+  ok(await B.eval('Store.script().public === undefined'), "the Studio editor returns to private by default");
+  await B.click(".set-toggle", "Hide settings");
+
   await B.click('#steps [data-mode="quest"]');
   await B.eval(`(() => { const m = Store.quests(false), q = Object.values(m.quests)[0];
     m.npcs.farkas = { id: "Skyrim.esm|01A692", name: "Farkas", female: false, type: "mockwolf" };

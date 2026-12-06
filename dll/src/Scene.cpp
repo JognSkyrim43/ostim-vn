@@ -101,6 +101,7 @@ namespace OSV::Scene
 					SKSE::GetTaskInterface()->AddTask([a_epoch]() {
 						if (g_epoch.load() == a_epoch && g_active.load()) {
 							Camera::Tick(g_threadId.load());
+							Bystanders::Tick(PlayingScript());
 							Push("tick", false);
 						}
 					});
@@ -184,6 +185,7 @@ namespace OSV::Scene
 
 		void Decide(std::uint32_t a_id, bool a_metaOk, const std::vector<std::string>& a_meta)
 		{
+			Bystanders::Release();   // a replacement thread supersedes any previous story
 			g_threadId = a_id;
 			g_active = true;
 			const auto epoch = ++g_epoch;
@@ -275,6 +277,7 @@ namespace OSV::Scene
 
 		void FinishStory(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed)
 		{
+			Bystanders::Release();
 			const auto run = std::exchange(g_playingRun, {});
 			Quests::ReleaseStoryEscort(std::exchange(g_playingCast, {}));
 			if (g_scriptRun == run) g_scriptRun.clear();
@@ -287,6 +290,7 @@ namespace OSV::Scene
 			if (a_boundary != g_climaxThread + 2) return;
 			++g_startSeq;   // a start whose metadata hasn't come back yet is over
 			if (g_threadId.load() != a_id || !g_active.exchange(false)) return;
+			Bystanders::Release();
 			ChainClear();
 			const auto closingEpoch = g_epoch.load();
 			if (const auto script = g_storyLifetime.EndFromThread(closingEpoch); !script.empty())
@@ -785,6 +789,7 @@ namespace OSV::Scene
 			g_playingRun = g_scriptRun;
 			g_playingCast = ActorHandles(Actors());
 			Quests::ReleaseStoryEscort(g_playingCast);
+			Bystanders::Tick(a_script);
 			Scripts::SendRunStart(a_script, g_playingRun);
 		}
 	}
@@ -1097,6 +1102,7 @@ namespace OSV::Scene
 		Scripts::CaptureDroppedRun(g_pendingScript, g_pendingRun);
 		Scripts::CaptureDroppedRun(g_chain.story, g_chain.run);
 		g_climaxThread = Climax::ThreadBoundary();
+		Bystanders::Release();
 		g_storyLifetime = {};
 		g_playingRun.clear();
 		g_playingCast.clear();

@@ -79,6 +79,7 @@ A **main script** has a `title`. A **version** has `versionOf` (section 6) and m
 | `start` | string | required | `"meet"` | The id of the first beat. It must exist. A start beat without a `scene` starts the thread in the story's first scene (the first beat, in file order, with an installed scene) |
 | `beats` | object: beat id → beat | required, at least one | `{ "meet": { ... } }` | Section 9. Beat ids are any string; use lower-case words |
 | `trigger` | `"manual"`, `"quest"`, `"scene"`, `"test"`, or a list of them | `"manual"` | `["manual", "quest"]` | How the story starts. Section 5 |
+| `public` | boolean | `false` | `true` | Keeps nearby NPCs on their normal schedules. Set it for scenes that need witnesses. Versions inherit it and can set their own value. Watch stories and cast roles named onlooker, bystander, watcher, spectator or audience are always public. Role variants such as `onlooker2` and `bystander_guard` also count |
 | `priority` | number | `0` | `10` | Higher first: the order of Play buttons, and which `"scene"` story wins a start scene |
 | `pairing` | letters or a list of slots | none (any actors) | `"MF"` | Who the script is for. Section 7 |
 | `versionOf` | script id | none | `"mylydia-ch1"` | Makes this script a version of that main script. Section 6 |

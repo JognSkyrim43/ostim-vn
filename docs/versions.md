@@ -38,7 +38,7 @@ nothing about pairings goes inside a beat. Authors write the versions they want;
 | Field | |
 |---|---|
 | `pairing` | who the script is written for, one letter per actor in any order: `M`, `F`, or `*` (any). `"MF"`, `"FF"`, `"MM"`, `"MFF"`, `"F*"`; one letter (`"M"`, `"F"`) is a solo story, the player alone (`docs/api.md`, "Solo stories"). The DLL seats it in the slot order of the story's first scene (`docs/api.md`, "Order and dom / sub"). Without it: any sexes, as many actors as the start scene has |
-| `versionOf` | the id of the main script of the group. A version inherits the main script's `title`, `trigger`, `priority`, `cast`, `requires`, `setup` and `sets` unless it sets them itself. Versions are not listed on their own |
+| `versionOf` | the id of the main script of the group. A version inherits the main script's `title`, `trigger`, `public`, `priority`, `cast`, `requires`, `setup` and `sets` unless it sets them itself. Versions are not listed on their own |
 
 - **Choosing a version:** `StartScript("evening-walk", actors)` (and the Play list, and the Papyrus/OSVCall API)
   takes the group: the main script and its versions, in file order, main first. Each version is tried in full before

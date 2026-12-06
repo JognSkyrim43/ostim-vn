@@ -224,6 +224,7 @@
             { "type": "array", "items": { "enum": ["scene", "manual", "quest", "test"] }, "minItems": 1 }
           ]
         },
+        "public": { "type": "boolean", "description": "true keeps bystanders on their normal schedules during this story. Versions inherit this setting." },
         "priority": { "type": "number" },
         "cast": {
           "type": "object",

@@ -1,4 +1,4 @@
-// Regenerate OStim VN's shared Follow me dialogue, aliases and message inside the MCM plugin.
+// Regenerate OStim VN's Follow me and bystander quests inside the MCM plugin.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -13,6 +13,7 @@ const TOPICS = [
 const raw = (hex) => Buffer.from(hex, "hex");
 const zstr = (s) => Buffer.from(s + "\0", "ascii");
 const number = (n) => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+const float = (n) => { const b = Buffer.alloc(4); b.writeFloatLE(n); return b; };
 const sub = (type, data) => ({ type, data });
 const group = (label, children, gtype = 0) => ({ kind: "group", label, gtype, stamp: 0, unknown: 0, children });
 
@@ -25,9 +26,9 @@ function build(bytes) {
   const form = (id) => self + id;
   const fid = (id) => number(form(id));
   const quest = 0x801;
-  const record = (type, id, name, subs) => ({
+  const record = (type, id, name, subs, prefix = "OSV_Follow") => ({
     kind: "record", type, fid: form(id), flags: 0, vc: 0, version: 44, unknown: 0,
-    subs: [sub("EDID", zstr("OSV_Follow" + name)), ...subs],
+    subs: [sub("EDID", zstr(prefix + name)), ...subs],
   });
   // The optional aliases are filled by the DLL. DefaultFollowPlayer in Skyrim.esm targets PlayerRef.
   const aliases = Array.from({ length: 4 }, (_, index) => [
@@ -64,14 +65,45 @@ function build(bytes) {
     sub("DESC", zstr("Where should the story begin?")), sub("INAM", number(0)), sub("DNAM", number(1)),
     sub("ITXT", zstr("Here")), sub("ITXT", zstr("Follow me")),
   ]);
-  const add = { DIAL: dials, QUST: [questRecord], MESG: [message], DLBR: branches };
+  // Quest IDs and alias count match dll/src/Bystanders.cpp and BystanderPolicy.h.
+  const privacyQuest = 0x80C, privacyPackage = 0x80D, slots = 32;
+  const privacy = record("QUST", privacyQuest, "Quest", [
+    // Priority 80, no journal, optional aliases, no start-game flag.
+    sub("DNAM", raw("080050000000000000000000")), sub("NEXT", raw("")), sub("ANAM", number(slots)),
+    ...Array.from({ length: slots }, (_, i) => [
+      sub("ALST", number(i)), sub("ALID", zstr("Bystander" + i)), sub("FNAM", number(0x00040002)),
+      sub("ALPC", fid(privacyPackage)), sub("VTCK", number(0)), sub("ALED", raw("")),
+    ]).flat(),
+  ], "OSV_Privacy");
+  const keepAway = record("PACK", privacyPackage, "KeepAway", [
+    // Skyrim's KeepDistanceFrom template: the player is the reference to avoid. The two distances
+    // bound the package's travel/flee behavior; the DLL only assigns it within the configured scan radius.
+    sub("PKDT", raw("0000000012000200fffe0000")), sub("PSDT", raw("ffff00ffff00000000000000")),
+    sub("QNAM", fid(privacyQuest)),
+    sub("PKCU", Buffer.concat([number(6), number((master << 24) + 0x046BA9), number(2)])),
+    sub("ANAM", zstr("SingleRef")), sub("PTDA", raw("000000001400000000000000")), // PlayerRef
+    sub("ANAM", zstr("Location")), sub("PLDT", Buffer.concat([number(0), number(0x14), number(5000)])),
+    sub("ANAM", zstr("Float")), sub("CNAM", float(2500)),
+    sub("ANAM", zstr("Bool")), sub("CNAM", raw("00")), // always false
+    sub("ANAM", zstr("Bool")), sub("CNAM", raw("01")), // avoid the target
+    sub("ANAM", zstr("Float")), sub("CNAM", float(2500)),
+    ...[0x1a, 0x0a, 0x11, 0x02, 0x0b, 0x0c].map((key) => sub("UNAM", Buffer.from([key]))),
+    sub("XNAM", raw("1b")),
+    ...["POBA", "POEA", "POCA"].flatMap((when) => [
+      sub(when, raw("")), sub("INAM", number(0)), sub("PDTO", raw("0000000000000000")),
+    ]),
+  ], "OSV_Privacy");
+
+  const add = { DIAL: dials, QUST: [questRecord, privacy], MESG: [message], DLBR: branches, PACK: [keepAway] };
+  const generated = new Map(Object.values(add).flat().filter((r) => r.kind === "record")
+    .map((r) => [r.fid, r.subs[0].data]));
   const counts = new Map(Object.entries(add).map(([type, records]) => [type, new Set(records.map((r) => r.fid ?? r.label))]));
   for (const g of plugin.top) {
     const ids = counts.get(g.label);
     if (ids) g.children = g.children.filter((r) => {
       if (!ids.has(r.fid ?? r.label)) return true;
-      if (r.kind === "record" && !ESP.decode(r.subs[0].data).startsWith("OSV_Follow"))
-        throw new Error("Follow me form ID overlaps an existing MCM record");
+      if (r.kind === "record" && !Buffer.from(r.subs[0].data).equals(generated.get(r.fid)))
+        throw new Error("Generated quest form ID overlaps an existing MCM record");
       return false;
     });
   }
@@ -88,7 +120,7 @@ function build(bytes) {
   const header = plugin.tes4.subs.find((s) => s.type === "HEDR").data;
   const count = (r) => 1 + (r.children || []).reduce((n, c) => n + count(c), 0);
   header.writeUInt32LE(plugin.top.reduce((n, g) => n + count(g), 0), 4);
-  header.writeUInt32LE(Math.max(header.readUInt32LE(8), 0x80C), 8);
+  header.writeUInt32LE(Math.max(header.readUInt32LE(8), privacyPackage + 1), 8);
   return Buffer.from(ESP.serialize(plugin));
 }
 

@@ -104,10 +104,19 @@ async function main() {
   }
 
   // ---- a story, step by step
-  let r = await call("new_story", { pack: PACK, pack_name: "MCP test", id: STORY, title: "A walk (test)", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", start_beat: "meet",
+  let r = await call("new_story", { pack: PACK, pack_name: "MCP test", id: STORY, title: "A walk (test)", pairing: "MF", partner: "Lydia", start_scene: "OStim2PStandingApartMF", start_beat: "meet", public: true,
     lines: [{ who: "narrator", text: "The road is quiet." }, "lydia: Shall we walk a while, {player}?"] });
   ok(good(r) && r.json.ok && fs.existsSync(path.join(PACK_ABS, "pack.json")) && fs.existsSync(path.join(PACK_ABS, STORY + ".json")), "new_story makes the pack and the story", r.text);
   ok(good(r) && r.json.check.errors === 0, "new_story: no check errors", r.text);
+  const storyFile = path.join(PACK_ABS, STORY + ".json");
+  const publicValue = () => JSON.parse(fs.readFileSync(storyFile, "utf8"))[STORY].public;
+  ok(publicValue() === true, "new_story writes a public story");
+  r = await call("edit_story", { pack: PACK, story: STORY, set: { public: "true" } });
+  ok(r.isError && publicValue() === true, "edit_story refuses a non-boolean public value");
+  r = await call("edit_story", { pack: PACK, story: STORY, set: { public: false } });
+  ok(good(r) && publicValue() === false, "edit_story can make the story private");
+  r = await call("edit_story", { pack: PACK, story: STORY, remove: ["public"] });
+  ok(good(r) && publicValue() === undefined, "edit_story can restore the default audience");
   r = await call("add_beat", { pack: PACK, story: STORY, id: "talk", after: "meet", scene: "OStim2PStandingHoldingMF", lines: [{ who: "player", text: "Gladly." }] });
   ok(good(r) && r.json.check.errors === 0 && r.json.story.some((l) => /-> talk/.test(l)), "add_beat after meet", r.text);
   r = await call("set_choice", { pack: PACK, story: STORY, beat: "talk", text: "Hug her", next: "hug", new_beat: { scene: "OStim2PStandingHugMF", lines: [{ who: "lydia", text: "Oh. Hello to you too." }] } });

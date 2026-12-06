@@ -85,14 +85,6 @@ namespace OSV::Scripts
 			return 4 - static_cast<int>(rel->level.underlying());
 		}
 
-		bool IsFollower(RE::Actor* a_actor)
-		{
-			if (!a_actor) return false;
-			if (a_actor->IsPlayerTeammate()) return true;
-			const auto faction = RE::TESForm::LookupByID<RE::TESFaction>(0x0005C84E);   // CurrentFollowerFaction
-			return faction && a_actor->GetFactionRank(faction, false) >= 0;
-		}
-
 		int ItemCount(RE::TESBoundObject* a_item)
 		{
 			const auto pc = RE::PlayerCharacter::GetSingleton();
@@ -260,7 +252,7 @@ namespace OSV::Scripts
 		std::mutex                  g_pickLock;
 		std::map<std::string, Pick> g_lastPicks;   // version -> the last Choose for a new thread that picked it (OrderActors)
 
-		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets" };
+		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets", "public" };
 
 		// a string field, "" when missing or not a string
 		std::string StrOf(const json& a_j, const char* a_key)
@@ -413,6 +405,7 @@ namespace OSV::Scripts
 			const auto strList = [](const json& j) { return j.is_array() && std::ranges::all_of(j, [](const json& x) { return x.is_string(); }); };
 			if (a_sc.contains("start") && !a_sc["start"].is_string()) return "start is not a beat id (a string)";
 			if (a_sc.contains("title") && !(a_sc["title"].is_string() || a_sc["title"].is_object())) return "title is not a text";
+			if (a_sc.contains("public") && !a_sc["public"].is_boolean()) return "public must be true or false";
 			if (!a_sc.contains("beats") || !a_sc["beats"].is_object()) return "beats is not an object { beat id: beat }";
 			for (const auto& [b, beat] : a_sc["beats"].items()) {
 				const auto at = "beat " + b + ": ";
@@ -1011,6 +1004,14 @@ namespace OSV::Scripts
 			out += *it;
 		}
 		return out;
+	}
+
+	bool IsFollower(RE::Actor* a_actor)
+	{
+		if (!a_actor) return false;
+		if (a_actor->IsPlayerTeammate()) return true;
+		const auto faction = RE::TESForm::LookupByID<RE::TESFaction>(0x0005C84E);   // CurrentFollowerFaction
+		return faction && a_actor->GetFactionRank(faction, false) >= 0;
 	}
 
 	json Get(const std::string& a_id)

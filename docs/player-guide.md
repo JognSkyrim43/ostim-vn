@@ -104,14 +104,21 @@ There are two places, and they show the same values: change one and the other fo
   - **Overlay:** **Show the overlay** (Never / Only story scenes / Every OStim scene), **Mouse cursor when a scene
     starts**, **Cursor key** (default Left Alt; keyboard, mouse or gamepad buttons; clear it for none), and the same
     looks as the gear: portraits, portrait size, text size, text background, button labels, dialogue language.
-  - **Stories:** how many stories are installed, which one plays now, and **Reload stories** (reads the story packs
-    again, for example after you changed a story mod with the game running).
+  - **Stories:** installed and currently playing stories, **Reload stories**, and two bystander settings.
+    **Keep bystanders away in private scenes** is on by default. **Bystander radius** controls how far the mod
+    looks for nearby NPCs (500–2500 game units, default 1500).
   - **Developer:** how much goes to the log, the web port of the Characters page (needs a restart) and its address,
     and the version of `OStimVN.dll`.
 
 **The cursor key** (default **Left Alt**, like OStim Prism's): while the overlay shows, one press gives the mouse to the
 camera, the next brings the cursor back. Then it does nothing else in the game. After you switch to OStim's own
 interface (the **OStim** button), the key is left to Prism.
+
+During a private story, nearby bystanders get a temporary AI order to give you space, including people who arrive
+after the story starts. Skyrim's routes determine how far they can get. The cast, followers, children, guards,
+essential and quest-alias actors, and creatures keep their usual behavior. Nearby combat or hostility ends the
+temporary orders for the rest of that run. NPCs return to their usual schedules when the story ends, is interrupted,
+or you load a save. Stories marked public leave nearby NPCs on their usual schedules throughout.
 
 ### The gear
 

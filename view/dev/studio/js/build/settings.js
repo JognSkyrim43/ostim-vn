@@ -9,6 +9,8 @@
     ["quest", "When a quest or mod starts it", "Started from Papyrus (OStimVN.StartScript)."],
     ["test", "Dev test only", "Only OSVTest / OSVCall start it; never on the Play list."],
   ];
+  const hasAudience = (s) => s.watch === true || Object.keys(s.cast || {}).some((role) =>
+    /^(onlooker|bystander|watcher|spectator|audience)s?(?:$|[_0-9-])/i.test(role));
   const DEFAULT_TRIGGER = "manual";   // docs/versions.md section 1
 
   // characters for the cast id field: GET /api/characters?q= (the DLL's, or the mock's), cached by id
@@ -32,12 +34,26 @@
     const tr = [].concat(s.trigger == null ? [DEFAULT_TRIGGER] : s.trigger);
     const anyone = !Object.values(s.cast || {}).some((c) => c && c.id);
     out.push(["Plays", tr.map((t) => ({ scene: "with its start scene", manual: anyone ? "from the panel, with any partner" : "from the panel", quest: "from a quest", test: "as a dev test" }[t] || t)).join(", ")]);
+    if (s.public === true || hasAudience(s)) out.push(["Audience", "Public"]);
     const roles = Object.keys(s.cast || {});
     if (roles.length) out.push(["Cast", roles.join(", ")]);
     const rq = Object.keys(s.requires || {});
     if (rq.length) out.push(["Only if", rq.join(", ")]);
     if (s.priority != null) out.push(["Priority", String(s.priority)]);
     return out;
+  }
+
+  function audience(s, changed, version = false) {
+    const options = version ? [["", "Use the main story's setting"], ["false", "Private"], ["true", "Public"]] :
+      [["", "Private"], ["true", "Public"]];
+    const value = s.public === true ? "true" : version && s.public === false ? "false" : "";
+    const select = h("select", { "aria-label": "Audience", onchange: () => {
+      if (select.value === "") delete s.public;
+      else s.public = select.value === "true";
+      changed();
+    } }, options.map(([key, label]) => h("option", { value: key, text: label, selected: key === value })));
+    return h("label", { class: "set-row" }, h("span", { class: "set-lbl", text: "Audience" }), select,
+      h("span", { class: "help", text: "Choose Public if nearby witnesses should stay. Watch stories and cast roles such as onlooker keep their audience automatically." }));
   }
 
   function form(s, ctx) {
@@ -98,7 +114,9 @@
       } }), label));
       const pr = h("input", { type: "number", class: "num", value: s.priority == null ? "" : s.priority, placeholder: "0",
         oninput: () => { if (pr.value === "") delete s.priority; else s.priority = Number(pr.value); ch(); } });
-      return sec("When it plays", null, h("div", { class: "chks" }, boxes), row("Priority", pr, h("span", { class: "help", text: "the highest wins when several stories match" })));
+      return sec("When it plays", null, h("div", { class: "chks" }, boxes),
+        row("Priority", pr, h("span", { class: "help", text: "the highest wins when several stories match" })),
+        audience(s, () => { ch(); ctx.refreshHead(); }));
     }
 
     // only if
@@ -218,5 +236,5 @@
     return h("div", { class: "set-grid" }, when(), cast(), requires(), setup(), during(), flags());
   }
 
-  window.BuildSettings = { summary, form };
+  window.BuildSettings = { summary, form, audience };
 })();

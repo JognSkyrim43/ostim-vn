@@ -80,6 +80,8 @@ namespace
 				OSV::Scripts::FlushDroppedRuns(false);
 				[[fallthrough]];
 			case SKSE::MessagingInterface::kPostLoadGame:
+				// The quest and its aliases can be present in the destination save without an SKSE co-save.
+				OSV::Bystanders::Release();
 				// OStim knows every scene now: swap in fallbacks for missing animation packs; the page reloads the scripts
 				if (OSV::Scripts::ResolveFallbacks() && OSV::View::Ready()) OSV::View::Send(R"({"type":"scripts"})");
 				OSV::Quests::OnGameLoaded();

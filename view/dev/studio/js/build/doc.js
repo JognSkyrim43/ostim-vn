@@ -614,6 +614,7 @@
           h("button", { text: "Duplicate", title: "A copy as a story of its own", onclick: ctx.dupScript }), h("button", { class: "danger", text: "Delete version", onclick: (e) => ctx.delScript(e.currentTarget) })),
         h("div", { class: "meta" }, h("span", { class: "dim", text: "Version id" }), idField(id), h("span", { class: "dim", text: "in " + Store.fileOf(id) })),
         h("div", { class: "sums" }, chips),
+        BuildSettings.audience(s, () => { ctx.changed(); ctx.refreshHead(); }, true),
         h("p", { class: "help", text: own.length ? `Sets its own ${own.join(", ")}; the rest comes from the main story.` : "Its scene steps and lines are its own. The title, cast, when it plays, only if, scene setup and flags come from the main story: change them there." }),
         h("div", { class: "sprobs" }));
     }
