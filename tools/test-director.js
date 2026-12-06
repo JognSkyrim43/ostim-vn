@@ -36,7 +36,7 @@ function ok(cond, what, detail) {
 }
 
 // ---------------------------------------------------------------- the Director in a sandbox
-function sandbox({ joinError } = {}) {
+function sandbox() {
   const calls = [], timers = [], flags = {}, toasts = [];
   let lines = [];
   let now = 1000, stopSequenceDone;
@@ -56,7 +56,6 @@ function sandbox({ joinError } = {}) {
         calls.push({ op, args: JSON.parse(JSON.stringify(args || {})) });
         if (op === "actors") (args.list || []).forEach((e) => { const a = st.actors.find((x) => x.formId === e.formId); if (a && e.act === "excitement") a.excitement = e.value; if (a && e.act === "climax") a.climaxes++; });
         if (op === "jump" || op === "navigate") st.sceneId = args.sceneId;
-        if (op === "join" && joinError) return Promise.reject(new Error(joinError));
         if (op === "stopSequence") return new Promise((resolve) => { stopSequenceDone = resolve; });
         if (op === "requirements") return Promise.resolve(args.list.map((rq) => Object.entries(rq.flags || {}).every(([key, want]) =>
           want === ">=2" ? flags[key] >= 2 : (flags[key] || 0) === want)));
@@ -71,7 +70,6 @@ function sandbox({ joinError } = {}) {
         return Promise.resolve({});
       },
       log() {},
-      inGame: () => false,
     },
   };
   ctx.window = ctx; ctx.self = ctx;
@@ -360,8 +358,7 @@ const STORY = {
       l: { say: [{ who: "player", text: "Not mine." }], end: true, leave: true },
       j: { say: [{ who: "narrator", text: "In." }], end: true, then: { story: "next", join: true } },
     } });
-    const play = async (route) => {
-      const T = sandbox();
+    const play = async (route, T = sandbox()) => {
       T.ctx.OSV_SCRIPTS = { w: watchStory() };
       T.st.watch = true;
       T.D.begin(JSON.parse(JSON.stringify(T.st)), { name: "w" });
@@ -381,24 +378,32 @@ const STORY = {
     ok(T.ops("join").length === 1 && !T.ops("stop").length && !T.ops("chain").length && T.ops("join")[0].args.script === "w", "watch: then.join sends join, not chain", JSON.stringify(T.calls));
     {
       const reason = "You can't join. OStim's positions don't fit the next story.";
-      const refused = sandbox({ joinError: reason });
-      refused.st.watch = true;
-      refused.ctx.OSV_SCRIPTS = { w: watchStory() };
-      refused.D.begin(JSON.parse(JSON.stringify(refused.st)), { name: "w" });
-      await settle();
-      refused.D.choose(2);
-      await settle();
-      const shown = [];
-      const call = refused.ctx.Bridge.call;
-      refused.ctx.Panel.toast = (message) => shown.push(message);
-      refused.ctx.Bridge.call = (op, args) => {
-        if (op === "leave") shown.push("leave");
-        return call(op, args);
-      };
-      refused.D.forward();
-      await settle();
-      ok(shown.length === 2 && shown[0] === reason && shown[1] === "leave" && !refused.ops("stop").length,
-        "watch: a refused join shows its reason before leaving the NPC scene running", shown);
+      const cases = [{ ok: false, error: reason }, { ok: true, data: {} }];
+      for (const reply of cases) {
+        const wire = sandbox();
+        let joining;
+        // Only the Magelight transport is stubbed. The page registers the request and decodes the native reply.
+        wire.ctx.addEventListener = () => {};
+        wire.ctx.osv_call = (raw) => {
+          const request = JSON.parse(raw);
+          wire.calls.push(request);
+          if (request.op === "join") joining = request.id;
+          else wire.ctx.osv_reply(JSON.stringify({ id: request.id, ok: true, data: {} }));
+        };
+        vm.runInContext(fs.readFileSync(path.join(ROOT, "view/js/bridge.js"), "utf8"), wire.ctx);
+        await play(2, wire);
+        ok(joining != null && !wire.ops("leave").length, "watch: waits for the native join reply");
+        wire.ctx.osv_reply(JSON.stringify({ id: joining, ...reply }));
+        await settle();
+        const refusal = wire.ops("log").find((c) => c.args.msg.includes(reason));
+        const leave = wire.ops("leave")[0];
+        if (reply.ok) {
+          ok(!refusal && !leave, "watch: a successful native join reply leaves the migration in progress");
+        } else {
+          ok(refusal && leave && wire.calls.indexOf(refusal) < wire.calls.indexOf(leave) && !wire.ops("stop").length,
+            "watch: a refusal through osv_reply reports the reason and releases the watch", wire.calls);
+        }
+      }
     }
     {
       const W = sandbox();

@@ -88,6 +88,9 @@ ok("DLL: a watch thread stalls the climax and turns auto mode off", /SetAutoMode
 ok("DLL: leaving releases the climax and turns auto mode back on", /"permit"/.test(scene) && /SetAutoMode\(kPlugin, id, true\)/.test(scene));
 const disp = read("dll/src/Dispatcher.cpp");
 ok("Dispatcher: leave, join and endbeat", /op == "leave"/.test(disp) && /op == "join"/.test(disp) && /kind == "endbeat"/.test(disp));
+const joinDispatch = disp.slice(disp.indexOf('op == "join"'), disp.indexOf('op == "cursor"'));
+ok("Dispatcher captures whether a join succeeded before transferring the error text",
+  /const bool (\w+) = a_err\.empty\(\);\s*View::Reply\(id, \1, \1 \? json::object\(\) : json\(std::move\(a_err\)\)\)/.test(joinDispatch));
 const dir = read("view/js/director.js");
 ok("Director: leave / join / endbeat", /"leave"/.test(dir) && /"join"/.test(dir) && /endbeat/.test(dir));
 const set = read("dll/src/Settings.cpp");
