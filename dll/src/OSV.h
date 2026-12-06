@@ -144,7 +144,7 @@ namespace OSV
 		bool Leave(std::string& a_err);
 		// the watcher steps in (page op "join", after an end beat with then.join): the player is added to the thread (OStim's
 		// MigrateThread), the next story binds on the new player thread
-		bool Join(const std::string& a_script, const std::string& a_beat, std::string& a_err);
+		void Join(const std::string& a_script, const std::string& a_beat, std::function<void(std::string)> a_done);
 	}
 
 	// Script packs, cast binding, `requires`, `setup`, flags in the SKSE co-save, ModEvents (Scripts.cpp, docs/api.md).
@@ -189,8 +189,8 @@ namespace OSV
 		// a_except: versions left out (OStimVN.psc tries the next one when one's furniture is missing).
 		Pick        Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread,
 				   const std::map<std::string, RE::Actor*>* a_roles = nullptr, const std::set<std::string>* a_except = nullptr);
-		// Before migration, find an arrangement for the cast already in a watch thread. After migration, use OStim's slots.
-		Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_preflight,
+		// Check join versions against OStim's predicted or actual slot order.
+		Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors,
 			const std::map<std::string, RE::Actor*>* a_roles = nullptr);
 		// the last Choose for a new thread that picked this version (OrderActors): its actors and roles, or nullopt
 		std::optional<Pick> LastPick(const std::string& a_version);

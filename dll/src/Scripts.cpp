@@ -1407,7 +1407,7 @@ namespace OSV::Scripts
 			RoleMap                 roles;
 		};
 
-		enum class CastUse { Running, Starting, JoinPreflight, Joined };
+		enum class CastUse { Running, Starting, Joined };
 
 		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, CastUse a_use, bool a_loose,
 			const RoleMap* a_given)
@@ -1415,10 +1415,9 @@ namespace OSV::Scripts
 			if (!a_st.all.contains(a_id)) return { "unknown-script", 0, {}, {} };
 			const auto& sc = a_st.all[a_id];
 			const bool starting = a_use == CastUse::Starting;
-			const bool arrange = starting || a_use == CastUse::JoinPreflight;
 			const bool watch = sc.contains("watch") && sc["watch"].is_boolean() && sc["watch"].get<bool>();
 			if (watch) {
-				if (a_use == CastUse::JoinPreflight || a_use == CastUse::Joined) return { "watch", 0, {}, {} };
+				if (a_use == CastUse::Joined) return { "watch", 0, {}, {} };
 				if (std::ranges::any_of(a_actors, [](const RE::Actor* a) { return a && a->IsPlayerRef(); })) return { "cast", 0, {}, {} };
 			}
 			const auto  off = a_st.off.find(a_id);
@@ -1442,7 +1441,7 @@ namespace OSV::Scripts
 				if (want && want != a_actors.size()) return { "actors", 1, {}, {} };
 			}
 			auto ordered = a_actors;
-			if (arrange) {
+			if (starting) {
 				auto ar = Arrange(a_st, a_id, sc, roles, a_actors, p, first, start, a_who, a_loose);
 				if (!ar.why.empty()) return { ar.why, 2, {}, {} };
 				ordered = std::move(ar.actors);
@@ -1454,7 +1453,7 @@ namespace OSV::Scripts
 				return { "sexes", 2, {}, {} };
 			if (off != a_st.off.end()) return { off->second, 3, {}, {} };
 			// A new thread needs the resolved opening. Existing threads with a pairing also need the slot check.
-			if ((!p.empty() || arrange) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
+			if ((!p.empty() || starting || a_use == CastUse::Joined) && !a_st.pairsChecked) return { "pending", 3, {}, {} };
 			// a new thread can't take an actor that is already in an OStim thread (OStim would refuse the start)
 			if (starting)
 				for (const auto a : a_actors)
@@ -1570,9 +1569,9 @@ namespace OSV::Scripts
 		return ChooseFor(a_id, a_actors, a_newThread ? CastUse::Starting : CastUse::Running, a_roles, a_except);
 	}
 
-	Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_preflight, const RoleMap* a_roles)
+	Pick ChooseJoin(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap* a_roles)
 	{
-		return ChooseFor(a_id, a_actors, a_preflight ? CastUse::JoinPreflight : CastUse::Joined, a_roles, nullptr);
+		return ChooseFor(a_id, a_actors, CastUse::Joined, a_roles, nullptr);
 	}
 
 	std::optional<Pick> LastPick(const std::string& a_version)

@@ -74,7 +74,10 @@ namespace OSV::Dispatcher
 			} else if (op == "leave") {
 				ok = Scene::Leave(err);
 			} else if (op == "join") {
-				ok = Scene::Join(Scripts::CanonicalId(args.value("script", std::string())), args.value("beat", std::string()), err);
+				Scene::Join(Scripts::CanonicalId(args.value("script", std::string())), args.value("beat", std::string()), [id](std::string a_err) {
+					View::Reply(id, a_err.empty(), a_err.empty() ? json::object() : json(std::move(a_err)));
+				});
+				return;
 			} else if (op == "cursor") {
 				View::SetCursor(args.value("on", true), "page");
 				data = { { "on", View::CursorOn() } };

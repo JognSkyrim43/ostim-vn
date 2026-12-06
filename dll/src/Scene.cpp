@@ -300,7 +300,7 @@ namespace OSV::Scene
 				const auto roles = given.empty() ? nullptr : &given;
 				Scripts::Pick pick;
 				if (joinStart && !sameCast) pick.why = "cast";
-				else if (joinStart) pick = Scripts::ChooseJoin(g_script, actors, false, roles);
+				else if (joinStart) pick = Scripts::ChooseJoin(g_script, actors, roles);
 				else pick = Scripts::Choose(g_script, actors, false, roles);
 				// a watch story plays only in an NPC thread, a story with the player only in the player's
 				if (pick.why.empty() && Scripts::IsWatch(pick.id) != watch) pick.why = watch ? "not-watch" : "watch";
@@ -1404,73 +1404,135 @@ namespace OSV::Scene
 		return true;
 	}
 
-	// the watcher joins: an end beat with then { story, join: true }. OStim's MigrateThread puts the player in the NPCs' thread
-	// (keeping its metadata and furniture); the player's thread start then plays the next story (Decide, joinStart).
-	bool Join(const std::string& a_script, const std::string& a_beat, std::string& a_err)
+	namespace
 	{
-		if (!Watching() || !g_thread) {
-			a_err = "no watch scene is running";
-			return false;
+		class JoinSortCallback : public RE::BSScript::IStackCallbackFunctor
+		{
+		public:
+			explicit JoinSortCallback(std::function<void(const RE::BSScript::Variable&)> a_then) :
+				_then(std::move(a_then)) {}
+			void operator()(RE::BSScript::Variable a_result) override
+			{
+				SKSE::GetTaskInterface()->AddTask([then = _then, result = std::move(a_result)]() { then(result); });
+			}
+			void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+		private:
+			std::function<void(const RE::BSScript::Variable&)> _then;
+		};
+
+		// OStim runs its own sort on the original actor list again during migration.
+		void MigrateWatch(const std::string& a_story, const std::string& a_beat, const std::vector<RE::FormID>& a_ids, const Scripts::Pick& a_pick)
+		{
+			const auto thread = g_threadId.load();
+			const auto run = g_watchRun;
+			// the next story waits for the player's thread to start (it carries the watch's run in its metadata)
+			g_pendingScript = Scripts::CanonicalId(a_story);
+			g_pendingRun = run;
+			g_pendingQuestRun.clear();
+			g_pendingRoles = FormIds(a_pick.roles);
+			g_pendingActors = a_ids;
+			g_pendingStart.clear();   // OStim picks the migrated thread's start node
+			g_join = { true, run, g_epoch.load() };
+			auto* ctx = new std::string(run);
+			const auto done = [](std::int32_t a_new, void* a_ctx) {
+				const std::unique_ptr<std::string> pendingRun(static_cast<std::string*>(a_ctx));
+				if (a_new >= 0) return;
+				SKSE::GetTaskInterface()->AddTask([run = std::move(*pendingRun)]() {
+					FailJoin(run, "OStim could not migrate the watch thread");
+				});
+			};
+			// the watch's story is over now: its camera hands over (the player's scene starts on the same camera mode)
+			Camera::WatchEnd("join", true);
+			const auto ok = g_thread->MigrateThread(thread, a_ids.data(), static_cast<std::uint32_t>(a_ids.size()), done, ctx, 500);
+			// OStim invokes the callback even on synchronous refusal. It owns ctx and handles failure on the game thread.
+			if (ok < 0) return;
+			logger::info("join: thread {} migrates with the player ({} actors) -> {}", thread, a_ids.size(), a_pick.id);
+			// the old watch thread ends on its own: its events are ignored from here; the page shows the story that ended
+			const auto closingEpoch = g_epoch.load();
+			if (const auto script = g_storyLifetime.EndFromThread(closingEpoch); !script.empty()) FinishStory(script, closingEpoch, a_beat, true);
+			ClearWatch();
+			std::thread([run]() {
+				std::this_thread::sleep_for(std::chrono::seconds(15));
+				SKSE::GetTaskInterface()->AddTask([run]() {
+					FailJoin(run, "no player scene started within 15 s");
+				});
+			}).detach();
 		}
+	}
+
+	void Join(const std::string& a_script, const std::string& a_beat, std::function<void(std::string)> a_done)
+	{
+		if (!Watching() || !g_thread || g_join.on || g_script != a_script) {
+			a_done("This watch scene is no longer available to join.");
+			return;
+		}
+		const auto reply = [done = std::move(a_done)](std::string a_err) {
+			if (!a_err.empty()) Notify(a_err);
+			done(std::move(a_err));
+		};
 		const auto sc = Scripts::Get(a_script);
 		const auto beats = sc.is_object() && sc.contains("beats") && sc["beats"].is_object() ? sc["beats"] : json::object();
 		const auto beatId = Scripts::CanonicalBeat(a_script, a_beat);
 		const auto beat = beats.contains(beatId) ? beats[beatId] : json();
 		const auto then = beat.is_object() && beat.contains("then") && beat["then"].is_object() ? beat["then"] : json();
 		const auto story = then.is_object() ? then.value("story", std::string()) : std::string();
-		if (story.empty() || !then.value("join", false)) {
-			a_err = "beat " + a_beat + " of " + a_script + " has no `then` with join";
-			return false;
+		if (beatId != g_watchEndBeat || story.empty() || !then.value("join", false)) {
+			reply("You can't join from this beat.");
+			return;
 		}
-		const auto pc = RE::PlayerCharacter::GetSingleton();
-		if (!pc || InAnyThread(pc)) {
-			a_err = "the player is unavailable to join";
-			return false;
+		const auto player = RE::PlayerCharacter::GetSingleton();
+		if (!player || InAnyThread(player)) {
+			reply("You can't join while you're in another scene.");
+			return;
 		}
 		auto cast = Actors();
-		cast.push_back(pc);
-		const auto pick = Scripts::ChooseJoin(story, cast, true);
-		if (!pick.why.empty()) {
-			a_err = "story " + story + " can't play with the player in the scene (" + pick.why + ")";
-			return false;
-		}
-		const auto thread = g_threadId.load();
-		const auto run = g_watchRun;
-		std::vector<std::uint32_t> ids;
-		for (const auto a : pick.actors) ids.push_back(a->GetFormID());
-		// the next story waits for the player's thread to start (it carries the watch's run in its metadata)
-		g_pendingScript = Scripts::CanonicalId(story);
-		g_pendingRun = run;
-		g_pendingQuestRun.clear();
-		g_pendingRoles = FormIds(pick.roles);
-		g_pendingActors = ids;
-		g_pendingStart.clear();   // OStim picks the migrated thread's start node
-		g_join = { true, run, g_epoch.load() };
-		auto* ctx = new std::string(run);
-		const auto done = [](std::int32_t a_new, void* a_ctx) {
-			const std::unique_ptr<std::string> pendingRun(static_cast<std::string*>(a_ctx));
-			if (a_new >= 0) return;
-			SKSE::GetTaskInterface()->AddTask([run = std::move(*pendingRun)]() {
-				FailJoin(run, "OStim could not migrate the watch thread");
-			});
+		cast.push_back(player);
+		std::vector<RE::FormID> ids;
+		for (const auto actor : cast) ids.push_back(actor->GetFormID());
+
+		// OActorUtil.Sort is OStim's ActorUtil::sort, the same function MigrateThread uses when the cast size changes.
+		// Match its empty dominant list and player index so the check includes its compatibility and MCM rules.
+		const auto epoch = g_epoch.load();
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);   // the page waits 5 s for a reply
+		const auto onSorted = [epoch, deadline, beatId, story, ids = std::move(ids), playerId = player->GetFormID(),
+			reply](const RE::BSScript::Variable& a_result) {
+			if (g_epoch.load() != epoch || !Watching() || g_join.on || !g_thread->IsThreadValid(g_threadId.load()) ||
+				g_watchEndBeat != beatId) return;
+			if (std::chrono::steady_clock::now() >= deadline) {
+				reply("You can't join. OStim took too long to check the positions.");
+				return;
+			}
+			const auto sorted = a_result.IsArray() ? a_result.Unpack<std::vector<RE::Actor*>>() : std::vector<RE::Actor*>();
+			const auto idOf = [](const RE::Actor* a_actor) { return a_actor->GetFormID(); };
+			if (std::ranges::any_of(sorted, [](const RE::Actor* a_actor) { return !a_actor; }) ||
+				!std::ranges::is_permutation(sorted, ids, {}, idOf)) {
+				reply("You can't join. OStim couldn't check the positions.");
+				return;
+			}
+			const std::span<const RE::FormID> castIds(ids.data(), ids.size() - 1);   // the player is last in the input
+			if (!std::ranges::equal(Actors(), castIds, {}, idOf)) {
+				reply("You can't join. The watch cast has changed.");
+				return;
+			}
+			if (g_thread->IsActorInAnyThread(playerId)) {
+				reply("You can't join while you're in another scene.");
+				return;
+			}
+			const auto pick = Scripts::ChooseJoin(story, sorted);
+			if (!pick.why.empty()) {
+				reply(pick.why == "sexes" ? "You can't join. OStim's positions don't fit the next story." :
+					"You can't join. The next story is unavailable (" + pick.why + ").");
+				return;
+			}
+			MigrateWatch(story, beatId, ids, pick);
+			reply({});
 		};
-		// the watch's story is over now: its camera hands over (the player's scene starts on the same camera mode)
-		Camera::WatchEnd("join", true);
-		const auto ok = g_thread->MigrateThread(thread, ids.data(), static_cast<std::uint32_t>(ids.size()), done, ctx, 500);
-		// OStim invokes the callback even on synchronous refusal. It owns ctx and handles failure on the game thread.
-		if (ok < 0) return true;
-		logger::info("join: thread {} migrates with the player ({} actors) -> {}", thread, ids.size(), pick.id);
-		// the old watch thread ends on its own: its events are ignored from here; the page shows the story that ended
-		const auto closingEpoch = g_epoch.load();
-		if (const auto script = g_storyLifetime.EndFromThread(closingEpoch); !script.empty()) FinishStory(script, closingEpoch, a_beat, true);
-		ClearWatch();
-		std::thread([run]() {
-			std::this_thread::sleep_for(std::chrono::seconds(15));
-			SKSE::GetTaskInterface()->AddTask([run]() {
-				FailJoin(run, "no player scene started within 15 s");
-			});
-		}).detach();
-		return true;
+		const auto vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb{ new JoinSortCallback(onSorted) };
+		const auto args = RE::MakeFunctionArguments(std::move(cast), std::vector<RE::Actor*>{}, -1);
+		if (!vm || !vm->DispatchStaticCall("OActorUtil", "Sort", args, cb))
+			reply("You can't join. OStim couldn't check the positions.");
 	}
 
 	void OnPreLoad()
