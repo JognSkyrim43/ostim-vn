@@ -49,6 +49,7 @@
   Bridge.on("node", (st) => onState(st, "node"));
   Bridge.on("state", (st) => onState(st, "state"));
   Bridge.on("end", () => {
+    last = null;
     const scripted = Director.active;
     if (window.Test && Test.running) Test.cancel("the scene ended");
     Director.stop();
@@ -57,6 +58,7 @@
   });
   // a game is loading: drop the story without telling the quests (the DLL hides the view)
   Bridge.on("reset", () => {
+    last = null;
     if (window.Test && Test.running) Test.cancel("a game is loading");
     Director.stop(true);
     Panel.end();
@@ -108,6 +110,37 @@
       clearInterval(debugT);
       say(op + ": " + (Director.busy() ? "still moving after 20 s" : "now at '" + Director.beatId + "'" + n()));
     }, 250);
+  });
+
+  function testChoices() {
+    return VN.atEnd() ? Director.choices() : [];
+  }
+
+  function testState() {
+    const { active, beatId, name, script } = Director, busy = Director.busy();
+    const authored = script?.beats[beatId]?.choices || [];
+    // During a move or requirements check, the target beat's lines may not have arrived yet.
+    return {
+      ...VN.testState(busy), busy, storyId: active ? script.versionOf || name : null,
+      versionId: active ? name : null, beatId: active ? beatId : null,
+      choices: testChoices().map((c, index) => ({
+        index, authoredIndex: authored.indexOf(c), text: VN.fill(c.text), next: c.next, enabled: !Panel.locked,
+      })),
+    };
+  }
+
+  Bridge.on("vn-test", ({ op, ticket, epoch, index }) => {
+    const reply = (result) => Bridge.call("vn-test-result", { ticket, result }).catch(() => {});
+    if (!last?.active || last.sceneEpoch !== epoch) return reply({ ok: false, reason: "scene-changed" });
+    if (op === "vn-state") return reply({ ok: true, state: testState() });
+    if (Director.busy()) return reply({ ok: false, reason: "beat-busy", state: testState() });
+    if (op === "vn-next") return reply({ ...VN.testNext(), state: testState() });
+    if (op === "vn-choose") {
+      if (Panel.locked) return reply({ ok: false, reason: "controls-locked", state: testState() });
+      if (!testChoices()[index]) return reply({ ok: false, reason: "choice-not-shown", state: testState() });
+      Director.choose(index);
+      return reply({ ok: true, chosen: index, state: testState() });
+    }
   });
 
   Bridge.on("bridgeReady", () => {

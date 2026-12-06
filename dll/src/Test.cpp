@@ -9,6 +9,8 @@
 // dev installs). Without it TestSeenData stays the vanilla command. OSVCall is always there (documented for modders).
 #include "OSV.h"
 
+#include <charconv>
+
 namespace OSV::Test
 {
 	namespace
@@ -224,6 +226,51 @@ namespace OSV::Test
 			if (const auto con = RE::ConsoleLog::GetSingleton()) con->Print("OSVCall: %s", a_msg.c_str());
 		}
 
+		bool ValidTicket(const std::string& a_ticket)
+		{
+			return !a_ticket.empty() && a_ticket.size() <= 64 &&
+				a_ticket.find_first_not_of("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-") == std::string::npos;
+		}
+
+		void PrintTestResult(const std::string& a_ticket, const json& a_result)
+		{
+			const auto msg = "test " + a_ticket + " " + a_result.dump();
+			// The log is the complete record, including when dialogue is too long for the console's print buffer.
+			logger::info("OSVCall: {}", msg);
+			if (const auto con = RE::ConsoleLog::GetSingleton()) {
+				if (msg.size() < 500) con->Print("OSVCall: %s", msg.c_str());
+				else con->Print("OSVCall: test %s: result in OStimVN.log", a_ticket.c_str());
+			}
+		}
+
+		void Automation(const std::string& a_op, const std::string& a_arg, const std::string& a_ticket)
+		{
+			const auto ticket = a_ticket.empty() ? std::string("console") : a_ticket;
+			if (!ValidTicket(ticket)) return Print("test ticket must use 1 to 64 letters, digits, underscores or hyphens");
+			const auto fail = [&](const char* a_reason) {
+				PrintTestResult(ticket, { { "ok", false }, { "reason", a_reason } });
+			};
+			if (!GetSettings().devCommands) return fail("dev-commands-disabled");
+			if (a_op == "refusal") {
+				std::string text;
+				if (a_arg == "short") text = "OStim VN test refusal: Not now.";
+				else if (a_arg == "long") text = "OStim VN test refusal: We can't meet right now. Come back after the hall has emptied, and I'll tell you where to find me.";
+				else return fail("unknown-refusal-fixture");
+				if (!Quests::QueueTestRefusal(text)) return fail("game-loading");
+				return PrintTestResult(ticket, { { "ok", true }, { "queued", true }, { "fixture", a_arg }, { "text", text } });
+			}
+			json data{ { "op", a_op }, { "ticket", ticket } };
+			if (a_op == "vn-choose") {
+				int index{};
+				const auto [end, error] = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), index);
+				if (error != std::errc{} || end != a_arg.data() + a_arg.size() || index < 0) return fail("invalid-choice-index");
+				data["index"] = index;
+			}
+			if (!Scene::Active() || !View::Shown()) return fail("overlay-unavailable");
+			data["epoch"] = Scene::Epoch();
+			View::Send(json{ { "type", "vn-test" }, { "data", data } }.dump());
+		}
+
 		template <class... Args>
 		void CallPapyrus(const char* a_fn, const std::string& a_arg, Args... a_args)
 		{
@@ -251,6 +298,11 @@ namespace OSV::Test
 			}
 			const auto at = [&](std::size_t i) { return i < w.size() ? w[i] : std::string(); };
 			const auto op = at(1), value = at(3);
+			if (op == "vn-state" || op == "vn-next" || op == "vn-choose" || op == "refusal") {
+				const bool hasArg = op == "vn-choose" || op == "refusal";
+				Automation(op, hasArg ? at(2) : std::string(), hasArg ? value : at(2));
+				return true;
+			}
 			const auto arg = op == "check" || op == "start" || op == "choice" || op == "version" ? Scripts::CanonicalId(at(2)) : at(2);
 			const auto selRef = RE::Console::GetSelectedRef();
 			const auto sel = selRef ? selRef->As<RE::Actor>() : nullptr;
@@ -276,9 +328,19 @@ namespace OSV::Test
 				if (op == "choose") data["index"] = std::atoi(arg.c_str());
 				View::Send(json{ { "type", "debug" }, { "data", data } }.dump());
 				Print(op + (op == "choose" ? " " + arg : std::string()) + ": sent to the page");
-			} else Print("usage: OSVCall check|start <script> | flag <key> [value] | choice <script> | playing | version <story> | next | choose <i>");
+			} else {
+				Print("usage: OSVCall check|start <script> | flag <key> [value] | choice <script> | playing | version <story> | next | choose <i>");
+				if (GetSettings().devCommands) Print("dev: OSVCall vn-state | vn-next | vn-choose <i> | refusal <short|long> (optional ticket last)");
+			}
 			return true;
 		}
+	}
+
+	void PageResult(const json& a_args)
+	{
+		const auto ticket = a_args.value("ticket", std::string());
+		const auto result = a_args.find("result");
+		if (ValidTicket(ticket) && result != a_args.end() && result->is_object()) PrintTestResult(ticket, *result);
 	}
 
 	void Register()

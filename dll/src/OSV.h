@@ -22,7 +22,7 @@ namespace OSV
 		std::string   logLevel = "info";
 		std::uint32_t webPort = 8790;       // the local web server (127.0.0.1 only): the Characters page and its API; 0 = off
 		bool          followMe = true;
-		bool          devCommands = false;  // [Dev] Commands = 1: the OSVTest console command (read at data load; Test.cpp)
+		bool          devCommands = false;  // [Dev] Commands = 1: OSVTest and the VN automation hooks (Test.cpp)
 	};
 	Settings&   GetSettings();
 	void        LoadSettings();
@@ -75,6 +75,7 @@ namespace OSV
 		void Init();                       // kPostLoad: request the APIs, register the event callback
 		bool Available();
 		bool Active();                     // the player's thread runs
+		std::uint64_t Epoch();             // identity of the current scene for queued page requests
 		json State();                      // the page's snapshot (see view/js/app.js)
 		void Push(const char* a_why, bool a_force);
 		bool Navigate(const std::string& a_sceneId, std::string& a_err);
@@ -208,6 +209,7 @@ namespace OSV
 		void EndRun(std::uint64_t a_epoch, const std::string& a_run, const std::string& a_script, const std::string& a_beat, bool a_completed);
 		void OnMenu(std::uint64_t a_token, const std::string& a_story);    // the page's story menu: the player picked a story ("" = closed). Game thread
 		void CancelMenu(const char* a_why);                                 // UI mode ended under an open story menu: close it, nothing plays. Game thread
+		bool QueueTestRefusal(std::string a_text);                          // dev console only, through the regular refusal queue
 	}
 
 	// A quest start's Transform effect (Transform.cpp, docs/quests.md): an actor turns into another form with a race
@@ -295,6 +297,7 @@ namespace OSV
 	namespace Test
 	{
 		void Register();   // kDataLoaded
+		void PageResult(const json& a_args);
 	}
 
 	// Page calls: osv_call({id, op, args}) -> game thread -> Handle -> osv_reply.
