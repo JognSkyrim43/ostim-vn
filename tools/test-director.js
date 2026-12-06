@@ -36,7 +36,7 @@ function ok(cond, what, detail) {
 }
 
 // ---------------------------------------------------------------- the Director in a sandbox
-function sandbox() {
+function sandbox({ joinError } = {}) {
   const calls = [], timers = [], flags = {}, toasts = [];
   let lines = [];
   let now = 1000, stopSequenceDone;
@@ -56,6 +56,7 @@ function sandbox() {
         calls.push({ op, args: JSON.parse(JSON.stringify(args || {})) });
         if (op === "actors") (args.list || []).forEach((e) => { const a = st.actors.find((x) => x.formId === e.formId); if (a && e.act === "excitement") a.excitement = e.value; if (a && e.act === "climax") a.climaxes++; });
         if (op === "jump" || op === "navigate") st.sceneId = args.sceneId;
+        if (op === "join" && joinError) return Promise.reject(new Error(joinError));
         if (op === "stopSequence") return new Promise((resolve) => { stopSequenceDone = resolve; });
         if (op === "requirements") return Promise.resolve(args.list.map((rq) => Object.entries(rq.flags || {}).every(([key, want]) =>
           want === ">=2" ? flags[key] >= 2 : (flags[key] || 0) === want)));
@@ -70,6 +71,7 @@ function sandbox() {
         return Promise.resolve({});
       },
       log() {},
+      inGame: () => false,
     },
   };
   ctx.window = ctx; ctx.self = ctx;
@@ -377,6 +379,27 @@ const STORY = {
     ok(T.ops("leave").length === 1 && !T.ops("stop").length && T.ops("leave")[0].args.beat === "l", "watch: an end beat with leave sends leave, not stop", JSON.stringify(T.calls));
     T = await play(2);
     ok(T.ops("join").length === 1 && !T.ops("stop").length && !T.ops("chain").length && T.ops("join")[0].args.script === "w", "watch: then.join sends join, not chain", JSON.stringify(T.calls));
+    {
+      const reason = "You can't join. OStim's positions don't fit the next story.";
+      const refused = sandbox({ joinError: reason });
+      refused.st.watch = true;
+      refused.ctx.OSV_SCRIPTS = { w: watchStory() };
+      refused.D.begin(JSON.parse(JSON.stringify(refused.st)), { name: "w" });
+      await settle();
+      refused.D.choose(2);
+      await settle();
+      const shown = [];
+      const call = refused.ctx.Bridge.call;
+      refused.ctx.Panel.toast = (message) => shown.push(message);
+      refused.ctx.Bridge.call = (op, args) => {
+        if (op === "leave") shown.push("leave");
+        return call(op, args);
+      };
+      refused.D.forward();
+      await settle();
+      ok(shown.length === 2 && shown[0] === reason && shown[1] === "leave" && !refused.ops("stop").length,
+        "watch: a refused join shows its reason before leaving the NPC scene running", shown);
+    }
     {
       const W = sandbox();
       W.ctx.OSV_SCRIPTS = { w: watchStory() };

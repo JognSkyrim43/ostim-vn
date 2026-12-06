@@ -345,7 +345,14 @@
         // the watcher steps in: the DLL adds the player to the same thread (OStim's MigrateThread: a fade, its camera and
         // UI) and plays the next story, a normal player story with the same people
         log(name + ": join -> " + then.story);
-        Bridge.call("join", { script: name, beat: beatId }).catch((e) => { log("join failed: " + e.message, "error"); Bridge.call("leave", { script: name, beat: beatId }).catch(() => {}); });
+        const my = token;
+        Bridge.call("join", { script: name, beat: beatId }).catch((e) => {
+          if (token !== my) return;
+          log("join failed: " + e.message, "error");
+          // The DLL displays the refusal in Skyrim. The mock and bridge timeouts use the overlay's own notice.
+          if (window.Panel && (!Bridge.inGame() || e.message.startsWith("join:"))) Panel.toast(e.message);
+          Bridge.call("leave", { script: name, beat: beatId }).catch(() => {});
+        });
         return;
       }
       if (then) {
