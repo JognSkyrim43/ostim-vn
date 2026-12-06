@@ -149,11 +149,12 @@ function sets(v, example) {
 
 function checkOpts(S, pack) {
   // the same scene options as tools/check-scripts.js (data.js checkOptions)
-  return Object.assign(D.checkOptions(S), { packOf: () => pack.id, mainOf: () => mainOf(pack) });
+  return Object.assign(D.checkOptions(S), { packOf: () => pack.id, mainOf: () => mainOf(pack), requiresOf: () => pack.meta?.requires });
 }
 
 /** a fix for a checker message: the call or snippet that fixes it */
 function fixFor(it) {
+  if (it.msg.startsWith("Scene assets:")) return undefined; // the warning includes the fix
   const m = it.msg, b = it.beatId, pk = it.pack || "<pack>", ref = `"pack": "${pk}", "story": "${it.scriptId}"`;
   if (/^quests\.json/.test(it.where || "") && /version for/.test(m)) return `add a version of the story for them: new_story {"pack": "${pk}", "version_of": "<the start's story>", "pairing": "<e.g. FF>", "start_scene": "<a scene for them>"}; or narrow the start's Who: add_start {"quest": "${it.quest}", "id": "${it.start}", "when": {"pairing": "MF"}, ..., "replace": true}`;
   if (/^quests\.json/.test(it.where || "")) return it.start ? `change the start: add_start {"quest": "${it.quest}", "id": "${it.start}", ..., "replace": true}` : `change the quest: edit_quest {"quest": "${it.quest || "<quest>"}", ...} (list_quests shows it)`;
@@ -329,6 +330,8 @@ function slotStr(sc) {
 }
 function sceneShort(S, s, descLen) {
   const o = { id: s.id, pack: s.pack, slots: slotStr(s), furniture: s.furniture || "none", actions: [...new Set(s.actions.map((a) => a.type))], moves: s.navigations.length };
+  const assets = S.assets?.scenes?.[s.id.toLowerCase()];
+  if (assets) o.asset_requirements = assets;
   if (s.destination) o.transition_to = s.destination;
   if (S.base.has(s.id)) o.base = true;
   if (s.intent) o.intent = s.intent;
@@ -1059,7 +1062,7 @@ tool("critic", "The last step: a review brief for the finished story, to run whe
       "## The story", ...body, ids.length > shown.length ? `(${ids.length - shown.length} more stories: call critic with "story")` : "", "## What the checker says", ...checker].join("\n") };
   });
 
-tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions, a short description and the roles (who sits, lies or kneels, who is on whom, who sets the pace; actor 0 is the first slot), and the total count. " +
+tool("find_scenes", "Find installed OStim scenes for a beat (every installed scene; nothing is hidden). Returns ids with slots, furniture, action types, mood (intent), positions, a short description and the roles (who sits, lies or kneels, who is on whom, who sets the pace; actor 0 is the first slot), and the total count. Asset requirements list known prop plugins, mesh providers, and body equipment. " +
   "scene_words lists the real action, tag and position names; scene_info has a scene's whole description; next_scenes lists OStim's smooth moves from a scene.\n" +
   'Example: {"pairing": "MF", "furniture": "none", "intent": "romantic", "text": "kiss neck", "limit": 20}\n' +
   'text: every word must be in the description, id or pack ("embrace bed", "lifts her"). intent (mood, any of): platonic, romantic, lustful, transactional, dom, aggressive (OStimNet\'s; most scenes have none). ' +
@@ -1152,7 +1155,7 @@ tool("find_scenes", "Find installed OStim scenes for a beat (every installed sce
     return { text: jl(out) };
   });
 
-tool("scene_info", "Everything about one or more scenes: what it shows (description), each actor's role in plain words (roles: who sits, lies or kneels, who is on whose lap or on top, who sets the pace; read it before you write who does what), mood (intent), positions, slots (sex, type, dominant), furniture, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
+tool("scene_info", "Everything about one or more scenes: what it shows (description), each actor's role in plain words (roles: who sits, lies or kneels, who is on whose lap or on top, who sets the pace; read it before you write who does what), mood (intent), positions, slots (sex, type, dominant), furniture, known asset requirements, actions (type, actor, target), tags, OStim's moves out and in, transition target, base OStim or not, 3D preview.\n" +
   'Example: {"scenes": ["OStim2PStandingHugMF"]} (or "scene": "OStim2PStandingHugMF"). "names": ["Lydia", "the player"] names the actors in slot order in the description (default "the man", "the woman"). ' +
   'description_from: "ostimnet" (written for the scene), "inherited" (from a scene with the same animation) or "auto" (built from its actions and tags).',
   { scene: { type: "string", description: "one scene id" }, scenes: { type: "array", items: { type: "string" }, description: "several scene ids (up to 20)" }, names: { type: "array", items: { type: "string" }, description: 'the actors\' names in slot order for the description, e.g. ["the player", "Lydia"]' } }, [],
@@ -1166,7 +1169,8 @@ tool("scene_info", "Everything about one or more scenes: what it shows (descript
       const desc = S.notes ? SD().fill(SD().descOf(s, S.notes), Array.isArray(a.names) && a.names.length ? Object.assign(SD().namesFor(s), a.names.map(String)) : SD().namesFor(s)) : undefined;
       return { id: s.id, pack: s.pack, mod: s.mod, base: S.base.has(s.id), description: desc, description_from: S.notes ? s.descFrom : undefined, intent: s.intent || undefined,
         positions: s.positions && s.positions.length ? s.positions : undefined, slots: cc.sceneSlots(s).map((y, i) => ({ slot: i + 1, sex: y.sex, type: y.type, dominant: y.dom })), slots_in_words: cc.pairingName(cc.pairingValue(cc.sceneSlots(s))),
-        furniture: s.furniture || "none", actions: s.actions, tags: s.tags, actor_tags: s.actorTags, moves_to: movesOf(S, s), moves_from: (S.incoming.get(s.id.toLowerCase()) || []).slice(0, 40),
+        furniture: s.furniture || "none", asset_requirements: S.assets?.scenes?.[s.id.toLowerCase()],
+        actions: s.actions, tags: s.tags, actor_tags: s.actorTags, moves_to: movesOf(S, s), moves_from: (S.incoming.get(s.id.toLowerCase()) || []).slice(0, 40),
         roles: SD() && SD().roles(s, true).length ? SD().roles(s, true) : undefined,
         transition_to: s.destination || undefined, length: s.length, speeds: s.speeds, preview: s.preview };
     });

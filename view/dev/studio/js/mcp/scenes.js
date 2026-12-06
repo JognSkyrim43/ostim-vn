@@ -38,7 +38,7 @@ function record(id, j, pack, mod) {
   };
 }
 /** the index over a list of records (the first of an id, in any case, wins): { list, byLower, base, incoming, checkMap, source, ids } */
-function index(records, base, source) {
+function index(records, base, source, assets) {
   const byLower = new Map();
   for (const r of records) if (!byLower.has(r.id.toLowerCase())) byLower.set(r.id.toLowerCase(), r);
   const list = [...byLower.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -49,7 +49,7 @@ function index(records, base, source) {
   const checkMap = {};
   for (const s of list) checkMap[s.id] = { actors: s.actors, destination: s.destination, furniture: s.furniture, tags: s.tags, noRandomSelection: s.noRandomSelection,
     navigations: s.navigations, speeds: s.speeds || undefined, actions: s.noActions ? undefined : s.actions.map((a) => a.type) };
-  return { list, byLower, base: base || new Set(), incoming, checkMap, source, ids: list.map((s) => s.id) };
+  return { list, byLower, base: base || new Set(), incoming, checkMap, source, assets, ids: list.map((s) => s.id) };
 }
 const sceneOf = (S, id) => (typeof id === "string" ? S.byLower.get(id.toLowerCase()) || null : null);
 /** check-core's scene options for these scenes, shared by the MCP's check and tools/check-scripts.js (the same answers):
@@ -61,7 +61,7 @@ function checkOptions(S, cc) {
   return {
     isBase,
     typo: (id) => (S.base.size && /^OStim/i.test(id) && !isBase(id) && !sceneOf(S, id) ? cc.nearest(id, S.base, 3) : null),
-    scenes: S.checkMap,
+    scenes: S.checkMap, sceneAssets: S.assets,
   };
 }
 /** warnings only a load order can give: a beat whose scene and fallbacks are none of them installed here. [] when no

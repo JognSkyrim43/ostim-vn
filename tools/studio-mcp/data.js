@@ -138,7 +138,7 @@ async function scenes(opt) {
       source = SERVE_URL + "/api/scenes";
     } catch (e) { source = "none"; }
   }
-  SCENES = SC.index([...byLower.values()], base, source);
+  SCENES = SC.index([...byLower.values()], base, source, readJson(path.join(ROOT, "view/data/scene-assets.json")));
   SCENES.notes = sceneNotes();
   SD.annotate(SCENES.list, SCENES.notes);
   return SCENES;
