@@ -1414,13 +1414,8 @@ namespace OSV::Scene
 		// the watch's story is over now: its camera hands over (the player's scene starts on the same camera mode)
 		Camera::WatchEnd("join", true);
 		const auto ok = g_thread->MigrateThread(thread, ids.data(), static_cast<std::uint32_t>(ids.size()), done, ctx, 500);
-		if (ok < 0) {
-			delete ctx;
-			g_join = {};
-			ClearPendingScript(run);
-			a_err = "OStim refused the join";
-			return false;
-		}
+		// OStim invokes the callback even on synchronous refusal. It owns ctx and handles failure on the game thread.
+		if (ok < 0) return true;
 		logger::info("join: thread {} migrates with the player ({} actors) -> {}", thread, ids.size(), pick.id);
 		// the old watch thread ends on its own: its events are ignored from here; the page shows the story that ended
 		const auto closingEpoch = g_epoch.load();
