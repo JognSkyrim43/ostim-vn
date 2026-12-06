@@ -155,7 +155,30 @@ ok("loading stops the private quest in the outgoing game and again in the loaded
   /void OnPreLoad[^}]*?Bystanders::Release\(\)/.test(scene) &&
   /kPreLoadGame:[\s\S]*?Scene::OnPreLoad\(\)/.test(load) &&
   /kPostLoadGame:[\s\S]*?Bystanders::Release\(\)/.test(load) &&
-  /void StopOrders[\s\S]*?Occupants\(quest\);\s*quest->Stop\(\)/.test(bystanders));
+  /if \(quest && quest->IsEnabled\(\)\) StopQuest\(quest, Occupants\(quest\)\)/.test(bystanders) &&
+  /void StopQuest[^{]*\{\s*a_quest->Stop\(\)/.test(bystanders));
+ok("bystander aliases are read and filled only once the privacy quest is enabled",
+  /quest->IsEnabled\(\) \? Occupants\(quest\)/.test(bystanders) &&
+  /if \(!quest->IsEnabled\(\) && !quest->Start\(\)\)/.test(bystanders) &&
+  /if \(!quest->IsEnabled\(\) \|\| quest->IsStarting\(\)\) break;[\s\S]*?quest->ForceRefIntoAlias/.test(bystanders) &&
+  !/quest->IsRunning/.test(bystanders));
+ok("both current and prospective occupants check OStimNet ownership and the active dialogue speaker",
+  /\.spectator = OStimNetSpectator\(a_actor, package\)/.test(bystanders) &&
+  /\.currentSpeaker = topics && topics->IsCurrentSpeaker\(a_actor->GetHandle\(\)\)/.test(bystanders) &&
+  (bystanders.match(/!Protect\(actor(?:\.get\(\))?, player, quest\)\.Eligible\(\)/g) || []).length === 2);
+ok("cell changes recycle distant occupants and a full quest still scans for threats",
+  /if \(hasFreeSlot\) nearby\.emplace_back/.test(bystanders) &&
+  /if \(changedCell[\s\S]*?distanceToPlayer\(ref\.get\(\)\) > radius[\s\S]*?StopQuest\(quest, occupants\)/.test(bystanders) &&
+  /if \(nearby\.empty\(\)\) return;\s*std::ranges::sort\(nearby/.test(bystanders));
+ok("privacy defaults off in the DLL and MCM",
+  /privateBystanders = false;/.test(read("dll/src/OSV.h")) &&
+  /^bPrivateBystanders = 0$/m.test(read("mcm/MCM/Config/OStimVN/settings.ini")));
+const cc = require("../view/dev/studio/js/check-core.js");
+const baseStory = { watch: true, public: true };
+const version = cc.effective({ main: baseStory }, { versionOf: "main" });
+ok("versions inherit the main story's watch and public markers",
+  version.watch === true && version.public === true &&
+  /kInherited[^\n]*"public", "watch"/.test(scripts));
 const compiled = require("../view/dev/studio/js/pex-read.js").parse(fs.readFileSync(path.join(root, "dll/papyrus/OStimVN.pex")));
 const compiledManaged = compiled.functions.startmanaged?.calls.map((call) => call.name) || [];
 ok("the shipped PEX records the pending request before setting metadata and starting",

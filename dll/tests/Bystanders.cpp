@@ -7,6 +7,8 @@ int main()
 	if (!Protection{}.Eligible()) return 1;
 	if (Protection{ .cast = true }.Eligible() ||
 		Protection{ .follower = true }.Eligible() ||
+		Protection{ .spectator = true }.Eligible() ||
+		Protection{ .currentSpeaker = true }.Eligible() ||
 		Protection{ .sceneOrAlias = true }.Eligible() ||
 		Protection{ .essentialOrProtected = true }.Eligible() ||
 		Protection{ .child = true }.Eligible() ||

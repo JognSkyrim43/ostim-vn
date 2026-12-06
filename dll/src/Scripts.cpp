@@ -252,7 +252,7 @@ namespace OSV::Scripts
 		std::mutex                  g_pickLock;
 		std::map<std::string, Pick> g_lastPicks;   // version -> the last Choose for a new thread that picked it (OrderActors)
 
-		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets", "public" };
+		constexpr const char* kInherited[] = { "title", "trigger", "priority", "cast", "requires", "setup", "sets", "public", "watch" };
 
 		// a string field, "" when missing or not a string
 		std::string StrOf(const json& a_j, const char* a_key)

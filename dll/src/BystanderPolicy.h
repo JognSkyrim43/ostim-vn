@@ -25,6 +25,8 @@ namespace OSV::Bystanders
 	{
 		bool cast;
 		bool follower;
+		bool spectator;
+		bool currentSpeaker;
 		bool sceneOrAlias;
 		bool essentialOrProtected;
 		bool child;
@@ -34,7 +36,7 @@ namespace OSV::Bystanders
 
 		bool Eligible() const
 		{
-			return !(cast || follower || sceneOrAlias || essentialOrProtected || child || guard || horseOrCreature || combatOrHostile);
+			return !(cast || follower || spectator || currentSpeaker || sceneOrAlias || essentialOrProtected || child || guard || horseOrCreature || combatOrHostile);
 		}
 	};
 

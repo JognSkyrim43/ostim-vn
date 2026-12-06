@@ -38,7 +38,7 @@
   const ROLE = /^[A-Za-z][\w-]*$/, CHAR_ID = /^(player|[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6})$/i, FORM = /^[^|]+\.(esm|esp|esl)\|[0-9A-Fa-f]{6}$/i;
   const SCRIPT_KEYS = ["title", "start", "beats", "trigger", "priority", "cast", "setup", "requires", "sets", "pack", "language", "pairing", "versionOf", "soloFallback", "mute", "onClimax", "public"];
   // what a version takes from its main script unless it sets it itself (docs/versions.md section 2)
-  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets", "public"];
+  const INHERITED = ["title", "trigger", "priority", "cast", "requires", "setup", "sets", "public", "watch"];
   const TRIGGERS = ["scene", "manual", "quest", "test"];
   // the packs of OStim VN's own dev tests: the only ones whose script ids may start with "osvdev-"
   const DEV_PACKS = ["ostimvn", "ostimvn-dev"];

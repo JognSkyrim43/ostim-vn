@@ -22,7 +22,7 @@ namespace OSV
 		std::string   logLevel = "info";
 		std::uint32_t webPort = 8790;       // the local web server (127.0.0.1 only): the Characters page and its API; 0 = off
 		bool          followMe = true;
-		bool          privateBystanders = true;
+		bool          privateBystanders = false;
 		int           bystanderRadius = 1500;
 		bool          devCommands = false;  // [Dev] Commands = 1: OSVTest and the VN automation hooks (Test.cpp)
 	};
