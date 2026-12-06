@@ -27,28 +27,51 @@
     zh: { and: "和", you: "你", You: "你", them: "他们", sep: "、", space: "" },
   };
 
-  let picked = "auto", game = "", known = null;
+  let picked = "auto", game = "", available = null;
   // dev: index.html?lang=<code> forces a language (the Settings pick is not changed)
   // (the studio's Play mode changes it with I18n.force)
   let forced = (() => { try { return new URLSearchParams(location.search).get("lang") || ""; } catch (e) { return ""; } })();
   const missed = new Set();
 
-  /** every language the data has text in: the trigger lines' English, each script's main language and its translations */
-  function languages() {
-    if (known) return known;
-    const codes = new Set(["en"]);
-    const walk = (v) => {
-      if (!v || typeof v !== "object") return;
-      if (Array.isArray(v)) { v.forEach(walk); return; }
-      ["text", "title"].forEach((k) => { if (v[k] && typeof v[k] === "object") Object.keys(v[k]).forEach((c) => codes.add(c)); });
-      Object.keys(v).forEach((k) => { if (k !== "text" && k !== "title") walk(v[k]); });
+  const hasText = (v) => typeof v === "string" && !!v.trim();
+  const isCode = (v) => typeof v === "string" && /^[a-z]{2}$/.test(v);
+
+  /** Languages with at least one authored text in the loaded stories. */
+  function storyLanguages() {
+    if (available) return available;
+    const codes = new Set();
+    const add = (v, main) => {
+      if (hasText(v)) codes.add(main);
+      if (v && typeof v === "object" && !Array.isArray(v))
+        for (const [code, value] of Object.entries(v))
+          if (isCode(code) && hasText(value)) codes.add(code);
     };
-    Object.values(window.OSV_SCRIPTS || {}).forEach((s) => { if (s && typeof s.language === "string" && s.language) codes.add(s.language); });
-    walk(window.OSV_SCRIPTS); walk(window.OSV_LINES);
-    known = Array.from(codes).map((code) => ({ code, name: NAMES[code] || code }));
-    return known;
+    for (const script of Object.values(window.OSV_SCRIPTS || {})) {
+      if (!script || typeof script !== "object") continue;
+      const main = isCode(script.language) ? script.language : "en";
+      add(script.title, main);
+      for (const beat of Object.values(script.beats || {})) {
+        if (!beat || typeof beat !== "object") continue;
+        add(beat.prompt, main);
+        for (const field of ["say", "choices"])
+          if (Array.isArray(beat[field]))
+            for (const line of beat[field]) add(line?.text, main);
+      }
+    }
+    available = codes;
+    return available;
   }
-  const has = (c) => languages().some((l) => l.code === c);
+
+  /** Keep the menu's language order within each group. Include codes supplied by stories. */
+  function languages() {
+    const storyCodes = storyLanguages();
+    const codes = new Set([...Object.keys(NAMES), ...storyCodes]);
+    if (picked !== "auto" && isCode(picked)) codes.add(picked);
+    const options = Array.from(codes, (code) => ({ code, name: NAMES[code] || code, available: storyCodes.has(code) }));
+    return options.filter((l) => l.available).concat(options.filter((l) => !l.available));
+  }
+  // The built-in trigger lines are English even when no installed story is.
+  const has = (c) => c === "en" || storyLanguages().has(c);
 
   /** the language in use */
   function lang() {
@@ -70,8 +93,8 @@
     if (t == null) return "";
     if (typeof t !== "object") return String(t);
     const L = lang(), M = main || playing();
-    if (t[L] != null) return String(t[L]);
-    const fallback = t[M] != null ? t[M] : t.en != null ? t.en : t[Object.keys(t)[0]];
+    if (hasText(t[L])) return t[L];
+    const fallback = hasText(t[M]) ? t[M] : hasText(t.en) ? t.en : Object.values(t).find(hasText);
     const key = L + ":" + fallback;
     if (!missed.has(key) && window.Bridge) { missed.add(key); Bridge.log("i18n: no '" + L + "' text for: " + String(fallback).slice(0, 80)); }
     return fallback == null ? "" : String(fallback);
@@ -89,7 +112,7 @@
   function setGame(s) { game = GAME[String(s || "").toUpperCase()] || ""; }
 
   /** the scripts changed (loaded from the DLL): list the languages again */
-  function reset() { known = null; }
+  function reset() { available = null; }
 
   /** dev: force a language over the Settings pick ("" lets the pick apply again) */
   function force(code) { forced = code || ""; }

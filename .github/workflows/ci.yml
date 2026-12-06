@@ -40,7 +40,7 @@ jobs:
         run: cmake --build out/build --target OStimVN
       - name: Native unit tests
         run: |
-          cmake --build out/build --target osv-id-index-test osv-run-result-test osv-quest-follow-test
+          cmake --build out/build --target osv-id-index-test osv-run-result-test osv-quest-follow-test osv-overlay-language-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir out/build --output-on-failure
       - name: No build paths in the DLL
@@ -79,6 +79,8 @@ jobs:
         run: node tools/studio-mcp/test.js
       - name: Director (faces, excitement, climax, sequences)
         run: node tools/test-director.js
+      - name: Dialogue languages
+        run: node --test tools/test-i18n.js
       - name: Portrait pack selection
         run: node tools/test-portraits.js
       - name: Seating

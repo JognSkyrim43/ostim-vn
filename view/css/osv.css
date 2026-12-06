@@ -192,6 +192,9 @@ body.text-l { --text: 1.2; }
 .set input[type="range"] { accent-color: var(--ember); width: calc(var(--u) * 14); margin-left: auto; }
 .set .seg { display: flex; gap: calc(var(--u) * 0.2); margin-left: auto; }
 .set .seg.wrap { flex-wrap: wrap; justify-content: flex-end; max-width: calc(var(--u) * 26); }
+#setLang [data-story-lang="available"] { color: #a8d9a2; }
+#setLang [data-story-lang="fallback"] { color: #f0a49e; }
+#setLang [data-story-lang]:hover { background: rgba(236, 228, 210, 0.12); }
 .set-main { display: flex; flex-direction: column; gap: calc(var(--u) * 1); }
 .k.set-link { color: var(--ink); text-align: left; padding: calc(var(--u) * 0.3) 0; }
 .k.set-link:hover { color: var(--frost); }

@@ -38,6 +38,7 @@
 // Game thread, except FlagsChanged (any thread: it queues a task).
 #include "OSV.h"
 #include "IdIndex.h"
+#include "OverlayLanguage.h"
 #include "QuestActors.h"
 #include "QuestCast.h"
 #include "QuestEventQueue.h"
@@ -178,6 +179,18 @@ namespace OSV::Quests
 		std::optional<Escort> g_escort;
 		std::uint64_t g_meetingToken = 0;
 
+		// The native NPC activation can only be resumed after the message box closes.
+		struct FollowReply
+		{
+			std::uint64_t token, generation;
+			RE::ActorHandle speaker;
+			RE::FormID npc, object;
+			std::uint8_t activation;
+			std::int32_t count;
+			Follow::Action action = Follow::Action::further;
+		};
+		std::optional<FollowReply> g_followReply;
+
 		std::shared_ptr<const Data> Snapshot()
 		{
 			std::scoped_lock l(g_lock);
@@ -296,7 +309,7 @@ namespace OSV::Quests
 			if (!CallStatic("Debug", "Notification", nullptr, RE::BSFixedString(a_msg))) logger::warn("quests: Debug.Notification could not be called");
 		}
 
-		bool CanShowRefusalMessage()
+		bool CanOpenGameplayMessage()
 		{
 			const auto pc = RE::PlayerCharacter::GetSingleton();
 			const auto ui = RE::UI::GetSingleton();
@@ -315,7 +328,7 @@ namespace OSV::Quests
 			g_refusalPollQueued = true;
 			auto poll = g_events.Guard(a_generation, [a_generation]() {
 				g_refusalPollQueued = false;
-				if (!g_refusalMessages.empty() && CanShowRefusalMessage()) {
+				if (!g_refusalMessages.empty() && CanOpenGameplayMessage()) {
 					auto text = std::move(g_refusalMessages.front());
 					g_refusalMessages.pop_front();
 					// Queue the native equivalent of Debug.MessageBox on this game-thread task.
@@ -817,6 +830,35 @@ namespace OSV::Quests
 			return !player || player->IsDead() || player->IsInCombat() || Scene::PlayerThreadRunning() || g_pending || g_menu;
 		}
 
+		bool InDialogueScene(const RE::Actor* a_actor)
+		{
+			if (!a_actor) return false;
+			const auto package = a_actor->GetCurrentPackage();
+			return a_actor->GetCurrentScene() ||
+				a_actor->GetActorRuntimeData().boolBits.any(RE::Actor::BOOL_BITS::kForceGreetingPlayer) ||
+				(package && package->procedureType.get() == RE::PACKAGE_PROCEDURE_TYPE::kGreet);
+		}
+
+		const OverlayLanguage::FollowText& FollowText()
+		{
+			const auto game = RE::GetINISetting("sLanguage:General");
+			const auto name = game && game->GetType() == RE::Setting::Type::kString ? game->GetString() : nullptr;
+			return OverlayLanguage::FollowStrings(PageSettings().value("lang", "auto"), FoldId(name ? name : ""));
+		}
+
+		void RefusePlace(const Meeting& a_meeting, std::string_view a_reason, const StartDef* a_start = nullptr)
+		{
+			const auto& text = FollowText();
+			const auto hint = OverlayLanguage::FollowHint(text, a_reason);
+			const auto speaker = a_meeting.speaker.get();
+			std::string message = a_start && !a_start->refuse.empty() && speaker ?
+				fmt::format("{}: {}", speaker->GetDisplayFullName(), a_start->refuse) : text.unavailable;
+			message += "\n\n";
+			message += hint == text.findFurniture ? fmt::format(fmt::runtime(hint), a_reason.substr(3)) : std::string(hint);
+			logger::info("quests: follow place for '{}' refused: {}", a_meeting.story, a_reason);
+			QueueRefusalMessage(std::move(message), a_meeting.generation);
+		}
+
 		bool Within(RE::Actor* a_actor, RE::PlayerCharacter* a_player, float a_distance)
 		{
 			const auto world = a_player->GetWorldspace();
@@ -838,6 +880,14 @@ namespace OSV::Quests
 				actors.push_back(actor.get());
 			}
 			return actors;
+		}
+
+		bool FollowCastBusy(const Meeting& a_meeting)
+		{
+			return std::ranges::any_of(a_meeting.actors, [](const auto& a_handle) {
+				const auto actor = a_handle.get();
+				return actor && (actor->IsInCombat() || InDialogueScene(actor.get()));
+			});
 		}
 
 		void BeginFollowing(Meeting a_meeting, const std::vector<RE::Actor*>& a_actors)
@@ -935,8 +985,12 @@ namespace OSV::Quests
 				StopFollowing("The plan to start the story was canceled.");
 				return;
 			}
-			if (MeetingBusy() || !TopicAllows(*data, *start, speaker.get()) || !actors) {
-				Notify("The story is unavailable here.");
+			if (MeetingBusy() || InDialogueScene(RE::PlayerCharacter::GetSingleton()) || InDialogueScene(speaker.get()) || FollowCastBusy(meeting)) {
+				RefusePlace(meeting, "busy");
+				return;
+			}
+			if (!TopicAllows(*data, *start, speaker.get()) || !actors) {
+				RefusePlace(meeting, actors ? "condition" : "nearby");
 				return;
 			}
 			g_escort->checking = true;
@@ -947,17 +1001,115 @@ namespace OSV::Quests
 					const auto picked = MeetingStart(*current, meeting);
 					const auto actor = meeting.speaker.get();
 					const auto cast = MeetingActors(meeting);
-					if (MeetingBusy() || !picked || !picked->follow || !GetSettings().followMe ||
-						!TopicAllows(*current, *picked, actor.get()) || !cast || !a_result.IsString() || !a_result.GetString().empty()) {
-						Notify(picked && !picked->refuse.empty() && actor ? std::string(actor->GetDisplayFullName()) + ": " + picked->refuse : "The story is unavailable here.");
+					if (MeetingBusy() || DialogueOpen() || InDialogueScene(RE::PlayerCharacter::GetSingleton()) ||
+						InDialogueScene(actor.get()) || FollowCastBusy(meeting)) {
+						RefusePlace(meeting, "busy", picked);
+						return;
+					}
+					if (!picked || !picked->follow || !GetSettings().followMe || !TopicAllows(*current, *picked, actor.get()) || !cast) {
+						RefusePlace(meeting, cast ? "condition" : "nearby", picked);
+						return;
+					}
+					const auto reason = a_result.IsString() ? FoldId(a_result.GetString()) : "invalid";
+					if (!reason.empty()) {
+						RefusePlace(meeting, reason, picked);
 						return;
 					}
 					StopFollowing();
 					Play(*picked, meeting.story, cast->empty(), meeting.speaker, meeting.generation, {}, &*cast);
 				}, RE::BSFixedString(meeting.story), *actors)) {
 				g_escort->checking = false;
-				Notify("The story is unavailable here.");
+				RefusePlace(meeting, "invalid");
 			}
+		}
+
+		void FollowAction(std::uint64_t a_token, Follow::Action a_action)
+		{
+			if (!g_escort || g_escort->meeting.token != a_token) return;
+			if (a_action == Follow::Action::start) {
+				g_escort->placeRequested = true;
+				TryPlace();
+			} else if (a_action == Follow::Action::cancel) {
+				StopFollowing();
+			}
+		}
+
+		struct NpcActivate
+		{
+			static inline REL::Relocation<bool(RE::TESNPC*, RE::TESObjectREFR*, RE::TESObjectREFR*,
+				std::uint8_t, RE::TESBoundObject*, std::int32_t)> original;
+
+			static bool Thunk(RE::TESNPC* a_npc, RE::TESObjectREFR* a_target, RE::TESObjectREFR* a_activator,
+				std::uint8_t a_activation, RE::TESBoundObject* a_object, std::int32_t a_count);
+		};
+
+		void ApplyFollowReply()
+		{
+			const auto ui = RE::UI::GetSingleton();
+			if (!g_followReply || !ui || ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME)) return;
+			const auto reply = *std::exchange(g_followReply, std::nullopt);
+			if (!g_events.Accept(reply.generation)) return;
+			if (reply.action != Follow::Action::talk) {
+				FollowAction(reply.token, reply.action);
+				return;
+			}
+
+			// Resume the original activation of this actor, even if the follow ended while the box was open.
+			// Calling the saved vfunc skips our own menu and avoids firing a second activation event.
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto actor = reply.speaker.get();
+			const auto npc = RE::TESForm::LookupByID<RE::TESNPC>(reply.npc);
+			const auto object = reply.object ? RE::TESForm::LookupByID<RE::TESBoundObject>(reply.object) : nullptr;
+			if (!player || !actor || !npc || (reply.object && !object) || player->IsDead() || actor->IsDead() ||
+				actor->IsDisabled() || !actor->Is3DLoaded() || ui->GameIsPaused() || DialogueOpen() || InDialogueScene(player) ||
+				InDialogueScene(actor.get()) || !Within(actor.get(), player, Follow::kLostDistance)) return;
+			NpcActivate::original(npc, actor.get(), player, reply.activation, object, reply.count);
+		}
+
+		class FollowMenuCallback : public RE::IMessageBoxCallback
+		{
+		public:
+			explicit FollowMenuCallback(FollowReply a_reply) : _reply(a_reply) {}
+
+			void operator()(std::uint8_t a_button) override
+			{
+				auto reply = _reply;
+				reply.action = Follow::MenuChoice(a_button);
+				SKSE::GetTaskInterface()->AddTask(g_events.Guard(reply.generation, [reply]() {
+					g_followReply = reply;
+					ApplyFollowReply();
+				}));
+			}
+
+		private:
+			FollowReply _reply;
+		};
+
+		bool NpcActivate::Thunk(RE::TESNPC* a_npc, RE::TESObjectREFR* a_target, RE::TESObjectREFR* a_activator,
+			std::uint8_t a_activation, RE::TESBoundObject* a_object, std::int32_t a_count)
+		{
+			const auto player = RE::PlayerCharacter::GetSingleton();
+			const auto actor = a_target ? a_target->As<RE::Actor>() : nullptr;
+			const auto main = RE::Main::GetSingleton();
+			if (player && a_activator == player && actor && main && main->GetMainRuntimeData().threadID == GetCurrentThreadId() &&
+				g_escort && g_escort->meeting.speaker == actor->GetHandle() && GetSettings().followMe &&
+				g_events.Accept(g_escort->meeting.generation) && !FollowCastBusy(g_escort->meeting) &&
+				!actor->IsDead() && !actor->IsDisabled() && !actor->IsInCombat() && actor->CanTalkToPlayer() &&
+				!(player->IsSneaking() && actor->CanPickpocket()) && !InDialogueScene(player) && !InDialogueScene(actor) &&
+				Running(FollowForm<RE::TESQuest>(kFollowQuest)) && !g_where && !g_followReply && !MeetingBusy() &&
+				CanOpenGameplayMessage()) {
+				const auto& meeting = g_escort->meeting;
+				const auto& text = FollowText();
+				RE::BSTArray<RE::BSString> buttons;
+				for (const auto label : text.buttons) buttons.emplace_back(label);
+				RE::BSTSmartPointer<RE::IMessageBoxCallback> callback{ new FollowMenuCallback({
+					meeting.token, meeting.generation, meeting.speaker, a_npc->GetFormID(),
+					a_object ? a_object->GetFormID() : 0, a_activation, a_count
+				}) };
+				if (RE::MessageBoxMenu::Create(RE::BSString(text.title), callback, 0,
+						RE::WARNING_TYPES::kDefault, RE::UI_DEPTH_PRIORITY::kMessage, buttons)) return true;
+			}
+			return original(a_npc, a_target, a_activator, a_activation, a_object, a_count);
 		}
 
 		void CheckFollowing()
@@ -1290,14 +1442,7 @@ namespace OSV::Quests
 					for (std::size_t i = 0; i < kFollowInfos.size(); ++i) {
 						if (a_e->topicInfoFormID != RuntimeId(fmt::format("{:06X}", kFollowInfos[i]), "OStimVN.esp")) continue;
 						const auto token = g_escort->meeting.token;
-						SKSE::GetTaskInterface()->AddTask(g_events.Guard(*generation, [i, token]() {
-							if (!g_escort || g_escort->meeting.token != token) return;
-							switch (Follow::Topic(i)) {
-							case Follow::Action::start: g_escort->placeRequested = true; TryPlace(); break;
-							case Follow::Action::cancel: StopFollowing(); break;
-							default: break;
-							}
-						}));
+						SKSE::GetTaskInterface()->AddTask(g_events.Guard(*generation, [i, token]() { FollowAction(token, Follow::Topic(i)); }));
 						return RE::BSEventNotifyControl::kContinue;
 					}
 				}
@@ -1398,6 +1543,8 @@ namespace OSV::Quests
 				if (a_e->menuName == RE::DialogueMenu::MENU_NAME && !a_e->opening)
 					if (const auto gen = g_events.Capture())
 						SKSE::GetTaskInterface()->AddTask(g_events.Guard(*gen, []() { ShowWhere(); TryPlace(); }));
+				if (a_e->menuName == RE::MessageBoxMenu::MENU_NAME && !a_e->opening && g_followReply)
+					SKSE::GetTaskInterface()->AddTask(g_events.Guard(g_followReply->generation, []() { ApplyFollowReply(); }));
 				if (a_e->menuName == RE::SleepWaitMenu::MENU_NAME && g_escort) {
 					const auto cal = RE::Calendar::GetSingleton();
 					if (cal && a_e->opening) g_escort->restStarted = cal->GetDaysPassed();
@@ -1616,7 +1763,11 @@ namespace OSV::Quests
 		src->AddEventSink<RE::TESQuestStageEvent>(Sink::Get());
 		src->AddEventSink<RE::TESQuestStartStopEvent>(Sink::Get());
 		src->AddEventSink<RE::TESCombatEvent>(Sink::Get());
-		if (const auto ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(Sink::Get());
+		if (const auto ui = RE::UI::GetSingleton()) {
+			ui->AddEventSink<RE::MenuOpenCloseEvent>(Sink::Get());
+			REL::Relocation<std::uintptr_t> npcVtable{ RE::TESNPC::VTABLE[0] };
+			NpcActivate::original = npcVtable.write_vfunc(0x37, NpcActivate::Thunk);  // TESNPC::Activate
+		}
 		// event starts: arriving somewhere, waking up, and a clock for the hours (every 5 seconds, on the game thread)
 		src->AddEventSink<RE::TESActorLocationChangeEvent>(EventSink::Get());
 		src->AddEventSink<RE::TESSleepStopEvent>(EventSink::Get());
@@ -1651,6 +1802,7 @@ namespace OSV::Quests
 		g_where.reset();
 		g_whereShowing = false;
 		g_escort.reset();  // the destination save's aliases are cleared in OnGameLoaded
+		g_followReply.reset();
 		g_eventLaunch.reset();
 		if (g_pending) {
 			const auto script = g_pending->launch.FailureScript(g_pending->playing);

@@ -560,6 +560,9 @@ numbers when their text stays), `add_stage`, `remove_stage`, `remove_start`, `pl
  "on_end": {"stage": 30, "flags": {"mystories.talks": "+1"}}}
 ```
 `add_start` replies with the start in words, the dialogue conditions the plugin gets, and its check items.
+For Talk to starts, `topic_priority` (0?100) overrides the order in the dialogue menu. Higher numbers appear first.
+The default is 60 for story starts and lines beginning with `[VN]`, and 50 for other dialogue. When replacing a start,
+omit the field to keep the override or pass `null` to restore the default.
 `"replace": true` replaces a start with the same id (it keeps its form ids). `pairing`: `any`, `MF`, `FF`, `MM` (any
 case); `hour` also as `"18-4"`.
 
