@@ -64,6 +64,8 @@ Stage 20  ──>  Talk to Farkas at night                    ──>  story "So
    list: **The first that can play** (the last one is the fallback) or **Let the player choose** (a menu).
    **On its own**: pick **When** (the player arrives at a place, wakes up, or the clock reaches an hour). The actor
    is optional (**Nobody** plays a story for the player alone); when there is one, they must be near.
+   **Dialogue priority** controls where Talk to starts appear in the actor's menu. Higher numbers appear first.
+   Leave it blank for the default.
 6. **The line (or prompt) shows when.** Pick the stage ("Stage is 10"). Optional: only at certain hours (18:00 to
    04:00 wraps past midnight), only while the actor follows the player, who it is for, flags ("mymod.trust at least
    2"). **Who** with a human: Anyone, A man and a woman, Two women, Two men. With a creature: Anyone, A man, A woman
@@ -284,6 +286,11 @@ A talk start and a transform, from `examples/farkas-blood-of-the-wolf`:
     "property": { "quest": "Skyrim.esm|04B2D9", "script": "CompanionsHousekeepingScript", "name": "FarkasHasBeastBlood", "value": true } } } }
 }
 ```
+
+For a Talk to start, set `"topicPriority": 65` to override its menu position. The value can be any number from 0 to 100.
+Story starts and lines beginning with `[VN]` default to 60, above ordinary dialogue at 50. The exporter writes this value
+to the topic's `DIAL.PNAM` field. The generated branch is top-level, so Skyrim's blocking branches and forcegreets
+still control when the normal topic menu is available. Re-export the plugin to apply the new defaults to an existing pack.
 
 An event can also be fired by Papyrus without changing locations. Use `"on":"script"` with an `event` name
 and call `OStimVN.FireQuestEvent`. [Named quest events from Papyrus](reference.md#named-quest-events-from-papyrus).

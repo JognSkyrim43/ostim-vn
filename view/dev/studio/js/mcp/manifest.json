@@ -1623,7 +1623,7 @@
   },
   {
    "name": "add_start",
-   "description": "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (\"on\" \"arrive\", \"wake\", \"hour\" with \"at\", or \"script\" with an \"event\" name).\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\nA creature: {\"pack\": \"my-stories\", \"quest\": \"dog\", \"id\": \"pet\", \"npc\": \"Meeko\", \"actor_type\": \"canine\", \"how\": \"spell\", \"spell\": \"Pet\", \"story\": \"osvex-meeko\", \"when\": {\"stage\": 10, \"pairing\": \"F\"}, \"on_end\": {\"stage\": 20}}\n\"story\" (one) or \"stories\" [ids] with \"pick\" \"first\" / \"menu\". \"when\": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). \"on_end\": what the story's end does (stage, complete, flags, affection, transform); \"endings\": more per end beat ({\"warm\": {\"stage\": 40}}). \"cooldown\": \"once\" or game hours. \"refuse\": what the actor says when no story can play. on_end runs when the story ends (with a \"then\" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {\"topic\": \"quests\"}, Recipes.\nUse \"resultFlags\": {\"mymod.command\":300} in on_end or an ending to deliver integer values through the completed run's OSV_ScriptResult event. preview_quest reports them as result_flags.\nguide {\"topic\": \"quests\"} has every option, with examples (events, creatures, transforms, extending another mod).",
+   "description": "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (\"on\" \"arrive\", \"wake\", \"hour\" with \"at\", or \"script\" with an \"event\" name).\nExample: {\"pack\": \"my-stories\", \"quest\": \"coin\", \"id\": \"evening\", \"npc\": \"Jenassa\", \"say\": \"Got a moment?\", \"reply\": \"For you, always.\", \"story\": \"osvex-coin-evening\", \"when\": {\"stage\": 10, \"hour\": [18, 4], \"pairing\": \"MF\"}, \"on_end\": {\"stage\": 20}}\n\"topic_priority\": Talk to only. Higher topics appear first. Defaults to 60 for story starts and lines beginning with [VN], or 50 for other dialogue.\nA creature: {\"pack\": \"my-stories\", \"quest\": \"dog\", \"id\": \"pet\", \"npc\": \"Meeko\", \"actor_type\": \"canine\", \"how\": \"spell\", \"spell\": \"Pet\", \"story\": \"osvex-meeko\", \"when\": {\"stage\": 10, \"pairing\": \"F\"}, \"on_end\": {\"stage\": 20}}\n\"story\" (one) or \"stories\" [ids] with \"pick\" \"first\" / \"menu\". \"when\": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). \"on_end\": what the story's end does (stage, complete, flags, affection, transform); \"endings\": more per end beat ({\"warm\": {\"stage\": 40}}). \"cooldown\": \"once\" or game hours. \"refuse\": what the actor says when no story can play. on_end runs when the story ends (with a \"then\" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {\"topic\": \"quests\"}, Recipes.\nUse \"resultFlags\": {\"mymod.command\":300} in on_end or an ending to deliver integer values through the completed run's OSV_ScriptResult event. preview_quest reports them as result_flags.\nguide {\"topic\": \"quests\"} has every option, with examples (events, creatures, transforms, extending another mod).",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1686,6 +1686,19 @@
      "reply": {
       "type": "string",
       "description": "talk: what the actor answers"
+     },
+     "topic_priority": {
+      "anyOf": [
+       {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Talk to: dialogue menu priority. Replace keeps the override when omitted. Pass null for automatic."
      },
      "prompt": {
       "type": "string",

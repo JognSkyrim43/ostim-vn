@@ -126,6 +126,29 @@ for (const t of ["DIAL", "INFO", "DLBR", "DLVW"]) {
   const lay = Esp.layout(q).filter((t) => t !== "QSDT").join(" ");
   ok(/^EDID FULL DNAM NEXT (INDX CNAM )+(QOBJ FNAM NNAM QSTA )+ANAM (ALST ALID FNAM (ALFR|ALUA) VTCK ALED ?)+$/.test(lay), "QUST: header, stages, objectives, aliases in order (each alias with a null VTCK, as the Creation Kit writes)", lay);
 }
+const dialPriorities = (plugin) => plugin.records.filter((rec) => rec.type === "DIAL").map((rec) => {
+  const { data } = rec.subs.find((sub) => sub.type === "PNAM");
+  return new DataView(data.buffer, data.byteOffset, data.byteLength).getFloat32(0, true);
+});
+ok(same(dialPriorities(p), [50, 60, 50]), "DIAL priorities raise an untagged story start above ordinary dialogue");
+{
+  const m = JSON.parse(JSON.stringify(model));
+  const [ask, evening, serana] = m.quests.evening.starts;
+  ask.say = "[VN] Ask about booking.";
+  evening.topicPriority = 0;
+  serana.topicPriority = 75.5;
+  const plugin = Esp.parse(Esp.build(m).bytes);
+  ok(same(dialPriorities(plugin), [60, 0, 75.5]), "tagged booking default and explicit DIAL priority overrides");
+  const branches = plugin.records.filter((rec) => rec.type === "DLBR");
+  ok(branches.length === 3 && branches.every((rec) => same(rec.subs.find((sub) => sub.type === "DNAM").data, [1, 0, 0, 0])),
+    "priority leaves all branches top-level");
+  evening.topicPriority = "75";
+  serana.topicPriority = 101;
+  ask.spell = "Ask";
+  ask.topicPriority = 60;
+  const issues = QC.check(m, { scripts }).items.filter((i) => i.level === "error" && i.msg.startsWith("topicPriority"));
+  ok(same(issues.map((i) => i.start), ["ask", "evening", "serana"]), "priority rejects non-dialogue starts, strings and out-of-range values", show(issues));
+}
 const words = Esp.describe(p);
 const info = (id) => words.find((x) => x.type === "INFO" && x.formId.endsWith(b.model.quests.evening.starts.find((s) => s.id === id).fids.info));
 const ev = info("evening");

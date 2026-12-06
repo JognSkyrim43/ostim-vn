@@ -182,6 +182,12 @@
   const pickOf = (st) => (isObj(st) && st.pick === "menu" ? "menu" : "first");
   /** an actor that is anyone of a kind (races, keywords), not one character */
   const isGroup = (n) => isObj(n) && isObj(n.match);
+  // Top-level topics sort by DIAL priority. Keep ordinary dialogue at the vanilla default.
+  function topicPriorityOf(st) {
+    if (st.topicPriority != null) return st.topicPriority;
+    return storiesOf(st).length || /^\s*\[VN\]/i.test(st.say || "") ? 60 : 50;
+  }
+
   /** a start's cooldown: { once: true } | { hours: n } | null */
   function cooldownOf(st) {
     const c = isObj(st) ? st.cooldown : null;
@@ -600,6 +606,11 @@
         if (!st.npc) { if (!isEvent(st)) add("error", wst, interact ? "has no actor to interact with" : "has no actor to talk to", qk, st.id); }
         else if (!m.npcs[st.npc]) add("error", wst, `actor '${st.npc}' is not one of the actors (${Object.keys(m.npcs).join(", ") || "none yet"})`, qk, st.id);
         else usedNpcs.add(st.npc);
+        if (Object.hasOwn(st, "topicPriority")) {
+          if (kindOf(st) !== "talk") add("error", wst, "topicPriority is only for Talk to starts", qk, st.id);
+          else if (!Number.isFinite(st.topicPriority) || st.topicPriority < 0 || st.topicPriority > 100)
+            add("error", wst, "topicPriority must be a number from 0 to 100", qk, st.id);
+        }
         if (isInteract(st)) {
           if (!(typeof st.interact === "string" && st.interact.trim())) add("error", wst, 'has no word for the prompt (what the player presses, e.g. "Pet")', qk, st.id);
           else if (st.interact.length > 40) add("warn", wst, "the prompt's word is long: the activate prompt shows a word or two", qk, st.id);
@@ -756,7 +767,7 @@
         if (st.refuse != null && typeof st.refuse !== "string") add("error", wst, "refuse is not text", qk, st.id);
         if (st.parallelStages != null && (typeof st.parallelStages !== "boolean" || (st.parallelStages && !isStageOnlyEvent(st))))
           add("error", wst, "parallelStages needs an event with no story and only stage or quests end effects", qk, st.id);
-        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "interact", "spell", "on", "at", "event", "parallelStages", "story", "stories", "pick", "refuse", "follow", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
+        for (const k of Object.keys(st)) if (!["id", "npc", "say", "reply", "topicPriority", "interact", "spell", "on", "at", "event", "parallelStages", "story", "stories", "pick", "refuse", "follow", "when", "onEnd", "endings", "fids", "cooldown"].includes(k)) add("warn", wst, `unknown field '${k}'`, qk, st.id);
       }
       // other quests' starts may move this one on too
       for (const q2 of Object.values(m.quests)) for (const st of (isObj(q2) && q2.starts) || []) if (isObj(st)) for (const en of [st.onEnd].concat(isObj(st.endings) ? Object.values(st.endings) : [])) if (isObj(en) && isObj(en.quests) && en.quests[qk] != null) setBy.add(en.quests[qk]);
@@ -1421,7 +1432,7 @@
   }
   const camel = (k) => String(k).split(/[-_]+/).map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("");
 
-  return { EVENTS, PLACES, WEATHERS, WHERE_KEYS, PLAYER_REF, isEvent, eventWords, placeWords, whereWords, whereFits, PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, FORM_RACES, actorType, isCreature, isInteract, isSpell, isPrompt, kindOf, wordOf, storiesOf, pickOf, isGroup,
+  return { EVENTS, PLACES, WEATHERS, WHERE_KEYS, PLAYER_REF, isEvent, eventWords, placeWords, whereWords, whereFits, PAIRINGS, CREATURE_PAIRINGS, PAIRING_WORDS, TYPES, FORM_RACES, actorType, isCreature, isInteract, isSpell, isPrompt, kindOf, wordOf, storiesOf, pickOf, topicPriorityOf, isGroup,
     formRace, formType, formWords, formOf, transformWords, cooldownOf, cooldownWords, affectionActors, rankFor, affectionNotice, gameDays, wait,
     GAME_DAYS, NEVER, AFFECTION_MAX, RELATIONSHIP_RANKS, RANK_WORDS, requiresFailed, propertyKey, storyFits, storiesNow, pairingsFor, actorLabel, guessType,
  KEY, CHAR, CMP, FID, PLUGIN, FOLLOWER_FACTION, FIRST_ID, LAST_ID,

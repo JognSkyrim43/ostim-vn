@@ -339,6 +339,7 @@ return function installQuestTools(tool, h, D) {
 
   tool("add_start", "Add (or replace) a start: how the player begins a story with an actor while a quest runs. \"how\": \"talk\" (default for a human: a dialogue line \"say\", the actor's \"reply\", then the story), \"spell\" (a lesser power \"spell\" the player casts at the actor; best for creatures), \"interact\" (the activate prompt shows \"prompt\") or \"event\" (\"on\" \"arrive\", \"wake\", \"hour\" with \"at\", or \"script\" with an \"event\" name).\n" +
       'Example: {"pack": "my-stories", "quest": "coin", "id": "evening", "npc": "Jenassa", "say": "Got a moment?", "reply": "For you, always.", "story": "osvex-coin-evening", "when": {"stage": 10, "hour": [18, 4], "pairing": "MF"}, "on_end": {"stage": 20}}\n' +
+      '"topic_priority": Talk to only. Higher topics appear first. Defaults to 60 for story starts and lines beginning with [VN], or 50 for other dialogue.\n' +
       'A creature: {"pack": "my-stories", "quest": "dog", "id": "pet", "npc": "Meeko", "actor_type": "canine", "how": "spell", "spell": "Pet", "story": "osvex-meeko", "when": {"stage": 10, "pairing": "F"}, "on_end": {"stage": 20}}\n' +
       '"story" (one) or "stories" [ids] with "pick" "first" / "menu". "when": the conditions (stage, hour, follower, flags, pairing, affection, where, other quests). "on_end": what the story\'s end does (stage, complete, flags, affection, transform); "endings": more per end beat ({"warm": {"stage": 40}}). "cooldown": "once" or game hours. "refuse": what the actor says when no story can play. on_end runs when the story ends (with a "then" chain: at the handoff). Several starts in a row, N days apart, the player picking between two characters: guide {"topic": "quests"}, Recipes.\n' +
       'Use "resultFlags": {"mymod.command":300} in on_end or an ending to deliver integer values through the completed run\'s OSV_ScriptResult event. preview_quest reports them as result_flags.\n' +
@@ -351,6 +352,7 @@ return function installQuestTools(tool, h, D) {
       at: { type: "integer", description: 'an "hour" event: the hour, 0-23' },
       parallel_stages: { type: "boolean", description: "opt in to dispatching this stage-only event alongside the first other passing start" },
       say: { type: "string", description: "talk: the player's line in the dialogue menu (short)" }, reply: { type: "string", description: "talk: what the actor answers" },
+      topic_priority: { anyOf: [{ type: "number", minimum: 0, maximum: 100 }, { type: "null" }], description: "Talk to: dialogue menu priority. Replace keeps the override when omitted. Pass null for automatic." },
       prompt: { type: "string", description: 'interact: the word the activate prompt shows, e.g. "Pet"' }, spell: { type: "string", description: 'spell: the lesser power\'s name, e.g. "Pet"' },
       story: { type: "string", description: "a story id of this pack (optional)" }, stories: { type: "array", items: { type: "string" }, description: "several stories, tried in order or offered in a menu (pick)" },
       pick: { type: "string", enum: ["first", "menu"], description: '"first" (default) or "menu"' },
@@ -384,7 +386,10 @@ return function installQuestTools(tool, h, D) {
       if (a.story && !pack.scripts[a.story]) throw new UserError(`the pack has no story '${a.story}'`, `use one of: ${Object.keys(pack.scripts).join(", ") || "none (new_story makes one)"}`, ex);
       const event = String(a.how || "").toLowerCase() === "event" || (a.on != null && !a.how);
       if (!event && !a.npc) throw new UserError('a talk, spell or interact start needs "npc": the actor', '"npc": "Jenassa"', ex);
-      if (event) return addEvent(a, model, q, qk, id, at, pack, dir, before, ex, replaced);
+      if (event) {
+        if (a.topic_priority != null) throw new UserError("topic_priority is only for Talk to starts", 'use "how": "talk" or omit topic_priority', ex);
+        return addEvent(a, model, q, qk, id, at, pack, dir, before, ex, replaced);
+      }
       const npc = await actor(model, String(a.npc), character, ex);
       if (a.actor_type != null && a.actor_type !== "") {
         const t = String(a.actor_type).trim().toLowerCase();
@@ -395,6 +400,7 @@ return function installQuestTools(tool, h, D) {
       const creature = QC.isCreature(model.npcs[npc]);
       const how = a.how == null || a.how === "" ? (a.spell ? "spell" : a.prompt && !a.say ? "interact" : creature ? "spell" : "talk") : String(a.how).toLowerCase();
       if (!["talk", "interact", "spell"].includes(how)) throw new UserError(`how '${a.how}' is not talk, spell or interact`, '"talk" (a dialogue line), "spell" (the player casts a power at the actor) or "interact" (a prompt on the actor)', ex);
+      if (how !== "talk" && a.topic_priority != null) throw new UserError("topic_priority is only for Talk to starts", 'use "how": "talk" or omit topic_priority', ex);
       if (how === "talk" && creature) throw new UserError(`${QC.actorLabel(model, npc)} is a creature: creatures have no dialogue menu in Skyrim, so a creature can't be talked to`, 'use "how": "spell" with a "spell" such as "Pet"', exI);
       if (how === "spell" && !a.spell) throw new UserError('a spell start needs "spell": the name of the power the player casts', '"spell": "Pet"', exI);
       if (how === "talk" && !(a.say && a.reply)) throw new UserError('a talk start needs "say" (the player\'s line) and "reply" (the actor\'s answer)', 'give both, or use "how": "interact" with a "prompt"', ex);
@@ -443,6 +449,8 @@ return function installQuestTools(tool, h, D) {
       if (a.stories) { st.stories = a.stories.slice(); if (a.pick === "menu") st.pick = "menu"; }
       const follow = a.follow === undefined && at >= 0 ? q.starts[at].follow : a.follow;
       if (how === "talk" && follow !== undefined) st.follow = follow;
+      const topicPriority = a.topic_priority === undefined && at >= 0 ? q.starts[at].topicPriority : a.topic_priority;
+      if (how === "talk" && topicPriority != null) st.topicPriority = topicPriority;
       if (a.refuse) st.refuse = String(a.refuse);
       if (a.cooldown != null && a.cooldown !== "") st.cooldown = String(a.cooldown).trim().toLowerCase() === "once" ? "once" : Number(a.cooldown);
       st.when = when; st.onEnd = onEnd;

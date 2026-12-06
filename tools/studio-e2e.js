@@ -453,6 +453,20 @@ async function handPath(B, stamp) {
   ok(await B.eval(`(() => { const c = [...document.querySelectorAll(".qm-start")].pop(), t = [...c.querySelectorAll(".qm-how button")].find((b) => b.textContent === "Talk to");
     return !!t && t.disabled && !!c.querySelector(".qm-why") && /Approach/.test(document.querySelector("#quest .qm-flowbox").textContent); })()`), "a creature's start is Interact, Talk to is off and says why, the flow shows the prompt");
 
+  const priorityInput = '.qm-start label:has(input[placeholder="Automatic"]) input';
+  await B.type(priorityInput, "65");
+  ok(await B.eval("Object.values(Store.quests(false).quests)[0].starts[0].topicPriority === 65"),
+    "the Talk to editor stores the dialogue priority");
+  for (const [w, h] of [[2560, 1440], [1920, 1080]]) {
+    await B.viewport(w, h);
+    await B.eval(`document.querySelector(${JSON.stringify(priorityInput)}).scrollIntoView({ block: "center" })`);
+    log("  shot " + path.relative(ROOT, await B.shot(`11d-dialogue-priority-${w}x${h}`)));
+  }
+  await B.viewport(...viewport);
+  await B.type(priorityInput, "");
+  ok(await B.eval('!Object.hasOwn(Object.values(Store.quests(false).quests)[0].starts[0], "topicPriority")'),
+    "clearing the priority restores the automatic value");
+
   // Again (a cooldown) and affection on Lydia's start, through the card's own controls
   await B.eval(`(() => { const c = document.querySelector(".qm-start"), s = c.querySelector('select[aria-label="Again"]');
     s.value = "day"; s.dispatchEvent(new Event("change")); return true; })()`);

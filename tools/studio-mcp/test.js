@@ -550,7 +550,7 @@ async function quests() {
   r = await call("preview_quest", { pack: QPACK, player_sex: "M" });
   ok(good(r) && r.json.steps[0].lines.find((x) => x.start === "pet").shown === false, "preview_quest: not for a man", r.text);
   // a story's choices: preview_quest follows them, applies their flags and reports what each beat does in game
-  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" } });
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", topic_priority: 0, when: { stage: 10, pairing: "mf" } });
   ok(good(r) && r.json.check.errors === 0, "add_start: a start whose story has choices", r.text);
   // endings: more end effects per end beat (a stage per ending, affection with the actor's name)
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" },
@@ -561,7 +561,9 @@ async function quests() {
   r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" }, replace: true });
   qa = qAsk();
   ok(good(r) && qa.endings && qa.endings.talk.stage === 15, "add_start: a replace without endings keeps them", JSON.stringify(qa));
-  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" }, endings: {}, replace: true });
+  ok(qa.topicPriority === 0, "add_start: an explicit priority of zero survives replacement", JSON.stringify(qa));
+  r = await call("add_start", { pack: QPACK, quest: "favor", id: "ask", npc: "lydia", say: "Can I ask you something?", reply: "Ask.", story: "osvtest-choose", when: { stage: 10, pairing: "mf" }, endings: {}, topic_priority: null, replace: true });
+  ok(good(r) && !Object.hasOwn(qAsk(), "topicPriority"), "add_start: null restores automatic priority", JSON.stringify(qAsk()));
   ok(good(r) && !qAsk().endings, "add_start: endings {} removes them", JSON.stringify(qAsk()));
   r = await call("preview_quest", { pack: QPACK, player_sex: "M", talk: [{ quest: "favor", start: "ask", choices: ["Kiss her"] }] });
   let st = good(r) && r.json.steps[1].story;
