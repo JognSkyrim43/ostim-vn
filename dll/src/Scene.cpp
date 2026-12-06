@@ -35,6 +35,7 @@ namespace OSV::Scene
 		std::string           g_script;              // the script the page plays in the running thread ("" = none; game thread only)
 		std::string           g_scriptRun;           // selected for the page, cleared when its run ends
 		std::string           g_playingRun;          // the Director has started this run
+		std::vector<RE::ActorHandle> g_playingCast;   // kept until story end, even after OStim drops its thread
 		StoryLifetime         g_storyLifetime;
 		json                  g_offers = json::array();   // scripts with trigger "manual" the player may start (game thread only)
 		std::string           g_pendingScript;       // OStimVN.Start asked OStim to play this script
@@ -54,6 +55,14 @@ namespace OSV::Scene
 			for (const auto& [r, a] : a_roles)
 				if (a) out[r] = a->GetFormID();
 			return out;
+		}
+
+		std::vector<RE::ActorHandle> ActorHandles(const std::vector<RE::Actor*>& a_actors)
+		{
+			std::vector<RE::ActorHandle> handles;
+			handles.reserve(a_actors.size());
+			for (auto* actor : a_actors) handles.push_back(actor->GetHandle());
+			return handles;
 		}
 
 		std::string Str(const char* a_s) { return a_s ? std::string(a_s) : std::string(); }
@@ -244,7 +253,7 @@ namespace OSV::Scene
 			} else if (!g_script.empty()) {
 				g_roles = FormIds(Scripts::Roles(g_script, actors));   // a dev test: bound on OStim's order
 			}
-			if (!g_script.empty() && Quests::BindRun(questRun, epoch, g_script))
+			if (!g_script.empty() && !questRun.empty() && Quests::BindRun(questRun, epoch, g_script, ActorHandles(actors)))
 				g_scriptRun = questRun;
 			if (g_script.empty() && g_thread && !retiredRequest) {
 				const auto pick = Scripts::AutoFor(sceneNow, actors);
@@ -267,6 +276,7 @@ namespace OSV::Scene
 		void FinishStory(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed)
 		{
 			const auto run = std::exchange(g_playingRun, {});
+			Quests::ReleaseStoryEscort(std::exchange(g_playingCast, {}));
 			if (g_scriptRun == run) g_scriptRun.clear();
 			Scripts::SendRunEnd(a_script, run, a_completed ? 1.0f : 0.0f);
 			Quests::EndRun(a_epoch, run, a_script, a_beat, a_completed);
@@ -773,6 +783,8 @@ namespace OSV::Scene
 		if (!g_active.load() || g_epoch.load() != a_epoch || g_script.empty() || g_script != a_script) return;
 		if (g_storyLifetime.Begin(a_epoch, a_script, [] { return Climax::StoryPlaying(g_climaxThread, true); })) {
 			g_playingRun = g_scriptRun;
+			g_playingCast = ActorHandles(Actors());
+			Quests::ReleaseStoryEscort(g_playingCast);
 			Scripts::SendRunStart(a_script, g_playingRun);
 		}
 	}
@@ -1087,6 +1099,7 @@ namespace OSV::Scene
 		g_climaxThread = Climax::ThreadBoundary();
 		g_storyLifetime = {};
 		g_playingRun.clear();
+		g_playingCast.clear();
 		ChainClear();
 		Camera::SceneEnd();
 		g_test.clear();

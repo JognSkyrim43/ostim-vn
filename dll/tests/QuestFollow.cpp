@@ -41,4 +41,16 @@ int main()
 	aela.distance = 2500.0f;
 	story.erase("requires");
 	if (cast() != std::vector{ &lydia }) return 6;
+
+	// A direct topic can start a story while an escort is active. A solo story still has a speaker.
+	constexpr int mirabelle = 1, faralda = 2, other = 3;
+	const std::array escorts{ mirabelle, faralda };
+	if (!StoryUsesEscort<int>(mirabelle, escorts, mirabelle, {})) return 7;
+	const std::array sharedCast{ other, faralda };
+	if (!StoryUsesEscort<int>(mirabelle, escorts, other, sharedCast)) return 8;
+	const std::array unrelatedCast{ other };
+	if (StoryUsesEscort<int>(mirabelle, escorts, other, unrelatedCast)) return 9;
+	const std::array speakerOnly{ mirabelle };
+	if (!StoryUsesEscort<int>(mirabelle, {}, 0, speakerOnly)) return 10;
+	if (StoryUsesEscort<int>(0, {}, 0, {})) return 11;
 }

@@ -1,9 +1,11 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <span>
 
 namespace OSV::Follow
 {
@@ -46,6 +48,16 @@ namespace OSV::Follow
 	{
 		// The game stores days as a float. Allow for rounding at the two-hour boundary.
 		return (a_after - a_before) * 24.0 >= 1.999;
+	}
+
+	template <class Actor>
+	bool StoryUsesEscort(const Actor& a_speaker, std::span<const Actor> a_escorts,
+		const Actor& a_storySpeaker, std::span<const Actor> a_cast)
+	{
+		const auto inStory = [&](const Actor& a_actor) {
+			return a_actor && (a_actor == a_storySpeaker || std::ranges::find(a_cast, a_actor) != a_cast.end());
+		};
+		return inStory(a_speaker) || std::ranges::any_of(a_escorts, inStory);
 	}
 
 	struct Progress

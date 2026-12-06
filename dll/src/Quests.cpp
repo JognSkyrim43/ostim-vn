@@ -1014,7 +1014,6 @@ namespace OSV::Quests
 						RefusePlace(meeting, reason, picked);
 						return;
 					}
-					StopFollowing();
 					Play(*picked, meeting.story, cast->empty(), meeting.speaker, meeting.generation, {}, &*cast);
 				}, RE::BSFixedString(meeting.story), *actors)) {
 				g_escort->checking = false;
@@ -1856,12 +1855,22 @@ namespace OSV::Quests
 		return Snapshot()->npcs.ResolveNearbyId(a_id);
 	}
 
-	bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script)
+	void ReleaseStoryEscort(const std::vector<RE::ActorHandle>& a_cast, const RE::ActorHandle& a_speaker)
+	{
+		if (!g_escort) return;
+		const auto& meeting = g_escort->meeting;
+		if (Follow::StoryUsesEscort<RE::ActorHandle>(meeting.speaker, meeting.actors, a_speaker, a_cast))
+			StopFollowing();
+	}
+
+	bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script,
+		const std::vector<RE::ActorHandle>& a_cast)
 	{
 		if (!g_pending || !g_pending->launch.WaitingFor(a_run) ||
 			Scripts::Story(a_script) != Scripts::Story(g_pending->launch.story)) return false;
 		g_pending->launch.sceneEpoch = a_epoch;
 		g_pending->playing = a_script;
+		ReleaseStoryEscort(a_cast, g_pending->actor);
 		Transform::StoryStarted(g_pending->actor.get().get());
 		return true;
 	}
@@ -1900,6 +1909,7 @@ namespace OSV::Quests
 			g_pending->launch.run != a_run || g_pending->playing != a_script) return;
 		const auto p = *g_pending;
 		g_pending.reset();
+		ReleaseStoryEscort({}, p.actor);
 		Transform::StoryEnded(p.actor.get().get());
 		if (!a_completed) {
 			logger::info("quests: story {} ended early: its start's end effects wait for another try", a_script);
