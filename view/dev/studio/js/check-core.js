@@ -496,6 +496,68 @@
     return g;
   }
 
+  function sceneAssetWarnings(beat, story, sceneData, index, requires, seated) {
+    const problems = [];
+    const references = new Map();
+    for (const id of beatScenes(beat)) if (!references.has(id.toLowerCase())) references.set(id.toLowerCase(), id);
+    const primary = (beat.sceneMissing || beat.scene)?.toLowerCase?.();
+    const alternatives = [...references.keys()].filter((key) => key !== primary);
+    const assets = index?.scenes || {};
+    const declared = (name, plugin) => (Array.isArray(requires) ? requires : []).some((r) =>
+      (name && r?.name?.toLowerCase?.() === name.toLowerCase()) ||
+      (plugin && r?.detect?.plugin?.toLowerCase?.() === plugin.toLowerCase()));
+    const warn = (msg) => problems.push("Scene assets: " + msg);
+    const pairing = pairingSlots(story.pairing);
+    const males = pairing && pairing.every((slot) => slot.sex === "F" || slot.sex === "M") ?
+      pairing.filter((slot) => slot.type === "npc" && slot.sex === "M").length : null;
+    let warnedStrapOn = false;
+    for (const [key, sid] of references) {
+      const label = key === primary ? "scene" : "fallback";
+      const prefix = `${label} '${sid}'`;
+      const data = assets[key];
+      for (const prop of data?.props || []) {
+        if (!declared(null, prop.plugin))
+          warn(`${prefix} needs ${prop.plugin} enabled for ${prop.object}. Give it a fallback without that plugin, list the plugin in pack.json requires, or choose another scene.`);
+        for (const provider of prop.providers || []) if (!declared(provider))
+          warn(`${prefix} needs the ${prop.object} mesh from ${provider}. List that provider in pack.json requires or choose a scene with its own mesh.`);
+      }
+      const body = new Set(data?.body || []);
+      if (body.has("schlong") && males !== null && males < (data.maleSlots || 1)) {
+        if (males === 0) body.delete("schlong");
+        body.add("strap-on");
+      }
+      for (const kind of body) {
+        if (kind === "strap-on" && !declared("Strap-On")) {
+          warnedStrapOn = true;
+          warn(`${prefix} can need a strap-on and meshes fitted to the installed body. Declare Strap-On in pack.json requires or choose another scene.`);
+        }
+        if (kind === "schlong" && !declared("Schlong") && !declared("The New Gentleman", "TheNewGentleman.esp"))
+          warn(`${prefix} can need compatible genital and body meshes. Declare your body setup in pack.json requires (for example The New Gentleman), or choose another scene.`);
+      }
+    }
+    if ((beat.equip === "strapon" || Object.values(beat.equip || {}).includes("strapon")) &&
+        !declared("Strap-On") && !warnedStrapOn)
+      warn("this beat equips a strap-on. Declare Strap-On and its matching body meshes in pack.json requires, or remove the equip effect and choose a scene that plays without it.");
+
+    const want = story.setup?.furniture?.type?.toLowerCase?.();
+    const actual = (dataOf(sceneData, beat.scene)?.furniture || assets[primary]?.furniture)?.toLowerCase?.();
+    const parents = { ...FURN_SUPER, ...index?.furniture };
+    if (want && actual && actual !== want && furnitureChildOf(actual, want, parents)) {
+      const compatible = alternatives.map((id) => dataOf(sceneData, id) || assets[id]).filter((d) => {
+        if (!d || !("furniture" in d) || d.destination) return false;
+        if (!seated || !d.actors) return true;
+        const slots = sceneSlots(d);
+        return slots.length === seated.length && slots.every((slot, i) => slotFits(seated[i], slot));
+      });
+      const uncovered = Object.keys(parents).filter((type) => type !== want && type !== actual &&
+        furnitureChildOf(type, want, parents) && !furnitureChildOf(type, actual, parents) &&
+        !compatible.some((d) => furnitureChildOf(type, d.furniture, parents)));
+      if (uncovered.length)
+        warn(`scene '${beat.scene}' needs ${actual} and has no compatible fallback for ${uncovered.sort().join(", ")}. Pin setup.furniture.type to ${actual}, add compatible fallbacks, or choose a scene for ${want}.`);
+    }
+    return problems;
+  }
+
   function check(scripts, opts) {
     opts = opts || {};
     const isBase = opts.isBase || ((id) => /^OStim/i.test(id));
@@ -999,6 +1061,8 @@
         if (b.then != null) checkThen(B, b);
         if (b.scene) sceneFit(B, b.scene, "scene");
         if (b.fallback != null) [].concat(b.fallback).forEach((x) => typeof x === "string" && x && sceneFit(B, x, "fallback"));
+        for (const problem of sceneAssetWarnings(b, s, sceneData, opts.sceneAssets, opts.requiresOf?.(id), pslots))
+          warn(B, problem);
         // an id that looks like base OStim's but is not one of its scenes: most likely a typo (C2)
         const typoOf = (sid) => (typeof sid === "string" && sid && opts.typo ? opts.typo(sid) : null);
         const typoMsg = (what, sid, near) => `${what} '${sid}' looks like a base OStim id but base OStim has no such scene: a typo?` +
@@ -1197,9 +1261,9 @@
     alchemytable: "table", enchantingtable: "table", tableleanmarker: "table", tableleanmarkerbbls: "tableleanmarker",
     wardrobe: "wall", wardrobethick: "wardrobe", wardrobethin: "wardrobe" };
   /** OStim's isChildOf: type t (""/null = "none") is `of` or one of its sub-types */
-  function furnitureChildOf(t, of) {
+  function furnitureChildOf(t, of, parents = FURN_SUPER) {
     t = String(t || "none").toLowerCase(); of = String(of || "none").toLowerCase();
-    for (let i = 0; i < 16 && t; i++) { if (t === of) return true; t = FURN_SUPER[t]; }
+    for (let i = 0; i < 16 && t; i++) { if (t === of) return true; t = parents[t]; }
     return false;
   }
   // kept for callers: a scene on df counts as "want" furniture (a "doublebed" scene is a "bed" scene)

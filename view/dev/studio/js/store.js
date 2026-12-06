@@ -337,6 +337,10 @@
           have.noRandomSelection = s.noRandomSelection === true;
         }
       } catch (e) { console.warn("no scene list:", e.message); }
+      S.state.sceneAssets = await S.api("../../data/scene-assets.json").catch((e) => {
+        console.warn("no scene asset index:", e.message);
+        return null;
+      });
       await S.describeScenes(scenes);
       S.state.scenes = scenes; S.emit("scenes", scenes);
       return scenes;

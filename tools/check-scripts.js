@@ -58,13 +58,15 @@ function warnLater(w, m) { later.push(() => warn(w, m)); }
 const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8").replace(/^\uFEFF/, ""));
 const scripts = {}, origin = {}, packOf = {};
 const questPacks = [];
+const requirementsOf = {};
 const langOf = {};   // script id -> its pack's main language (pack.json "language", default "en")   // [{ dir, data, api, own: { id: script } }]: checked once every pack is read
 for (const d of packDirs) {
-  let packName = path.basename(d), packApi = 1, packLang = "en";
+  let packName = path.basename(d), packApi = 1, packLang = "en", requirements;
   try {
     const m = readJson(path.join(d, "pack.json"));
     if (!m || typeof m !== "object" || Array.isArray(m)) errLater(rel(d) + "/pack.json", "is not a JSON object");
     else {
+      requirements = m.requires;
       if (!m.name) warnLater(rel(d) + "/pack.json", "no name");
       if (m.id) packName = String(m.id);
       // "api": the lowest OStim VN API version the pack needs (docs/api.md section 1); quests need API 2
@@ -91,7 +93,7 @@ for (const d of packDirs) {
       if (inPack[id]) errLater(`script '${id}'`, `defined twice in one pack: ${inPack[id]} and ${f} (the later file wins)`);
       else if (scripts[id]) warnLater(`script '${id}'`, `defined in ${origin[id]} and ${rel(d)}/${f}: the later pack wins`);
       inPack[id] = f; own[id] = sc;
-      scripts[id] = sc; origin[id] = `${rel(d)}/${f}`; packOf[id] = packName; langOf[id] = packLang;
+      scripts[id] = sc; origin[id] = `${rel(d)}/${f}`; packOf[id] = packName; langOf[id] = packLang; requirementsOf[id] = requirements;
     }
   }
 }
@@ -109,7 +111,7 @@ const opts = D.checkOptions(S);
 
 // the checks themselves are in the Studio's shared checker
 let result;
-try { result = CheckCore.check(scripts, Object.assign(opts, { lines, packOf: (id) => packOf[id] || "", mainOf: (id) => langOf[id] || "en" })); }
+try { result = CheckCore.check(scripts, Object.assign(opts, { lines, packOf: (id) => packOf[id] || "", mainOf: (id) => langOf[id] || "en", requiresOf: (id) => requirementsOf[id] })); }
 catch (e) { err("checker", "stopped on an unexpected value: " + (e && e.stack || e)); result = { items: [], langs: new Set(["en"]), texts: [] }; }
 result.items.forEach((i) => (i.level === "error" ? err : warn)(i.where, i.msg));
 // a beat whose scenes are none of them installed in this load order (as the MCP's check says)

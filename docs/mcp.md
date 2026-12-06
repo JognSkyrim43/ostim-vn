@@ -476,6 +476,33 @@ its index (0 = the first), its text or the beat it goes to; `{"climax": who}` ma
 reached (or at `"at"`): the beat's `onClimax`, then the story's, unless the story holds their climax. At a choice with
 none left the walk takes the first and says so in `notes`.
 
+### Scene assets
+
+The scene's props and furniture must exist for the player. Prefer scenes without optional assets, give a compatible
+fallback, or declare the dependency under `requires` in `pack.json`. For example, `LeitoLesbianDildo2-1` needs
+`SLAL_AnimationsByLeito.esp` enabled for its toy. A scene can be installed and still have an invisible prop.
+
+`find_scenes` and `scene_info` return known prop plugins, mesh providers and body needs in `asset_requirements`,
+alongside `furniture`. `check` and Studio's Check panel warn on the primary scene and fallback candidates.
+A declared prop plugin (`detect.plugin`) or mesh provider (`name`) addresses its authoring warning.
+During play the DLL checks whether known prop plugins are loaded. If the primary scene's plugin is missing,
+it tries the first installed fallback whose known prop plugins are loaded. With no such fallback, it logs
+that the scene's prop may be invisible and retains the installed scene.
+
+The bundled index is a snapshot from animation registrations and ANIO records. To refresh it from the configured
+MO2 profile, set `HOUSECARL_MCP` or pass `--housecarl <exe>`:
+
+```text
+python tools/check-scene-assets.py --housecarl <exe> --generate view/data/scene-assets.json --provider "<MO2 folder>=<public mod name>"
+python tools/check-scene-assets.py --profile "<MO2 profile>" --housecarl <exe>
+```
+
+Repeat `--provider` for each optional mesh provider you want named in the distributed index.
+The second command audits installed scenes against the profile's active plugins and resolved meshes, including
+strap-on meshes and The New Gentleman when present. houseCARL must be set to the same profile.
+The scan reads MO2 and houseCARL without running Skyrim. Index coverage depends on the installed packs and their
+animation lists. The game can still use a different mesh provider or body preset.
+
 ### critic
 
 The last step, when `check` and `would_play` are clean: a review brief for a finished story. Reply: Markdown with the

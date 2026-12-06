@@ -234,6 +234,9 @@ Fix these before you call it done (check warns about some of them):
 
 ## Then consider
 Suggestions only; skip what doesn't fit the story.
+- Scene assets: the scene's props and furniture must exist for the player. Prefer scenes without optional assets, give
+  a compatible fallback, or declare the dependency in pack.json requires. For example, LeitoLesbianDildo2-1 needs
+  SLAL_AnimationsByLeito.esp enabled for its toy. Check asset_requirements in find_scenes or scene_info.
 - Scenes: did each beat's scene come from find_scenes or next_scenes, and does its description match the lines?
 - Order: would next_scenes give a smoother way between two beats ("to" finds the steps between)?
 - A fuller night (unless the user wants it short): build-up, foreplay, two or more positions, a climax, an afterglow

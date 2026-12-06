@@ -11,6 +11,8 @@ const fs = require("fs"), path = require("path");
 const ROOT = path.resolve(__dirname, "..", "..");
 const PACK = `out/mcp-test-${process.pid}`;
 const PACK_ABS = path.join(ROOT, PACK);
+const ASSET_PACK = `out/mcp-asset-test-${process.pid}`;
+const ASSET_PACK_ABS = path.join(ROOT, ASSET_PACK);
 const TEST_ACTIONS = ["hug", "holdinghand", "kissing", "cuddling", "holdinghead", "pattinghead", "holdingbody"];
 const STORY = "osvtest-walk";
 // the quest steps' pack (a story written as a file: they need no installed scenes) and the mod folder export_esp makes
@@ -61,7 +63,45 @@ function ok(cond, what, extra) {
 }
 const good = (r) => !r.isError;
 
+async function sceneAssetChecks() {
+  const checker = require("../../view/dev/studio/js/check-core.js");
+  const assets = require("../../view/data/scene-assets.json");
+  const story = require("../../tests/fixtures/scene-assets-story.json");
+  const warnings = (scripts, opts = {}) => checker.check(scripts, { sceneAssets: assets, ...opts }).items
+    .filter((item) => item.msg.startsWith("Scene assets:"));
+  const items = warnings(story);
+  ok(items.some((i) => i.level === "warn" && i.beatId === "toy" &&
+    i.msg.includes("LeitoLesbianDildo2-1") && i.msg.includes("SLAL_AnimationsByLeito.esp") && i.msg.includes("fallback")),
+  "scene assets: Leito prop warns with a fix without an installed scene list");
+  ok(items.some((i) => i.beatId === "toy" && i.msg.includes("fallback 'BillyyLesmdil3-1'") &&
+    i.msg.includes("OCreatures - Billyy (fork)")), "scene assets: a fallback can need a fork's mesh");
+  ok(items.some((i) => i.beatId === "equip" && i.msg.includes("equips a strap-on")),
+    "scene assets: an explicit beat equip warns without a scene");
+  ok(!warnings(story, { requiresOf: () => [{ detect: { plugin: "slal_animationsbyleito.esp" } }] })
+    .some((i) => i.msg.includes("SLAL_AnimationsByLeito.esp")), "scene assets: declaring the plugin addresses its warning");
+
+  const scenes = {
+    single: { furniture: "singlebed" }, double: { furniture: "doublebed" }, anyBed: { furniture: "bed" },
+  };
+  const bed = { title: "A bed", start: "sit", setup: { furniture: { type: "bed" } }, beats: { sit: {
+    scene: "single", fallback: "double", say: [{ who: "player", text: "Sit here." }], end: true,
+  } } };
+  const furniture = warnings({ bed }, { scenes });
+  ok(furniture.some((i) => i.msg.includes("no compatible fallback for bedroll") && !i.msg.includes("doublebed")),
+    "scene assets: a double-bed fallback leaves the bedroll uncovered");
+  bed.beats.sit.fallback = "anyBed";
+  ok(!warnings({ bed }, { scenes }).length, "scene assets: a generic-bed fallback covers every bed type");
+
+  fs.mkdirSync(ASSET_PACK_ABS, { recursive: true });
+  fs.writeFileSync(path.join(ASSET_PACK_ABS, "pack.json"), JSON.stringify({ name: "Scene asset fixture" }));
+  fs.writeFileSync(path.join(ASSET_PACK_ABS, "story.json"), JSON.stringify(story));
+  const result = await call("check", { pack: ASSET_PACK });
+  ok(good(result) && result.text.includes("SLAL_AnimationsByLeito.esp") &&
+    result.text.includes("OCreatures - Billyy (fork)"), "check MCP: exposes the scene asset warnings", result.text);
+}
+
 async function main() {
+  await sceneAssetChecks();
   console.log("osv-studio MCP test, temp pack " + PACK);
   const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "osv-test", version: "1" } });
   ok(init.result && init.result.serverInfo.name === "osv-studio" && init.result.protocolVersion === "2025-06-18", "initialize");
@@ -925,7 +965,7 @@ async function translations() {
 main().catch((e) => { failed++; console.log("  FAIL " + e.stack); }).finally(() => {
   srv.stdin.end();
   srv.kill();
-  for (const d of [QPACK_ABS, QMOD_ABS, TPACK_ABS]) try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + d + ": " + e.message); }
+  for (const d of [QPACK_ABS, QMOD_ABS, TPACK_ABS, ASSET_PACK_ABS]) try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + d + ": " + e.message); }
   try { fs.rmSync(PACK_ABS, { recursive: true, force: true }); } catch (e) { console.log("could not remove " + PACK_ABS + ": " + e.message); }
   console.log(`${passed} passed, ${failed} failed${fs.existsSync(PACK_ABS) ? "" : " (temp pack removed)"}`);
   if (failed && stderr.trim()) console.log("server stderr:\n" + stderr.slice(-3000));

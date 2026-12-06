@@ -708,6 +708,19 @@ namespace OSV::Scripts
 			return "scene " + a_scene;
 		}
 
+		// The same precomputed index Studio reads. Only plugin presence is checked here.
+		json ReadSceneAssets()
+		{
+			std::ifstream in(GameRelative("Data/Magelight/OStimVN/views/OStimVN/data/scene-assets.json"), std::ios::binary);
+			if (!in) return json::object();  // an older view can still be used with this DLL
+			const auto data = json::parse(in, nullptr, false);
+			if (data.is_object()) {
+				if (const auto scenes = data.find("scenes"); scenes != data.end() && scenes->is_object()) return *scenes;
+			}
+			logger::warn("scripts: could not read the scene asset index");
+			return json::object();
+		}
+
 		// Resolve scene IDs once OStim's registry is ready. A missing beat with no installed fallback behaves
 		// like a beat with no scene. For new threads, PairLocked selects an opening from the resolved beats.
 		void PairLocked();
@@ -720,6 +733,25 @@ namespace OSV::Scripts
 			auto st = std::make_shared<Loaded>(*g_state);
 			auto& all = st->all;
 			std::size_t swapped = 0, kept = 0, respelled = 0;
+			const auto assets = ReadSceneAssets();
+			const auto dh = RE::TESDataHandler::GetSingleton();
+			std::map<std::string, std::string> missingProps;
+			const auto missingProp = [&](const std::string& a_scene) -> const std::string& {
+				const auto key = Lower(a_scene);
+				auto [cached, added] = missingProps.try_emplace(key);
+				if (!added || !dh) return cached->second;
+				const auto scene = assets.find(key);
+				if (scene == assets.end() || !scene->is_object()) return cached->second;
+				const auto props = scene->find("props");
+				if (props == scene->end() || !props->is_array()) return cached->second;
+				for (const auto& prop : *props) {
+					const auto plugin = StrOf(prop, "plugin");
+					if (plugin.empty() || dh->LookupLoadedModByName(plugin) || dh->LookupLoadedLightModByName(plugin)) continue;
+					cached->second = plugin;
+					break;
+				}
+				return cached->second;
+			};
 			const auto spell = [&](json& a_v) {
 				if (!a_v.is_string()) return;
 				const auto s = Scene::SceneSpelling(a_v.get<std::string>());
@@ -745,15 +777,42 @@ namespace OSV::Scripts
 						for (auto& f : beat["fallback"]) spell(f);
 					else if (beat.contains("fallback")) spell(beat["fallback"]);
 					const auto scene = StrOf(beat, "scene");
-					if (scene.empty() || Scene::SceneExists(scene)) continue;
-					const auto source = AnimationPack(scene, requirements);
-					missing.insert(source);
-					beat["sceneMissing"] = scene;
+					if (scene.empty()) continue;
+					const bool exists = Scene::SceneExists(scene);
+					const auto& plugin = missingProp(scene);
+					const auto checkFallback = [&](const json& a_fallback) {
+						if (!a_fallback.is_string()) return false;
+						const auto& id_ = a_fallback.get_ref<const std::string&>();
+						if (!Scene::SceneExists(id_)) return false;
+						const auto& needs = missingProp(id_);
+						if (needs.empty()) return false;
+						logger::warn("script {} (pack {}): beat {}: skipping fallback {}, prop plugin {} is not loaded", id, pack, b, id_, needs);
+						return true;
+					};
+					if (auto fallback = beat.find("fallback"); fallback != beat.end()) {
+						if (fallback->is_array()) {
+							for (auto f = fallback->begin(); f != fallback->end();) {
+								if (checkFallback(*f)) f = fallback->erase(f);
+								else ++f;
+							}
+							if (fallback->empty()) beat.erase(fallback);
+						} else if (checkFallback(*fallback)) {
+							beat.erase(fallback);
+						}
+					}
+					if (exists && plugin.empty()) continue;
+					const auto source = exists ? "prop plugin " + plugin + " is not loaded" : AnimationPack(scene, requirements);
 					std::vector<std::string> alts;
 					if (beat.contains("fallback") && beat["fallback"].is_string()) alts.push_back(beat["fallback"].get<std::string>());
 					else if (beat.contains("fallback") && beat["fallback"].is_array())
 						for (const auto& f : beat["fallback"]) if (f.is_string()) alts.push_back(f.get<std::string>());
 					const auto it = std::find_if(alts.begin(), alts.end(), [](const std::string& s) { return Scene::SceneExists(s); });
+					if (exists && it == alts.end()) {
+						logger::warn("script {} (pack {}): beat {}: scene {} ({}), no usable fallback; its prop may be invisible", id, pack, b, scene, source);
+						continue;
+					}
+					if (!exists) missing.insert(source);
+					beat["sceneMissing"] = scene;
 					if (it != alts.end()) {
 						logger::warn("script {} (pack {}): beat {}: scene {} ({}) is unavailable, using fallback {}", id, pack, b, scene, source, *it);
 						beat["scene"] = *it;
