@@ -236,7 +236,7 @@
         const trdt = concat([u32(0), u32(50), u32(0), u8(1), new Uint8Array(3), u32(0), u8(0), new Uint8Array(3)]);
         const info = record("INFO", mine(st.fids.info), [sub("EDID", zstring(infoEd)), sub("ENAM", concat([u16(goodbye), u16(0)])), sub("CNAM", u8(0)), sub("TRDT", trdt),
           sub("NAM1", zstring(st.reply)), sub("NAM2", zstring("")), sub("NAM3", zstring("")), ...ctda, sub("RNAM", zstring(st.say))]);
-        const dial = record("DIAL", mine(st.fids.topic), [sub("EDID", zstring(topicEd)), sub("FULL", zstring(st.say)), sub("PNAM", f32(50)), sub("BNAM", u32(mine(st.fids.branch))),
+        const dial = record("DIAL", mine(st.fids.topic), [sub("EDID", zstring(topicEd)), sub("FULL", zstring(st.say)), sub("PNAM", f32(QC.topicPriorityOf(st))), sub("BNAM", u32(mine(st.fids.branch))),
           sub("QNAM", u32(qid)), sub("DATA", concat([u8(0), u8(0), u16(0)])), sub("SNAM", ascii4("CUST")), sub("TIFC", u32(1))]);
         dials.push(dial, group(mine(st.fids.topic), 7, [info]));
         note("DIAL", st.fids.topic, topicEd, `topic "${st.say}"`);
