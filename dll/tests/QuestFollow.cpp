@@ -10,6 +10,9 @@ static_assert(!OffersChoice(false, true, true));
 static_assert(!OffersChoice(true, true, false));
 static_assert(Choice(0) == Action::start && Choice(1) == Action::follow && Choice(-1) == Action::cancel);
 static_assert(Topic(0) == Action::start && Topic(1) == Action::further && Topic(2) == Action::cancel);
+static_assert(MenuChoice(0) == Action::start && MenuChoice(1) == Action::further);
+static_assert(MenuChoice(2) == Action::cancel && MenuChoice(3) == Action::talk);
+static_assert(MenuChoice(4) == Action::further && MenuChoice(255) == Action::further);
 static_assert(!LongRest(10.0, 10.04) && LongRest(10.0, 10.0 + 2.0 / 24.0));
 
 int main()

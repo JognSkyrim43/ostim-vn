@@ -7,8 +7,14 @@ on also moves the scene on.
 ## Pick where a story begins
 
 After a story's dialogue, choose **Here** to start or **Follow me** to lead the actors. Talk to the same
-speaker again to choose **This is the place.**, **Follow me a bit further.**, or **Never mind.** The game
-checks that the story can still play at the chosen place. Canceling leaves the original story available.
+speaker again to open the follow menu.
+
+- **Start the scene here** checks if the same story and cast can play here. If the spot won't work, the
+  message tells you what to try, such as finding a free bed nearby. The actors keep following.
+- **Keep following** closes the menu so you can lead the actors farther.
+- **Stop following** ends the plan. You can still ask about the original story later.
+- **Talk** opens the speaker's usual Skyrim dialogue. The original follow topics are still available there,
+  including **This is the place.**
 
 The actors stop following after 24 game hours, a wait or sleep of at least two game hours, combat involving
 a follower, or about 20 seconds too far away or across a worldspace boundary. Loading a save ends any

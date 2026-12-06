@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <optional>
@@ -9,7 +10,7 @@ namespace OSV::Follow
 	inline constexpr float kLostDistance = 4096.0f;
 	inline constexpr auto kLostGrace = std::chrono::seconds(20);
 
-	enum class Action { start, follow, further, cancel };
+	enum class Action { start, follow, further, cancel, talk };
 
 	constexpr bool OffersChoice(bool a_enabled, bool a_allowed, bool a_talk)
 	{
@@ -32,6 +33,13 @@ namespace OSV::Follow
 		case 1: return Action::further;
 		default: return Action::cancel;
 		}
+	}
+
+	inline constexpr std::array kMenuActions{ Action::start, Action::further, Action::cancel, Action::talk };
+
+	constexpr Action MenuChoice(std::size_t a_button)
+	{
+		return a_button < kMenuActions.size() ? kMenuActions[a_button] : Action::further;
 	}
 
 	constexpr bool LongRest(double a_before, double a_after)

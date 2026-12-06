@@ -22,5 +22,21 @@ int main()
 	ok &= check(Save(path, "sv") && Load(path, 4) == "sv", "A new story-supplied code must replace the saved one");
 	ok &= check(Save(path, "auto") && !std::filesystem::exists(path) && Load(path, 2) == "ru",
 		"A predefined selection must clear the overlay override and use the MCM index again");
+	const auto& followEnglish = FollowStrings("en", "russian");
+	const auto& followRussian = FollowStrings("auto", "russian");
+	ok &= check(std::string_view(followEnglish.buttons.front()) == "Start the scene here" &&
+		std::string_view(followEnglish.buttons.back()) == "Talk" && &FollowStrings("de", "russian") == &followEnglish,
+		"The follow menu must use the explicit preference with an English fallback");
+	ok &= check(&FollowStrings("ru", "english") == &followRussian &&
+		std::string_view(followRussian.buttons.back()) != followEnglish.buttons.back(),
+		"The follow menu must use Russian with either explicit Russian or Auto on Russian Skyrim");
+	for (const auto* language : { &followEnglish, &followRussian }) {
+		ok &= check(FollowHint(*language, "no-bed") == language->findBed &&
+			FollowHint(*language, "no-chair") == language->findFurniture &&
+			FollowHint(*language, "nearby") == language->bringCast &&
+			FollowHint(*language, "busy") == language->wait &&
+			FollowHint(*language, "") == language->retry,
+			"Follow refusal hints must distinguish furniture, missing cast and busy actors");
+	}
 	return ok ? 0 : 1;
 }

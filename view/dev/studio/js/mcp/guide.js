@@ -262,6 +262,8 @@ Suggestions only; skip what doesn't fit the story.
 const QUESTS = `## Quest starts (add_start)
 
 Set "follow": false for a Talk to start tied to a fixed place. Eligible Talk to starts offer Here / Follow me by default.
+While following, activating the same speaker opens Start the scene here / Keep following / Stop following / Talk.
+Starting here checks the story and its furniture again. Talk opens the speaker's ordinary dialogue.
 A start is how the player begins a story with an actor, while a quest runs.
 - how: "talk" (default for a human): the player talks to the actor, picks the line "say", the actor answers "reply",
   then the story plays. "spell" (best for creatures; can't clash with other mods' prompts): the player gets a lesser
