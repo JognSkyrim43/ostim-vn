@@ -37,6 +37,8 @@ namespace OSV::Scene
 		std::string           g_playingRun;          // the Director has started this run
 		std::vector<RE::ActorHandle> g_playingCast;   // kept until story end, even after OStim drops its thread
 		StoryLifetime         g_storyLifetime;
+		std::vector<RE::ActorHandle> g_replayCast;     // the completed run's actors in OStim slot order
+		bool                  g_replaying = false;
 		json                  g_offers = json::array();   // scripts with trigger "manual" the player may start (game thread only)
 		std::string           g_pendingScript;       // OStimVN.Start asked OStim to play this script
 		std::string           g_pendingRun;          // the request's ID ("" = no pending request)
@@ -69,6 +71,8 @@ namespace OSV::Scene
 
 		void SelectStory(const std::string& a_script, std::string a_run = {})
 		{
+			g_replayCast.clear();
+			g_replaying = false;
 			g_script = a_script;
 			g_scriptRun = std::move(a_run);
 			if (!g_script.empty() && g_scriptRun.empty()) g_scriptRun = Scripts::NewRunId();
@@ -276,7 +280,9 @@ namespace OSV::Scene
 		void FinishStory(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed)
 		{
 			const auto run = std::exchange(g_playingRun, {});
-			Quests::ReleaseStoryEscort(std::exchange(g_playingCast, {}));
+			const auto cast = std::exchange(g_playingCast, {});
+			if (a_completed && g_test.empty()) g_replayCast = cast;
+			Quests::ReleaseStoryEscort(cast);
 			if (g_scriptRun == run) g_scriptRun.clear();
 			Scripts::SendRunEnd(a_script, run, a_completed ? 1.0f : 0.0f);
 			Quests::EndRun(a_epoch, run, a_script, a_beat, a_completed);
@@ -395,6 +401,7 @@ namespace OSV::Scene
 		s["test"] = g_test;
 		s["script"] = g_script;   // the version that plays (docs/versions.md)
 		s["sceneEpoch"] = g_epoch.load();
+		s["replaying"] = g_replaying;
 		// the cast bound to the actors, role -> FormID (once, when the story was picked: a role keeps its actor in any slot)
 		s["roles"] = json::object();
 		for (const auto& [r, f] : g_roles) s["roles"][r] = f;
@@ -774,6 +781,7 @@ namespace OSV::Scene
 	std::string PlayingScript()
 	{
 		if (!g_active.load() || !Climax::CurrentThread(g_climaxThread)) return {};
+		if (g_replaying) return g_script;
 		const auto script = g_storyLifetime.Playing(g_epoch.load());
 		return script == g_script ? script : std::string();
 	}
@@ -794,6 +802,56 @@ namespace OSV::Scene
 		if (!g_active.load() || g_epoch.load() != a_epoch) return;
 		if (g_storyLifetime.EndFromPage(a_epoch, a_script, [] { return Climax::StoryPlaying(g_climaxThread, false); }))
 			FinishStory(a_script, a_epoch, a_beat, a_completed);
+	}
+
+	bool Replaying() { return g_replaying; }
+
+	bool Replay(const std::string& a_script, std::uint64_t a_epoch, json& a_state, std::string& a_err)
+	{
+		a_err = "unavailable";
+		std::string why;
+		if (a_epoch != g_epoch.load() || a_script.empty() || a_script != g_script ||
+			g_replayCast.empty() || !PageSettings().value("offerReplay", true) || !Ready(why)) return false;
+		a_state = State();
+		if (!a_state.value("active", false) || a_state.value("transition", false) || a_state.value("locked", false) ||
+			a_state.value("auto", false) || a_state.value("sequence", false)) return false;
+
+		const auto actors = Actors();
+		if (ActorHandles(actors) != g_replayCast || std::ranges::any_of(actors, [](RE::Actor* a) {
+			return a->IsDead() || a->IsDisabled() || a->IsInCombat();
+		})) {
+			a_err = "cast";
+			return false;
+		}
+		std::map<std::string, RE::Actor*> roles;
+		for (const auto& [r, f] : g_roles) roles[r] = RE::TESForm::LookupByID<RE::Actor>(f);
+		if (auto reason = Scripts::CheckReplay(g_script, actors, roles); !reason.empty()) {
+			a_err = std::move(reason);
+			return false;
+		}
+
+		// We only know the current node's furniture through the mod API. Require it to
+		// satisfy the opening and any authored furniture requirement without relocating.
+		const auto opening = Scripts::StartScene(g_script);
+		const auto have = Scenes::FurnitureOf(a_state.value("sceneId", std::string()));
+		const auto want = Scenes::FurnitureOf(opening);
+		const auto f = Scripts::Setup(g_script).value("furniture", json());
+		const auto required = Scripts::RequiredFurniture(g_script);
+		const auto fits = [&](const std::string& a_type) { return have && Scenes::FurnitureChildOf(*have, a_type); };
+		if ((!opening.empty() && (!want || !fits(*want))) || (f == false && (!have || (!have->empty() && *have != "none"))) ||
+			(!required.empty() && !fits(required))) {
+			a_err = "furniture";
+			return false;
+		}
+
+		if (!Climax::StoryPlaying(g_climaxThread, true)) return false;
+		Quests::StopStoryEscort();
+		g_replaying = true;
+		g_replayCast.clear();
+		a_state["replaying"] = true;
+		a_state["opening"] = opening;
+		logger::info("replay: {} (thread {})", g_script, g_threadId.load());
+		return true;
 	}
 
 	bool CheckRequirements(const std::string& a_script, const json& a_list, json& a_result, std::string& a_err)

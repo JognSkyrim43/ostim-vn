@@ -28,7 +28,7 @@ namespace OSV
 	void        LoadSettings();
 	std::string GameRelative(const std::string& a_rel);   // absolute path under the game folder (VFS-visible)
 	// the overlay's own settings (the page's Settings panel = the MCM's "Overlay" page): { portraits, psize, size: "s"|"m"|"l",
-	// textBg, labels: null (first scenes) | true | false, lang: "auto" | code, starts, cursorKey, cursorKeyName }. Any thread.
+	// textBg, offerReplay, labels: null (first scenes) | true | false, lang: "auto" | code, starts, cursorKey, cursorKeyName }. Any thread.
 	json        PageSettings();
 	// the page changed some (op "settings"): kept, then saved where the MCM reads them (MCM Helper's
 	// SetModSetting* when it and our MCM are installed, else Data/MCM/Settings/OStimVN.ini directly). Game thread.
@@ -104,6 +104,8 @@ namespace OSV
 		bool PlayerThreadRunning();                       // OStim runs a player thread (ours or not)
 		std::vector<RE::Actor*> Actors();                 // the running thread's actors, in OStim's position order
 		std::string CurrentScript();
+		bool Replay(const std::string& a_script, std::uint64_t a_epoch, json& a_state, std::string& a_err);
+		bool Replaying();                        // replay never sends story effects from the page
 		std::string PlayingScript();                // Director has started and has not ended it (game thread)
 		void StoryStarted(const std::string& a_script, std::uint64_t a_epoch);
 		void StoryEnded(const std::string& a_script, std::uint64_t a_epoch, const std::string& a_beat, bool a_completed);
@@ -137,6 +139,7 @@ namespace OSV
 		// the scene a script's thread starts in (Papyrus StartScript sets it): its start beat's scene; when that beat has
 		// none, the story's first scene (the beat with the first scene file, else the first beat in file order with a scene)
 		std::string StartScene(const std::string& a_id);
+		std::string RequiredFurniture(const std::string& a_id);
 		std::vector<std::string> Triggers(const json& a_script);   // default ["manual"]
 		bool        Bind(const json& a_script, const std::vector<RE::Actor*>& a_actors, std::map<std::string, RE::Actor*>& a_out);
 
@@ -160,6 +163,8 @@ namespace OSV
 		Pick        Choose(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, bool a_newThread,
 				   const std::map<std::string, RE::Actor*>* a_roles = nullptr, const std::set<std::string>* a_except = nullptr);
 		// the last Choose for a new thread that picked this version (OrderActors): its actors and roles, or nullopt
+		std::string CheckReplay(const std::string& a_id, const std::vector<RE::Actor*>& a_actors,
+			const std::map<std::string, RE::Actor*>& a_roles);
 		std::optional<Pick> LastPick(const std::string& a_version);
 		// the cast bound to the actors in their order (a dev test, or a thread without a carried binding)
 		std::map<std::string, RE::Actor*> Roles(const std::string& a_id, const std::vector<RE::Actor*>& a_actors);
@@ -203,6 +208,7 @@ namespace OSV
 		bool FireQuestEvent(const std::string& a_pack, const std::string& a_event);   // queue a named Papyrus event
 		bool BindRun(const std::string& a_run, std::uint64_t a_epoch, const std::string& a_script,
 			const std::vector<RE::ActorHandle>& a_cast);
+		void StopStoryEscort();
 		void ReleaseStoryEscort(const std::vector<RE::ActorHandle>& a_cast, const RE::ActorHandle& a_speaker = {});
 		bool SelectRunScript(const std::string& a_run, const std::string& a_script);
 		bool CanStartRun(const std::string& a_run, const std::string& a_script);

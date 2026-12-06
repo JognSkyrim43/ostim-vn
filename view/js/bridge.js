@@ -86,7 +86,7 @@
   // ---------------------------------------------------------------- browser mock (no game)
   let mockFlags = null;
   function makeMock() {
-    let sequenceTimer = 0;
+    let sequenceTimer = 0, completed = "";
     const ids = ["mock_a", "mock_b", "mock_c", "mock_d", "mock_e"];
     // index.html?test=osvdev-basic plays that dev test against the mock: it starts in the test's start scene, and a
     // navigation to a step's `go` lands in the step's `until`
@@ -106,6 +106,7 @@
     const partnerName = q.get("partnerName") || (testDef ? "Lydia" : "Partner");
     const st = {
       test: testName && testDef ? testName : "",
+      replaying: !!scenario?.replaying,
       script: !testName && testDef ? scriptName : "",   // the DLL binds a script to the thread (docs/api.md)
       // ?offers=<id>,<id>: scripts the Play button offers (the DLL lists the `trigger: manual` scripts whose requires pass)
       offers: (q.get("offers") || "").split(",").filter((id) => (window.OSV_SCRIPTS || {})[id])
@@ -147,7 +148,17 @@
             setTimeout(() => { if (next) st.script = next; else st.active = false; push(next ? "state" : "end"); }, 600);
             return Promise.resolve({});
           }
-          case "event": case "menu": console.log("mock " + op, a); return Promise.resolve({});
+          case "replay": {
+            if (!st.active || st.replaying || completed !== a.script || a.script !== st.script) return Promise.reject(new Error("unavailable"));
+            const story = window.OSV_SCRIPTS[st.script];
+            st.replaying = true;
+            st.opening = story.beats[story.start].scene || "";
+            return Promise.resolve(JSON.parse(JSON.stringify(st)));
+          }
+          case "event":
+            if (a.kind === "end" && a.completed) completed = a.script;
+            console.log("mock " + op, a); return Promise.resolve({});
+          case "menu": console.log("mock " + op, a); return Promise.resolve({});
           case "requirements":
             // The overlay harness has flags and a fixed noon hour. Use Studio Play to simulate other game state.
             return Promise.resolve(a.list.map((rq) => {
@@ -204,7 +215,7 @@
             try { s = JSON.parse(localStorage.getItem("osv.settings") || "{}"); } catch (e) { /* no storage */ }
             Object.assign(s, a.set || {});
             try { if (a.set) localStorage.setItem("osv.settings", JSON.stringify(s)); } catch (e) { /* no storage */ }
-            return Promise.resolve({ portraits: true, psize: 55, size: "m", textBg: true, lang: "auto", labels: null, starts: 0, ...s, cursorKey: 56, cursorKeyName: "Left Alt" });
+            return Promise.resolve({ portraits: true, psize: 55, size: "m", textBg: true, offerReplay: true, lang: "auto", labels: null, starts: 0, ...s, cursorKey: 56, cursorKeyName: "Left Alt" });
           }
           case "cursor": st.cursor = !!a.on; setTimeout(() => emit("cursor", { on: st.cursor }), 50); return Promise.resolve({ on: st.cursor });
           default: return Promise.resolve({});

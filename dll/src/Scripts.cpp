@@ -1394,7 +1394,7 @@ namespace OSV::Scripts
 		};
 
 		Eval Evaluate(const Loaded& a_st, const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const WhoMap& a_who, bool a_newThread, bool a_loose,
-			const RoleMap* a_given)
+			const RoleMap* a_given, bool a_replay = false)
 		{
 			if (!a_st.all.contains(a_id)) return { "unknown-script", 0, {}, {} };
 			const auto& sc = a_st.all[a_id];
@@ -1433,7 +1433,9 @@ namespace OSV::Scripts
 			if (a_newThread)
 				for (const auto a : a_actors)
 					if (Scene::InAnyThread(a)) return { "busy", 3, {}, {} };
-			if (auto why = RequiresWhy(sc.value("requires", json()), sc.value("cast", json::object()), roles); !why.empty()) return { why, 3, {}, {} };
+			if (!a_replay)
+				if (auto why = RequiresWhy(sc.value("requires", json()), sc.value("cast", json::object()), roles); !why.empty())
+					return { why, 3, {}, {} };
 			return { "", 4, std::move(ordered), std::move(roles) };
 		}
 
@@ -1526,6 +1528,22 @@ namespace OSV::Scripts
 			logger::error("script {}: {} (a field of an unexpected type?): it can't play", a_id, e.what());
 			return { "", {}, "invalid", {} };
 		}
+	}
+
+	std::string CheckReplay(const std::string& a_id, const std::vector<RE::Actor*>& a_actors, const RoleMap& a_roles)
+	{
+		const auto st = State();
+		const auto who = WhoOf(a_actors);
+		// The running thread keeps its exact version, role binding and slot order.
+		const auto e = Evaluate(*st, a_id, a_actors, who, false, true, &a_roles, true);
+		if (!e.why.empty()) return e.why;
+		const auto& sc = st->all[a_id];
+		const auto fs = st->firstSlots.find(a_id);
+		const auto* first = fs == st->firstSlots.end() ? nullptr : &fs->second;
+		const auto start = StartSceneOf(*st, a_id);
+		const auto placement = Arrange(*st, a_id, sc, a_roles, a_actors, PairingOf(sc), first, start, who, true);
+		if (!placement.why.empty()) return placement.why;
+		return placement.actors == a_actors ? std::string() : "placement";
 	}
 
 	std::optional<Pick> LastPick(const std::string& a_version)
@@ -1654,6 +1672,17 @@ namespace OSV::Scripts
 			logger::error("script {}: setup.dominant: {}", a_id, e.what());
 		}
 		return out;
+	}
+
+	std::string RequiredFurniture(const std::string& a_id)
+	{
+		const auto sc = Get(a_id);
+		if (!sc.is_object()) return {};
+		const auto rq = sc.value("requires", json::object());
+		if (rq.is_object() && rq.contains("furniture") && rq["furniture"].is_string()) return rq["furniture"].get<std::string>();
+		const auto f = Setup(a_id).value("furniture", json());
+		if (!f.is_object() || f.find("required") == f.end() || f["required"] != true) return {};
+		return f.contains("type") && f["type"].is_string() ? f["type"].get<std::string>() : std::string("bed");
 	}
 
 	json Setup(const std::string& a_id)

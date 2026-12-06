@@ -8,6 +8,7 @@
      test      text for the panel's test row (the panel is then locked, as during a dev test)
      hidden    true: OStim's own interface is shown instead of the overlay (the "OStim VN" key shows)
      note      a panel note
+     replaying true: show a story already replaying
      lang      the dialogue language for this scenario (the Settings pick is not changed)
      settings  true: the Settings dropdown is open; an object also applies those settings
      scripts   mock installed script catalog instead of /api/scripts
@@ -37,7 +38,31 @@
     { who: "partner", text: "Is something wrong?" },
   ];
 
+  const finale = {
+    title: "Story ending with Finish and Replay",
+    script: "scenario-finale",
+    beat: "farewell",
+    story: {
+      title: { en: "A Quiet Road", ru: "Тихая дорога" }, start: "meet",
+      beats: {
+        meet: { scene: "OStim2PStandingApartMF", say: [{ who: "partner", text: { en: "You wanted a word, my Thane?", ru: "Ты хотел поговорить, мой тан?" } }], next: "farewell" },
+        farewell: { say: [{ who: "partner", text: { en: "Thank you for walking with me.", ru: "Спасибо, что прошёлся со мной." } }], end: true },
+      },
+    },
+  };
+
   window.OSV_SCENARIOS = {
+    "story-ending": { ...finale },
+    "story-ending-ru": { ...finale, lang: "ru" },
+    "replay-playing": { ...finale, title: "Replay in progress", beat: "meet", replaying: true },
+    "replay-playing-ru": { ...finale, title: "Replay in progress in Russian", beat: "meet", replaying: true, lang: "ru" },
+    "story-ending-no-replay": { ...finale, title: "Story ending with replay turned off", settings: { offerReplay: false } },
+    "story-ending-continue": {
+      ...finale, title: "Story ending with Continue and Replay",
+      story: { ...finale.story, beats: { ...finale.story.beats,
+        farewell: { ...finale.story.beats.farewell, then: { story: "osvdev-basic" } },
+      } },
+    },
     "story-menu": {
       title: "A quest start's story menu (several stories can play: the player picks one)",
       state: { active: false, actors: [] },

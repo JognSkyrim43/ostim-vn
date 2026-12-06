@@ -31,7 +31,7 @@ vm.runInNewContext(picker, { window, Api: api });
 const { pick, entry, src, load } = window.Portraits;
 
 function overlay(artFor = {}) {
-  const elements = Object.fromEntries(["vn", "vnBox", "vnName", "vnText", "vnBack", "vnNext", "stage", "vnDlg"].map((id) =>
+  const elements = Object.fromEntries(["vn", "vnBox", "vnName", "vnText", "vnBack", "vnNext", "vnEnding", "vnFinish", "vnReplay", "stage", "vnDlg"].map((id) =>
     [id, { classList: { toggle() {} }, addEventListener() {}, getBoundingClientRect: () => ({}) }]));
   const figures = new Map();
   elements.stage.querySelectorAll = () => [...figures.values()];
@@ -52,7 +52,7 @@ function overlay(artFor = {}) {
     lydia: { src: "/lydia/default.png", emotions: { shy: "/lydia/shy.png", happy: "/lydia/happy.png" }, ...artFor.lydia },
     aela: { emotions: { happy: "/aela/happy.png" }, ...artFor.aela },
   };
-  const ctx = { document: { getElementById: (id) => elements[id] }, I18n: { text: (s) => s, word: (s) => s, list: (names) => names.join(", ") },
+  const ctx = { document: { getElementById: (id) => elements[id] }, I18n: { text: (s) => s, word: (s) => s, uiWord: (s) => s, list: (names) => names.join(", ") },
     location: { protocol: "http:", search: "" }, Portraits: { src, entry: (id) => art[id], load() {} },
     URLSearchParams, addEventListener() {}, clearTimeout() {}, clearInterval() {}, setTimeout() {},
     Panel: { progress() {}, canStep: () => false }, Bridge: { call: async () => ({}), log() {} } };
@@ -134,6 +134,10 @@ test("console hooks inspect rendered lines, stop at choices and use their displa
   assert.equal(choose.state.lineIndex, null);
   events.node({ ...scene, sceneId: "S2" });
   assert.equal(call("vn-state").state.text, "We made it.");
+  assert.equal(elements.vnNext.hidden, true);
+  assert.equal(elements.vnEnding.textContent, "storyEnd");
+  assert.equal(elements.vnFinish.textContent, "finish");
+  assert.equal(elements.vnReplay.textContent, "replay");
   events.reset();
   assert.equal(call("vn-state").reason, "scene-changed");
 });

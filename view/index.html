@@ -22,7 +22,7 @@
   <!-- top band: the actors' meters, the scene, the controls (sits in the cinematic camera's top bar) -->
   <header class="band top" id="top" aria-label="Scene">
     <div class="meters" id="pActors"></div>
-    <div class="scene" id="pTitle" hidden></div>
+    <div class="scene" id="pTitle" hidden><span id="pStoryName"></span><span class="replay-tag" id="pReplayTag" hidden></span></div>
     <div class="ctl" id="pCtl">
       <div class="speed" id="pSpeed">
         <button type="button" class="k" id="pSlower" title="Slower" aria-label="Slower">&#x2212;</button>
@@ -39,6 +39,7 @@
       <label class="set"><input type="checkbox" id="setPortraits"> Portraits</label>
       <label class="set">Portrait size <input type="range" id="setPSize" min="30" max="100" step="5"></label>
       <label class="set"><input type="checkbox" id="setTextBg"> Text background</label>
+      <label class="set"><input type="checkbox" id="setOfferReplay"> <span id="setOfferReplayLabel">Offer replay at story end</span></label>
       <label class="set" title="Names under the buttons at the top"><input type="checkbox" id="setLabels"> Button labels</label>
       <div class="set">Text size
         <span class="seg" role="group" aria-label="Text size">
@@ -63,9 +64,12 @@
         <p class="say" id="vnText" dir="auto"></p>
       </div>
       <div class="dlg-foot">
+        <span class="story-end" id="vnEnding" hidden></span>
         <div class="nav">
           <button type="button" class="k nav ico" id="vnBack" title="Back" aria-label="Back"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
           <button type="button" class="k nav ico next" id="vnNext" title="Next" aria-label="Next"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg><span class="busy">…</span></button>
+          <button type="button" class="k" id="vnReplay" hidden></button>
+          <button type="button" class="k" id="vnFinish" hidden></button>
         </div>
       </div>
     </div>

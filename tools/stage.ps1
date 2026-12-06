@@ -95,6 +95,13 @@ Use-Pex "OStimVN" (Join-Path $root "dll\papyrus\OStimVN.psc") $apiPex
 $mcm = Join-Path $root "mcm"
 Copy-Item (Join-Path $mcm "OStimVN.esp") $Out
 Copy-Item -Recurse (Join-Path $mcm "MCM") (Join-Path $Out "MCM")
+$translations = Join-Path $Out "Interface\Translations"
+New-Item -ItemType Directory -Force $translations | Out-Null
+Copy-Item (Join-Path $mcm "Interface\Translations\OStimVN_*.txt") $translations
+# SKSE only loads the current language's file. Use the English labels for the other game languages.
+foreach ($language in @("CZECH", "FRENCH", "GERMAN", "ITALIAN", "JAPANESE", "POLISH", "SPANISH")) {
+	Copy-Item (Join-Path $translations "OStimVN_ENGLISH.txt") (Join-Path $translations "OStimVN_$language.txt")
+}
 Use-Pex "OStimVN_MCM" (Join-Path $mcm "Source\Scripts\OStimVN_MCM.psc") @(Join-Path $mcm "Scripts\OStimVN_MCM.pex")
 
 if ($Release) {

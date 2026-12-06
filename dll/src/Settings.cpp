@@ -36,6 +36,7 @@ namespace OSV
 			int         psize = 55;     // 30..100
 			int         size = 1;       // 0 small, 1 medium, 2 large
 			bool        textBg = true;
+			bool        offerReplay = true;
 			int         labels = 0;     // 0 first scenes, 1 always, 2 never
 			std::string lang = "auto";
 			int         starts = 0;     // scenes seen (the labels show for the first few)
@@ -152,6 +153,7 @@ namespace OSV
 			if (key == "iportraitsize") return set(p.psize, std::clamp(ParseInt(a_val, p.psize), 30, 100));
 			if (key == "itextsize") return set(p.size, std::clamp(ParseInt(a_val, p.size), 0, 2));
 			if (key == "btextbackground") return set(p.textBg, ParseBool(a_val, p.textBg));
+			if (key == "bofferreplay") return set(p.offerReplay, ParseBool(a_val, p.offerReplay));
 			if (key == "ilabels") return set(p.labels, std::clamp(ParseInt(a_val, p.labels), 0, 2));
 			if (key == "ilanguage") {
 				// A selection made in the MCM replaces any overlay-only language.
@@ -310,7 +312,7 @@ namespace OSV
 		std::scoped_lock l(g_pageLock);
 		const auto& p = g_page;
 		return json{ { "portraits", p.portraits }, { "psize", p.psize }, { "size", std::string(1, "sml"[p.size]) }, { "textBg", p.textBg },
-			{ "labels", p.labels == 0 ? json(nullptr) : json(p.labels == 1) }, { "lang", p.lang }, { "starts", p.starts },
+			{ "offerReplay", p.offerReplay }, { "labels", p.labels == 0 ? json(nullptr) : json(p.labels == 1) }, { "lang", p.lang }, { "starts", p.starts },
 			{ "cursorKey", key }, { "cursorKeyName", KeyName(key) } };
 	}
 
@@ -355,6 +357,10 @@ namespace OSV
 			if (a_patch.contains("textBg") && a_patch["textBg"].is_boolean() && a_patch["textBg"].get<bool>() != p.textBg) {
 				p.textBg = a_patch["textBg"].get<bool>();
 				writes.push_back({ "bTextBackground:Overlay", p.textBg, true });
+			}
+			if (a_patch.contains("offerReplay") && a_patch["offerReplay"].is_boolean() && a_patch["offerReplay"].get<bool>() != p.offerReplay) {
+				p.offerReplay = a_patch["offerReplay"].get<bool>();
+				writes.push_back({ "bOfferReplay:Overlay", p.offerReplay, true });
 			}
 			if (a_patch.contains("labels")) {
 				const auto& j = a_patch["labels"];

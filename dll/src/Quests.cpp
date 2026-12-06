@@ -1855,6 +1855,8 @@ namespace OSV::Quests
 		return Snapshot()->npcs.ResolveNearbyId(a_id);
 	}
 
+	void StopStoryEscort() { StopFollowing(); }
+
 	void ReleaseStoryEscort(const std::vector<RE::ActorHandle>& a_cast, const RE::ActorHandle& a_speaker)
 	{
 		if (!g_escort) return;

@@ -10,7 +10,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const el = { top: $("top"), title: $("pTitle"), pips: $("pPips"), speed: $("pSpeed"), slower: $("pSlower"), faster: $("pFaster"),
+  const el = { top: $("top"), title: $("pTitle"), storyName: $("pStoryName"), replayTag: $("pReplayTag"), pips: $("pPips"), speed: $("pSpeed"), slower: $("pSlower"), faster: $("pFaster"),
     actors: $("pActors"), options: $("pOptions"), camera: $("pCamera"), stop: $("pStop"), hide: $("pHide"), show: $("pShow"),
     note: $("pNote"), toast: $("toast"), test: $("pTest") };
 
@@ -29,12 +29,8 @@
   // ---------------------------------------------------------------- render
   P.render = function (st) {
     P.st = st;
+    renderTitle();
     if (!st || !st.active) return;
-    // a story playing (a script, not a dev test): its title, so the player knows why Next moves the scene
-    const D = window.Director;
-    const story = D && D.active && !st.test && D.script ? (I18n.text(D.script.title) || D.name) : "";
-    el.title.hidden = !story;
-    el.title.textContent = story ? "Story: " + story : "";
     el.actors.title = (st.name || "") + (st.sceneId ? " (" + st.sceneId + ")" : "");
 
     const max = Math.max(0, st.maxSpeed | 0), sp = Math.max(0, st.speed | 0);
@@ -52,6 +48,15 @@
     renderChoices();
     note(st);
   };
+
+  function renderTitle() {
+    const D = window.Director;
+    const story = P.st?.active && !P.st.test && D?.active && D.script ? (I18n.text(D.script.title) || D.name) : "";
+    el.title.hidden = !story;
+    el.storyName.textContent = story ? "Story: " + story : "";
+    el.replayTag.hidden = !story || !D.isReplay() || D.ending();
+    el.replayTag.textContent = el.replayTag.hidden ? "" : I18n.uiWord("replayTag");
+  }
 
   /** the playing script's choice beat, as choices above the text box */
   function renderChoices() {
@@ -145,8 +150,8 @@
   // change arrives as the event "settings". Outside the game (the browser mock, the studio) the page's storage keeps them.
   const SET_KEY = "osv.settings";
   // labels: true / false, or null = shown for the first scenes (starts counts them)
-  const set = P.settings = { portraits: true, psize: 55, size: "m", textBg: true, lang: "auto", labels: null, starts: 0, cursorKeyName: "" };
-  const KEYS = ["portraits", "psize", "size", "textBg", "lang", "labels", "starts"];
+  const set = P.settings = { portraits: true, psize: 55, size: "m", textBg: true, offerReplay: true, lang: "auto", labels: null, starts: 0, cursorKeyName: "" };
+  const KEYS = ["portraits", "psize", "size", "textBg", "offerReplay", "lang", "labels", "starts"];
   const FIRST_SCENES = 3;
   const labelsOn = () => set.labels == null ? set.starts <= FIRST_SCENES : !!set.labels;
   const local = () => !Bridge.inGame() || Bridge.studio;
@@ -202,12 +207,16 @@
     $("setLabels").checked = labelsOn();
     document.querySelectorAll("[data-size]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.size === set.size)));
     I18n.set(set.lang);
+    $("setOfferReplay").checked = set.offerReplay;
+    $("setOfferReplayLabel").textContent = I18n.uiWord("offerReplay");
+    renderTitle();
     renderLanguages();
     const look = set.cursorKeyName ? `Look around: give the mouse back to the camera (${set.cursorKeyName} or Esc; ${set.cursorKeyName} again for the cursor)` : "Look around: give the mouse back to the camera (Esc)";
     if (el.camera.title !== look) el.camera.title = look;
     if (window.VN && VN.refresh) { VN.refresh(); renderChoices(); }
   }
   $("setPortraits").onchange = (e) => change({ portraits: e.target.checked });
+  $("setOfferReplay").onchange = (e) => change({ offerReplay: e.target.checked });
   $("setTextBg").onchange = (e) => change({ textBg: e.target.checked });
   $("setLabels").onchange = (e) => change({ labels: e.target.checked });
   // the slider: drawn while it moves, kept when it is let go
@@ -216,7 +225,7 @@
   document.querySelectorAll("[data-size]").forEach((b) => { b.onclick = () => change({ size: b.dataset.size }); });
   $("setLang").onclick = (e) => { const b = e.target.closest("[data-lang]"); if (b) change({ lang: b.dataset.lang }); };
   const setBtn = $("pSettings"), setPanel = $("pSetPanel");
-  setBtn.onclick = () => { setPanel.hidden = !setPanel.hidden; setBtn.setAttribute("aria-expanded", String(!setPanel.hidden)); };
+  setBtn.onclick = () => { $("setOfferReplayLabel").textContent = I18n.uiWord("offerReplay"); setPanel.hidden = !setPanel.hidden; setBtn.setAttribute("aria-expanded", String(!setPanel.hidden)); };
   // close on a click outside; the click's path is checked, since a click inside may redraw (and detach) its target
   document.addEventListener("click", (e) => {
     const path = e.composedPath ? e.composedPath() : [];

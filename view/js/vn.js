@@ -18,7 +18,7 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const el = { vn: $("vn"), box: $("vnBox"), name: $("vnName"), text: $("vnText"), back: $("vnBack"), next: $("vnNext"), stage: $("stage") };
+  const el = { vn: $("vn"), box: $("vnBox"), name: $("vnName"), text: $("vnText"), back: $("vnBack"), next: $("vnNext"), ending: $("vnEnding"), replay: $("vnReplay"), finish: $("vnFinish"), stage: $("stage") };
 
   const VN = window.VN = { history: [], pos: -1, auto: false, cast: { player: "", partners: [], ids: [], race: "" } };
   let playerActor, partnerActors = [];
@@ -256,6 +256,8 @@
   function render() {
     const l = VN.history[VN.pos];
     const who = l ? slot(l.who || "narrator") : "";
+    const ending = !!D()?.ending();
+    el.vn.classList.toggle("ending", ending);
     pages = l ? paginate(fill(l.text), who === "narrator") : [""];
     page = Math.max(0, Math.min(pages.length - 1, page));
     const key = VN.pos + ":" + page;
@@ -265,6 +267,15 @@
     const busy = !!D() && D().busy();
     const atEnd = newer <= 0 && !morePages;
     const fwd = atEnd && !!D() && D().canForward();
+    el.ending.hidden = !ending;
+    el.ending.textContent = ending ? I18n.uiWord("storyEnd") : "";
+    el.next.hidden = ending && atEnd;
+    el.finish.hidden = !el.next.hidden;
+    el.finish.disabled = !fwd;
+    el.finish.textContent = ending ? I18n.uiWord(D().continues() ? "continueStory" : "finish") : "";
+    el.replay.hidden = !el.next.hidden || !D().canReplay();
+    el.replay.disabled = !fwd;
+    el.replay.textContent = el.replay.hidden ? "" : I18n.uiWord("replay");
     const bk = VN.pos <= 0 && page === 0 && scripted() && D().canBack();
     el.vn.classList.toggle("empty", !l && !busy && !(scripted() && (fwd || bk)));
     el.back.disabled = busy || (VN.pos <= 0 && page === 0 && !bk);
@@ -412,7 +423,8 @@
   VN.show = function (i) { VN.pos = Math.max(0, Math.min(VN.history.length - 1, i | 0)); page = 0; render(); };
 
   el.box.addEventListener("click", () => step(1));
-  el.next.onclick = () => step(1);
+  el.next.onclick = el.finish.onclick = () => step(1);
+  el.replay.onclick = () => D().replay();
   el.back.onclick = () => step(-1);
   render();
 })();

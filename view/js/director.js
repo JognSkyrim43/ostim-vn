@@ -24,6 +24,7 @@
   const MOVE_MS = 20000;
   const D = window.Director = { name: "", script: null, beatId: "", path: [], moving: false, active: false, auto: false, st: null, visited: 0, lastScript: "" };
   let finished = false, token = 0, moveT = 0, autoT = 0, readAt = 0, t0 = 0, moveAt = 0, want = "", pending = null;
+  let replaying = false, completion = null;
   let sceneEpoch = 0;   // the thread this run began on, even if later state updates belong to another one
   let roles = {};  // { role: slot key } of the story that plays (bindCast), for a beat's undress / dress
   let sawWant = false;   // a beat's scene is a transition (an undressing scene): it was on screen, OStim moves on by itself
@@ -97,10 +98,13 @@
     }).catch((e) => { if (my === token && D.beatId === id) fail(id, "requirements: " + e.message); });
   }
 
-  function event(args) { Bridge.call("event", Object.assign({ script: D.name, sceneEpoch }, args)).catch(() => {}); }
+  function event(args) {
+    if (replaying) return;
+    return Bridge.call("event", Object.assign({ script: D.name, sceneEpoch }, args)).catch(() => {});
+  }
   /** apply sets; with a step, remember each flag's value before it (the first one wins) so Back can restore it */
   function sets(obj, step) {
-    if (!obj || !Object.keys(obj).length) return;
+    if (replaying || !obj || !Object.keys(obj).length) return;
     const writes = flagWrites;
     const stepWrites = step && (undoWrites.get(step) || new Set());
     if (stepWrites) undoWrites.set(step, stepWrites);
@@ -125,6 +129,7 @@
     D.lastScript = D.name;
     roles = bindCast(D.script.cast, st && st.actors, st && st.script === D.name ? st.roles : null);   // the DLL's binding is the bound script's
     if (window.VN && VN.setRoles) VN.setRoles(roles);
+    replaying = !!(st && st.replaying);
     D.active = true; D.auto = !!opts.auto; D.visited = 0;
     if (VN.refreshStage) VN.refreshStage();
     sceneEpoch = (st && st.sceneEpoch) || 0;
@@ -146,7 +151,7 @@
     }
     VN.setAuto(D.auto);
     if (D.auto) autoT = setInterval(() => autoTick(my), 200);
-    go(D.script.start, false);
+    go(replaying && st.startBeat || D.script.start, false, replaying && st.opening);
     return true;
   };
 
@@ -158,7 +163,7 @@
     // walking back to a beat with no scene of its own returns to the scene it was shown in
     // a start beat without a scene: the thread started in the story's first scene (the DLL's StartScene), so its
     // lines show where the thread is, and the first beat with a scene finds the thread there already
-    const target = b.scene || (backwards && sceneBack) || "";
+    const target = b.scene || sceneBack || "";
     if (target && D.st && !same(D.st.sceneId, target)) {
       D.moving = true; want = target; sawWant = false; moveAt = Date.now(); pending = { id, backwards };
       VN.load([], false);
@@ -228,6 +233,7 @@
     const playing = seq = { beat: id, seen: false, at: Date.now() };
     setTimeout(() => { if (seq === playing && D.st) seqTick(D.st); }, SEQ_START_MS + 200);   // no state push meanwhile
     log(D.name + ": " + id + " plays sequence " + b.sequence);
+    VN.refresh();
     Bridge.call("sequence", { id: b.sequence }).catch((e) => {
       if (seq !== playing) return;
       log("sequence: " + e.message, "error");
@@ -239,11 +245,11 @@
     if (!seq || !D.active) return;
     if (seq.beat !== D.beatId) { seq = null; return; }
     if (st.sequence) { seq.seen = true; return; }
-    if (seq.seen) {   // it ended: on to the next beat
+    if (seq.seen) {   // a terminal beat waits for Finish, Continue or Replay
       seq = null;
       log(D.name + ": sequence done");
       if (window.VN) VN.refresh();
-      if (D.canForward()) D.forward();
+      if (!D.ending() && D.canForward()) D.forward();
       return;
     }
     if (Date.now() - seq.at > SEQ_START_MS) {
@@ -312,7 +318,7 @@
       log(D.name + ": " + pending.id + " ok (" + (Date.now() - moveAt) + " ms)");
       show(pending.id, pending.backwards);
     }
-    climaxTick(st);
+    if (!finished) climaxTick(st);
     if (seq === playing) seqTick(st);   // a sequence this update just started has yet to report its own state
   };
 
@@ -324,8 +330,47 @@
     const b = beat();
     return !D.moving && !seq && !!b && (b.choices ? !visibleChoices.length : !!b.next || !!b.end) && !(D.st && D.st.auto);   // OStim's auto mode or a sequence: wait
   };
-  D.canBack = function () { return D.active && !D.moving && !seq && D.path.length > 0; };
+  D.canBack = function () { return D.active && !finished && !D.moving && !seq && D.path.length > 0; };
   D.busy = function () { return D.active && D.moving; };
+
+  D.isReplay = function () { return D.active && replaying; };
+  D.ending = function () { return D.active && !!beat()?.end; };
+  D.continues = function () { return D.ending() && !replaying && !!beat().then?.story; };
+  D.canReplay = function () {
+    return D.ending() && !replaying && !D.auto && D.st?.active === true && !D.st?.finaleReading &&
+      !D.st?.test && Panel.settings?.offerReplay !== false;
+  };
+
+  function complete() {
+    if (completion) return completion;
+    log(D.name + ": PASS (" + D.visited + " beats, " + Math.round((Date.now() - t0) / 1000) + " s)");
+    const args = { kind: "end", beat: D.beatId, completed: true }, my = token;
+    finished = true;
+    sets(D.script.sets);
+    completion = Promise.all(flagWrites).then(() => { if (my === token) return event(args); });
+    return completion;
+  }
+
+  D.replay = async function () {
+    if (!D.canReplay() || !D.canForward()) return;
+    const my = token;
+    D.moving = true;
+    VN.refresh();
+    try {
+      await complete();
+      if (my !== token) return;
+      const st = await Bridge.call("replay", { script: D.name, sceneEpoch });
+      if (my === token) D.begin(st);
+    } catch (e) {
+      if (my !== token) return;
+      log(D.name + ": replay refused (" + e.message + ")", "error");
+      const hint = { furniture: "replayRefusedPlace", placement: "replayRefusedPlace", cast: "replayRefusedCast",
+        unavailable: "replayUnavailable" }[e.message] || "replayRefused";
+      Panel.toast(I18n.uiWord(hint), 6000);
+    } finally {
+      if (my === token) { D.moving = false; VN.refresh(); }
+    }
+  };
 
   D.forward = function () {
     if (!D.active) { if (window.Panel && Panel.canStep()) Panel.directorStep(); return; }
@@ -333,20 +378,19 @@
     const b = beat();
     if (b.choices) return fail(D.beatId, "no choice requirements passed");
     if (b.end) {
-      log(D.name + ": PASS (" + D.visited + " beats, " + Math.round((Date.now() - t0) / 1000) + " s)");
-      sets(D.script.sets); event({ kind: "end", beat: D.beatId, completed: true });
-      finished = true;
-      const then = b.then && b.then.story ? b.then : null, beatId = D.beatId, name = D.name;
-      D.stop();
-      if (then) {
-        // `then`: the same scene moves on to the next story (on other furniture); the DLL starts it (state.script), or
-        // plays the fallback, or ends the scene when neither can play (docs/api.md section 5, "Then")
-        log(name + ": then " + then.story + (then.furniture ? " on a " + then.furniture : ""));
-        // D.lastScript stays the ended story: a state push from before the step can't start it again
-        Bridge.call("chain", { script: name, beat: beatId }).catch((e) => { log("chain failed: " + e.message, "error"); Bridge.call("stop").catch(() => {}); });
-        return;
-      }
-      Bridge.call("stop").catch((e) => log("stop failed: " + e.message, "error"));
+      const chain = D.continues(), args = { script: D.name, beat: D.beatId }, my = token;
+      const close = () => {
+        if (my !== token) return;
+        D.stop();
+        Bridge.call(chain ? "chain" : "stop", chain ? args : undefined).catch((e) => {
+          log((chain ? "chain" : "stop") + " failed: " + e.message, "error");
+          if (chain) Bridge.call("stop").catch(() => {});
+        });
+      };
+      if (replaying) { close(); return; }
+      D.moving = true;
+      VN.refresh();
+      complete().then(close);
       return;
     }
     if (!Array.isArray(b.next)) { advance(b.next); return; }
@@ -403,15 +447,15 @@
   function fail(where, why) {
     log(D.name + ": FAIL at '" + where + "': " + why, "error");
     if (window.Panel) Panel.toast("The scene could not move on (" + where + ")");
-    const wasAuto = D.auto;
+    const wasAuto = D.auto, wasReplay = replaying;
     D.stop();
-    if (wasAuto) Bridge.call("stop").catch(() => {});
+    if (wasAuto || wasReplay) Bridge.call("stop").catch(() => {});
   }
 
   // silent: a game is loading, so no end event (it would reach the newly loaded save)
   D.stop = function (silent) {
     if (D.active && !finished && !silent) event({ kind: "end", beat: D.beatId, completed: false });   // the story did not reach its end
-    finished = false;
+    finished = false; replaying = false; completion = null;
     token++;
     clearTimeout(moveT); clearInterval(autoT); moveT = 0; autoT = 0;
     const was = D.active;
